@@ -6,6 +6,7 @@
 
 import { renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
+import { HIGHLIGHT_CSS, highlight } from './highlight.mjs';
 import { esc } from './util.mjs';
 
 // ---- Prose ---------------------------------------------------------------
@@ -140,14 +141,14 @@ function drawItem(entry, links) {
     ? `<dl class="doc-fields">${item.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${Array.isArray(f.value) ? `<ul>${f.value.map((v) => `<li>${inlineProse(v, links)}</li>`).join('')}</ul>` : inlineProse(f.value, links)}</dd>`).join('')}</dl>`
     : '';
   const where = item.where ? `<span class="doc-where">${esc(item.where)}</span>` : '';
-  const code = item.codeText ? `<details class="doc-code"${item.codeOpen ? ' open' : ''}><summary>${esc(item.codeLabel ?? 'Declaration')}</summary><pre><code>${esc(item.codeText)}</code></pre></details>` : '';
+  const code = item.codeText ? `<details class="doc-code"${item.codeOpen ? ' open' : ''}><summary>${esc(item.codeLabel ?? 'Declaration')}</summary><pre><code>${highlight(item.codeText, item.codeLanguage)}</code></pre></details>` : '';
   const tag = kind === 'note' || kind === 'finding' ? 'aside' : 'article';
   return `<${tag} class="doc-item doc-${esc(slug(item.kind ?? 'item'))}" id="${esc(dom)}"${marks}><div class="doc-head" data-target-head="flex"><h4>${title}</h4>${tags}${where}</div>${item.body ? prose(item.body, links) : ''}${fields}${code}</${tag}>`;
 }
 
 function drawBlock(block, links, id) {
   if (block.block === 'prose') return prose(block.text, links);
-  if (block.block === 'code') return `<pre class="doc-pre"><code>${esc(block.text)}</code></pre>`;
+  if (block.block === 'code') return `<pre class="doc-pre"><code>${highlight(block.text, block.language)}</code></pre>`;
   if (block.block === 'diagram') return drawDiagram(block.diagram, id, links);
   if (block.block === 'items') {
     const all = block.entries.map((e) => drawItem(e, links));
@@ -185,7 +186,7 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.title)}</title>
-<style>${DOC_CSS}</style>
+<style>${DOC_CSS}${HIGHLIGHT_CSS}</style>
 </head><body><div class="page">
 <header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}</header>
 <div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents"><details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
