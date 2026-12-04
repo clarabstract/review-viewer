@@ -111,8 +111,11 @@
       onlyBtn.addEventListener('click', function () { setOnly(!root.classList.contains('chg-only')); });
       box.appendChild(onlyBtn);
     }
+    // in the sidebar above the contents, where the planner's page has it; the header when there's no sidebar
+    var nav = document.querySelector('.toc-nav');
     var top = document.querySelector('.top');
-    if (top) top.appendChild(box);
+    if (nav) nav.insertBefore(box, nav.firstChild);
+    else if (top) top.appendChild(box);
   }
 
   // ---- Marking the page ----------------------------------------------------------
