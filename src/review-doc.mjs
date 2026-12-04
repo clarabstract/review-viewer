@@ -162,6 +162,10 @@ function drawBlock(block, links, id) {
   return '';
 }
 
+// The detail control, at the top of the contents. Shown by the page script;
+// it only folds and unfolds items by their data-attention, nothing leaves the page.
+const VIEW_CTL = '<div class="view-ctl" role="radiogroup" aria-label="Detail" hidden><button type="button" role="radio" aria-checked="false" data-view="high">High only</button><button type="button" role="radio" aria-checked="true" data-view="default">Default</button><button type="button" role="radio" aria-checked="false" data-view="all">Everything</button></div>';
+
 // The page. `bodyEnd` goes before </body>.
 export function renderDoc(doc, { bodyEnd = '' } = {}) {
   const entries = itemsOf(doc);
@@ -201,7 +205,7 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 <style>${DOC_CSS}${HIGHLIGHT_CSS}</style>
 </head><body><div class="page">
 <header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}</header>
-<div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents"><details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
+<div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents">${entries.some((e) => e.item.level) ? VIEW_CTL : ''}<details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
 </div>
 <script>${DOC_SCRIPT}</script>${bodyEnd}</body></html>`;
 }
@@ -354,6 +358,18 @@ svg .edge-label { font: 12px var(--mono); fill: currentColor; }
 svg .label-bg { fill: var(--surface); stroke: var(--rule); stroke-width: 0.8; }
 svg .frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
 svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; fill: var(--muted); }
+.view-ctl { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 0.8rem; font-size: 0.8rem; }
+.view-ctl[hidden] { display: none; }
+.view-ctl button { flex: 1; background: var(--surface); color: var(--fg); border: 0; border-right: 1px solid var(--rule); padding: 0.4rem 0.3rem; font: inherit; cursor: pointer; }
+.view-ctl button:last-child { border-right: 0; }
+.view-ctl button[aria-checked="true"] { background: var(--accent); color: var(--bg); font-weight: 700; }
+html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) > :not(.doc-head),
+html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) > :not(.doc-head) { display: none; }
+.doc-show { display: none; font: inherit; font-size: 0.8rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) .doc-show,
+html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-show { display: inline; }
+html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) .doc-head,
+html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-head { cursor: pointer; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;
@@ -373,8 +389,54 @@ export const DOC_SCRIPT = `(function () {
     if (!node) return;
     for (var d = node.parentElement; d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;
     if (node.tagName === 'DETAILS') node.open = true;
+    if (node.classList && node.classList.contains('doc-item')) node.classList.add('rv-open');
     node.scrollIntoView({ block: 'start' });
     if (node.focus) { if (!node.hasAttribute('tabindex')) node.setAttribute('tabindex', '-1'); node.focus({ preventScroll: true }); }
+  }
+  // the detail control: High only, Default, Everything (as the planner's)
+  var ctl = document.querySelector('.view-ctl');
+  if (ctl) {
+    var saved = 'default';
+    try { var sv = localStorage.getItem('review-view'); if (sv === 'high' || sv === 'default' || sv === 'all') saved = sv; } catch (e) {}
+    var applyView = function (v) {
+      document.documentElement.setAttribute('data-view', v);
+      [].forEach.call(document.querySelectorAll('.doc-item.rv-open'), function (n) { n.classList.remove('rv-open'); });
+      [].forEach.call(ctl.querySelectorAll('button'), function (b) {
+        var on = b.getAttribute('data-view') === v;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+    };
+    var chooseView = function (v) {
+      try { localStorage.setItem('review-view', v); } catch (err) {}
+      applyView(v);
+    };
+    ctl.hidden = false;
+    ctl.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) chooseView(b.getAttribute('data-view')); });
+    ctl.addEventListener('keydown', function (e) {
+      var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      var bs = [].slice.call(ctl.querySelectorAll('button'));
+      var i = bs.indexOf(document.activeElement);
+      if (i < 0) i = bs.findIndex(function (b) { return b.getAttribute('aria-checked') === 'true'; });
+      var next = bs[(i + step + bs.length) % bs.length];
+      chooseView(next.getAttribute('data-view'));
+      next.focus();
+    });
+    // a folded item shows only its head; a click on the head or "show" opens it
+    [].forEach.call(document.querySelectorAll('.doc-item > .doc-head'), function (h) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'doc-show'; b.textContent = 'show';
+      h.appendChild(b);
+    });
+    document.addEventListener('click', function (e) {
+      var h = e.target.closest('.doc-item > .doc-head');
+      if (!h || (e.target.closest('a, input, select, textarea') ) || (e.target.closest('button') && !e.target.closest('.doc-show'))) return;
+      var it = h.parentElement;
+      if (getComputedStyle(h).cursor === 'pointer') it.classList.add('rv-open');
+    });
+    applyView(saved);
   }
   window.addEventListener('beforeunload', savePlace);
   window.addEventListener('hashchange', function () { var n = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (n) jumpTo(n); });

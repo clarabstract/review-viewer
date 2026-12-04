@@ -42,3 +42,11 @@ test('docAdapter fills render, title and targets', () => {
   assert.equal(a.targets(model).items.length, 1);
   assert.throws(() => a.compare(), (e) => a.isLoadError(e));
 });
+
+test('detail control renders only when items carry levels', () => {
+  assert.doesNotMatch(renderDoc(doc), /view-ctl" role="radiogroup"/);
+  const leveled = { ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'a', kind: 'export', title: 'a', level: 'low', target: { on: 'a' } }] }] }] };
+  const html = renderDoc(leveled);
+  assert.match(html, /<nav class="toc-nav" aria-label="Contents"><div class="view-ctl" role="radiogroup" aria-label="Detail"/);
+  assert.match(html, /data-attention="low"/);
+});
