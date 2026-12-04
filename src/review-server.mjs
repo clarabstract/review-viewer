@@ -588,11 +588,12 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         const ratings = ratingsNow();
         const rated = ratings && ratedTargets(ratings, att.targetOf)[data.target];
         if (!rated) throw new HttpError(400, `${data.target} has no rating`);
-        const found = findTarget(targets, addressOfId(data.target));
+        const target = rated.primary; // an item shown twice keeps one set of corrections
+        const found = findTarget(targets, addressOfId(target));
         if (found.error) throw new HttpError(400, found.error);
         loadAnswers();
         if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
-        const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === data.target);
+        const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
         let factors;
         try {
           factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
@@ -606,7 +607,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         } catch (e) {
           throw new HttpError(400, `Not saved: the item can't be re-rated: ${e.message}`);
         }
-        const entry = { ...(old ?? addressOfId(data.target)) };
+        const entry = { ...(old ?? addressOfId(target)) };
         if (Object.keys(factors).length) entry.factors = factors;
         else delete entry.factors;
         const next = setAnswer(answers, entry);

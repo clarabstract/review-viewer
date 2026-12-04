@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { loadRater, rateDoc, readRatings } from '../src/attention.mjs';
+import { attentionView, loadRater, rateDoc, ratedTargets, readRatings } from '../src/attention.mjs';
 import { calibrate, startServer } from '../src/review-server.mjs';
 import { RATINGS } from './fake-rater.mjs';
 import adapter from './stub-adapter.mjs';
@@ -121,4 +121,18 @@ test('loadRater takes the first folder that has the scripts; rateDoc sets rated 
   const doc = { title: 'T', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'a', title: 'A', target: { on: 'doc' }, level: 'low' }, { id: 'b', title: 'B', target: { on: 'b' }, level: 'low' }] }] }] };
   const items = rateDoc(doc, { ratings: RATINGS, targetOf: (ref) => `on:${ref}` }).sections[0].blocks[0].items;
   assert.deepEqual(items.map((i) => i.level), ['high', 'low']);
+});
+
+test('an item shown in two places gets the same rating on both, with one set of corrections', () => {
+  const ratings = { items: { Foo: { level: 'review', route: 'reviewer', factors: { impact: { value: 'high' } } } } };
+  const targetOf = (ref) => [`on:${ref}`, `note:${ref}`];
+  const rated = ratedTargets(ratings, targetOf);
+  assert.deepEqual(Object.keys(rated).sort(), ['note:Foo', 'on:Foo']);
+  assert.equal(rated['note:Foo'].primary, 'on:Foo');
+  const answers = [{ on: 'Foo', factors: { impact: 'low' } }];
+  const view = attentionView(ratings, answers, { targetOf });
+  assert.deepEqual(view['note:Foo'].corrections, { impact: 'low' });
+  assert.deepEqual(view['on:Foo'].corrections, { impact: 'low' });
+  const items = rateDoc({ sections: [{ blocks: [{ block: 'items', items: [{ id: 'choice:Foo', target: { note: 'Foo', of: 'Foo' } }] }] }] }, { ratings, targetOf }).sections[0].blocks[0].items;
+  assert.equal(items[0].level, 'high');
 });

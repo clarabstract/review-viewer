@@ -68,10 +68,17 @@ export function readRatings(dir, reader = folderReader(dir), file = RATINGS_FILE
 
 const valueOf = (f) => (isObject(f) ? f.value : f);
 
-// The rated items by target id: { [targetId]: { ref, item } }.
+// The rated items by target id: { [targetId]: { ref, item, primary } }.
+// `targetOf` may give one id or several, for an item shown in more than one
+// place (a spec-component export that is also a choice to tick): every id
+// gets the same rating, and the first (`primary`) holds the corrections.
 export function ratedTargets(ratings, targetOf = (ref) => `on:${ref}`) {
   const out = {};
-  for (const [ref, item] of Object.entries(ratings?.items ?? {})) if (isObject(item)) out[targetOf(ref)] = { ref, item };
+  for (const [ref, item] of Object.entries(ratings?.items ?? {})) {
+    if (!isObject(item)) continue;
+    const ids = [].concat(targetOf(ref)).filter(Boolean);
+    for (const id of ids) out[id] = { ref, item, primary: ids[0] };
+  }
   return out;
 }
 
@@ -125,9 +132,9 @@ export const correctableOf = (rater) => rater?.log?.CORRECTABLE ?? DEFAULT_CORRE
 export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true } = {}) {
   const byId = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.factors)).map((a) => [answerId(a), a.factors]));
   const out = {};
-  for (const [id, { ref, item }] of Object.entries(ratedTargets(ratings, targetOf))) {
+  for (const [id, { ref, item, primary }] of Object.entries(ratedTargets(ratings, targetOf))) {
     if (!onPage(id)) continue;
-    const corrections = byId.get(id) ?? null;
+    const corrections = byId.get(primary) ?? null;
     let now;
     try {
       now = rerate(item, corrections, rate);
