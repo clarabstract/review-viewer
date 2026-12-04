@@ -101,6 +101,10 @@ export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash'];
 // Worked out by the server for the page (see casesState), never stored; a
 // page that sends an entry back with it is not refused.
 export const DERIVED_FIELDS = ['casesChanged'];
+// The reviewer's attention corrections ({ impact: medium }), written only
+// through the server's factors action (POST /api/factors), which checks them
+// against the ratings; a save from the page carries them over (see carryOutcome).
+export const ATTENTION_FIELDS = ['factors'];
 
 // Checks one entry against the plan as it is now (its targets; see
 // review-address.mjs) and returns it in its stored
@@ -112,7 +116,7 @@ export function normalizeAnswer(targets, raw) {
   if (found.error) throw new FileError(found.error);
   const allowed = found.target.accepts;
   // the planner's outcome is never taken from here: the server carries it over (see carryOutcome)
-  const fieldsIn = Object.keys(raw).filter((k) => ![...ADDRESS_FIELDS, ...PLANNER_FIELDS, ...SERVER_FIELDS, ...DERIVED_FIELDS].includes(k));
+  const fieldsIn = Object.keys(raw).filter((k) => ![...ADDRESS_FIELDS, ...PLANNER_FIELDS, ...SERVER_FIELDS, ...DERIVED_FIELDS, ...ATTENTION_FIELDS].includes(k));
   for (const k of fieldsIn) {
     if (!allowed.includes(k)) {
       throw new FileError(`${k} is not something an answer on ${found.target.what} can hold (it can hold ${allowed.join(', ')})`);
@@ -155,8 +159,9 @@ export function setAnswer(entries, entry) {
   return next;
 }
 
-// A save from the page never drops the planner's outcome: it is copied over
-// from the entry on file for the same target.
+// A save from the page never drops the planner's outcome or the reviewer's
+// factor corrections: they are copied over from the entry on file for the
+// same target.
 export function carryOutcome(entries, entry) {
   const id = targetId(entry);
   const old = entries.find((e) => isObject(e) && targetId(e) === id);
@@ -164,6 +169,8 @@ export function carryOutcome(entries, entry) {
   const out = { ...entry };
   if (typeof old.outcome === 'string') out.outcome = old.outcome;
   if (typeof old.resolved === 'string') out.resolved = old.resolved;
+  if (isObject(old.factors)) out.factors = old.factors;
+  else delete out.factors;
   return out;
 }
 

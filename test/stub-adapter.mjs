@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { folderReader } from '../src/readers.mjs';
 import { esc } from '../src/util.mjs';
+import { fakeRater } from './fake-rater.mjs';
 
 export class StubLoadError extends Error {}
 
@@ -66,4 +67,6 @@ export default {
     throw new StubLoadError('nothing to compare');
   },
   changesTags: () => '',
+  // ratings in review/attention.json, when a test writes one; a stand-in rater
+  attention: { rater: async () => fakeRater },
 };

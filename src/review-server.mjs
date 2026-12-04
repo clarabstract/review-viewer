@@ -42,6 +42,7 @@ import {
   ANSWERS, FileError, QUESTIONS, actOnProposal, addReply, carryOutcome, carryProposedBy, casesState, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
 } from './review-files.mjs';
+import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, attentionView, correctableOf, correctionLines, ratedTargets, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { esc } from './util.mjs';
@@ -110,6 +111,36 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
     throw e;
   }
   const tokenBuf = Buffer.from(token);
+
+  // Attention ratings (attention.mjs): the rater's rule and log module come
+  // from the adapter, asked once; without them the popup is read-only.
+  const att = attentionConfig(adapter);
+  const rater = att ? await att.rater() : null;
+  let ratingsProblem = null;
+  const ratingsNow = () => {
+    if (!att) return null;
+    try {
+      const r = readRatings(dir, readerNow() ?? undefined, att.file);
+      ratingsProblem = null;
+      return r;
+    } catch (e) {
+      if (!(e instanceof AttentionError)) throw e;
+      if (ratingsProblem !== e.message) log(`Attention ratings: ${e.message}`);
+      ratingsProblem = e.message;
+      return null;
+    }
+  };
+  const addressOfId = (id) => {
+    const i = id.indexOf(':');
+    return i < 0 ? {} : { [id.slice(0, i)]: id.slice(i + 1) };
+  };
+  const attentionState = (targets) => {
+    if (!att) return null;
+    const ratings = ratingsNow();
+    if (!ratings) return null;
+    const onPage = (id) => !findTarget(targets, addressOfId(id)).error;
+    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), items: attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage }) };
+  };
 
   // what the reviewer has said: the server's own copy, written on every change,
   // and read again when the file changes (the outcome command writes it too)
@@ -290,7 +321,8 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
       }),
       questions: questions.map((q) => questionState(model, targets, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
-      problems: [answersProblem, questionsProblem].filter(Boolean),
+      attention: attentionState(targets),
+      problems: [answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
     };
   }
 
@@ -536,6 +568,53 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
           throw e;
         }
       }
+      // A factor correction from the attention popup: { target, factor, value }.
+      // Saved as the target's net `factors` answer, then re-rated at once.
+      case 'POST /api/factors': {
+        writeCheck(req);
+        let data;
+        try {
+          data = JSON.parse(await readBody(req));
+        } catch (e) {
+          if (e instanceof HttpError) throw e;
+          throw new HttpError(400, 'The body is not JSON');
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
+        for (const k of Object.keys(data)) if (!['target', 'factor', 'value'].includes(k)) throw new HttpError(400, `A factor correction has no field ${k}`);
+        if (typeof data.target !== 'string' || typeof data.factor !== 'string' || typeof data.value !== 'string') throw new HttpError(400, 'target, factor and value must be text');
+        if (!att) throw new HttpError(400, 'This page has no attention ratings');
+        if (!rater) throw new HttpError(409, 'Not saved: correcting a factor needs the attention-rater skill, which this server could not load');
+        const { targets } = plan();
+        const ratings = ratingsNow();
+        const rated = ratings && ratedTargets(ratings, att.targetOf)[data.target];
+        if (!rated) throw new HttpError(400, `${data.target} has no rating`);
+        const found = findTarget(targets, addressOfId(data.target));
+        if (found.error) throw new HttpError(400, found.error);
+        loadAnswers();
+        if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
+        const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === data.target);
+        let factors;
+        try {
+          factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
+        } catch (e) {
+          if (e instanceof AttentionError) throw new HttpError(400, e.message);
+          throw e;
+        }
+        let now;
+        try {
+          now = rerate(rated.item, factors, rater.rate);
+        } catch (e) {
+          throw new HttpError(400, `Not saved: the item can't be re-rated: ${e.message}`);
+        }
+        const entry = { ...(old ?? addressOfId(data.target)) };
+        if (Object.keys(factors).length) entry.factors = factors;
+        else delete entry.factors;
+        const next = setAnswer(answers, entry);
+        writeAnswers(reviewDir, next);
+        answers = next;
+        pushState();
+        return json(res, 200, { ok: true, entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } });
+      }
       // The reviewer's click on a proposed answer: { question, action: use | dismiss | restore, fp }.
       // What is recorded is the proposal as stored, never text from the request.
       case 'POST /api/proposal': {
@@ -580,7 +659,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         return json(res, 200, { ok: true, ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) });
       }
       default:
-        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal','/api/changes', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
+        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal', '/api/factors','/api/changes', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
     }
   }
@@ -661,7 +740,7 @@ function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '',
   const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
   // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js')}`;
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js')}`;
 }
 
 function errorPage(message) {
@@ -705,6 +784,8 @@ export function reply(dir, id, text, { adapter, proposal = null, dropInvalid = f
   return { question: next.find((x) => x.id === id), dropped };
 }
 
+const targetIdOf = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
+
 const PROPOSE_FLAGS = { 'propose-on-note': 'note', 'propose-verdict': 'verdict', 'propose-answer': 'answer', 'propose-comment': 'comment' };
 function proposalFrom(flags) {
   const given = Object.keys(PROPOSE_FLAGS).filter((f) => flags[f] !== undefined);
@@ -728,6 +809,31 @@ export function outcome(dir, address, text, { adapter } = {}) {
   const { entries: next, entry } = setOutcome(entries, address, text, { targets });
   writeAnswers(reviewDir, next);
   return entry;
+}
+
+// ---- The calibrate command ---------------------------------------------------
+
+export class CalibrateError extends Error {}
+
+// Writes one calibration-log line per factor the reviewer corrected (the
+// `factors` answers), through the rater's own log module, to
+// <reviewersRoot>/<reviewer>/calibration.jsonl. The reviewer defaults to the
+// ratings file's. It leaves the answers alone: the skill removes them after.
+// Returns { file, entries }.
+export async function calibrate(dir, { adapter, reviewersRoot = process.env.REVIEWERS_ROOT, reviewer = process.env.REVIEWER, date } = {}) {
+  dir = path.resolve(dir);
+  const att = attentionConfig(adapter);
+  if (!att) throw new CalibrateError(`${adapter.name ?? 'This skill'}'s pages have no attention ratings`);
+  const rater = await att.rater();
+  if (!rater) throw new CalibrateError('calibrate needs the attention-rater skill (its rule and calibration log), which could not be loaded');
+  const ratings = readRatings(dir, undefined, att.file);
+  if (!ratings) throw new CalibrateError(`There is no ratings file (${att.file})`);
+  reviewer = reviewer || ratings.reviewer;
+  if (!reviewersRoot || !reviewer) throw new CalibrateError('calibrate needs --reviewers-root (or REVIEWERS_ROOT) and --reviewer (or REVIEWER, or the ratings file\'s reviewer)');
+  const file = rater.log.logPath({ reviewersRoot, reviewer });
+  const entries = correctionLines(ratings, readAnswers(path.join(dir, 'review')), { targetOf: att.targetOf, rate: rater.rate, log: rater.log, date });
+  rater.log.appendEntries(file, entries);
+  return { file, entries };
 }
 
 // ---- The revising and revised commands ---------------------------------------
@@ -792,6 +898,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
+    `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     ...extra.map((l) => `  node review-server.mjs ${l}`),
   ].join('\n');
 }
@@ -807,7 +914,7 @@ function parseArgs(argv, commands = {}) {
     if (a === '--allow-host') {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags['allow-host'].push(args[++i]);
-    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--token', '--minutes', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
+    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--token', '--minutes', '--reviewers-root', '--reviewer', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
     } else if (a === '--new-token' || a === '--drop-invalid-proposal' || boolFlags.includes(a)) flags[a.slice(2)] = true;
@@ -894,6 +1001,23 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 0;
     } catch (e) {
       console.error(e instanceof FileError ? e.message : `Failed: ${e.message}`);
+      return 1;
+    }
+  }
+  if (rest[0] === 'calibrate') {
+    const [, dir] = rest;
+    if (!dir || rest.length > 2) {
+      console.error(usageText());
+      return 2;
+    }
+    try {
+      const { file, entries } = await calibrate(dir, { adapter, reviewersRoot: flags['reviewers-root'] ?? process.env.REVIEWERS_ROOT, reviewer: flags.reviewer ?? process.env.REVIEWER });
+      if (!entries.length) console.error('No factor corrections to log.');
+      for (const e of entries) console.error(`Logged: ${e.item} ${e.factor} ${e.from} -> ${e.to} (level ${e.level.from} -> ${e.level.to})`);
+      if (entries.length) console.error(`${entries.length} line${entries.length === 1 ? '' : 's'} written to ${file}`);
+      return 0;
+    } catch (e) {
+      console.error(e instanceof CalibrateError || e instanceof AttentionError ? e.message : `Failed: ${e.message}`);
       return 1;
     }
   }

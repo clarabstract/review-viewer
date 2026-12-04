@@ -25,9 +25,10 @@ node review-server.mjs reply <folder> <id> (--text "..." | --file <path>)
 node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)
 node review-server.mjs revising <folder> [--minutes n]
 node review-server.mjs revised <folder>
+node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <name>]
 ```
 
-`runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
+`runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `calibrate`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
 
 How the server behaves (its output, the token, revisions, watching, waking, what it refuses) is in [docs/server.md](docs/server.md). `wake-claude-code.mjs` is a ready-made wake for Claude Code; a skill runs it the same way, through a script that calls its `main(args, { adapter })`.
 
@@ -52,11 +53,30 @@ A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](
 | `compare(dir, source, reader)`, `changesTags(cfg)` | The "what changed" view for a comparison source, and what goes in the page for it |
 | `clientFiles`, `codeFiles` | The skill's own client scripts (read for every page) and modules read once by its renderer, so both count toward the page's build id |
 | `answerer` | `{ readFirst(dir), readable(dir), held(copy), unfinished }`: what a woken session reads first, the folders it may read, and what it is told while a revision is in progress or didn't finish |
+| `attention` | Optional `{ file?, targetOf?(ref), rater?() }`: attention ratings (below). `file` is the ratings file in the folder (`review/attention.json` unless given); `targetOf(ref)` turns a rated item's reference into its target id (`'on:' + ref` unless given); `rater()` resolves to the attention-rater skill's `{ rate, log }` (its `rule.mjs` `rate` and its `calibration-log.mjs` module), or null |
 | `words` | Optional `{ agent, work }`: what the page calls the agent that answers and the thing under review (`planner` and `plan` unless given) |
 
 A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, findings by id, walkthrough parts by address, and items through `resolve`.
 
 A **finding** is a reviewer's claim that something is wrong (spec-reviewer's, in [its findings format](https://github.com/clarabstract/spec-reviewer/blob/main/docs/findings-format.md)), addressed as `finding: <id>`. It is agreed unless dismissed: its Dismiss button records `verdict: overrule`, and **Approve list** on the section that lists the findings (a walkthrough part whose `accepts` has `verdict`) records `verdict: accept` there, agreeing with every finding in it not dismissed.
+
+### Attention ratings
+
+With `adapter.attention`, the server reads the attention-rater skill's ratings file (its `references/ratings-format.md`) and sends each rated target on the page in its state (`attention.items`, by target id). The page then shows a level pill (Review / Maybe / Skip) in the target's head (`data-target-head`) and sets its `data-attention` (review, maybe and skip draw as `high`, `normal` and `low`); unrated targets get no pill. The pill opens a popup with the four factors, each value and the rater's one-line reason, the origin and quote of "already decided", the route as a badge, and, when the specialist looked and couldn't decide (`specialistReview`), that and its reason.
+
+Already decided, impact and reviewer leverage can be corrected in the popup (agent uncertainty never). A correction is saved as a `factors` answer on the target (`factors: { impact: medium }`, net values only: a factor set back to the rater's value goes) and the item is re-rated at once with the adapter's `rate`. Without a rater (`rater()` resolves to null) the popup is read-only. `review-viewer calibrate` (the `calibrate` command) turns the saved corrections into lines in the reviewer's calibration log, through the rater's own log module; the skill removes the answers afterwards.
+
+The viewer holds no copy of the rule and never imports the rater from a fixed place. `src/attention.mjs` has `loadRater(dirs)`, which imports `scripts/rule.mjs` and `scripts/calibration-log.mjs` from the first folder in `dirs` that has them, so a skill writes:
+
+```js
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadRater } from 'review-viewer/attention.mjs';
+const skills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export default { /* ... */ attention: { rater: () => loadRater([process.env.ATTENTION_RATER_DIR, path.join(skills, 'attention-rater')]) } };
+```
+
+`readRatings(dir, reader?, file?)` reads the file (null when there is none). A `docAdapter` page draws its rated items' `data-attention` from the ratings, with `item.level` as the fallback.
 
 ### Without a renderer of its own: ReviewDoc
 
@@ -70,7 +90,7 @@ The client scripts find things on the page only by these markers, so a renderer 
 | --- | --- |
 | `data-target="note:<key>"`, `"finding:<id>"`, `"on:<reference>"` or `"at:<address>"` | Every place that can be answered |
 | `data-accepts="verdict comment …"` | The same element: what it takes |
-| `data-attention="high"` (or `normal`, `low`) | The same element, when it has a level |
+| `data-attention="high"` (or `normal`, `low`) | The same element, when it has a level; for a rated target the page sets it from the rating |
 | `data-target-head` (`""`, `"flex"` or `"row"`) | The element the actions go in: the target itself or a direct child |
 | `data-cases="<n>"`, `data-case-state`, `data-cases-fold` | A target that takes `cases`: how many, where its state is written, and the fold that holds them |
 | `data-progress-after` | The element the progress line goes after |

@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
+import { rateDoc, withRatings } from './attention.mjs';
 import { HIGHLIGHT_CSS, highlight } from './highlight.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
@@ -214,9 +215,12 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 // two documents item by item (doc-diff.mjs), loading each side with the
 // skill's `load`; a skill can bring its own `compare` and `changesTags`.
 export function docAdapter(base) {
+  // a rated item gets its level from the ratings file (attention.mjs), over item.level
+  const ratingsOf = new WeakMap();
+  base = withRatings(base, ratingsOf);
   const docs = new WeakMap();
   const docOf = (model) => {
-    if (!docs.has(model)) docs.set(model, base.doc(model));
+    if (!docs.has(model)) docs.set(model, rateDoc(base.doc(model), ratingsOf.get(model)));
     return docs.get(model);
   };
   return {

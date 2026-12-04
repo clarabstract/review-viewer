@@ -100,6 +100,25 @@ With `--fork`:
 `--claude` takes the command line that runs claude. `--print-command` prints what it found and the command lines it would run, and runs nothing but `claude --help`.
 
 
+## Attention corrections and calibrate
+
+When the adapter has `attention` and the folder has a ratings file (`review/attention.json` unless the adapter says otherwise), each rated target's pill opens a popup where already decided, impact and reviewer leverage can be corrected. The page sends `POST /api/factors` with `{ target, factor, value }`; the server checks the factor is correctable and the value allowed (decided: yes / partly / no; the others: high / medium / low), saves it as the target's `factors` answer, and answers with the re-rated `{ level, route, step, page }`:
+
+```yaml
+answers:
+  - on: requirements.bookings.recurring-clash
+    factors:
+      impact: medium      # only factors that differ from the rater's value
+```
+
+`factors` is written only this way: a save of the same target from the page keeps it, and a factor set back to the rater's value is removed (an entry left with nothing goes). Without the attention-rater skill (the adapter's `rater()` gives null) corrections are refused and the popup is read-only.
+
+```
+node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <name>]
+```
+
+Writes one line per corrected factor to `<reviewers-root>/<reviewer>/calibration.jsonl` with the rater's log module: scope and skill from the ratings file, `why` the rater's reason for its value, `level: { from, to }` the item's rated level and its level with all of its corrections. The reviewers root comes from `--reviewers-root`, else `REVIEWERS_ROOT`, with no default; the reviewer from `--reviewer`, else `REVIEWER`, else the ratings file's `reviewer`. It prints each line logged to stderr and leaves the answers alone: the skill runs it while applying answers, then removes them.
+
 ## What the server refuses
 
 It writes only `review/answers.yaml`, `review/questions.yaml`, `review/server.json` and `review/server-token`, by writing beside them and renaming, and never reads or writes a path taken from a request. It refuses a request whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or an allowed host; one without the token (in the URL for the page itself, in the `X-Review-Token` header for everything else); a write that isn't `application/json` or comes from another `Origin`; a body over 64 KB; and a target that doesn't resolve. It sends no CORS headers.
