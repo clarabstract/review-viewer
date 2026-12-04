@@ -28,6 +28,37 @@ export function highlight(text, language) {
   }
 }
 
+// Highlighted HTML (or escaped text) as one element per line, so a long line
+// wraps under its own indentation: each line gets its leading whitespace as
+// --i (in characters, a tab counting as TAB_WIDTH) and CODE_CSS hangs the
+// wrapped part 2 characters past it. highlight.js spans that run over several
+// lines are closed at each line end and opened again on the next.
+const TAB_WIDTH = 2;
+export function codeLines(html) {
+  const open = []; // the <span ...> tags open at the current point
+  return String(html ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((line) => {
+      const head = open.join('');
+      for (const tag of line.match(/<span\b[^>]*>|<\/span>/g) ?? []) {
+        if (tag === '</span>') open.pop();
+        else open.push(tag);
+      }
+      const lead = /^[ \t]*/.exec(line.replace(/<[^>]*>/g, ''))[0];
+      const indent = [...lead].reduce((n, c) => n + (c === '\t' ? TAB_WIDTH : 1), 0);
+      return `<span class="cl"${indent ? ` style="--i:${indent}"` : ''}>${head}${line}${'</span>'.repeat(open.length)}</span>`;
+    })
+    .join('');
+}
+
+// Code that wraps instead of scrolling sideways (see codeLines).
+export const CODE_CSS = `
+pre.wrap { overflow-x: visible; white-space: pre-wrap; tab-size: ${TAB_WIDTH}; }
+pre.wrap .cl { display: block; padding-left: calc((var(--i, 0) + 2) * 1ch); text-indent: calc((var(--i, 0) + 2) * -1ch); overflow-wrap: anywhere; min-height: 1lh; }
+`;
+
 const require = createRequire(import.meta.url);
 const theme = (name) => readFileSync(require.resolve(`highlight.js/styles/${name}.css`), 'utf8');
 

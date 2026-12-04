@@ -66,6 +66,7 @@
     if (source) u.searchParams.set('changes', source); else u.searchParams.delete('changes');
     if (only) u.searchParams.set('only', '1'); else u.searchParams.delete('only');
     if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
+    if (window.reviewPage && window.reviewPage.keepMenu) window.reviewPage.keepMenu(); // the phone menu comes back open
     location.assign(u.toString());
   }
 

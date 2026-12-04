@@ -43,6 +43,29 @@ test('docAdapter fills render, title and targets', () => {
   assert.throws(() => a.compare(), (e) => a.isLoadError(e));
 });
 
+test('code wraps line by line under its own indentation', async () => {
+  const { codeLines } = await import('../src/highlight.mjs');
+  const html = codeLines('a\n    <span class="c">/* x\n  y */</span>\n\n\tz');
+  assert.equal(
+    html,
+    '<span class="cl">a</span>'
+      + '<span class="cl" style="--i:4">    <span class="c">/* x</span></span>'
+      + '<span class="cl" style="--i:2"><span class="c">  y */</span></span>'
+      + '<span class="cl"></span>'
+      + '<span class="cl" style="--i:2">\tz</span>',
+  );
+  const page = renderDoc({ ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'code', text: 'x', language: 'json' }] }] });
+  assert.match(page, /<pre class="doc-pre wrap"><code><span class="cl">/);
+});
+
+test('phone menu: bar, panel and script come with the contents', () => {
+  const html = renderDoc(doc);
+  assert.match(html, /<body><div class="menu-bar"><button type="button" class="menu-btn" aria-label="Menu"/);
+  assert.match(html, /<dialog class="menu-dialog" aria-label="Menu">/);
+  assert.match(html, /side\.matches/);
+  assert.doesNotMatch(renderDoc({ title: 'Empty', sections: [] }), /menu-bar/);
+});
+
 test('detail control renders only when items carry levels', () => {
   assert.doesNotMatch(renderDoc(doc), /view-ctl" role="radiogroup"/);
   const leveled = { ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'a', kind: 'export', title: 'a', level: 'low', target: { on: 'a' } }] }] }] };

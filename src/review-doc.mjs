@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
-import { HIGHLIGHT_CSS, highlight } from './highlight.mjs';
+import { CODE_CSS, HIGHLIGHT_CSS, codeLines, highlight } from './highlight.mjs';
+import { MENU_BAR, MENU_CSS, MENU_DIALOG, MENU_SCRIPT } from './menu.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
 
@@ -144,14 +145,14 @@ function drawItem(entry, links) {
     ? `<dl class="doc-fields">${item.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${Array.isArray(f.value) ? `<ul>${f.value.map((v) => `<li>${inlineProse(v, links)}</li>`).join('')}</ul>` : inlineProse(f.value, links)}</dd>`).join('')}</dl>`
     : '';
   const where = item.where ? `<span class="doc-where">${esc(item.where)}</span>` : '';
-  const code = item.codeText ? `<details class="doc-code"${item.codeOpen ? ' open' : ''}><summary>${esc(item.codeLabel ?? 'Declaration')}</summary><pre><code>${highlight(item.codeText, item.codeLanguage)}</code></pre></details>` : '';
+  const code = item.codeText ? `<details class="doc-code"${item.codeOpen ? ' open' : ''}><summary>${esc(item.codeLabel ?? 'Declaration')}</summary><pre class="wrap"><code>${codeLines(highlight(item.codeText, item.codeLanguage))}</code></pre></details>` : '';
   const tag = kind === 'note' || kind === 'finding' ? 'aside' : 'article';
   return `<${tag} class="doc-item doc-${esc(slug(item.kind ?? 'item'))}" id="${esc(dom)}"${marks}><div class="doc-head" data-target-head="flex"><h4>${title}</h4>${tags}${where}</div>${item.body ? prose(item.body, links) : ''}${fields}${code}</${tag}>`;
 }
 
 function drawBlock(block, links, id) {
   if (block.block === 'prose') return prose(block.text, links);
-  if (block.block === 'code') return `<pre class="doc-pre"><code>${highlight(block.text, block.language)}</code></pre>`;
+  if (block.block === 'code') return `<pre class="doc-pre wrap"><code>${codeLines(highlight(block.text, block.language))}</code></pre>`;
   if (block.block === 'diagram') return drawDiagram(block.diagram, id, links);
   if (block.block === 'items') {
     const all = block.entries.map((e) => drawItem(e, links));
@@ -202,12 +203,12 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.title)}</title>
-<style>${DOC_CSS}${HIGHLIGHT_CSS}</style>
-</head><body><div class="page">
+<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${toc ? MENU_CSS : ''}</style>
+</head><body>${toc ? MENU_BAR : ''}<div class="page">
 <header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}</header>
 <div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents">${entries.some((e) => e.item.level) ? VIEW_CTL : ''}<details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
-</div>
-<script>${DOC_SCRIPT}</script>${bodyEnd}</body></html>`;
+</div>${toc ? MENU_DIALOG : ''}
+<script>${DOC_SCRIPT}</script>${toc ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
 }
 
 // ---- An adapter from a document -------------------------------------------
