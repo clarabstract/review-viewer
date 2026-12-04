@@ -165,6 +165,8 @@ function drawBlock(block, links, id) {
 
 // The detail control, at the top of the contents. Shown by the page script;
 // it only folds and unfolds items by their data-attention, nothing leaves the page.
+// With no rated item, a hint takes the control's place, so a missing ratings file is visible.
+const VIEW_NONE = '<p class="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>';
 const VIEW_CTL = '<div class="view-ctl" role="radiogroup" aria-label="Detail" hidden><button type="button" role="radio" aria-checked="false" data-view="high">High only</button><button type="button" role="radio" aria-checked="true" data-view="default">Default</button><button type="button" role="radio" aria-checked="false" data-view="all">Everything</button></div>';
 
 // The page. `bodyEnd` goes before </body>.
@@ -206,7 +208,7 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 <style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${toc ? MENU_CSS : ''}</style>
 </head><body>${toc ? MENU_BAR : ''}<div class="page">
 <header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}</header>
-<div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents">${entries.some((e) => e.item.level) ? VIEW_CTL : ''}<details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
+<div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents">${entries.some((e) => e.item.level) ? VIEW_CTL : VIEW_NONE}<details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
 </div>${toc ? MENU_DIALOG : ''}
 <script>${DOC_SCRIPT}</script>${toc ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
 }
@@ -361,6 +363,7 @@ svg .frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
 svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; fill: var(--muted); }
 .view-ctl { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 0.8rem; font-size: 0.8rem; }
 .view-ctl[hidden] { display: none; }
+.view-none { margin: 0 0 0.8rem; padding: 0.4rem 0.5rem; font-size: 0.8rem; color: var(--muted); border: 1px dashed var(--rule); border-radius: 6px; }
 .view-ctl button { flex: 1; background: var(--surface); color: var(--fg); border: 0; border-right: 1px solid var(--rule); padding: 0.4rem 0.3rem; font: inherit; cursor: pointer; }
 .view-ctl button:last-child { border-right: 0; }
 .view-ctl button[aria-checked="true"] { background: var(--accent); color: var(--bg); font-weight: 700; }
