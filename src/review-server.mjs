@@ -97,7 +97,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
   const readClientNow = () => readClient(SCRIPTS_DIR, adapter.clientFiles);
   // the code that is running, as it was at start-up: the viewer's and the adapter's
   const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], adapter.codeFiles ?? []);
-  const clientTags = (errorMode, files) => clientTagsFor(errorMode, files, modules);
+  const clientTags = (errorMode, files) => clientTagsFor(errorMode, files, modules, adapter.words);
   let token;
   try {
     if (serverFile) mkdirSync(reviewDir, { recursive: true });
@@ -654,11 +654,13 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
 }
 
 // The client script goes into the served page only, never the static export.
-function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '') {
+// `words` ({ agent, work }) is what the page calls the agent that answers and
+// the thing under review; the client scripts say "planner" and "plan" without it.
+function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null) {
   const script = (name) => `<script>${files[name]}</script>\n`;
-  const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files) };
+  const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
   // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg)};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js')}`;
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js')}`;
 }
 
 function errorPage(message) {

@@ -8,6 +8,7 @@
 // `state` (answers or questions changed).
 (function () {
   var cfg = window.REVIEW_SERVER || {};
+  var words = (function () { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; })();
   var token = new URLSearchParams(location.search).get('token') || '';
   var listeners = [];
 
@@ -427,7 +428,7 @@
     var comment = textBox('Comment', 'Save comment', function (v, s) { return save(id, { comment: v }, s); }, { key: id + '|comment' });
     comment.box.setAttribute('data-rv-comment', '');
     var cDetails = el('details', { cls: 'rv-more' }, [el('summary', { text: 'comment' }), comment.root]);
-    var ask = textBox('Ask the planner', 'Send question', function (v, s) {
+    var ask = textBox('Ask the ' + words.agent, 'Send question', function (v, s) {
       if (!v.trim()) { s.textContent = 'Write a question first'; return false; }
       s.textContent = 'Sending…';
       var body = Object.assign(targetOf(id), { text: v });
@@ -671,7 +672,7 @@
       var list = el('ul');
       (state.stale.answers || []).forEach(function (s) { list.appendChild(el('li', { text: 'Answer: ' + s.reason })); });
       (state.stale.questions || []).forEach(function (s) { list.appendChild(el('li', { text: 'Question ' + s.id + ': ' + s.reason })); });
-      line.appendChild(el('details', { cls: 'rv-stale' }, [el('summary', { text: stale + ' saved ' + (stale === 1 ? 'entry points' : 'entries point') + ' at things no longer in the plan' }), list]));
+      line.appendChild(el('details', { cls: 'rv-stale' }, [el('summary', { text: stale + ' saved ' + (stale === 1 ? 'entry points' : 'entries point') + ' at things no longer in the ' + words.work }), list]));
     }
     (state.problems || []).forEach(function (p) { line.appendChild(el('p', { cls: 'rv-problem', text: p })); });
   }

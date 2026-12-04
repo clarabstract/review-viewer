@@ -12,6 +12,9 @@
 //   waiting is the text for no reply yet. readOnly: proposals without buttons.
 // replyHtml and outcomeHtml are rendered and escaped by the server.
 (function () {
+  // read when drawn: the server sets REVIEW_SERVER before the scripts run
+  function words() { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   };
@@ -87,7 +90,7 @@
     var q = item.q;
     var out = '<div class="th-qa" data-qid="' + esc(q.id) + '"><section class="th-blk th-you th-question">' + label('You asked', q.asked, now) + '<p class="th-text">' + esc(q.text) + '</p></section>';
     if (q.replyHtml) {
-      out += '<section class="th-blk th-them th-reply' + (item.fresh ? ' th-fresh' : '') + '">' + label('Planner replied', q.replied, now, item.fresh) +
+      out += '<section class="th-blk th-them th-reply' + (item.fresh ? ' th-fresh' : '') + '">' + label(cap(words().agent) + ' replied', q.replied, now, item.fresh) +
         meta(q.replyHead) + '<div class="th-body">' + q.replyHtml + '</div>' + meta(q.replyFoot) + '</section>';
       if (q.proposalView) out += proposal(item, now, readOnly);
       else if (q['proposal-dropped']) out += '<p class="th-prop-note">A proposed answer came with this reply and was left out: ' + esc(q['proposal-dropped']) + '.</p>';

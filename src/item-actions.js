@@ -18,6 +18,8 @@
 // same API as review-client.js: whole answer entries, keeping their other
 // fields, and questions. The old always-visible pair (.rv-common) is hidden.
 (function () {
+  // what the page calls the agent and the thing under review (the adapter's `words`)
+  var words = (function () { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; })();
   var rs = window.reviewServer;
   if (!rs || rs.error) return;
 
@@ -106,7 +108,7 @@
     if (n) return n.kind + ' ' + n.name;
     // gone from the plan since: named without the path to it
     var key = String(id).replace(/^\w+:/, '').replace(/(?:solution-spec\.(?:components|connections|constraints|no-gos)\.|requirements\.|solution-spec\.)/g, '');
-    return 'no longer in the plan: ' + key;
+    return 'no longer in the ' + words.work + ': ' + key;
   }
 
   function makeActs(target) {
@@ -394,8 +396,8 @@
 
   // A waiting question: who is answering it, as the server's state says
   function waitingText(x) {
-    if (x.answering === 'watcher') return 'Waiting for a reply: the planner is answering…';
-    if (x.answering === 'waking') return 'Waiting for a reply: waking the planner…';
+    if (x.answering === 'watcher') return 'Waiting for a reply: the ' + words.agent + ' is answering…';
+    if (x.answering === 'waking') return 'Waiting for a reply: waking the ' + words.agent + '…';
     if (x.wakeFailed) return "Waiting for a reply: couldn't be answered automatically; it's queued for the next session.";
     return 'Waiting for a reply';
   }
@@ -571,7 +573,7 @@
       var d = draftOf(panel.target + '|comment');
       box.value = d != null ? d : a.comment || '';
     } else if (mode === 'ask') {
-      q('.ia-label').textContent = 'Ask the planner';
+      q('.ia-label').textContent = 'Ask the ' + words.agent;
       q('.ia-submit').textContent = 'Send question';
       box.value = draftOf(panel.target + '|ask') || '';
     }

@@ -15,6 +15,8 @@
 // and the same localStorage record as item-actions.js (window.itemActions),
 // which also opens an item's thread when a question row is chosen.
 (function () {
+  // what the page calls the agent and the thing under review (the adapter's `words`)
+  var words = (function () { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; })();
   var rs = window.reviewServer;
   if (!rs || rs.error) return;
 
@@ -95,8 +97,8 @@
   }
   // a waiting question: who is answering it, as the server's state says
   function answeringText(q) {
-    if (q.answering === 'watcher') return 'the planner is answering';
-    if (q.answering === 'waking') return 'waking the planner';
+    if (q.answering === 'watcher') return 'the ' + words.agent + ' is answering';
+    if (q.answering === 'waking') return 'waking the ' + words.agent;
     if (q.wakeFailed) return "couldn't be answered automatically; queued for the next session";
     return '';
   }
@@ -212,7 +214,7 @@
         qList.appendChild(el('li', {}, [el('button', { type: 'button', cls: 'pw-item pw-q pw-q-' + x.st, 'data-id': x.q.id, 'data-target': target }, [
           el('span', { cls: 'pw-meta' }, [
             el('span', { cls: 'pw-qstate pw-st-' + x.st, text: STATE[x.st] }),
-            el('span', { cls: 'pw-on', text: 'on ' + (labels[target] || (gone[x.q.id] ? 'something no longer in the plan' : shortOn(target.replace(/^\w+:/, '')))) }),
+            el('span', { cls: 'pw-on', text: 'on ' + (labels[target] || (gone[x.q.id] ? 'something no longer in the ' + words.work : shortOn(target.replace(/^\w+:/, '')))) }),
             x.st === 'waiting' && answeringText(x.q) ? el('span', { cls: 'pw-answering', text: answeringText(x.q) }) : null,
           ]),
           el('span', { cls: 'pw-name', text: text.length > 140 ? text.slice(0, 137) + '…' : text }),
@@ -230,7 +232,7 @@
       var ul = el('ul');
       (st.answers || []).forEach(function (s) { ul.appendChild(el('li', { text: 'Answer: ' + s.reason })); });
       (st.questions || []).forEach(function (s) { ul.appendChild(el('li', { text: 'Question ' + s.id + ': ' + s.reason })); });
-      extra.appendChild(el('details', { cls: 'pw-stale' }, [el('summary', { text: stale + ' saved ' + (stale === 1 ? 'entry points' : 'entries point') + ' at things no longer in the plan' }), ul]));
+      extra.appendChild(el('details', { cls: 'pw-stale' }, [el('summary', { text: stale + ' saved ' + (stale === 1 ? 'entry points' : 'entries point') + ' at things no longer in the ' + words.work }), ul]));
     }
     var problems = state.problems || [];
     problems.forEach(function (p) { extra.appendChild(el('p', { cls: 'pw-problem', text: p })); });

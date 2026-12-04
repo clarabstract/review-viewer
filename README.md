@@ -52,8 +52,13 @@ A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](
 | `compare(dir, source, reader)`, `changesTags(cfg)` | The "what changed" view for a comparison source, and what goes in the page for it |
 | `clientFiles`, `codeFiles` | The skill's own client scripts (read for every page) and modules read once by its renderer, so both count toward the page's build id |
 | `answerer` | `{ readFirst(dir), readable(dir), held(copy), unfinished }`: what a woken session reads first, the folders it may read, and what it is told while a revision is in progress or didn't finish |
+| `words` | Optional `{ agent, work }`: what the page calls the agent that answers and the thing under review (`planner` and `plan` unless given) |
 
 A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, walkthrough parts by address, and items through `resolve`.
+
+### Without a renderer of its own: ReviewDoc
+
+`src/review-doc.mjs` draws a page from data. An adapter made with `docAdapter({ ...base, doc(model) })` gets `render`, `title`, `targets` and `richText` from the document `doc(model)` returns, and a "what changed" view that says there is none yet. A document is `{ title, kicker?, summary?, counts?, sections: [{ key, title, count?, text?, blocks }] }`; a block is `{ block: 'items', items, fold? }`, `{ block: 'diagram', diagram }` (a `states` or `map` diagram laid out by `map-layout.mjs`), `{ block: 'prose', text }` or `{ block: 'code', text }`. An item is `{ id, kind, title, code?, tags?, where?, body?, fields?, codeText?, target }`: a target `{ note }` takes a verdict (Accept / Overrule) and a comment, `{ on }` a comment. Text is restricted prose: `code` in backticks and `{id}` linking to an item on the page. Each section takes a comment. spec-component's adapter (in [spec-service](https://github.com/clarabstract/spec-service), `scripts/review-adapter.mjs`) is the worked example.
 
 ## The page
 

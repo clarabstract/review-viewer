@@ -13,6 +13,8 @@
 // { type: 'fail', status } (a request failed). Other 4xx answers are the
 // request's own problem (a bad body), not the connection's, and change nothing.
 (function () {
+  // what the page calls the agent and the thing under review (the adapter's `words`)
+  function words() { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; }
   var initial = { status: 'connected', since: null, recovered: false };
 
   function lose(s, status, now) {
@@ -61,7 +63,7 @@
   function banner(s, now) {
     if (!s) return null;
     if (s.status === 'connected') return s.recovered ? { role: 'status', text: 'Reconnected', tone: 'ok' } : null;
-    if (s.status === 'expired') return { role: 'alert', text: 'This link no longer works: the review server now uses a new one. Ask the planner for it.', tone: 'bad' };
+    if (s.status === 'expired') return { role: 'alert', text: 'This link no longer works: the review server now uses a new one. Ask the ' + words().agent + ' for it.', tone: 'bad' };
     var since = s.since != null && now != null ? ' (lost ' + ago(now - s.since) + ' ago)' : '';
     if (s.status === 'error') return { role: 'status', text: 'The review server reports an error. Nothing you enter is being saved. Retrying…' + since, tone: 'bad' };
     return { role: 'status', text: 'Lost contact with the review server. Nothing you enter is being saved. Reconnecting…' + since, tone: 'bad' };
@@ -110,7 +112,7 @@
   // or with a code change, has the plan's wording.
   function noticeText(n) {
     if (!n || n.dismissed || !(n.plan || n.build)) return null;
-    return n.plan ? 'The plan has changed.' + (n.detail ? ' ' + n.detail : '') : 'The page has been updated. What you have typed is kept when you reload.';
+    return n.plan ? 'The ' + words().work + ' has changed.' + (n.detail ? ' ' + n.detail : '') : 'The page has been updated. What you have typed is kept when you reload.';
   }
 
   // The planner's revision, as the server's state has it (`revision`):
@@ -120,8 +122,8 @@
   // sentence the "plan has changed" notice adds.
   function revisionBanner(r) {
     if (!r) return null;
-    if (r.status === 'holding') return { role: 'status', text: 'The planner is revising the plan. You are seeing the version from before the revision.', tone: 'info' };
-    if (r.status === 'unfinished') return { role: 'status', text: "The planner's revision didn't finish cleanly" + (r.reason ? ' (' + r.reason + ')' : '') + '. You are seeing the files as they are now, which may be half-revised.', tone: 'bad' };
+    if (r.status === 'holding') return { role: 'status', text: 'The ' + words().agent + ' is revising the ' + words().work + '. You are seeing the version from before the revision.', tone: 'info' };
+    if (r.status === 'unfinished') return { role: 'status', text: 'The ' + words().agent + "'s revision didn't finish cleanly" + (r.reason ? ' (' + r.reason + ')' : '') + '. You are seeing the files as they are now, which may be half-revised.', tone: 'bad' };
     return null;
   }
   function revisionDetail(r) {
