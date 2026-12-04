@@ -4,10 +4,12 @@
 // on it can be answered. An adapter made with docAdapter() needs no renderer
 // of its own.
 
+import { readFileSync } from 'node:fs';
 import { renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { HIGHLIGHT_CSS, highlight } from './highlight.mjs';
 import { esc } from './util.mjs';
+import { compareDocSources } from './doc-diff.mjs';
 
 // ---- Prose ---------------------------------------------------------------
 
@@ -45,7 +47,7 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 const ACCEPTS_DEFAULT = { note: ['verdict', 'comment'], finding: ['verdict', 'comment'], on: ['comment'] };
 
 // Every item in the document, with the element id it gets.
-function itemsOf(doc) {
+export function itemsOf(doc) {
   const out = [];
   const used = new Set();
   for (const section of doc.sections ?? []) {
@@ -62,7 +64,7 @@ function itemsOf(doc) {
   return out;
 }
 
-const sectionDom = (s) => `section-${slug(s.key)}`;
+export const sectionDom = (s) => `section-${slug(s.key)}`;
 
 // What on the page can be answered, in the shape the server takes (see
 // review-address.mjs): items addressed by note are notes (they take a
@@ -208,8 +210,9 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 // Fills in an adapter's render, title, targets and richText from
 // `doc(model)`, which returns the ReviewDoc. The document is built once per
 // model. Everything else (name, url, cli, check, files, load, isLoadError,
-// words, answerer, compare...) is the skill's own. Without a compare, the
-// "what changed" view says there is nothing to compare yet.
+// words, answerer...) is the skill's own. The "what changed" view compares
+// two documents item by item (doc-diff.mjs), loading each side with the
+// skill's `load`; a skill can bring its own `compare` and `changesTags`.
 export function docAdapter(base) {
   const docs = new WeakMap();
   const docOf = (model) => {
@@ -217,11 +220,13 @@ export function docAdapter(base) {
     return docs.get(model);
   };
   return {
-    changesTags: () => '',
-    compare() {
-      throw new NoCompareError('This page has no "what changed" view yet.');
+    compare(dir, source, reader) {
+      if (!base.files || !base.load) throw new NoCompareError('This page has no "what changed" view.');
+      return compareDocSources(base, dir, source, reader);
     },
+    changesTags: ({ files, ...cfg }) => changesTags({ ...cfg, script: files?.[CHANGES_CLIENT] }),
     ...base,
+    clientFiles: { [CHANGES_CLIENT]: new URL('./doc-changes-client.js', import.meta.url), ...(base.clientFiles ?? {}) },
     render: (model, opts) => renderDoc(docOf(model), opts),
     title: (model) => docOf(model).title,
     targets: (model) => docTargets(docOf(model)),
@@ -234,6 +239,21 @@ export function docAdapter(base) {
 }
 
 export class NoCompareError extends Error {}
+
+const CHANGES_CLIENT = 'doc-changes-client.js';
+// JSON inside a <script> element: nothing in it can close the element.
+const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
+
+// What goes before </body> for the "what changed" view: its configuration
+// ({ mode, source, comparison, error }) and the client that draws it.
+export function changesTags({ mode, source = null, comparison = null, error = null, script = null } = {}) {
+  if (mode === 'static' && !comparison) return '';
+  const js = script ?? readFileSync(new URL('./doc-changes-client.js', import.meta.url), 'utf8');
+  return `
+<script type="application/json" id="changes-data">${scriptJson({ mode, source, error, comparison })}</script>
+<script>${js}</script>
+`;
+}
 
 // ---- Style and script ------------------------------------------------------
 

@@ -1,0 +1,103 @@
+// The "what changed" view for a page drawn from a ReviewDoc: compares two
+// documents item by item, so any adapter made with docAdapter() gets the view
+// without a differ of its own. Items are matched by kind and id; sections by
+// key. The result is plain JSON for doc-changes-client.js:
+//   { items: [{ key, dom, section, title, code, change, fields }],
+//     gone: [{ key, section, title, code }]          items no longer there
+//     sections: [{ key, dom, title, change, fields }] section text or diagrams
+//     counts: { added, changed, removed } }
+// `fields` are { label, words } (see diff-text.mjs wordDiff) or
+// { label, note } for a change that has no words to show (a diagram).
+
+import { wordDiff } from './diff-text.mjs';
+import { SourceError, resolveSides } from './diff-sources.mjs';
+import { itemsOf, sectionDom } from './review-doc.mjs';
+
+const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+const keyOf = (item) => `${item.kind ?? 'item'}:${item.id}`;
+
+const fieldText = (f) => (Array.isArray(f.value) ? f.value.join('\n') : String(f.value ?? ''));
+const tagText = (item) => (item.tags ?? []).map((t) => t.text).join(', ');
+
+// What changed in one item, as a list of fields (empty: unchanged).
+function itemFields(a, b) {
+  const out = [];
+  const text = (label, x, y) => {
+    if (norm(x) !== norm(y)) out.push({ label, words: wordDiff(String(x ?? ''), String(y ?? '')) });
+  };
+  text('Title', a.title, b.title);
+  text('Text', a.body, b.body);
+  text('Tags', tagText(a), tagText(b));
+  const labels = [...new Set([...(a.fields ?? []), ...(b.fields ?? [])].map((f) => f.label))];
+  for (const label of labels) {
+    const x = (a.fields ?? []).find((f) => f.label === label);
+    const y = (b.fields ?? []).find((f) => f.label === label);
+    text(label, x ? fieldText(x) : '', y ? fieldText(y) : '');
+  }
+  text(a.codeLabel ?? b.codeLabel ?? 'Declaration', a.codeText, b.codeText);
+  return out;
+}
+
+const diagramsOf = (s) => (s.blocks ?? []).filter((b) => b.block === 'diagram').map((b) => JSON.stringify(b.diagram));
+const sectionText = (s) => [s.text ?? '', ...(s.blocks ?? []).filter((b) => b.block === 'prose' || b.block === 'code').map((b) => b.text ?? '')].join('\n\n');
+
+export function compareDocs(oldDoc, newDoc) {
+  const oldItems = new Map(itemsOf(oldDoc).map((e) => [keyOf(e.item), e]));
+  const newItems = itemsOf(newDoc);
+  const items = [];
+  for (const { item, dom, section } of newItems) {
+    const key = keyOf(item);
+    const was = oldItems.get(key);
+    const row = { key, dom, section: section.key, title: item.title, code: Boolean(item.code) };
+    if (!was) items.push({ ...row, change: 'added', fields: [] });
+    else {
+      const fields = itemFields(was.item, item);
+      if (fields.length) items.push({ ...row, change: 'changed', fields });
+    }
+  }
+  const newKeys = new Set(newItems.map((e) => keyOf(e.item)));
+  const gone = [...oldItems.entries()]
+    .filter(([key]) => !newKeys.has(key))
+    .map(([key, { item, section }]) => ({ key, section: section.key, title: item.title, code: Boolean(item.code) }));
+
+  const oldSections = new Map((oldDoc.sections ?? []).map((s) => [s.key, s]));
+  const sections = [];
+  for (const s of newDoc.sections ?? []) {
+    const was = oldSections.get(s.key);
+    const row = { key: s.key, dom: sectionDom(s), title: s.title };
+    if (!was) {
+      sections.push({ ...row, change: 'added', fields: [] });
+      continue;
+    }
+    const fields = [];
+    if (norm(sectionText(was)) !== norm(sectionText(s))) fields.push({ label: 'Text', words: wordDiff(sectionText(was), sectionText(s)) });
+    if (diagramsOf(was).join() !== diagramsOf(s).join()) fields.push({ label: 'Diagram', note: 'The diagram is drawn differently: something in it was added, removed or renamed.' });
+    if (fields.length) sections.push({ ...row, change: 'changed', fields });
+  }
+  const counts = {
+    added: items.filter((i) => i.change === 'added').length,
+    changed: items.filter((i) => i.change === 'changed').length,
+    removed: gone.length,
+  };
+  return { items, gone, sections, counts };
+}
+
+// The comparison for `sourceId` (see diff-sources.mjs): both sides are loaded
+// with the adapter's own `load` and turned into documents with its `doc`.
+// A side that can't be loaded (the contract didn't exist yet, say) is a
+// SourceError, so the page says so instead of failing.
+export async function compareDocSources(base, dir, sourceId, reader) {
+  const sides = await resolveSides(dir, sourceId, base.files, reader);
+  const docOf = (side) => {
+    try {
+      return base.doc(base.load(dir, side.reader).model);
+    } catch (e) {
+      if (base.isLoadError?.(e)) throw new SourceError(`Couldn't read ${side.label}: ${e.message}`);
+      throw e;
+    }
+  };
+  const cmp = compareDocs(docOf(sides.old), docOf(sides.new));
+  cmp.source = { id: sides.id, label: sides.label, oldLabel: sides.oldLabel, newLabel: sides.newLabel };
+  if (sides.notice) cmp.notice = sides.notice;
+  return cmp;
+}
