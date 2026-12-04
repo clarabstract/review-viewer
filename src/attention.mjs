@@ -134,7 +134,7 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
   const out = {};
   for (const [id, { ref, item, primary }] of Object.entries(ratedTargets(ratings, targetOf))) {
     if (!onPage(id)) continue;
-    const corrections = byId.get(primary) ?? null;
+    const corrections = byId.get(primary) ?? byId.get(id) ?? null;
     let now;
     try {
       now = rerate(item, corrections, rate);

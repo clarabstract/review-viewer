@@ -588,8 +588,11 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         const ratings = ratingsNow();
         const rated = ratings && ratedTargets(ratings, att.targetOf)[data.target];
         if (!rated) throw new HttpError(400, `${data.target} has no rating`);
-        const target = rated.primary; // an item shown twice keeps one set of corrections
-        const found = findTarget(targets, addressOfId(target));
+        // an item shown twice keeps one set of corrections, on its first target
+        // when that is on the page
+        let target = rated.primary;
+        let found = findTarget(targets, addressOfId(target));
+        if (found.error && target !== data.target) found = findTarget(targets, addressOfId((target = data.target)));
         if (found.error) throw new HttpError(400, found.error);
         loadAnswers();
         if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
