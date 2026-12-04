@@ -365,6 +365,26 @@ export const DOC_SCRIPT = `(function () {
       var sec = a.closest('.toc-sec');
       if (sec && a === cur) sec.open = true;
     });
+    // and the item being read, within the current section
+    var line = window.innerHeight * 0.3;
+    var item = null;
+    var sec = cur && cur.closest('.toc-sec');
+    [].forEach.call(document.querySelectorAll('.toc-sec ul a[aria-current]'), function (a) { a.removeAttribute('aria-current'); });
+    if (sec) {
+      [].forEach.call(sec.querySelectorAll('ul a[href^="#"]'), function (a) {
+        var n = document.getElementById(a.getAttribute('href').slice(1));
+        if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = a;
+      });
+    }
+    if (item) {
+      item.setAttribute('aria-current', 'true');
+      // keep it in view in the sidebar, when the sidebar scrolls on its own
+      var nav = item.closest('.toc-nav');
+      if (nav && nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).position === 'sticky') {
+        var r = item.getBoundingClientRect(), b = nav.getBoundingClientRect();
+        if (r.top < b.top || r.bottom > b.bottom) nav.scrollTop += r.top - b.top - nav.clientHeight / 3;
+      }
+    }
   }
   var queued = false;
   window.addEventListener('scroll', function () { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; mark(); }); }, { passive: true });
