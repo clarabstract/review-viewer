@@ -3,7 +3,7 @@
 // See references/review-answers-format.md.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Document, parse } from 'yaml';
 import { addressOf, findTarget, targetId } from './review-address.mjs';
@@ -27,9 +27,11 @@ const HEADER = {
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // Writes beside the file, then renames over it, so a reader never sees half a
-// file. Windows can refuse the rename for a moment while something else has
+// file (making its folder, such as review/, when there is none yet). Windows
+// can refuse the rename for a moment while something else has
 // the file open, so it tries again briefly.
 export function atomicWrite(file, text) {
+  mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, text, 'utf8');
   for (let i = 0; ; i++) {

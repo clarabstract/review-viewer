@@ -71,7 +71,7 @@ The client scripts find things on the page only by these markers, so a renderer 
 
 ## Tests
 
-None in this package yet: it is tested through the solution planner's suite (`npm test` in its `scripts/`), which starts this server on a real plan.
+`npm test` runs the package's own tests against a stub adapter (`test/stub-adapter.mjs`, a folder of notes): serving, answers, questions and replies, revisions, the command line, and that the client scripts find things by markers alone. Most of the server's behaviour is still tested only through the solution planner's suite (`npm test` in its `scripts/`), which starts this server on a real plan.
 
 ## License
 
