@@ -1,0 +1,78 @@
+# review-viewer
+
+> **Status:** unreviewed. Written by an AI coding agent (see [AI-DECLARATION.md](AI-DECLARATION.md)); its author has not read the code. It was split out of [solution-planner](https://github.com/clarabstract/solution-planner)'s review page and is, for now, used by that skill alone.
+
+A local review server for a folder of files someone needs to review: it serves the folder's review page, keeps the reviewer's answers and questions in `review/answers.yaml` and `review/questions.yaml`, pushes replies and outcomes to the open page, holds the last complete version while the files are being revised, and wakes an agent to answer a question when nobody is watching.
+
+It knows nothing about what it reviews. A skill hands it an **adapter** that reads, draws and compares the folder, and says what on the page can be answered and how.
+
+## Use
+
+A skill depends on the package at a tag and runs it through a small script of its own:
+
+```js
+// review-server.mjs in the skill
+import { runCli } from 'review-viewer/review-server.mjs';
+import adapter from './review-adapter.mjs';
+
+runCli(process.argv, { adapter }).then((code) => { if (code !== null) process.exitCode = code; });
+```
+
+```
+node review-server.mjs <folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"]
+node review-server.mjs watch <folder>
+node review-server.mjs reply <folder> <id> (--text "..." | --file <path>)
+node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)
+node review-server.mjs revising <folder> [--minutes n]
+node review-server.mjs revised <folder>
+```
+
+`runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
+
+How the server behaves (its output, the token, revisions, watching, waking, what it refuses) is in [docs/server.md](docs/server.md). `wake-claude-code.mjs` is a ready-made wake for Claude Code; a skill runs it the same way, through a script that calls its `main(args, { adapter })`.
+
+## The adapter
+
+A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](https://github.com/clarabstract/solution-planner/blob/main/scripts/review-adapter.mjs)) is the worked example.
+
+| Field | What it is |
+| --- | --- |
+| `name` | The skill's name |
+| `url` | `import.meta.url` of the adapter module, so a process the server starts (an answerer) can load it too |
+| `cli` | Path of the skill's own `review-server.mjs`, which reply and outcome commands are run with |
+| `folderLabel` | What usage text calls the folder (`folder` unless given) |
+| `check(dir)` | Why `dir` can't be reviewed at all, or null |
+| `files` | `{ watch, state(rel), snapshot(reader), drafts(reader) }`: globs of the files whose change offers a reload; which files a past state (a git commit) is read from; the files a render reads now, copied while a revision is in progress; drafts beside approved files, by name |
+| `load(dir, reader?)` | `{ model, lines }`: the folder read (from `reader` when given, see `readers.mjs`) and its check results |
+| `isLoadError(e)` | Whether an error is the folder's own problem, shown by its message alone |
+| `render(model, { bodyEnd })` | The page's HTML; `bodyEnd` goes before `</body>` |
+| `title(model)` | The page's name |
+| `targets(model)` | `{ notes, items, walkthrough, resolve(ref) }`: everything on the page that can be answered (below) |
+| `richText(model)` | `(text) => html` for text in a reply or an outcome besides its Markdown |
+| `compare(dir, source, reader)`, `changesTags(cfg)` | The "what changed" view for a comparison source, and what goes in the page for it |
+| `clientFiles`, `codeFiles` | The skill's own client scripts (read for every page) and modules read once by its renderer, so both count toward the page's build id |
+| `answerer` | `{ readFirst(dir), readable(dir), held(copy), unfinished }`: what a woken session reads first, the folders it may read, and what it is told while a revision is in progress or didn't finish |
+
+A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, walkthrough parts by address, and items through `resolve`.
+
+## The page
+
+The client scripts find things on the page only by these markers, so a renderer can use any markup and classes it likes:
+
+| Marker | On |
+| --- | --- |
+| `data-target="note:<key>"`, `"on:<reference>"` or `"at:<address>"` | Every place that can be answered |
+| `data-accepts="verdict comment …"` | The same element: what it takes |
+| `data-attention="high"` (or `normal`, `low`) | The same element, when it has a level |
+| `data-target-head` (`""`, `"flex"` or `"row"`) | The element the actions go in: the target itself or a direct child |
+| `data-cases="<n>"`, `data-case-state`, `data-cases-fold` | A target that takes `cases`: how many, where its state is written, and the fold that holds them |
+| `data-progress-after` | The element the progress line goes after |
+| `data-preview`, `data-copy` | A preview popup and a copy of the page's content (such as a diagram viewer), which get no controls of their own |
+
+## Tests
+
+None in this package yet: it is tested through the solution planner's suite (`npm test` in its `scripts/`), which starts this server on a real plan.
+
+## License
+
+MIT

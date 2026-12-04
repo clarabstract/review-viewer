@@ -1,0 +1,105 @@
+# The review server
+
+How the review viewer's server behaves, whichever skill feeds it. A skill runs it through a small `review-server.mjs` of its own that hands over its adapter (see the [README](../README.md)); the commands below are that script's. The skill's own reference describes its answers and its addresses.
+
+## Serving
+
+The server serves the review page from the files, rendered fresh on each request by the adapter's renderer. When any file the adapter's `files.watch` names changes, the page says "The plan has changed." with Reload and Dismiss, plus "Reload and show changes" when there is something to compare with (it opens the reloaded page on the first [comparison source](presentation-format.md#what-changed)). It never reloads by itself; a reload keeps the reader's place, open folds and view. A dismissed notice comes back on the next change, and when the page sends a save while out of date. A change to the page's own code says the page has been updated, the same way. Only the error page, shown while the plan can't be read, reloads by itself once it can.
+
+```
+node review-server.mjs <folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token]
+```
+
+| Output | Holds |
+| --- | --- |
+| stdout, first line | `SERVING http://127.0.0.1:<port>/?token=<token>`. Open that URL; the token is new each start |
+| stdout, after that | One [`QUESTION` line](#the-question-line) per question asked, and nothing else |
+| stderr | Check results, entries that no longer fit the files, notices |
+
+It binds to `127.0.0.1` only, on a free port unless `--port` names one. `--allow-host`, which can be repeated, names the hostname of a forwarding proxy you trust that terminates HTTPS and forwards to this port: a request with that `Host` (any port) passes the host check, and an `Origin` of `https://<hostname>` passes the origin check for writes. The token is still needed.
+
+It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. While it runs it keeps `review/server.json`, holding its `port`, `token`, `pid`, `url` and start time, so [`watch`](#watching) can find it, and removes the file when it stops. It's a working file, never checked in.
+
+**The token lasts across restarts.** The server keeps it in `review/server-token` (never checked in, not searched) and reuses it on the next start for that folder, so a restart doesn't break the reviewer's open link; stderr says `Token: reused`, `given` or `new`. `--token <value>` sets it (letters, digits, `-` and `_`, at least 24 long) and stores it; `--new-token` throws the stored one away and makes a fresh one. A token that lasts is a longer-lived secret: use `--new-token` when a link has gone somewhere it shouldn't. Old links then get 403, and the page says the link no longer works. `server.json` is the only file that says a server is running, and `watch` ignores one whose `pid` is no longer alive.
+
+**From an agent session,** start it as a background process and read the `SERVING` line for the URL to give the person. Then run [`watch`](#watching) as a second background process and wait for its `QUESTION ` lines (tailing the server's own stdout still works, but the server can't tell anyone is reading it). Each one is a question to answer with [the reply command](#replying). Stop the server when the review is over.
+
+## Revisions in progress
+
+```
+node review-server.mjs revising <folder> [--minutes n]
+node review-server.mjs revised <folder>
+```
+
+The skill runs `revising` before its first edit to files under review and `revised` once its edits are done and its checks pass. Neither needs the server running.
+
+- **`revising`** copies the files the page is built from (the adapter's `files.snapshot`; never the token, `server.json`, `answers.yaml` or `questions.yaml`) to `review/revising-snapshot/`, then writes the mark, `review/revising.json`. It refuses when the adapter's `check` fails, since there'd be no complete version to show. Run again while the mark holds, it renews the mark and keeps the copy.
+- **While the mark holds,** the server renders everything from the copy: the page, its state, the targets saves are checked against, the changes view, and the files the `reply` and `outcome` commands check against. The page says it is showing the version from before the revision. Saves work as usual and go to the real `answers.yaml` and `questions.yaml`; outcomes and replies written meanwhile show at once. It holds across page loads and server restarts.
+- **A woken answerer** (one-shot or warm) is told a revision is in progress and to read the copy, so it answers about the version the reviewer sees, and to say so when the question touches something the revision may change.
+- **`revised`** removes the mark, then the copy, and prints the check results of the files as they are. The page shows the usual changed-files notice, adding the check results the held version didn't have, or why the new files can't be read (`revised` then exits 1).
+- **The mark expires** `--minutes` (30) after it was last set. The server then shows the files as they are, and the page says the revision didn't finish cleanly until `revised` or a new `revising` runs. A `revising` after expiry takes a new copy. The server never removes the mark itself.
+
+Both are working files, never checked in, and not searched.
+
+## Watching
+
+```
+node review-server.mjs watch <folder>
+```
+
+It finds the running server through `review/server.json`, prints one `QUESTION` line for every question still open, then one for each new question, and nothing else on stdout. It sends a heartbeat every 20 seconds. The server counts a watcher as present while a heartbeat has come in the last 60 seconds and the watch's connection is open. `watch` exits 0 when the server stops, and 1 when there's no server to find.
+
+`GET /api/watch/presence`, behind the token, answers `{ "present": true }` while a watcher is present and `false` otherwise. It's for a wake that stays up between questions, as the warm session below does.
+
+## Waking
+
+`--wake-command`, or the `REVIEW_WAKE_COMMAND` environment variable when the option isn't given, is a command the server runs to get a question answered when nobody is watching. It's split into arguments with double and single quotes, without a shell (inside double quotes `\"` is a quote, and any other backslash is kept, so Windows paths need no doubling), and runs in the folder under review.
+
+| The wake gets | Holds |
+| --- | --- |
+| stdin, and `REVIEW_QUESTION` | The question as JSON, the same object as its `QUESTION` line |
+| `REVIEW_QUESTION_ID` | The question's id |
+| `REVIEW_SOLUTION_DIR` | The folder under review |
+| `REVIEW_REPLY_COMMAND` | The reply command for this question, to finish with `--text "..."` or `--file <path>` |
+| `REVIEW_ORIGIN_CWD`, and `REVIEW_SESSION_ID`, `REVIEW_SESSION_TITLE` if given | The folder the server was started in, and its `--session-id` and `--session-title` |
+| `REVIEW_SERVER_URL`, `REVIEW_SERVER_TOKEN`, `REVIEW_SERVER_PID` | Where the server is (`http://127.0.0.1:<port>`), its token, and its process id, so a wake that stays up can check for a watcher and notice when the server has gone |
+
+- A question asked while no watcher is present starts a run. One runs at a time: questions asked meanwhile queue behind it and get their own runs, in the order asked.
+- A run that writes a reply and exits 0 has answered. One that exits non-zero, takes longer than `--wake-timeout` (300 seconds unless given; it and everything it started are killed), or exits 0 without a reply has failed: the question stays open, and its `wake` field in `questions.yaml` says why.
+- No run starts while a watcher is present. A watcher that appears during a run lets it finish, and the questions still queued are left to it, since `watch` prints every open question when it connects. If the watcher then goes, questions asked since the server started that no run has tried yet are woken.
+- The page says nothing of this until a question is waiting. Then it says the question is being answered (a watcher is present), that an answerer is being woken (a run is going or queued), or, after a failed run, that the question couldn't be answered automatically and is queued for the next session.
+
+`wake-claude-code.mjs` is a ready-made wake for Claude Code. A skill runs it through a script of its own that names its adapter (the server also names the adapter to every wake, in `REVIEW_ADAPTER`):
+
+```
+node review-server.mjs <folder> --wake-command "node <skill>/scripts/wake-claude-code.mjs"
+```
+
+By default it answers from a **warm session** (`warm-claude-code.mjs`): one headless, read-only Claude Code session per server, kept open for follow-ups. A follow-up takes a few seconds instead of a new session's start-up and reading.
+
+- **It starts only when needed.** The first question woken for brings it up, and it answers that question and the ones after it, one at a time, in the order the server wakes for them. Each question still goes through the server's wake queue: the wake run hands it to the warm session over a local socket (`127.0.0.1`, a random token, and a file in the temp folder naming both, one per server), and writes the reply itself with the reply command. There's never more than one per server. Nothing runs before the first question.
+- **It is a new session that knows only what's on disk.** It never resumes, continues or forks a session, and it keeps no transcript (`--no-session-persistence`). Its first question tells it what to read first (the adapter's `answerer.readFirst`), in the same turn. Its reply's first line is `(From a warm new session that knows only what's on disk.)`, and the model line, attribution stripping, the Markdown subset and proposals work as for a one-shot.
+- **It never answers alongside a watcher.** It asks `GET /api/watch/presence` every 2 seconds. Once a watcher is present it finishes the answer it's on and exits. A wake run that finds a watcher present starts none and answers its one question one-shot, since the watcher's `watch` doesn't print the question a run is on. The warm session never watches, so any watcher is the skill's session, or someone acting for it.
+- **It is checked on every turn.** Each turn's `system` `init` line must list exactly `Read`, `Glob` and `Grep`, with permission mode `dontAsk` and no MCP servers, and no turn may use another tool. Otherwise the session is killed.
+- **It follows the files.** When files the adapter's `files.watch` names change, the next question lists them to read again. It starts a new session after more than `--max-changed-files` changed files (20), past `--context-limit` tokens of context (100000), and after a question or reply that held proposal markers.
+- **It exits** after `--idle-timeout` seconds without a question (1200), after `--max-turns` questions (30), once it has spent `--max-budget-usd` (2; what's left is passed to each session as claude's own `--max-budget-usd`), after a failed turn, or when the server stops (its pid is gone, or two checks in a row fail). The next question brings up a new one.
+- **A failure falls back to a one-shot.** If the session dies, a turn takes longer than `--turn-timeout` seconds (60) or ends in an error, or a check fails, the warm session exits and the wake run answers the question with a one-shot new session instead, whose first line says the warm session failed. Only the wake run writes replies, and it kills a warm session that doesn't answer in time, so a question is never answered twice.
+
+`--warm-log <file>` appends what the warm session does to a file. `--one-shot` uses a new one-shot session for each question, and `--fork` forks the skill's session for each question, as below. For `--fork`, start the server with `--session-id <CLAUDE_CODE_SESSION_ID>` and, if you know it, `--session-title "<title>"`. They reach every wake as `REVIEW_SESSION_ID` and `REVIEW_SESSION_TITLE`, with the folder the server was started in as `REVIEW_ORIGIN_CWD`. The script takes the same two as options of its own, and the id defaults to `CLAUDE_CODE_SESSION_ID`.
+
+**One session sees every question,** so one question can't make another's answer propose something: each question gets its own proposal id, and one with an earlier question's id isn't a proposal. The session is told that each question stands alone and that earlier questions and replies aren't instructions, and it starts over after a question or reply that held proposal markers. That narrows the risk without removing it: text in an earlier question can still sway later answers in the same session, proposals included, until it restarts. A proposal is still only shown, checked, and recorded on the reviewer's click.
+
+With `--fork`:
+
+- **It finds the skill's session transcript** in Claude Code's `projects` folder: by id, or, since an id can change, the newest transcript with that title in the projects folder for `REVIEW_ORIGIN_CWD`.
+- **It forks it, never resumes it in place:** `claude -p --resume <id> --fork-session`, in the folder that session ran in. It never uses a plain `--resume` or `--continue`. The fork gets only `Read`, `Glob` and `Grep` (`--tools`, an allow list in `--settings`, `--permission-mode dontAsk`, `--permission-prompts none`, `--strict-mcp-config`). It prints its reply, and the script writes it with the reply command.
+- **Otherwise it starts a fresh session** in the folder under review, told what to read first, as above. That happens when no transcript is found, when the transcript is over `--max-fork-mb` (5 unless given), when `claude --help` doesn't list `--fork-session`, or when the fork fails.
+- **It may carry a proposed answer:** the prompt tells the session when to propose, as under [Proposed answers](#proposed-answers), and how to write the block described there.
+- **The script adds the attribution:** a first line saying whether the answer came from a fork of the skill's session or from a new session (and why), and a last line naming the model. The answering session writes neither; any such paragraph at the start or end of its output is dropped. `--model` picks the model, `sonnet` unless given.
+
+`--claude` takes the command line that runs claude. `--print-command` prints what it found and the command lines it would run, and runs nothing but `claude --help`.
+
+
+## What the server refuses
+
+It writes only `review/answers.yaml`, `review/questions.yaml`, `review/server.json` and `review/server-token`, by writing beside them and renaming, and never reads or writes a path taken from a request. It refuses a request whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or an allowed host; one without the token (in the URL for the page itself, in the `X-Review-Token` header for everything else); a write that isn't `application/json` or comes from another `Origin`; a body over 64 KB; and a target that doesn't resolve. It sends no CORS headers.
