@@ -187,8 +187,8 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 <title>${esc(doc.title)}</title>
 <style>${DOC_CSS}</style>
 </head><body><div class="page">
-<header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}${toc ? `<nav class="doc-toc" aria-label="Sections"><ul>${toc}</ul></nav>` : ''}</header>
-<main>${sections}</main>
+<header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}</header>
+<div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents"><details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
 </div>
 <script>${DOC_SCRIPT}</script>${bodyEnd}</body></html>`;
 }
@@ -251,12 +251,25 @@ h2 { font: 700 1.35rem/1.25 var(--serif); margin: 0 0 0.6rem; }
 h4 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
 p { margin: 0.45rem 0; }
 ul { margin: 0.3rem 0; padding-left: 1.3rem; }
-.page { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 5rem; }
+.page { max-width: 1400px; margin: 0 auto; padding: 1.5rem 1rem 5rem; }
 .top { margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); }
 .kicker { margin: 0; font: 600 0.75rem/1.4 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .top .summary p { font-size: 1.05rem; }
 .counts { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
-.doc-toc ul { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.92rem; }
+.toc { border: 1px solid var(--rule); background: var(--surface); padding: 0.5rem 0.9rem; margin-bottom: 1.5rem; font-size: 0.9rem; }
+.toc summary { cursor: pointer; font-weight: 600; }
+.toc ul { list-style: none; padding-left: 0; margin: 0.4rem 0; }
+.toc li { margin: 0.1rem 0; display: flex; align-items: baseline; }
+.toc a { display: block; flex: 1; padding: 0.15rem 0.5rem; text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+.toc a[aria-current] { font-weight: 600; background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+.toc .doc-count { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+@media (min-width: 61em) {
+  .layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+  .toc-nav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; border-right: 1px solid var(--rule); padding-right: 0.8rem; }
+  .toc { border: 0; background: transparent; padding: 0; margin: 0; }
+  .toc summary { display: none; }
+}
 .doc-count { color: var(--muted); }
 .doc-section { margin: 0 0 2.2rem; scroll-margin-top: 1rem; }
 .doc-items { display: grid; gap: 0.6rem; }
@@ -323,5 +336,16 @@ export const DOC_SCRIPT = `(function () {
   }
   window.addEventListener('beforeunload', savePlace);
   window.addEventListener('hashchange', function () { var n = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (n) jumpTo(n); });
+  // the contents list marks the section being read
+  var links = [].slice.call(document.querySelectorAll('.toc a[href^="#"]'));
+  function mark() {
+    var cur = null;
+    links.forEach(function (a) { var s = document.getElementById(a.getAttribute('href').slice(1)); if (s && s.getBoundingClientRect().top < window.innerHeight * 0.3) cur = a; });
+    if (!cur && links.length) cur = links[0];
+    links.forEach(function (a) { if (a === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+  }
+  var queued = false;
+  window.addEventListener('scroll', function () { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; mark(); }); }, { passive: true });
+  mark();
   window.reviewPage = { savePlace: savePlace, restoreScroll: restoreScroll, jumpTo: jumpTo };
 })();`;
