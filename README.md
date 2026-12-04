@@ -22,7 +22,7 @@ runCli(process.argv, { adapter }).then((code) => { if (code !== null) process.ex
 node review-server.mjs <folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"]
 node review-server.mjs watch <folder>
 node review-server.mjs reply <folder> <id> (--text "..." | --file <path>)
-node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)
+node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)
 node review-server.mjs revising <folder> [--minutes n]
 node review-server.mjs revised <folder>
 ```
@@ -47,18 +47,20 @@ A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](
 | `isLoadError(e)` | Whether an error is the folder's own problem, shown by its message alone |
 | `render(model, { bodyEnd })` | The page's HTML; `bodyEnd` goes before `</body>` |
 | `title(model)` | The page's name |
-| `targets(model)` | `{ notes, items, walkthrough, resolve(ref) }`: everything on the page that can be answered (below) |
+| `targets(model)` | `{ notes, items, walkthrough, findings?, resolve(ref) }`: everything on the page that can be answered (below) |
 | `richText(model)` | `(text) => html` for text in a reply or an outcome besides its Markdown |
 | `compare(dir, source, reader)`, `changesTags(cfg)` | The "what changed" view for a comparison source, and what goes in the page for it |
 | `clientFiles`, `codeFiles` | The skill's own client scripts (read for every page) and modules read once by its renderer, so both count toward the page's build id |
 | `answerer` | `{ readFirst(dir), readable(dir), held(copy), unfinished }`: what a woken session reads first, the folders it may read, and what it is told while a revision is in progress or didn't finish |
 | `words` | Optional `{ agent, work }`: what the page calls the agent that answers and the thing under review (`planner` and `plan` unless given) |
 
-A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, walkthrough parts by address, and items through `resolve`.
+A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, findings by id, walkthrough parts by address, and items through `resolve`.
+
+A **finding** is a reviewer's claim that something is wrong (spec-reviewer's, in [its findings format](https://github.com/clarabstract/spec-reviewer/blob/main/docs/findings-format.md)), addressed as `finding: <id>`. It is agreed unless dismissed: its Dismiss button records `verdict: overrule`, and **Approve list** on the section that lists the findings (a walkthrough part whose `accepts` has `verdict`) records `verdict: accept` there, agreeing with every finding in it not dismissed.
 
 ### Without a renderer of its own: ReviewDoc
 
-`src/review-doc.mjs` draws a page from data. An adapter made with `docAdapter({ ...base, doc(model) })` gets `render`, `title`, `targets` and `richText` from the document `doc(model)` returns, and a "what changed" view that says there is none yet. A document is `{ title, kicker?, summary?, counts?, sections: [{ key, title, count?, text?, blocks }] }`; a block is `{ block: 'items', items, fold? }`, `{ block: 'diagram', diagram }` (a `states` or `map` diagram laid out by `map-layout.mjs`), `{ block: 'prose', text }` or `{ block: 'code', text }`. An item is `{ id, kind, title, code?, tags?, where?, body?, fields?, codeText?, target }`: a target `{ note }` takes a verdict (Accept / Overrule) and a comment, `{ on }` a comment. Text is restricted prose: `code` in backticks and `{id}` linking to an item on the page. Each section takes a comment. spec-component's adapter (in [spec-service](https://github.com/clarabstract/spec-service), `scripts/review-adapter.mjs`) is the worked example.
+`src/review-doc.mjs` draws a page from data. An adapter made with `docAdapter({ ...base, doc(model) })` gets `render`, `title`, `targets` and `richText` from the document `doc(model)` returns, and a "what changed" view that says there is none yet. A document is `{ title, kicker?, summary?, counts?, sections: [{ key, title, count?, text?, blocks }] }`; a block is `{ block: 'items', items, fold? }`, `{ block: 'diagram', diagram }` (a `states` or `map` diagram laid out by `map-layout.mjs`), `{ block: 'prose', text }` or `{ block: 'code', text }`. An item is `{ id, kind, title, code?, tags?, where?, body?, fields?, codeText?, target }`: a target `{ note }` takes a verdict (Accept / Overrule) and a comment, `{ finding }` Dismiss and a comment, `{ on }` a comment. Text is restricted prose: `code` in backticks and `{id}` linking to an item on the page. Each section takes a comment; a section with `accepts: ['verdict', 'comment']` also gets Approve list, for the findings in it. spec-component's adapter (in [spec-service](https://github.com/clarabstract/spec-service), `scripts/review-adapter.mjs`) is the worked example.
 
 ## The page
 
@@ -66,7 +68,7 @@ The client scripts find things on the page only by these markers, so a renderer 
 
 | Marker | On |
 | --- | --- |
-| `data-target="note:<key>"`, `"on:<reference>"` or `"at:<address>"` | Every place that can be answered |
+| `data-target="note:<key>"`, `"finding:<id>"`, `"on:<reference>"` or `"at:<address>"` | Every place that can be answered |
 | `data-accepts="verdict comment …"` | The same element: what it takes |
 | `data-attention="high"` (or `normal`, `low`) | The same element, when it has a level |
 | `data-target-head` (`""`, `"flex"` or `"row"`) | The element the actions go in: the target itself or a direct child |

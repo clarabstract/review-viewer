@@ -41,7 +41,7 @@ const inlineProse = (text, links) => prose(text, links).replace(/^<p>|<\/p>$/g, 
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
 
-const ACCEPTS_DEFAULT = { note: ['verdict', 'comment'], on: ['comment'] };
+const ACCEPTS_DEFAULT = { note: ['verdict', 'comment'], finding: ['verdict', 'comment'], on: ['comment'] };
 
 // Every item in the document, with the element id it gets.
 function itemsOf(doc) {
@@ -65,11 +65,14 @@ const sectionDom = (s) => `section-${slug(s.key)}`;
 
 // What on the page can be answered, in the shape the server takes (see
 // review-address.mjs): items addressed by note are notes (they take a
-// verdict), items addressed by `on` are items, and each section is a part of
-// the walkthrough that takes a comment.
+// verdict), items addressed by finding are findings (agreed unless dismissed),
+// items addressed by `on` are items, and each section is a part of the
+// walkthrough that takes a comment (and a verdict, when the section says it
+// accepts one: Approve list for a section of findings).
 export function docTargets(doc) {
   const notes = [];
   const items = [];
+  const findings = [];
   for (const { item, dom } of itemsOf(doc)) {
     const t = item.target;
     if (!t) continue;
@@ -79,17 +82,20 @@ export function docTargets(doc) {
         accepts: item.accepts ?? ACCEPTS_DEFAULT.note, what: item.what ?? 'a choice', info: { kind: item.kind ?? 'choice' },
         wording: [item.title, item.body ?? ''],
       });
+    } else if (t.finding != null) {
+      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: 'a finding', info: { kind: 'finding' } });
     } else if (t.on != null) {
       items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, accepts: item.accepts ?? ACCEPTS_DEFAULT.on, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
     }
   }
-  const walkthrough = (doc.sections ?? []).map((s) => ({ at: s.key, name: s.title, dom: sectionDom(s), accepts: ['comment'], what: 'a section of the page', info: {} }));
+  const walkthrough = (doc.sections ?? []).map((s) => ({ at: s.key, name: s.title, dom: sectionDom(s), accepts: s.accepts ?? ['comment'], what: 'a section of the page', info: {} }));
   const byOn = new Map(items.map((i) => [i.on, i]));
   const aliases = doc.aliases ?? new Map();
   return {
     notes,
     items,
     walkthrough,
+    findings,
     resolve(ref) {
       const on = byOn.has(ref) ? ref : aliases.get(ref);
       return on && byOn.has(on) ? { on } : { error: `${ref} is not on the page` };
@@ -123,8 +129,9 @@ export function drawDiagram(diagram, id = 'diagram', links = new Map()) {
 function drawItem(entry, links) {
   const { item, dom } = entry;
   const t = item.target;
-  const target = t?.note != null ? `note:${t.note}` : t?.on != null ? `on:${t.on}` : null;
-  const accepts = target ? (item.accepts ?? (t.note != null ? ACCEPTS_DEFAULT.note : ACCEPTS_DEFAULT.on)) : null;
+  const kind = t?.note != null ? 'note' : t?.finding != null ? 'finding' : t?.on != null ? 'on' : null;
+  const target = kind ? `${kind}:${t[kind]}` : null;
+  const accepts = target ? (item.accepts ?? ACCEPTS_DEFAULT[kind]) : null;
   const level = item.level && item.level !== 'normal' ? ` data-attention="${esc(item.level)}"` : '';
   const marks = target ? ` data-target="${esc(target)}" data-accepts="${esc(accepts.join(' '))}"${level}` : '';
   const title = item.code ? `<code>${esc(item.title)}</code>` : esc(item.title);
@@ -134,7 +141,7 @@ function drawItem(entry, links) {
     : '';
   const where = item.where ? `<span class="doc-where">${esc(item.where)}</span>` : '';
   const code = item.codeText ? `<details class="doc-code"${item.codeOpen ? ' open' : ''}><summary>${esc(item.codeLabel ?? 'Declaration')}</summary><pre><code>${esc(item.codeText)}</code></pre></details>` : '';
-  const tag = t?.note != null ? 'aside' : 'article';
+  const tag = kind === 'note' || kind === 'finding' ? 'aside' : 'article';
   return `<${tag} class="doc-item doc-${esc(slug(item.kind ?? 'item'))}" id="${esc(dom)}"${marks}><div class="doc-head" data-target-head="flex"><h4>${title}</h4>${tags}${where}</div>${item.body ? prose(item.body, links) : ''}${fields}${code}</${tag}>`;
 }
 
@@ -172,7 +179,7 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
       const inner = s.fold
         ? `<details class="doc-section-fold"><summary>${esc(s.fold)}</summary>${body}</details>`
         : body;
-      return `<section class="doc-section" id="${esc(sectionDom(s))}" data-target="at:${esc(s.key)}" data-accepts="comment"><h2 data-target-head>${esc(s.title)}</h2>${inner}</section>`;
+      return `<section class="doc-section" id="${esc(sectionDom(s))}" data-target="at:${esc(s.key)}" data-accepts="${esc((s.accepts ?? ['comment']).join(' '))}"><h2 data-target-head>${esc(s.title)}</h2>${inner}</section>`;
     })
     .join('');
   return `<!doctype html>

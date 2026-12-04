@@ -30,10 +30,11 @@
   var itemOn = {}; // target id of each item -> true
   var walkAt = {}; // target id of each part of the walkthrough -> true
   var noteKeys = {}; // note key -> true
+  var findingIds = {}; // finding id -> true
   var names = {}; // target id -> { kind, name }
   var live = new WeakSet(); // the .ia-acts this script made (copies are replaced)
 
-  var tid = function (e) { return e.note != null ? 'note:' + e.note : e.at != null ? 'at:' + e.at : 'on:' + e.on; };
+  var tid = function (e) { return e.note != null ? 'note:' + e.note : e.finding != null ? 'finding:' + e.finding : e.at != null ? 'at:' + e.at : 'on:' + e.on; };
   var targetOf = function (id) {
     var i = id.indexOf(':');
     var t = {};
@@ -84,6 +85,7 @@
     var i = target.indexOf(':');
     var kind = target.slice(0, i);
     if (kind === 'note') return Boolean(noteKeys[target.slice(i + 1)]);
+    if (kind === 'finding') return Boolean(findingIds[target.slice(i + 1)]);
     if (kind === 'on') return Boolean(itemOn[target]);
     return kind === 'at' && root === document && Boolean(state) && Boolean(walkAt[target]);
   }
@@ -205,7 +207,7 @@
   // Under a note's verdict or answer (review-client's controls), the outcome
   // the planner wrote for it.
   function noteOutcomes() {
-    [].forEach.call(document.querySelectorAll('[data-accepts][data-target^="note:"]'), function (aside) {
+    [].forEach.call(document.querySelectorAll('[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"]'), function (aside) {
       if (aside.closest('template, [data-preview], [data-copy], .ia-panel')) return;
       var a = answers[aside.getAttribute('data-target')];
       var old = aside.querySelector(':scope > .ia-outcome');
@@ -219,7 +221,7 @@
         // shown in place, so reading it here counts: seen once it has been on screen
         seenWhenShown(old, aside.getAttribute('data-target'));
       }
-      var controls = aside.querySelector(':scope > .rv-note');
+      var controls = aside.querySelector(':scope > .rv-note, :scope > .rv-finding');
       var want = controls ? controls.nextSibling : null;
       if (old.parentNode !== aside || (controls && old.previousSibling !== controls)) aside.insertBefore(old, want);
     });
@@ -248,6 +250,8 @@
     });
     noteKeys = {};
     (s.notes || []).forEach(function (n) { noteKeys[n.note] = true; names['note:' + n.note] = { kind: 'note', name: n.name || n.note }; });
+    findingIds = {};
+    (s.findings || []).forEach(function (f) { findingIds[f.finding] = true; names['finding:' + f.finding] = { kind: 'finding', name: f.name || f.finding }; });
     (s.walkthrough || []).forEach(function (w) {
       walkAt['at:' + w.at] = true;
       names['at:' + w.at] = { kind: w.block ? (w.block === 'order' ? 'build order' : w.block === 'flow' ? 'flow' : 'map') : w.at === 'summary' ? 'the' : 'section', name: w.at === 'summary' ? 'summary' : w.name };
@@ -725,7 +729,7 @@
     } else {
       var r = opener.getBoundingClientRect();
       anchorRect = pageRect(r);
-      var host = opener.closest && opener.closest('[data-accepts][data-target^="note:"], [data-accepts][data-target^="on:"]');
+      var host = opener.closest && opener.closest('[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]');
       besideHost = host || null;
     }
     ctx.hidden = !ctx.firstChild;

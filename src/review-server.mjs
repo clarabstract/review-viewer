@@ -7,7 +7,7 @@
 //   node review-server.mjs <solution folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>]
 //   node review-server.mjs watch <solution folder>
 //   node review-server.mjs reply <solution folder> <id> (--text "..." | --file <path>) [--propose-...]
-//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address>) (--text "..." | --file <path>)
+//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>)
 //   node review-server.mjs revising <solution folder> [--minutes n]
 //   node review-server.mjs revised <solution folder>
 //
@@ -158,10 +158,10 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
   const infoOf = (q) => {
     try {
       const { targets } = plan();
-      const found = findTarget(targets, { note: q.note, on: q.on, at: q.at });
+      const found = findTarget(targets, { note: q.note, on: q.on, at: q.at, finding: q.finding });
       if (!found.error) return JSON.parse(questionLine(q, found).slice('QUESTION '.length));
     } catch {}
-    return { id: q.id, ...(q.note ? { note: q.note } : q.on ? { on: q.on } : { at: q.at }), text: q.text };
+    return { id: q.id, ...(q.note ? { note: q.note } : q.finding ? { finding: q.finding } : q.on ? { on: q.on } : { at: q.at }), text: q.text };
   };
   const sendWatch = (info) => {
     const msg = `event: question\ndata: ${JSON.stringify(info)}\n\n`;
@@ -279,7 +279,8 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
       build: buildOf(modules, readClientNow()),
       notes: targets.notes.map(({ note, kind, level, on, name, dom }) => ({ note, kind, level, on, name, dom })),
       items: targets.items.map(({ on, type, dom }) => ({ on, type, dom })),
-      walkthrough: targets.walkthrough.map(({ accepts, what, info, ...w }) => w),
+      walkthrough: targets.walkthrough.map(({ what, info, ...w }) => w),
+      findings: (targets.findings ?? []).map(({ finding, name, dom, level }) => ({ finding, name, dom, level })),
       answers: answers.map((a) => {
         if (!a || typeof a !== 'object') return a;
         const out = typeof a.outcome === 'string' ? { ...a, outcomeHtml: markdown(a.outcome, richText) } : { ...a };
@@ -788,7 +789,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs <${folder}> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token]`,
     `  node review-server.mjs watch <${folder}>`,
     `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--drop-invalid-proposal]`,
-    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address>) (--text "..." | --file <path>)`,
+    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     ...extra.map((l) => `  node review-server.mjs ${l}`),
@@ -806,7 +807,7 @@ function parseArgs(argv, commands = {}) {
     if (a === '--allow-host') {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags['allow-host'].push(args[++i]);
-    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--token', '--minutes', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
+    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--token', '--minutes', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
     } else if (a === '--new-token' || a === '--drop-invalid-proposal' || boolFlags.includes(a)) flags[a.slice(2)] = true;
@@ -881,7 +882,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
   }
   if (rest[0] === 'outcome') {
     const [, dir] = rest;
-    const named = ['note', 'on', 'at'].filter((k) => flags[k] !== undefined);
+    const named = ['note', 'on', 'at', 'finding'].filter((k) => flags[k] !== undefined);
     if (!dir || rest.length > 2 || named.length !== 1 || (flags.text === undefined) === (flags.file === undefined)) {
       console.error(usageText());
       return 2;
@@ -889,7 +890,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
     try {
       const text = flags.file !== undefined ? readFileSync(flags.file, 'utf8') : flags.text;
       const e = outcome(dir, { [named[0]]: flags[named[0]] }, text, { adapter });
-      console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.on ?? e.at}.`);
+      console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.finding != null ? `finding ${e.finding}` : e.on ?? e.at}.`);
       return 0;
     } catch (e) {
       console.error(e instanceof FileError ? e.message : `Failed: ${e.message}`);

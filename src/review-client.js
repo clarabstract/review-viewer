@@ -310,7 +310,7 @@
   var answers = {}; // target id -> entry
   var byTarget = {}; // target id -> questions
 
-  var tid = function (e) { return e.note != null ? 'note:' + e.note : e.at != null ? 'at:' + e.at : 'on:' + e.on; };
+  var tid = function (e) { return e.note != null ? 'note:' + e.note : e.finding != null ? 'finding:' + e.finding : e.at != null ? 'at:' + e.at : 'on:' + e.on; };
   var targetOf = function (id) {
     var i = id.indexOf(':');
     var t = {};
@@ -483,6 +483,60 @@
     return wrap;
   }
 
+  // A finding is agreed unless the reviewer dismisses it: Dismiss records an
+  // overrule, and Approve list (on the section that lists the findings)
+  // agrees with every finding left undismissed. An accept saved on a finding
+  // itself (by a proposal, say) shows as agreed.
+  function findingControls(key) {
+    var id = 'finding:' + key;
+    var wrap = el('div', { cls: 'rv rv-finding', 'data-rv': id });
+    var status = el('span', { cls: 'rv-state', 'data-rv-state': '', 'aria-live': 'polite' });
+    var group = el('div', { cls: 'rv-row', role: 'group', 'aria-label': 'Finding' }, [
+      el('button', { type: 'button', cls: 'rv-btn', 'data-verdict': 'overrule', 'aria-pressed': 'false', text: 'Dismiss' }),
+      status,
+    ]);
+    group.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-verdict]');
+      if (!b) return;
+      var same = answers[id] && answers[id].verdict === 'overrule';
+      save(id, { verdict: same ? '' : 'overrule' }); // pressing it again takes the dismissal back
+    });
+    wrap.appendChild(group);
+    wrap.appendChild(commentAndAsk(id));
+    return wrap;
+  }
+
+  // Approve list: one verdict on the section of findings.
+  function approveControls(at) {
+    var id = 'at:' + at;
+    var wrap = el('div', { cls: 'rv rv-approve', 'data-rv': id });
+    var status = el('span', { cls: 'rv-state', 'data-rv-state': '', 'aria-live': 'polite' });
+    var group = el('div', { cls: 'rv-row', role: 'group', 'aria-label': 'The list' }, [
+      el('button', { type: 'button', cls: 'rv-btn', 'data-verdict': 'accept', 'aria-pressed': 'false', text: 'Approve list' }),
+      status,
+    ]);
+    group.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-verdict]')) return;
+      var same = answers[id] && answers[id].verdict === 'accept';
+      save(id, { verdict: same ? '' : 'accept' });
+    });
+    wrap.appendChild(group);
+    return wrap;
+  }
+  // the section whose Approve list covers a finding: the one it sits in
+  function listOf(node) {
+    var s = node && node.closest('[data-accepts][data-accepts~="verdict"][data-target^="at:"]');
+    return s ? s.getAttribute('data-target') : null;
+  }
+  function findingState(id, host) {
+    var a = answers[id] || {};
+    if (a.verdict === 'overrule') return { text: 'Dismissed', done: true };
+    if (a.verdict === 'accept') return { text: 'Agreed', done: true };
+    var list = listOf(host);
+    if (list && (answers[list] || {}).verdict === 'accept') return { text: 'Agreed with the list', done: true };
+    return { text: 'Agreed when you approve the list', done: false };
+  }
+
   // Cases are reviewed up front only for a high requirement, so only it gets
   // the box to tick and the one for a missing case. What was saved on another
   // (it may have been high then) is still shown.
@@ -539,6 +593,11 @@
       if (!node || node.querySelector(':scope > .rv')) return;
       node.appendChild(accepts(node, 'cases') ? requirementControls(it.on, node.getAttribute('data-attention') === 'high') : commentAndAsk('on:' + it.on));
     });
+    (state.findings || []).forEach(function (f) {
+      var node = document.getElementById(f.dom);
+      if (!node || skip(node) || node.querySelector(':scope > .rv')) return;
+      node.appendChild(findingControls(f.finding));
+    });
     // the parts of the walkthrough the page marks as taking a comment
     var walk = {};
     (state.walkthrough || []).forEach(function (w) { walk[w.at] = true; });
@@ -546,6 +605,12 @@
       var at = node.getAttribute('data-target').slice(3);
       if (!walk[at] || skip(node) || node.querySelector(':scope > .rv')) return;
       var c = commentAndAsk('at:' + at);
+      // a section that takes a verdict is a list of findings: Approve list goes first
+      if (accepts(node, 'verdict')) {
+        var ap = approveControls(at);
+        ap.appendChild(c);
+        c = ap;
+      }
       // right under its heading, when it has one of its own (a section)
       var h = node.hasAttribute('data-target-head') ? null : node.querySelector(':scope > [data-target-head]');
       if (h) return h.insertAdjacentElement('afterend', c);
@@ -580,7 +645,10 @@
         b.setAttribute('aria-pressed', String(a.verdict === b.getAttribute('data-verdict')));
       });
       var st = wrap.querySelector(':scope > .rv-row [data-rv-state]');
-      if (st) st.textContent = a.verdict === 'accept' ? 'Accepted' : a.verdict === 'overrule' ? 'Overruled' : 'Not decided';
+      var fs = wrap.classList.contains('rv-finding') ? findingState(id, wrap.parentElement) : null;
+      if (st && fs) st.textContent = fs.text;
+      else if (st && wrap.classList.contains('rv-approve')) st.textContent = a.verdict === 'accept' ? 'Approved: every finding not dismissed is agreed' : 'Not approved yet';
+      else if (st) st.textContent = a.verdict === 'accept' ? 'Accepted' : a.verdict === 'overrule' ? 'Overruled' : 'Not decided';
       var put = function (sel, v) { var b = wrap.querySelector(sel); if (b && b !== document.activeElement && !b.rvDirty) b.value = v || ''; };
       put(':scope > .rv-field [data-rv-answer]', a.answer);
       put(':scope > .rv-pair [data-rv-comment], :scope details [data-rv-comment]', a.comment);
@@ -616,6 +684,7 @@
       var host = wrap.parentElement;
       if (wrap.classList.contains('rv-note')) toggleDone(host, Boolean(a.verdict || a.answer));
       if (wrap.classList.contains('rv-req')) toggleDone(host, reviewedNow(a));
+      if (fs) toggleDone(host, fs.done);
     });
     markCases();
     progress();
@@ -658,6 +727,13 @@
     var waiting = (state.questions || []).filter(function (q) { return q.status !== 'answered'; }).length;
     var stale = (state.stale.answers || []).length + (state.stale.questions || []).length;
     var text = (high.length ? high.filter(decided).length + ' of ' + high.length + ' high decided, ' : '') + notes.filter(decided).length + ' of ' + notes.length + ' in all';
+    var findings = state.findings || [];
+    if (findings.length) {
+      var dismissed = findings.filter(function (f) { return (answers['finding:' + f.finding] || {}).verdict === 'overrule'; }).length;
+      var lists = (state.walkthrough || []).filter(function (w) { return (w.accepts || []).indexOf('verdict') >= 0; });
+      var approved = lists.length && lists.every(function (w) { return (answers['at:' + w.at] || {}).verdict === 'accept'; });
+      text += ' · ' + findings.length + ' finding' + (findings.length === 1 ? '' : 's') + (dismissed ? ', ' + dismissed + ' dismissed' : '') + (approved ? ', list approved' : ', list not approved');
+    }
     if (waiting) text += ' · ' + waiting + ' question' + (waiting === 1 ? '' : 's') + ' waiting';
     var on = document.documentElement.classList.contains('rv-open-only');
     line.textContent = '';

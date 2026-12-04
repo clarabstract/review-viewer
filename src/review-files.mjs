@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Document, parse } from 'yaml';
-import { addressOf, findTarget, targetId } from './review-address.mjs';
+import { ADDRESS_FIELDS, addressOf, findTarget, targetId } from './review-address.mjs';
 import { isObject } from './util.mjs';
 
 export const ANSWERS = 'answers.yaml';
@@ -18,7 +18,7 @@ const MAX_TEXT = 8000;
 export class FileError extends Error {}
 
 const HEADER = {
-  [ANSWERS]: ' The reviewer\'s answers, written by the review server.\n Working file: the planner applies it and deletes it. Never check it in.\n Write an outcome with\n node scripts/review-server.mjs outcome <solution folder> (--note|--on|--at) <target> --text "..."',
+  [ANSWERS]: ' The reviewer\'s answers, written by the review server.\n Working file: the planner applies it and deletes it. Never check it in.\n Write an outcome with\n node scripts/review-server.mjs outcome <solution folder> (--note|--on|--at|--finding) <target> --text "..."',
   [QUESTIONS]: ' Questions from the review page, and the planner\'s replies.\n Working file: never check it in. Reply with\n node scripts/review-server.mjs reply <solution folder> <id> --text "..."',
 };
 
@@ -112,7 +112,7 @@ export function normalizeAnswer(targets, raw) {
   if (found.error) throw new FileError(found.error);
   const allowed = found.target.accepts;
   // the planner's outcome is never taken from here: the server carries it over (see carryOutcome)
-  const fieldsIn = Object.keys(raw).filter((k) => !['note', 'on', 'at', ...PLANNER_FIELDS, ...SERVER_FIELDS, ...DERIVED_FIELDS].includes(k));
+  const fieldsIn = Object.keys(raw).filter((k) => ![...ADDRESS_FIELDS, ...PLANNER_FIELDS, ...SERVER_FIELDS, ...DERIVED_FIELDS].includes(k));
   for (const k of fieldsIn) {
     if (!allowed.includes(k)) {
       throw new FileError(`${k} is not something an answer on ${found.target.what} can hold (it can hold ${allowed.join(', ')})`);
@@ -140,7 +140,7 @@ export function normalizeAnswer(targets, raw) {
   return out;
 }
 
-const hasContent = (e) => Object.keys(e).some((k) => !['note', 'on', 'at'].includes(k));
+const hasContent = (e) => Object.keys(e).some((k) => !ADDRESS_FIELDS.includes(k));
 
 // Puts one answer into the list: replaces the entry with the same target, or
 // adds it at the end. An answer with nothing in it removes the entry.
@@ -230,8 +230,8 @@ export function casesState(targets, entry) {
 // `targets` may be null when the plan can't be read; then only an address
 // already in the file works.
 export function setOutcome(entries, address, text, { targets = null, now = new Date() } = {}) {
-  const named = ['note', 'on', 'at'].filter((f) => address[f] !== undefined && address[f] !== null);
-  if (named.length !== 1) throw new FileError('name exactly one of --note, --on and --at');
+  const named = ADDRESS_FIELDS.filter((f) => address[f] !== undefined && address[f] !== null);
+  if (named.length !== 1) throw new FileError('name exactly one of --note, --on, --at and --finding');
   const outcome = cleanText(text, 'the outcome');
   if (!outcome) throw new FileError('the outcome is empty');
   let i = entries.findIndex((e) => isObject(e) && targetId(e) === targetId(address));
@@ -267,7 +267,7 @@ export function staleAnswers(targets, entries) {
 export function staleQuestions(targets, questions) {
   return questions
     .filter((q) => isObject(q))
-    .map((q) => ({ q, found: findTarget(targets, { note: q.note, on: q.on, at: q.at }) }))
+    .map((q) => ({ q, found: findTarget(targets, { note: q.note, on: q.on, at: q.at, finding: q.finding }) }))
     .filter((x) => x.found.error)
     .map((x) => ({ id: x.q.id, reason: x.found.error }));
 }
@@ -281,7 +281,7 @@ export function nextQuestionId(questions) {
 
 export function newQuestion(targets, raw, questions, now = new Date()) {
   if (!isObject(raw)) throw new FileError('a question must be a mapping');
-  for (const k of Object.keys(raw)) if (!['note', 'on', 'at', 'text'].includes(k)) throw new FileError(`a question has no field ${k}`);
+  for (const k of Object.keys(raw)) if (![...ADDRESS_FIELDS, 'text'].includes(k)) throw new FileError(`a question has no field ${k}`);
   const found = findTarget(targets, raw);
   if (found.error) throw new FileError(found.error);
   const text = cleanText(raw.text, 'text');
@@ -329,7 +329,7 @@ export const PROPOSAL_FIELDS = ['verdict', 'answer', 'comment'];
 const HIDDEN_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
 const hash16 = (s) => createHash('sha256').update(s).digest('base64url').slice(0, 16);
 const entryAt = (entries, id) => entries.find((e) => isObject(e) && targetId(e) === id);
-const addressIn = (x) => Object.fromEntries(['note', 'on', 'at'].filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, x[k]]));
+const addressIn = (x) => Object.fromEntries(ADDRESS_FIELDS.filter((k) => x[k] !== undefined && x[k] !== null).map((k) => [k, x[k]]));
 
 // What the target says (its `wording`), so a proposal can tell it was
 // reworded since. Only targets with wording have one.
@@ -399,7 +399,7 @@ export function proposalView(targets, answers, q) {
   const view = {
     fp: hash16(JSON.stringify([q.id, q.replied ?? '', address, fields])),
     target: address,
-    targetName: found.error ? targetId(address) : found.kind === 'note' ? `the note “${found.target.name}”` : found.kind === 'item' ? found.target.label ?? found.target.name : found.target.name,
+    targetName: found.error ? targetId(address) : found.kind === 'note' ? `the note “${found.target.name}”` : found.kind === 'finding' ? `the finding “${found.target.name}”` : found.kind === 'item' ? found.target.label ?? found.target.name : found.target.name,
     elsewhere: targetId(address) !== targetId(addressIn(q)),
     fields,
     recorded: recordedOf(entry, keys),

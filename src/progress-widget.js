@@ -23,7 +23,7 @@
   var KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
   var RANK = { high: 0, normal: 1, low: 2 };
   var html = document.documentElement;
-  var tid = function (e) { return e.note != null ? 'note:' + e.note : e.at != null ? 'at:' + e.at : 'on:' + e.on; };
+  var tid = function (e) { return e.note != null ? 'note:' + e.note : e.finding != null ? 'finding:' + e.finding : e.at != null ? 'at:' + e.at : 'on:' + e.on; };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -117,6 +117,7 @@
     labels = {};
     (state.notes || []).forEach(function (n) { labels['note:' + n.note] = (KIND[n.kind] || n.kind) + ': ' + (n.name || n.note); });
     (state.items || []).forEach(function (it) { labels['on:' + it.on] = shortOn(it.on); });
+    (state.findings || []).forEach(function (f) { labels['finding:' + f.finding] = 'finding: ' + (f.name || f.finding); });
     (state.walkthrough || []).forEach(function (w) { labels['at:' + w.at] = w.block ? w.name : w.at === 'summary' ? 'the summary' : 'section: ' + w.name; });
   }
 
@@ -160,8 +161,11 @@
     var unread = cases.filter(function (c) { var a = answers['on:' + c.on] || {}; c.again = Boolean(a.casesChanged); return a.cases !== 'reviewed' || c.again; });
     // high notes, then the cases (all high), then the other notes
     var first = open.filter(function (n) { return n.level === 'high'; });
-    var rows = first.concat(unread, open.slice(first.length));
-    var total = notes.length + cases.length;
+    // lists of findings (sections that take a verdict) not yet approved come first
+    var lists = (state.findings || []).length ? (state.walkthrough || []).filter(function (w) { return (w.accepts || []).indexOf('verdict') >= 0 && w.dom; }) : [];
+    var unapproved = lists.filter(function (w) { return !settled(answers['at:' + w.at]); }).map(function (w) { return { approve: w }; });
+    var rows = unapproved.concat(first, unread, open.slice(first.length));
+    var total = notes.length + cases.length + lists.length;
     var highOpen = first.length + unread.length;
     open = rows;
     pillText.textContent = open.length ? open.length + ' left to decide' : 'All decided';
@@ -171,6 +175,14 @@
     keepFocus(list, function () {
       list.textContent = '';
       open.forEach(function (n) {
+        if (n.approve) {
+          var nf = (state.findings || []).length;
+          list.appendChild(el('li', {}, [el('button', { type: 'button', cls: 'pw-item', 'data-id': 'approve:' + n.approve.at, 'data-cases': n.approve.dom }, [
+            el('span', { cls: 'pw-meta' }, [el('span', { cls: 'pw-kind', text: 'Findings' })]),
+            el('span', { cls: 'pw-name', text: 'Dismiss what isn’t a problem, then approve the list (' + plural(nf, 'finding') + ')' }),
+          ])]));
+          return;
+        }
         if (n.dom && n.key) {
           list.appendChild(el('li', {}, [el('button', { type: 'button', cls: 'pw-item', 'data-id': 'cases:' + n.key, 'data-cases': n.dom }, [
             el('span', { cls: 'pw-meta' }, [el('span', { cls: 'pw-high', text: 'High' })]),
