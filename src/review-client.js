@@ -726,15 +726,15 @@
     var high = notes.filter(function (n) { return n.level === 'high'; });
     var waiting = (state.questions || []).filter(function (q) { return q.status !== 'answered'; }).length;
     var stale = (state.stale.answers || []).length + (state.stale.questions || []).length;
-    var text = (high.length ? high.filter(decided).length + ' of ' + high.length + ' high decided, ' : '') + notes.filter(decided).length + ' of ' + notes.length + ' in all';
+    var text = notes.length ? (high.length ? high.filter(decided).length + ' of ' + high.length + ' high decided, ' : '') + notes.filter(decided).length + ' of ' + notes.length + ' in all' : '';
     var findings = state.findings || [];
     if (findings.length) {
       var dismissed = findings.filter(function (f) { return (answers['finding:' + f.finding] || {}).verdict === 'overrule'; }).length;
       var lists = (state.walkthrough || []).filter(function (w) { return (w.accepts || []).indexOf('verdict') >= 0; });
       var approved = lists.length && lists.every(function (w) { return (answers['at:' + w.at] || {}).verdict === 'accept'; });
-      text += ' · ' + findings.length + ' finding' + (findings.length === 1 ? '' : 's') + (dismissed ? ', ' + dismissed + ' dismissed' : '') + (approved ? ', list approved' : ', list not approved');
+      text += (text ? ' · ' : '') + findings.length + ' finding' + (findings.length === 1 ? '' : 's') + (dismissed ? ', ' + dismissed + ' dismissed' : '') + (approved ? ', list approved' : ', list not approved');
     }
-    if (waiting) text += ' · ' + waiting + ' question' + (waiting === 1 ? '' : 's') + ' waiting';
+    if (waiting) text += (text ? ' · ' : '') + waiting + ' question' + (waiting === 1 ? '' : 's') + ' waiting';
     var on = document.documentElement.classList.contains('rv-open-only');
     line.textContent = '';
     line.appendChild(el('span', { cls: 'rv-progress-text', text: text }));
