@@ -86,7 +86,8 @@ async function commitFor(repo, ref) {
 }
 
 // The folders under the folder under review that a state's files are in
-const folderPathspecs = (repo, files) => globBases(files.watch).map((b) => `${repo.prefix}${b}`);
+// a base of '' (a file at the folder's top) in a folder that is the repo's top is '.', since git refuses an empty pathspec
+const folderPathspecs = (repo, files) => globBases(files.watch).map((b) => `${repo.prefix}${b}` || '.');
 
 // A reader over the folder's files at a commit (those files.state allows),
 // read up front so loading can stay synchronous.
