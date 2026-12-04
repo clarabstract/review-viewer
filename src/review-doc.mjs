@@ -169,7 +169,16 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
   for (const { item, dom } of entries) {
     for (const name of [item.id, ...(item.refs ?? [])]) if (!links.has(name)) links.set(name, { dom, label: item.title });
   }
-  const toc = (doc.sections ?? []).map((s) => `<li><a href="#${esc(sectionDom(s))}">${esc(s.title)}</a>${s.count != null ? ` <span class="doc-count">${esc(String(s.count))}</span>` : ''}</li>`).join('');
+  // the contents: each section, folding open to its items
+  const toc = (doc.sections ?? [])
+    .map((s) => {
+      const head = `<a href="#${esc(sectionDom(s))}">${esc(s.title)}</a>${s.count != null ? ` <span class="doc-count">${esc(String(s.count))}</span>` : ''}`;
+      const own = entries.filter((e) => e.section === s);
+      if (!own.length) return `<li>${head}</li>`;
+      const list = own.map((e) => `<li><a href="#${esc(e.dom)}">${e.item.code ? `<code>${esc(e.item.title)}</code>` : esc(e.item.title)}</a></li>`).join('');
+      return `<li><details class="toc-sec"><summary>${head}</summary><ul>${list}</ul></details></li>`;
+    })
+    .join('');
   let n = 0;
   const sections = (doc.sections ?? [])
     .map((s) => {
@@ -258,9 +267,17 @@ ul { margin: 0.3rem 0; padding-left: 1.3rem; }
 .top .summary p { font-size: 1.05rem; }
 .counts { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
 .toc { border: 1px solid var(--rule); background: var(--surface); padding: 0.5rem 0.9rem; margin-bottom: 1.5rem; font-size: 0.9rem; }
-.toc summary { cursor: pointer; font-weight: 600; }
+.toc > summary { cursor: pointer; font-weight: 600; }
 .toc ul { list-style: none; padding-left: 0; margin: 0.4rem 0; }
-.toc li { margin: 0.1rem 0; display: flex; align-items: baseline; }
+.toc li { margin: 0.1rem 0; }
+.toc li:not(:has(> details)) { display: flex; align-items: baseline; }
+.toc-sec > summary { display: flex; align-items: baseline; cursor: pointer; list-style: none; }
+.toc-sec > summary::-webkit-details-marker { display: none; }
+.toc-sec > summary::before { content: '▸'; color: var(--muted); font-size: 0.75em; width: 0.9em; flex: none; }
+.toc-sec[open] > summary::before { content: '▾'; }
+.toc-sec ul { margin: 0 0 0.3rem 0.9rem; font-size: 0.85rem; }
+.toc-sec ul a { padding: 0.08rem 0.5rem; overflow-wrap: anywhere; }
+.toc-sec ul code { font-size: 0.95em; }
 .toc a { display: block; flex: 1; padding: 0.15rem 0.5rem; text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
 .toc a[aria-current] { font-weight: 600; background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
@@ -269,7 +286,7 @@ ul { margin: 0.3rem 0; padding-left: 1.3rem; }
   .layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
   .toc-nav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; border-right: 1px solid var(--rule); padding-right: 0.8rem; }
   .toc { border: 0; background: transparent; padding: 0; margin: 0; }
-  .toc summary { display: none; }
+  .toc > summary { display: none; }
 }
 .doc-count { color: var(--muted); }
 .doc-section { margin: 0 0 2.2rem; scroll-margin-top: 1rem; }
@@ -338,12 +355,16 @@ export const DOC_SCRIPT = `(function () {
   window.addEventListener('beforeunload', savePlace);
   window.addEventListener('hashchange', function () { var n = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (n) jumpTo(n); });
   // the contents list marks the section being read
-  var links = [].slice.call(document.querySelectorAll('.toc a[href^="#"]'));
+  var links = [].slice.call(document.querySelectorAll('.toc > ul > li > a[href^="#"], .toc-sec > summary > a[href^="#"]'));
   function mark() {
     var cur = null;
     links.forEach(function (a) { var s = document.getElementById(a.getAttribute('href').slice(1)); if (s && s.getBoundingClientRect().top < window.innerHeight * 0.3) cur = a; });
     if (!cur && links.length) cur = links[0];
-    links.forEach(function (a) { if (a === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+    links.forEach(function (a) {
+      if (a === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+      var sec = a.closest('.toc-sec');
+      if (sec && a === cur) sec.open = true;
+    });
   }
   var queued = false;
   window.addEventListener('scroll', function () { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; mark(); }); }, { passive: true });
