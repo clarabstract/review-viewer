@@ -16,7 +16,12 @@
     { key: 'leverage', name: 'Reviewer leverage', values: ['high', 'medium', 'low'] },
   ];
   var att = null; // the server's attention state: { canCorrect, correctable, items: { [target]: view } }
+  var questions = []; // the server's questions, for the find-decision ones
   var open = null; // { id, pop, pill }
+  // "already decided" set to yes: the find panel for these targets is open,
+  // and these find-decision questions were put aside with Never mind
+  var finding = {};
+  var putAside = {};
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -59,6 +64,7 @@
 
   function apply(s) {
     att = s && s.attention;
+    questions = (s && s.questions) || [];
     var items = (att && att.items) || {};
     // pills for targets no longer rated go
     [].forEach.call(document.querySelectorAll('.rv-att-pill'), function (p) {
@@ -116,6 +122,7 @@
     FACTORS.forEach(function (f) {
       var rated = v.factors[f.key] || {};
       var now = corr[f.key] || rated.value;
+      if (f.key === 'decided' && finding[id] && !v.decision) now = 'yes'; // looking for where they said it
       var value;
       if (editable.indexOf(f.key) >= 0) {
         value = el('select', { 'aria-label': f.name });
@@ -124,13 +131,27 @@
           if (x === now) o.selected = true;
           value.appendChild(o);
         });
-        value.addEventListener('change', function () { correct(id, f.key, value.value, status); });
+        value.addEventListener('change', function () {
+          // "already decided" to yes: find where the reviewer said it first;
+          // it's recorded only once they confirm a quote or type the decision
+          if (f.key === 'decided' && value.value === 'yes' && rated.value !== 'yes' && !v.decision) {
+            finding[id] = true;
+            if (!findQuestion(id)) find(id, '', status);
+            draw(id);
+            return;
+          }
+          correct(id, f.key, value.value, status);
+        });
       } else value = el('span', { cls: 'rv-att-value', text: now || '?' });
       var status = el('span', { cls: 'rv-att-status', 'aria-live': 'polite' });
       list.appendChild(el('dt', {}, [f.name]));
       var dd = el('dd', {}, [value, corr[f.key] ? el('span', { cls: 'rv-att-was', text: ' corrected from ' + rated.value }) : null, status]);
       if (rated.why) dd.appendChild(el('div', { cls: 'rv-att-why', text: rated.why }));
-      if (f.key === 'decided' && rated.origin) {
+      if (f.key === 'decided' && v.decision) {
+        var d = v.decision;
+        dd.appendChild(el('div', { cls: 'rv-att-why', text: 'You decided it' + (d.how === 'typed' ? ', in your words here' : '') + (d.date ? ', ' + d.date : '') + ':' }));
+        dd.appendChild(el('blockquote', { cls: 'rv-att-quote', text: d.quote }));
+      } else if (f.key === 'decided' && rated.origin) {
         var origin = 'Origin: ' + rated.origin + (rated.on ? ', on ' + rated.on : '') + (rated.date ? ', ' + rated.date : '');
         dd.appendChild(el('div', { cls: 'rv-att-why', text: origin }));
         if (rated.quote) dd.appendChild(el('blockquote', { cls: 'rv-att-quote', text: rated.quote }));
@@ -138,7 +159,97 @@
       list.appendChild(dd);
     });
     pop.appendChild(list);
+    var fq = findQuestion(id);
+    if (!v.decision && (finding[id] || (fq && !putAside[fq.id]))) pop.appendChild(findPanel(id, fq));
     if (!att.canCorrect) pop.appendChild(el('p', { cls: 'rv-att-note', text: 'Read-only: correcting a factor needs the attention-rater skill, which this server could not load.' }));
+  }
+
+  // ---- "Already decided" set to yes: find where the reviewer said it ----
+
+  function qTarget(q) {
+    return q.note != null ? 'note:' + q.note : q.finding != null ? 'finding:' + q.finding : q.at != null ? 'at:' + q.at : 'on:' + q.on;
+  }
+  // the latest find-decision question on the item (on any of its targets)
+  function findQuestion(id) {
+    var v = att && att.items[id];
+    var ids = [id];
+    if (v) Object.keys(att.items).forEach(function (k) { if (att.items[k].ref === v.ref && ids.indexOf(k) < 0) ids.push(k); });
+    var found = null;
+    questions.forEach(function (q) { if (q && q.kind === 'find-decision' && ids.indexOf(qTarget(q)) >= 0) found = q; });
+    return found;
+  }
+
+  function find(id, hint, status) {
+    if (status) status.textContent = ' Asking…';
+    return rs.api('POST', '/api/decided', { target: id, action: 'find', text: hint || '' }).then(function () {
+      if (status) status.textContent = '';
+    }, function (err) {
+      if (status) status.textContent = ' Not asked: ' + err.message;
+    });
+  }
+  function say(id, text, status) {
+    status.textContent = ' Saving…';
+    rs.api('POST', '/api/decided', { target: id, action: 'say', text: text }).then(function () {
+      delete finding[id];
+      status.textContent = '';
+    }, function (err) {
+      status.textContent = ' Not saved: ' + err.message;
+    });
+  }
+  function useQuote(id, q, action, status) {
+    status.textContent = action === 'use' ? ' Saving…' : '';
+    rs.api('POST', '/api/proposal', { question: q.id, action: action, fp: q.proposalView.fp }).then(function () {
+      if (action === 'use') delete finding[id];
+      status.textContent = '';
+    }, function (err) {
+      status.textContent = ' Not saved: ' + err.message;
+    });
+  }
+
+  function findPanel(id, q) {
+    var box = el('section', { cls: 'rv-att-find', 'aria-label': 'Where you decided it' });
+    var status = el('span', { cls: 'rv-att-status', 'aria-live': 'polite' });
+    var p = q && q.proposalView;
+    box.appendChild(el('p', { cls: 'rv-att-find-head', text: 'You say you already decided this.' }));
+    if (!q) {
+      box.appendChild(el('p', { text: 'Asking where you said it…' }));
+    } else if (q.status !== 'answered') {
+      box.appendChild(el('p', { text: q.wakeFailed ? 'Nobody could look for it: the answerer failed. Type the decision below instead.' : q.answering ? 'Looking for where you said it…' : 'Asked where you said it; waiting for an answer.' }));
+    } else if (p && p.status === 'open') {
+      if (q.replyHtml) {
+        var where = el('div', { cls: 'rv-att-reply' });
+        where.innerHTML = q.replyHtml; // rendered and escaped by the server, as in the thread view
+        box.appendChild(where);
+      }
+      box.appendChild(el('p', { text: 'Found what may be your words' + (p.fields.date ? ', from ' + p.fields.date : '') + ':' }));
+      box.appendChild(el('blockquote', { cls: 'rv-att-quote', text: p.fields.quote }));
+      var yes = el('button', { type: 'button', cls: 'rv-att-btn rv-att-main', text: 'That\u2019s it' });
+      var no = el('button', { type: 'button', cls: 'rv-att-btn', text: 'Not this' });
+      yes.addEventListener('click', function () { useQuote(id, q, 'use', status); });
+      no.addEventListener('click', function () { useQuote(id, q, 'dismiss', status); });
+      box.appendChild(el('p', {}, [yes, ' ', no, status]));
+      return box;
+    } else {
+      var said = el('div', { cls: 'rv-att-reply' });
+      if (q.replyHtml) said.innerHTML = q.replyHtml; // rendered and escaped by the server, as in the thread view
+      box.appendChild(said);
+      var hint = el('input', { type: 'text', cls: 'rv-att-input', 'aria-label': 'Where you think you said it', placeholder: 'Where you think you said it' });
+      var look = el('button', { type: 'button', cls: 'rv-att-btn', text: 'Look there' });
+      look.addEventListener('click', function () { if (hint.value.trim()) find(id, hint.value.trim(), status); });
+      box.appendChild(el('p', {}, [hint, ' ', look]));
+    }
+    var typed = el('textarea', { cls: 'rv-att-input', rows: '2', 'aria-label': 'The decision, in your words', placeholder: 'Or type the decision, in your words' });
+    var save = el('button', { type: 'button', cls: 'rv-att-btn', text: 'Save as decided' });
+    save.addEventListener('click', function () { if (typed.value.trim()) say(id, typed.value.trim(), status); });
+    var never = el('button', { type: 'button', cls: 'rv-att-btn', text: 'Never mind: it wasn\u2019t decided' });
+    never.addEventListener('click', function () {
+      delete finding[id];
+      if (q) putAside[q.id] = true;
+      draw(id);
+    });
+    box.appendChild(typed);
+    box.appendChild(el('p', {}, [save, ' ', never, status]));
+    return box;
   }
 
   function correct(id, factor, value, status) {
@@ -169,6 +280,13 @@
     '.rv-att-factors dd { margin: 0; }',
     '.rv-att-why, .rv-att-was, .rv-att-note, .rv-att-status { opacity: 0.75; }',
     '.rv-att-quote { margin: 0.2rem 0 0; padding-left: 0.6rem; border-left: 2px solid GrayText; font-style: italic; }',
+    '.rv-att-find { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid GrayText; }',
+    '.rv-att-find-head { font-weight: 600; }',
+    '.rv-att-input { font: inherit; width: 100%; box-sizing: border-box; margin: 0.2rem 0; }',
+    'input.rv-att-input { width: auto; min-width: 12rem; }',
+    '.rv-att-btn { font: inherit; font-size: 0.8rem; padding: 0.1rem 0.6rem; cursor: pointer; }',
+    '.rv-att-main { font-weight: 600; }',
+    '.rv-att-reply p { margin: 0.2rem 0; }',
   ].join('\n');
   document.head.appendChild(style);
 

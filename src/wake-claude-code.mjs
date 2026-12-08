@@ -177,10 +177,37 @@ export function answerRules(nonce = null) {
     '[[/proposal {id}]]',
     '',
     'For an unresolved note, give `answer: <text>` as the only field (after note: if needed) instead of verdict and comment; for anything else, a comment alone. Leave out lines you don\'t need. The text is recorded exactly as written, without Markdown. Say in the reply itself what you propose and why.',
+    '',
+    ...findDecisionRules(),
   ];
 }
 
-function prompt({ question, replyCommand, dir, fresh, nonce, adapter }) {
+// A question whose kind is find-decision: the reviewer says they already
+// decided the item, and asks where. Its proposal is a quote, never a verdict.
+// The kind of the question a QUESTION line describes, or null.
+export function kindOf(question) {
+  try {
+    const q = JSON.parse(question);
+    return q && typeof q.kind === 'string' ? q.kind : null;
+  } catch {
+    return null;
+  }
+}
+
+export function findDecisionRules() {
+  return [
+    'A question whose "kind" is "find-decision" is different. The reviewer says they already decided the item it is on, and asks where they said it. Search for their own words that decide it: the conversation you are part of, the planning session\'s transcript if you were given its path (search it with Grep; it is JSON lines, and the reviewer\'s messages are the "user" ones), and the files you may read. Only the reviewer\'s own words count: never your own or an agent\'s summary of them, and never a decision that goes less far than the item. If you find it, say in a sentence where (which conversation, and roughly when) and propose the quote: the reviewer\'s exact words that carry the decision, as short as keeps their meaning, one paragraph, and the day they said it when you know it. Use this block, with the same id rules as above, and no other fields:',
+    '',
+    '[[proposal {id}]]',
+    'date: <YYYY-MM-DD, when you know it>',
+    'quote: <their exact words>',
+    '[[/proposal {id}]]',
+    '',
+    'If you find nothing, say so in one or two sentences and what you searched, propose nothing, and ask where they think they said it. The page also lets them type the decision themselves.',
+  ];
+}
+
+function prompt({ question, replyCommand, dir, fresh, nonce, adapter, transcript = null }) {
   const lines = [
     'A reviewer asked this question on the review page while nobody was watching the review server, so you have been started to answer it:',
     '',
@@ -188,6 +215,7 @@ function prompt({ question, replyCommand, dir, fresh, nonce, adapter }) {
     '',
   ];
   if (fresh) lines.push(readFirst(dir, adapter), '');
+  if (transcript) lines.push(`The planning session's transcript, which you may search, is ${fwd(transcript)}.`, '');
   const held = revisionNote(dir, adapter); // a revision in progress: answer about the version the reviewer sees
   if (held) lines.push(held, '');
   lines.push(
@@ -201,25 +229,26 @@ function prompt({ question, replyCommand, dir, fresh, nonce, adapter }) {
 
 // The flags that keep a session read-only, on the model given. --add-dir
 // takes several values, so this comes last on a command line.
-export const restrictionArgs = ({ model, dir, adapter = null }) => [
+export const restrictionArgs = ({ model, dir, adapter = null, extraDirs = [] }) => [
   '--model', model,
   '--tools', READ_ONLY.join(','),
   '--settings', JSON.stringify({ permissions: { allow: READ_ONLY } }),
   '--permission-mode', 'dontAsk',
   '--permission-prompts', 'none',
   '--strict-mcp-config',
-  '--add-dir', ...readable(dir, adapter),
+  '--add-dir', ...readable(dir, adapter), ...extraDirs,
 ];
 export { READ_ONLY };
 
 // The claude command line for one attempt.
-export function claudeArgs({ claude, session, model, question, replyCommand, dir, fresh, nonce, adapter = null }) {
+// `transcript`: a transcript file a new session may search (find-decision).
+export function claudeArgs({ claude, session, model, question, replyCommand, dir, fresh, nonce, adapter = null, transcript = null }) {
   return [
     ...claude,
-    '-p', prompt({ question, replyCommand, dir, fresh, nonce, adapter }),
+    '-p', prompt({ question, replyCommand, dir, fresh, nonce, adapter, transcript }),
     ...(fresh ? [] : ['--resume', session, '--fork-session']),
     '--output-format', 'text',
-    ...restrictionArgs({ model, dir, adapter }),
+    ...restrictionArgs({ model, dir, adapter, extraDirs: transcript ? [path.dirname(transcript)] : [] }),
   ];
 }
 
@@ -228,10 +257,12 @@ export const WARM_FIRST = "(From a warm new session that knows only what's on di
 export const freshFirst = (why) => `(From a new session that knows only what's on disk${why ? `: ${why}` : ''}.)`;
 
 // What to try, in order, and the first line of the reply each one gets.
-export function plan(flags, env = process.env) {
+// With `search` (a find-decision question), a new session is given the
+// planning session's transcript to search when there is one.
+export function plan(flags, env = process.env, { search = false } = {}) {
   const dir = env.REVIEW_SOLUTION_DIR;
   const found = findSession({ id: flags['session-id'], title: flags['session-title'], originCwd: env.REVIEW_ORIGIN_CWD });
-  const fresh = (why) => ({ fresh: true, cwd: dir, why, first: freshFirst(why) });
+  const fresh = (why) => ({ fresh: true, cwd: dir, why, first: freshFirst(why), ...(search && found ? { transcript: found.file } : {}) });
   const limit = flags['max-fork-mb'] * 1024 * 1024;
   if (!found) return { found, attempts: [fresh(flags['session-id'] || flags['session-title'] ? "the planning session's transcript wasn't found" : '')] };
   if (found.size > limit) return { found, attempts: [fresh(`the planning session's transcript is ${(found.size / 1048576).toFixed(1)} MB, over the ${flags['max-fork-mb']} MB fork limit`)] };
@@ -369,16 +400,16 @@ export function takeProposal(text, nonce) {
   for (const line of lines.slice(start + 1, close)) {
     if (textKey) { textLines.push(line); continue; }
     if (!line.trim()) continue;
-    const f = /^(note|verdict|answer|comment):[ \t]*(.*)$/.exec(line);
+    const f = /^(note|verdict|date|answer|comment|quote):[ \t]*(.*)$/.exec(line);
     if (!f) return none('the proposal has a line that is not a field');
     if (Object.hasOwn(p, f[1])) return none(`the proposal has ${f[1]} twice`);
-    if (f[1] === 'answer' || f[1] === 'comment') { textKey = f[1]; textLines.push(f[2]); continue; }
+    if (f[1] === 'answer' || f[1] === 'comment' || f[1] === 'quote') { textKey = f[1]; textLines.push(f[2]); continue; }
     p[f[1]] = f[2].trim();
   }
   if (textKey) p[textKey] = textLines.join('\n').trim();
   if (p.note !== undefined && !NOTE_KEY.test(p.note)) return none("the proposal's note is not a note key");
   if (p.verdict !== undefined && !['accept', 'overrule'].includes(p.verdict)) return none("the proposal's verdict is not accept or overrule");
-  if (!p.verdict && !p.answer && !p.comment) return none('the proposal holds nothing to record');
+  if (!p.verdict && !p.answer && !p.comment && !p.quote) return none('the proposal holds nothing to record');
   const body = lines.slice(0, start).join('\n').trim();
   if (!body) return none('the reply holds nothing but the proposal');
   return { body, proposal: p, problem: null };
@@ -390,6 +421,8 @@ export const proposalFlags = (p) => [
   ...(p.verdict !== undefined ? ['--propose-verdict', p.verdict] : []),
   ...(p.answer !== undefined ? ['--propose-answer', p.answer] : []),
   ...(p.comment !== undefined ? ['--propose-comment', p.comment] : []),
+  ...(p.quote !== undefined ? ['--propose-quote', p.quote] : []),
+  ...(p.date !== undefined ? ['--propose-date', p.date] : []),
   '--drop-invalid-proposal', // a woken reply is written even when its proposal doesn't fit the plan
 ];
 
@@ -433,11 +466,14 @@ export async function main(args, { adapter: fallback = null } = {}) {
   }
   // warm unless --fork or --one-shot: one session kept open for follow-ups
   // (warm-claude-code.mjs), with a one-shot new session when it can't answer
-  const warm = !flags.fork && !flags['one-shot'];
-  const { found, attempts } = flags.fork ? plan(flags) : { found: null, attempts: [{ fresh: true, cwd: dir, why: '', first: freshFirst('') }] };
+  // "find where I decided this" needs the planning conversation: a fork of it,
+  // else a new session given its transcript, never the warm session
+  const search = kindOf(question) === 'find-decision';
+  const warm = !flags.fork && !flags['one-shot'] && !search;
+  const { found, attempts } = flags.fork || search ? plan(flags, process.env, { search }) : { found: null, attempts: [{ fresh: true, cwd: dir, why: '', first: freshFirst('') }] };
   // the server names its adapter; run by hand, the one the caller passed
   const adapter = (await adapterFrom(process.env)) ?? fallback;
-  const argvOf = (a, nonce) => claudeArgs({ ...flags, session: a.session, question, replyCommand, dir, fresh: a.fresh, nonce, adapter });
+  const argvOf = (a, nonce) => claudeArgs({ ...flags, session: a.session, question, replyCommand, dir, fresh: a.fresh, nonce, adapter, transcript: a.transcript ?? null });
   const warmCode = warm ? await import('./warm-claude-code.mjs') : null;
   if (flags.print) {
     const shown = { found, attempts: attempts.map((a) => ({ cwd: a.cwd, first: a.first, argv: argvOf(a, newNonce()) })) };

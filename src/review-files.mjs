@@ -104,7 +104,9 @@ export const DERIVED_FIELDS = ['casesChanged'];
 // The reviewer's attention corrections ({ impact: medium }), written only
 // through the server's factors action (POST /api/factors), which checks them
 // against the ratings; a save from the page carries them over (see carryOutcome).
-export const ATTENTION_FIELDS = ['factors'];
+// `decision` is a told decision recorded from the attention popup ({ quote,
+// date, how: found | typed }), written only by the server (POST /api/decided).
+export const ATTENTION_FIELDS = ['factors', 'decision'];
 
 // Checks one entry against the plan as it is now (its targets; see
 // review-address.mjs) and returns it in its stored
@@ -169,8 +171,10 @@ export function carryOutcome(entries, entry) {
   const out = { ...entry };
   if (typeof old.outcome === 'string') out.outcome = old.outcome;
   if (typeof old.resolved === 'string') out.resolved = old.resolved;
-  if (isObject(old.factors)) out.factors = old.factors;
-  else delete out.factors;
+  for (const k of ATTENTION_FIELDS) {
+    if (isObject(old[k])) out[k] = old[k];
+    else delete out[k];
+  }
   return out;
 }
 
@@ -286,14 +290,20 @@ export function nextQuestionId(questions) {
   return `q${n + 1}`;
 }
 
-export function newQuestion(targets, raw, questions, now = new Date()) {
+// The kinds of question the server asks for the reviewer, besides a plain one:
+//   find-decision  "find where I decided this" (the attention popup's
+//                  "already decided" corrected to yes); its answer proposes a quote
+export const QUESTION_KINDS = ['find-decision'];
+
+export function newQuestion(targets, raw, questions, now = new Date(), { kind = null } = {}) {
   if (!isObject(raw)) throw new FileError('a question must be a mapping');
+  if (kind !== null && !QUESTION_KINDS.includes(kind)) throw new FileError(`there is no question kind ${kind}`);
   for (const k of Object.keys(raw)) if (![...ADDRESS_FIELDS, 'text'].includes(k)) throw new FileError(`a question has no field ${k}`);
   const found = findTarget(targets, raw);
   if (found.error) throw new FileError(found.error);
   const text = cleanText(raw.text, 'text');
   if (!text) throw new FileError('a question needs text');
-  const q = { id: nextQuestionId(questions), ...addressOf(found) };
+  const q = { id: nextQuestionId(questions), ...addressOf(found), ...(kind ? { kind } : {}) };
   Object.assign(q, { text, asked: now.toISOString(), status: 'open' });
   return { question: q, target: found };
 }
@@ -302,7 +312,7 @@ export function newQuestion(targets, raw, questions, now = new Date()) {
 // what the target adds of itself (its info), its name and the text.
 export function questionLine(q, found) {
   const t = found.target;
-  const info = { id: q.id, ...addressIn(q), ...(t.info ?? {}) };
+  const info = { id: q.id, ...addressIn(q), ...(q.kind ? { kind: q.kind } : {}), ...(t.info ?? {}) };
   info.name = t.name;
   info.text = q.text;
   return `QUESTION ${JSON.stringify(info)}`;
@@ -354,6 +364,8 @@ export const recordedHash = (entry, keys) => hash16(JSON.stringify(recordedOf(en
 // without `note` the target is the question's own. Throws a FileError.
 export function checkProposal(targets, q, raw, answers) {
   if (!isObject(raw)) throw new FileError('a proposal must be a mapping');
+  if (isObject(q) && q.kind === 'find-decision') return checkDecisionProposal(targets, q, raw);
+  if (raw.quote !== undefined || raw.date !== undefined) throw new FileError('a quote is proposed only in reply to a find-decision question');
   for (const k of Object.keys(raw)) if (!['note', ...PROPOSAL_FIELDS].includes(k)) throw new FileError(`a proposal has no field ${k}`);
   const found = findTarget(targets, raw.note !== undefined && raw.note !== null ? { note: raw.note } : addressIn(q));
   if (found.error) throw new FileError(`the proposal's target: ${found.error}`);
@@ -385,6 +397,59 @@ export function checkProposal(targets, q, raw, answers) {
   return { ...address, ...fields, ...(th ? { 'target-hash': th } : {}), 'recorded-hash': recordedHash(entryAt(answers, targetId(address)), keys) };
 }
 
+// ---- A proposed decision ------------------------------------------------------
+// The reply to a find-decision question may propose where the reviewer
+// decided the item: { quote, date? }, the reviewer's own words and the day
+// they said them. Using it records a told decision (see the server's
+// POST /api/decided); nothing here writes one.
+
+export const DECISION_FIELDS = ['quote', 'date'];
+export const MAX_QUOTE = 400;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// A told decision's quote and date, checked: one paragraph, at most
+// MAX_QUOTE characters, nothing that shows other than it is stored.
+export function checkDecision(raw, what = 'the decision') {
+  if (!isObject(raw)) throw new FileError(`${what} must be a mapping`);
+  const quote = cleanText(raw.quote, `${what}'s quote`);
+  if (!quote) throw new FileError(`${what} needs a quote: the words that decided it`);
+  if (quote.length > MAX_QUOTE) throw new FileError(`${what}'s quote is longer than ${MAX_QUOTE} characters: keep the words that carry the decision`);
+  if (/\n\s*\n/.test(quote)) throw new FileError(`${what}'s quote is more than one paragraph`);
+  if (HIDDEN_CHARS.test(quote)) throw new FileError(`${what}'s quote holds control or text-direction characters, which would show other than it is stored`);
+  const out = { quote };
+  if (raw.date !== undefined && raw.date !== null && raw.date !== '') {
+    if (typeof raw.date !== 'string' || !DAY.test(raw.date) || Number.isNaN(Date.parse(raw.date))) throw new FileError(`${what}'s date must be a day, such as 2026-12-02`);
+    out.date = raw.date;
+  }
+  return out;
+}
+
+function checkDecisionProposal(targets, q, raw) {
+  for (const k of Object.keys(raw)) if (!DECISION_FIELDS.includes(k)) throw new FileError(`a proposed decision has only a quote and a date, not ${k}`);
+  const found = findTarget(targets, addressIn(q));
+  if (found.error) throw new FileError(`the proposal's target: ${found.error}`);
+  return { ...addressOf(found), kind: 'decision', ...checkDecision(raw, 'the proposal') };
+}
+
+function decisionView(targets, q, p) {
+  const address = addressIn(p);
+  const found = findTarget(targets, address);
+  const fields = { quote: p.quote, ...(p.date ? { date: p.date } : {}) };
+  const view = {
+    kind: 'decision',
+    fp: hash16(JSON.stringify([q.id, q.replied ?? '', address, fields])),
+    target: address,
+    targetName: found.error ? targetId(address) : found.target.label ?? found.target.name,
+    elsewhere: false,
+    fields,
+    recorded: {},
+  };
+  if (p.used) return { ...view, status: 'used', used: p.used };
+  if (p.dismissed) return { ...view, status: 'dismissed' };
+  if (found.error) return { ...view, status: 'stale', reason: 'what it is on is no longer in the plan', gone: true };
+  return { ...view, status: 'open', replace: false };
+}
+
 // What the page shows of question q's proposal, or null: the target and its
 // name, the fields, what is recorded there now, and a status:
 //   open       it can be used (`replace` when something is recorded there)
@@ -398,6 +463,7 @@ export function checkProposal(targets, q, raw, answers) {
 export function proposalView(targets, answers, q) {
   const p = isObject(q) ? q.proposal : null;
   if (!isObject(p)) return null;
+  if (p.kind === 'decision') return decisionView(targets, q, p);
   const address = addressIn(p);
   const fields = Object.fromEntries(PROPOSAL_FIELDS.filter((k) => typeof p[k] === 'string' && p[k]).map((k) => [k, p[k]]));
   const keys = Object.keys(fields);
@@ -449,6 +515,13 @@ export function actOnProposal(targets, answers, questions, { question, action, f
   if (view.status === 'used') return { answers, questions, entry: entryAt(answers, targetId(view.target)) };
   if (view.status === 'dismissed') throw conflict('It was dismissed. Show it again first');
   if (view.status !== 'open') throw conflict(`It is out of date: ${view.reason ?? 'it was recorded, then changed'}. Use Edit first`);
+  if (view.kind === 'decision') {
+    // recorded by the caller (the told entry and the decided correction): this only marks it used
+    p.used = now.toISOString();
+    const next = questions.slice();
+    next[i] = { ...q, proposal: p };
+    return { answers, questions: next, decision: { target: view.target, ...view.fields, question: q.id } };
+  }
   const old = entryAt(answers, targetId(view.target));
   const entry = { ...stampReviewed(targets, answers, carryOutcome(answers, normalizeAnswer(targets, { ...(old ?? view.target), ...view.fields }))), 'proposed-by': q.id };
   p.used = now.toISOString();

@@ -8,8 +8,10 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { attentionView, loadRater, rateDoc, ratedTargets, readRatings } from '../src/attention.mjs';
-import { calibrate, startServer } from '../src/review-server.mjs';
+import { calibrate, reply, startServer } from '../src/review-server.mjs';
 import { RATINGS } from './fake-rater.mjs';
+import { resolveReviewer } from '../src/reviewer.mjs';
+import { proposalView, readQuestions } from '../src/review-files.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -100,7 +102,7 @@ test('calibrate writes one correction line per changed factor, through the rater
   assert.ok(answersOf(dir)[0].factors, 'the answers stay');
   // the command line: no reviewers root, no run
   const cli = path.join(HERE, 'stub-cli.mjs');
-  const env = { ...process.env, REVIEWERS_ROOT: '', REVIEWER: '' };
+  const env = { ...process.env, REVIEWERS_ROOT: '', REVIEWER: '', REVIEW_VIEWER_SETTINGS: path.join(temp(), 'none.json') };
   assert.equal(spawnSync(process.execPath, [cli, 'calibrate', dir], { env }).status, 1);
   const ok = spawnSync(process.execPath, [cli, 'calibrate', dir, '--reviewers-root', root, '--reviewer', 'someone'], { env, encoding: 'utf8' });
   assert.equal(ok.status, 0, ok.stderr);
@@ -135,4 +137,109 @@ test('an item shown in two places gets the same rating on both, with one set of 
   assert.deepEqual(view['on:Foo'].corrections, { impact: 'low' });
   const items = rateDoc({ sections: [{ blocks: [{ block: 'items', items: [{ id: 'choice:Foo', target: { note: 'Foo', of: 'Foo' } }] }] }] }, { ratings, targetOf }).sections[0].blocks[0].items;
   assert.equal(items[0].level, 'high');
+});
+
+test('already decided: a find-decision question, its quote confirmed, writes told and re-rates', async () => {
+  const dir = folder();
+  writeFileSync(path.join(dir, 'review', 'provenance.yaml'), '# kept\nother:\n  origin: own\ndoc:\n  origin: own\n  specialist-review:\n    specialist: security\n    outcome: cant-decide\n');
+  const s = await serve(dir);
+  try {
+    let r = await s.api('POST', '/api/decided', { target: 'on:doc', action: 'find' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const qid = r.body.question.id;
+    assert.equal(r.body.question.kind, 'find-decision');
+    // nothing is recorded yet
+    assert.equal((await s.api('GET', '/api/state')).body.attention.items['on:doc'].level, 'review');
+    // a quote is refused on a plain question, and a verdict on a find-decision one
+    assert.throws(() => reply(dir, qid, 'Found it.', { adapter, proposal: { verdict: 'accept' } }), /quote and a date/);
+    reply(dir, qid, 'You said it in the planning chat on 2 Dec.', { adapter, proposal: { quote: 'no double booking', date: '2026-12-02' } });
+    // as the page would get it (this server doesn't watch the files)
+    const q = { proposalView: proposalView(adapter.targets(adapter.load(dir).model), [], readQuestions(path.join(dir, 'review')).find((x) => x.id === qid)) };
+    assert.equal(q.proposalView.kind, 'decision');
+    assert.equal(q.proposalView.status, 'open');
+    r = await s.api('POST', '/api/proposal', { question: qid, action: 'use', fp: q.proposalView.fp });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const prov = readFileSync(path.join(dir, 'review', 'provenance.yaml'), 'utf8');
+    assert.match(prov, /# kept/);
+    assert.deepEqual(parse(prov).doc, { origin: 'told', quote: 'no double booking', date: '2026-12-02' });
+    assert.deepEqual(parse(prov).other, { origin: 'own' });
+    assert.deepEqual(answersOf(dir), [{ on: 'doc', factors: { decided: 'yes' }, decision: { quote: 'no double booking', date: '2026-12-02', how: 'found', question: qid } }]);
+    const st = (await s.api('GET', '/api/state')).body;
+    assert.equal(st.attention.items['on:doc'].level, 'skip');
+    assert.equal(st.attention.items['on:doc'].decision.quote, 'no double booking');
+    assert.equal(proposalView(adapter.targets(adapter.load(dir).model), [], readQuestions(path.join(dir, 'review')).find((x) => x.id === qid)).status, 'used');
+  } finally {
+    await s.close();
+  }
+});
+
+test('already decided: the reviewer can type the decision; bad input is refused', async () => {
+  const dir = folder();
+  const s = await serve(dir);
+  try {
+    for (const bad of [
+      { target: 'on:doc', action: 'say' },
+      { target: 'on:doc', action: 'say', text: 'one\n\ntwo' },
+      { target: 'on:doc', action: 'say', text: 'x'.repeat(401) },
+      { target: 'on:gone', action: 'say', text: 'ok' },
+      { target: 'on:doc', action: 'guess' },
+      { target: 'on:doc', action: 'find', extra: 1 },
+    ]) assert.equal((await s.api('POST', '/api/decided', bad)).status, 400, JSON.stringify(bad));
+    const r = await s.api('POST', '/api/decided', { target: 'on:doc', action: 'say', text: 'Only the owner edits it' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const prov = parse(readFileSync(path.join(dir, 'review', 'provenance.yaml'), 'utf8'));
+    assert.equal(prov.doc.origin, 'told');
+    assert.equal(prov.doc.quote, 'Only the owner edits it');
+    assert.match(prov.doc.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(answersOf(dir)[0].decision.how, 'typed');
+    assert.equal((await s.api('GET', '/api/state')).body.attention.items['on:doc'].level, 'skip');
+  } finally {
+    await s.close();
+  }
+});
+
+test('reviewer settings: who the review is for, picked on the page and saved for next time; the profile is edited there', async () => {
+  const dir = folder();
+  const root = temp();
+  mkdirSync(path.join(root, 'ana'));
+  writeFileSync(path.join(root, 'ana', 'profile.md'), '# Ana\n');
+  writeFileSync(path.join(root, 'ana', 'calibration.jsonl'), '{"kind":"correction"}\n{"kind":"miss"}\n');
+  const settings = path.join(temp(), 'cfg', 'settings.json');
+  const env = { REVIEW_VIEWER_SETTINGS: settings };
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false, reviewersRoot: root, reviewerEnv: env });
+  const api = async (method, p, body) => {
+    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { 'X-Review-Token': s.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  try {
+    let v = (await api('GET', '/api/reviewer')).body;
+    assert.equal(v.root, path.resolve(root));
+    assert.equal(v.rootFrom, 'flag');
+    assert.equal(v.reviewer, 'stub-reviewer'); // the ratings file's, until one is picked
+    assert.equal(v.reviewerFrom, 'ratings');
+    assert.deepEqual(v.reviewers, ['ana']);
+    v = (await api('POST', '/api/reviewer', { action: 'choose', reviewer: 'ana' })).body;
+    assert.equal(v.reviewer, 'ana');
+    assert.equal(v.profile.text, '# Ana\n');
+    assert.equal(v.log.total, 2);
+    assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), { reviewer: 'ana' });
+    let r = await api('POST', '/api/reviewer', { action: 'profile', text: '# Ana\n\n- React UI\n', hash: v.profile.hash });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(readFileSync(path.join(root, 'ana', 'profile.md'), 'utf8'), '# Ana\n\n- React UI\n');
+    // saved over a newer profile: refused
+    r = await api('POST', '/api/reviewer', { action: 'profile', text: 'old', hash: v.profile.hash });
+    assert.equal(r.status, 409);
+    // a new reviewer gets a profile to fill in
+    v = (await api('POST', '/api/reviewer', { action: 'choose', reviewer: 'bo' })).body;
+    assert.deepEqual(v.reviewers, ['ana', 'bo']);
+    assert.match(v.profile.text, /Reviewer profile: bo/);
+    for (const bad of [{ action: 'choose', reviewer: '../x' }, { action: 'choose', reviewer: 'Bo' }, { action: 'other' }, { action: 'choose', reviewer: 'x', extra: 1 }]) {
+      assert.equal((await api('POST', '/api/reviewer', bad)).status, 400, JSON.stringify(bad));
+    }
+  } finally {
+    await s.close();
+  }
+  // next run: the pick comes from the settings file
+  assert.equal(resolveReviewer({ flags: { reviewersRoot: root }, env }).reviewer, 'bo');
+  assert.equal(resolveReviewer({ flags: { reviewersRoot: root }, env }).reviewerFrom, 'settings');
 });

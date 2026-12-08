@@ -117,8 +117,61 @@ answers:
 node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <name>]
 ```
 
-Writes one line per corrected factor to `<reviewers-root>/<reviewer>/calibration.jsonl` with the rater's log module: scope and skill from the ratings file, `why` the rater's reason for its value, `level: { from, to }` the item's rated level and its level with all of its corrections. The reviewers root comes from `--reviewers-root`, else `REVIEWERS_ROOT`, with no default; the reviewer from `--reviewer`, else `REVIEWER`, else the ratings file's `reviewer`. It prints each line logged to stderr and leaves the answers alone: the skill runs it while applying answers, then removes them.
+Writes one line per corrected factor to `<reviewers-root>/<reviewer>/calibration.jsonl` with the rater's log module: scope and skill from the ratings file, `why` the rater's reason for its value, `level: { from, to }` the item's rated level and its level with all of its corrections. The reviewers root and reviewer are worked out as under [Reviewer settings](#reviewer-settings). It prints each line logged to stderr and leaves the answers alone: the skill runs it while applying answers, then removes them.
+
+## "Already decided": find where I said it
+
+Setting already decided to **yes** in the popup (when the rater said partly or no) saves nothing at first. The page sends `POST /api/decided` with `{ target, action: "find" }`, and the server asks a question of kind `find-decision` on the item ("I already decided this. Find where I said it."), which reaches the watcher or the wake command like any question. Its QUESTION line carries `"kind": "find-decision"`.
+
+Whoever answers searches for the reviewer's own words and replies with the reply command, proposing the quote when it finds it:
+
+```
+node review-server.mjs reply <folder> <id> --text "You said it in the planning chat on 2 December." --propose-quote "no double booking" --propose-date 2026-12-02
+```
+
+A quote is one paragraph of at most 400 characters; the date is optional. A find-decision question takes no other proposal, and no other question takes a quote. `wake-claude-code.mjs` never sends a find-decision question to the warm session: it forks the planning session when it can (`--session-id` / `--session-title`), else starts a new read-only session that may search the planning session's transcript, and tells it to propose the quote in a `[[proposal]]` block with `date:` and `quote:` lines.
+
+The popup shows the quote with **That's it** and **Not this** (the thread view shows it too). That's it records the decision: `POST /api/proposal` with `action: use`, as for any proposal. When nothing is found, the popup shows the reply, a box for where the reviewer thinks they said it (another `find`, with `text`), and a box to type the decision in their own words (`{ target, action: "say", text }`). Never mind closes it with nothing saved: then it wasn't decided.
+
+Recording a decision does three things:
+
+1. Writes the item's entry in the skill's provenance record (`review/provenance.yaml` unless the adapter's `attention.provenance` says otherwise), as `origin: told` with `quote` and `date` (the day it was said, else today), keeping the rest of the file and its comments. A `specialist-review` block on that entry goes with it.
+2. Corrects already decided to yes, as a `factors` answer, so the item re-rates to Skip and `calibrate` logs that the rater missed it.
+3. Keeps the decision on the answer, so the popup shows it until the answers are applied:
+
+```yaml
+answers:
+  - on: requirements.bookings.recurring-clash
+    factors:
+      decided: yes
+    decision:
+      quote: no double booking
+      date: 2026-12-02
+      how: found          # or typed: the reviewer's words on the page
+      question: q4        # the find-decision question, when found
+```
+
+## Reviewer settings
+
+**Reviewer settings**, at the foot of the progress widget, shows who the review is for: the reviewers folder, the reviewer (a list of the folders in it, plus someone new), a warning when the ratings were made for someone else, the reviewer's `profile.md` to edit and save, and counts from their calibration log. `GET /api/reviewer` gives all of it; `POST /api/reviewer` takes `{ action: "choose", reviewer }` (which makes the reviewer's folder, with a profile to fill in, when there isn't one) or `{ action: "profile", text, hash }` (refused when the profile changed since the page read it).
+
+Nothing defaults to a path on anyone's machine. Each comes from the first of:
+
+| | Reviewers folder | Reviewer |
+| --- | --- | --- |
+| The command line | `--reviewers-root <dir>` | `--reviewer <name>` |
+| The environment | `REVIEWERS_ROOT` | `REVIEWER` |
+| The settings file | `reviewersRoot` | `reviewer` (the page's pick is saved here) |
+| The ratings file | | its `reviewer` |
+
+A reviewer picked on the page holds for that server, ahead of `--reviewer`, and is saved for next time. The page never changes the reviewers folder. The settings file is `settings.json` in the user's config folder for review-viewer (from [env-paths](https://github.com/sindresorhus/env-paths): `%APPDATA%\review-viewer\Config` on Windows, `~/.config/review-viewer` on Linux, `~/Library/Preferences/review-viewer` on macOS), or the file `REVIEW_VIEWER_SETTINGS` names. It is plain JSON, `{ "reviewersRoot": "...", "reviewer": "..." }`.
+
+```
+node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
+```
+
+prints the reviewers folder and reviewer as the server and `calibrate` would work them out, and where each came from, so a skill can pass them to the attention rater. It exits 1 when either is missing.
 
 ## What the server refuses
 
-It writes only `review/answers.yaml`, `review/questions.yaml`, `review/server.json` and `review/server-token`, by writing beside them and renaming, and never reads or writes a path taken from a request. It refuses a request whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or an allowed host; one without the token (in the URL for the page itself, in the `X-Review-Token` header for everything else); a write that isn't `application/json` or comes from another `Origin`; a body over 64 KB; and a target that doesn't resolve. It sends no CORS headers.
+It writes only `review/answers.yaml`, `review/questions.yaml`, `review/server.json` and `review/server-token`, plus, when the reviewer asks, the provenance record (a confirmed decision), the settings file and the reviewer's `profile.md` (reviewer settings), by writing beside them and renaming. The only path taken from a request is a reviewer's name, which must be lowercase letters, digits and dashes, inside the reviewers folder the server was given. It refuses a request whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or an allowed host; one without the token (in the URL for the page itself, in the `X-Review-Token` header for everything else); a write that isn't `application/json` or comes from another `Origin`; a body over 64 KB; and a target that doesn't resolve. It sends no CORS headers.

@@ -26,6 +26,7 @@ node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at 
 node review-server.mjs revising <folder> [--minutes n]
 node review-server.mjs revised <folder>
 node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <name>]
+node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
 ```
 
 `runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `calibrate`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
@@ -53,7 +54,7 @@ A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](
 | `compare(dir, source, reader)`, `changesTags(cfg)` | The "what changed" view for a comparison source, and what goes in the page for it |
 | `clientFiles`, `codeFiles` | The skill's own client scripts (read for every page) and modules read once by its renderer, so both count toward the page's build id |
 | `answerer` | `{ readFirst(dir), readable(dir), held(copy), unfinished }`: what a woken session reads first, the folders it may read, and what it is told while a revision is in progress or didn't finish |
-| `attention` | Optional `{ file?, targetOf?(ref), rater?() }`: attention ratings (below). `file` is the ratings file in the folder (`review/attention.json` unless given); `targetOf(ref)` turns a rated item's reference into its target id (`'on:' + ref` unless given), or a list of ids for an item drawn in more than one place, which all show the same rating and keep their corrections on the first; `rater()` resolves to the attention-rater skill's `{ rate, log }` (its `rule.mjs` `rate` and its `calibration-log.mjs` module), or null |
+| `attention` | Optional `{ file?, provenance?, targetOf?(ref), rater?() }`: attention ratings (below). `file` is the ratings file in the folder (`review/attention.json` unless given); `provenance` the skill's provenance record, where a decision the reviewer confirms is written (`review/provenance.yaml` unless given); `targetOf(ref)` turns a rated item's reference into its target id (`'on:' + ref` unless given), or a list of ids for an item drawn in more than one place, which all show the same rating and keep their corrections on the first; `rater()` resolves to the attention-rater skill's `{ rate, log }` (its `rule.mjs` `rate` and its `calibration-log.mjs` module), or null |
 | `words` | Optional `{ agent, work }`: what the page calls the agent that answers and the thing under review (`planner` and `plan` unless given) |
 
 A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, findings by id, walkthrough parts by address, and items through `resolve`.
@@ -65,6 +66,8 @@ A **finding** is a reviewer's claim that something is wrong (spec-reviewer's, in
 With `adapter.attention`, the server reads the attention-rater skill's ratings file (its `references/ratings-format.md`) and sends each rated target on the page in its state (`attention.items`, by target id). The page then shows a level pill (Review / Maybe / Skip) in the target's head (`data-target-head`) and sets its `data-attention` (review, maybe and skip draw as `high`, `normal` and `low`); unrated targets get no pill. The pill opens a popup with the four factors, each value and the rater's one-line reason, the origin and quote of "already decided", the route as a badge, and, when the specialist looked and couldn't decide (`specialistReview`), that and its reason.
 
 Already decided, impact and reviewer leverage can be corrected in the popup (agent uncertainty never). A correction is saved as a `factors` answer on the target (`factors: { impact: medium }`, net values only: a factor set back to the rater's value goes) and the item is re-rated at once with the adapter's `rate`. Without a rater (`rater()` resolves to null) the popup is read-only. `review-viewer calibrate` (the `calibrate` command) turns the saved corrections into lines in the reviewer's calibration log, through the rater's own log module; the skill removes the answers afterwards.
+
+Setting already decided to yes asks the skill's answerer where the reviewer said it, and records a `told` entry in the provenance record once the reviewer confirms the quote or types the decision. **Reviewer settings** on the page picks who the review is for and edits their profile. Both are in [docs/server.md](docs/server.md).
 
 The viewer holds no copy of the rule and never imports the rater from a fixed place. `src/attention.mjs` has `loadRater(dirs)`, which imports `scripts/rule.mjs` and `scripts/calibration-log.mjs` from the first folder in `dirs` that has them, so a skill writes:
 

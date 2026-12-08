@@ -6,13 +6,16 @@
 // skill's adapter hands them over as `attention.rater()` (see loadRater).
 // Format of the ratings file: attention-rater's references/ratings-format.md.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { Document, isMap, parseDocument } from 'yaml';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { folderReader } from './readers.mjs';
+import { atomicWrite } from './review-files.mjs';
 import { isObject } from './util.mjs';
 
 export const RATINGS_FILE = 'review/attention.json';
+export const PROVENANCE_FILE = 'review/provenance.yaml';
 // The rater's levels, and how today's pages draw them (data-attention).
 export const PAGE_LEVEL = { review: 'high', maybe: 'normal', skip: 'low' };
 export const LEVEL_LABEL = { review: 'Review', maybe: 'Maybe', skip: 'Skip' };
@@ -46,6 +49,9 @@ export function attentionConfig(adapter) {
   let rater;
   return {
     file: a.file ?? RATINGS_FILE,
+    // the skill's provenance record, where a decision confirmed on the page
+    // is written as a `told` entry (attention-rater's provenance-format.md)
+    provenance: a.provenance ?? PROVENANCE_FILE,
     targetOf: a.targetOf ?? ((ref) => `on:${ref}`),
     // asked once per process; a failure counts as no rater
     rater: () => (rater ??= Promise.resolve(a.rater ? a.rater() : null).catch(() => null)),
@@ -131,6 +137,7 @@ export const correctableOf = (rater) => rater?.log?.CORRECTABLE ?? DEFAULT_CORRE
 // reviewer's corrections leave it. { [targetId]: view }.
 export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true } = {}) {
   const byId = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.factors)).map((a) => [answerId(a), a.factors]));
+  const decisions = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.decision)).map((a) => [answerId(a), a.decision]));
   const out = {};
   for (const [id, { ref, item, primary }] of Object.entries(ratedTargets(ratings, targetOf))) {
     if (!onPage(id)) continue;
@@ -150,6 +157,7 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
       rated: { level: item.level, route: item.route },
       factors: item.factors ?? {},
       corrections,
+      decision: decisions.get(primary) ?? decisions.get(id) ?? null,
       specialist: item.specialist ?? null,
       specialistReview: item.specialistReview ?? null,
     };
@@ -158,6 +166,32 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
 }
 
 const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
+
+// ---- A told decision -------------------------------------------------------------
+
+// Writes `ref`'s entry in the provenance record (`file`, relative to `dir`) as
+// `told`, with the reviewer's quote and the day: what the attention popup
+// does when the reviewer confirms where they decided an item, or types the
+// decision. The rest of the file, comments included, is kept as it is. An
+// entry's `specialist-review` block goes: a decision settles it. Returns the
+// entry written.
+export function writeTold(dir, file, ref, { quote, date }) {
+  if (typeof ref !== 'string' || !ref) throw new AttentionError('the item has no reference');
+  const full = path.resolve(dir, file);
+  const rel = path.relative(path.resolve(dir), full);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new AttentionError(`the provenance record ${file} is outside the folder under review`);
+  let doc;
+  if (existsSync(full)) {
+    doc = parseDocument(readFileSync(full, 'utf8'));
+    if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
+    if (doc.contents === null) doc.contents = doc.createNode({});
+    if (!isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
+  } else doc = new Document({});
+  const entry = { origin: 'told', quote, date };
+  doc.set(ref, doc.createNode(entry));
+  atomicWrite(full, doc.toString({ lineWidth: 0 }));
+  return entry;
+}
 
 // ---- The calibrate command -----------------------------------------------------
 

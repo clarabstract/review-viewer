@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The viewer's client scripts a served page inlines, by the name the server knows them by.
-export const CLIENT_FILES = ['connection-state.js', 'thread-view.js', 'review-client.js', 'progress-widget.js', 'item-actions.js', 'attention.js'];
+export const CLIENT_FILES = ['connection-state.js', 'thread-view.js', 'review-client.js', 'progress-widget.js', 'item-actions.js', 'attention.js', 'reviewer-settings.js'];
 
 const asPath = (p) => (p instanceof URL ? fileURLToPath(p) : String(p));
 

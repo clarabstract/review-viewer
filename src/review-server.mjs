@@ -35,17 +35,21 @@ import { SourceError, listSources } from './diff-sources.mjs';
 export { SourceError };
 import { globBases, globsMatch, deepGlob } from './globs.mjs';
 import { markdown, splitReplyMeta } from './markdown.mjs';
-import { findTarget } from './review-address.mjs';
+import { addressOf, findTarget } from './review-address.mjs';
 import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker } from './review-wake.mjs';
 import { WatchError, removeServerFile, resolveToken, watchServer, writeServerFile } from './review-watch.mjs';
 import {
-  ANSWERS, FileError, QUESTIONS, actOnProposal, addReply, carryOutcome, carryProposedBy, casesState, checkProposal, newQuestion, normalizeAnswer,
+  ANSWERS, FileError, QUESTIONS, actOnProposal, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
 } from './review-files.mjs';
-import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, attentionView, correctableOf, correctionLines, ratedTargets, readRatings, rerate } from './attention.mjs';
+import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctionLines, ratedTargets, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
+import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
+
+// Today on this machine's calendar, as YYYY-MM-DD.
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // A problem with how the server was started, said by its message alone.
 export class StartError extends Error {}
@@ -88,7 +92,7 @@ class HttpError extends Error {
 // a watcher's heartbeat counts. `serverFile` writes review/server.json so
 // `watch` can find the server; the command line turns it on.
 // `adapter` is the feeding skill's (see review-adapter.mjs).
-export async function startServer(dir, { adapter, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000 } = {}) {
+export async function startServer(dir, { adapter, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
   dir = path.resolve(dir);
   for (const h of allowHosts) if (!HOSTNAME.test(h)) throw new StartError(`--allow-host takes a hostname, such as review.example.net, not "${h}"`);
   const extraHosts = allowHosts.map((h) => h.toLowerCase());
@@ -140,6 +144,79 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
     if (!ratings) return null;
     const onPage = (id) => !findTarget(targets, addressOfId(id)).error;
     return { canCorrect: Boolean(rater), correctable: correctableOf(rater), items: attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage }) };
+  };
+
+  // The rated item a page target stands for: { rated, target, found }, where
+  // target is where its corrections live. An item shown twice keeps one set
+  // of corrections, on its first target when that is on the page.
+  const ratedAt = (id) => {
+    if (!att) throw new HttpError(400, 'This page has no attention ratings');
+    const { targets } = plan();
+    const ratings = ratingsNow();
+    const rated = ratings && ratedTargets(ratings, att.targetOf)[id];
+    if (!rated) throw new HttpError(400, `${id} has no rating`);
+    let target = rated.primary;
+    let found = findTarget(targets, addressOfId(target));
+    if (found.error && target !== id) found = findTarget(targets, addressOfId((target = id)));
+    if (found.error) throw new HttpError(400, found.error);
+    return { rated, target, found, targets };
+  };
+
+  // Records a told decision on a rated item: the `told` entry in the skill's
+  // provenance record, then "already decided" corrected to yes (when the
+  // rater is loaded) and the decision kept on the answer, so the popup shows
+  // it and calibrate logs the correction. `how` is found (a proposed quote
+  // the reviewer confirmed) or typed (the reviewer's own words on the page).
+  const recordDecision = (id, { quote, date, how, question = null }) => {
+    const { rated, target } = ratedAt(id);
+    loadAnswers();
+    if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
+    let decision;
+    try {
+      decision = checkDecision({ quote, date: date ?? localDay() });
+    } catch (e) {
+      if (e instanceof FileError) throw new HttpError(400, `Not saved: ${e.message}`);
+      throw e;
+    }
+    const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
+    let factors = old?.factors ?? null;
+    if (rater && correctableOf(rater).includes('decided')) factors = applyCorrection(rated.item, factors, 'decided', 'yes', correctableOf(rater));
+    try {
+      writeTold(dir, att.provenance, rated.ref, { quote: decision.quote, date: decision.date ?? localDay() });
+    } catch (e) {
+      if (e instanceof AttentionError) throw new HttpError(409, `Not saved: ${e.message}`);
+      throw e;
+    }
+    const entry = { ...(old ?? addressOfId(target)) };
+    if (factors && Object.keys(factors).length) entry.factors = factors;
+    else delete entry.factors;
+    entry.decision = { quote: decision.quote, date: decision.date ?? localDay(), how, ...(question ? { question } : {}) };
+    const next = setAnswer(answers, entry);
+    writeAnswers(reviewDir, next);
+    answers = next;
+    return entry;
+  };
+
+  // Reviewer settings (reviewer.mjs): who the review is for. The page's pick
+  // holds for this run, and is saved in the settings file for the next.
+  let chosen = null;
+  const who = () => resolveReviewer({ flags: { reviewersRoot, reviewer: chosen ?? reviewer }, env: reviewerEnv, ratedFor: ratingsNow()?.reviewer ?? null });
+  const reviewerView = () => {
+    const r = who();
+    const out = { ...r, settingsFile: settingsFile(reviewerEnv), reviewers: [], ratedFor: ratingsNow()?.reviewer ?? null, profile: null, log: null, canEdit: false };
+    if (r.reviewerFrom === 'flag' && chosen) out.reviewerFrom = 'page';
+    if (!r.root) return out;
+    out.reviewers = listReviewers(r.root);
+    out.canEdit = existsSync(r.root);
+    if (r.reviewer && NAME.test(r.reviewer)) {
+      try {
+        out.profile = readProfile(r.root, r.reviewer);
+        out.log = logSummary(r.root, r.reviewer, rater?.log);
+      } catch (e) {
+        out.problem = e.message;
+      }
+    }
+    return out;
   };
 
   // what the reviewer has said: the server's own copy, written on every change,
@@ -584,16 +661,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         if (typeof data.target !== 'string' || typeof data.factor !== 'string' || typeof data.value !== 'string') throw new HttpError(400, 'target, factor and value must be text');
         if (!att) throw new HttpError(400, 'This page has no attention ratings');
         if (!rater) throw new HttpError(409, 'Not saved: correcting a factor needs the attention-rater skill, which this server could not load');
-        const { targets } = plan();
-        const ratings = ratingsNow();
-        const rated = ratings && ratedTargets(ratings, att.targetOf)[data.target];
-        if (!rated) throw new HttpError(400, `${data.target} has no rating`);
-        // an item shown twice keeps one set of corrections, on its first target
-        // when that is on the page
-        let target = rated.primary;
-        let found = findTarget(targets, addressOfId(target));
-        if (found.error && target !== data.target) found = findTarget(targets, addressOfId((target = data.target)));
-        if (found.error) throw new HttpError(400, found.error);
+        const { rated, target } = ratedAt(data.target);
         loadAnswers();
         if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
         const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
@@ -618,6 +686,91 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         answers = next;
         pushState();
         return json(res, 200, { ok: true, entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } });
+      }
+      case 'GET /api/reviewer':
+        return json(res, 200, reviewerView());
+      // Reviewer settings: { action: choose, reviewer } picks (or adds) who
+      // the review is for; { action: profile, text, hash } saves their profile.
+      case 'POST /api/reviewer': {
+        writeCheck(req);
+        let data;
+        try {
+          data = JSON.parse(await readBody(req));
+        } catch (e) {
+          if (e instanceof HttpError) throw e;
+          throw new HttpError(400, 'The body is not JSON');
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
+        const r = who();
+        try {
+          if (data.action === 'choose') {
+            for (const k of Object.keys(data)) if (!['action', 'reviewer'].includes(k)) throw new HttpError(400, `Choosing a reviewer has no field ${k}`);
+            checkName(data.reviewer);
+            if (!r.root) throw new HttpError(409, 'No reviewers folder is set, so there is nobody to choose from');
+            if (!existsSync(r.root)) throw new HttpError(409, `The reviewers folder ${r.root} does not exist`);
+            addReviewer(r.root, data.reviewer);
+            chosen = data.reviewer;
+            writeSettings({ reviewer: data.reviewer }, settingsFile(reviewerEnv));
+          } else if (data.action === 'profile') {
+            for (const k of Object.keys(data)) if (!['action', 'text', 'hash'].includes(k)) throw new HttpError(400, `Saving the profile has no field ${k}`);
+            if (!r.root || !r.reviewer) throw new HttpError(409, 'No reviewer is set, so there is no profile to save');
+            if (!existsSync(r.root)) throw new HttpError(409, `The reviewers folder ${r.root} does not exist`);
+            writeProfile(r.root, r.reviewer, data.text, data.hash);
+          } else throw new HttpError(400, 'action must be choose or profile');
+        } catch (e) {
+          if (e instanceof ReviewerError) throw new HttpError(e.conflict ? 409 : 400, `Not saved: ${e.message}`);
+          throw e;
+        }
+        return json(res, 200, reviewerView());
+      }
+      // "Already decided" set to yes in the attention popup: { target, action, text? }.
+      //   find  asks the skill's answerer where the reviewer decided it (a
+      //         find-decision question; `text` is where they think they said it)
+      //   say   records the decision in the reviewer's own words (`text`)
+      case 'POST /api/decided': {
+        writeCheck(req);
+        let data;
+        try {
+          data = JSON.parse(await readBody(req));
+        } catch (e) {
+          if (e instanceof HttpError) throw e;
+          throw new HttpError(400, 'The body is not JSON');
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
+        for (const k of Object.keys(data)) if (!['target', 'action', 'text'].includes(k)) throw new HttpError(400, `A decision action has no field ${k}`);
+        if (typeof data.target !== 'string') throw new HttpError(400, 'target must be text');
+        if (data.text !== undefined && typeof data.text !== 'string') throw new HttpError(400, 'text must be text');
+        if (data.action === 'say') {
+          const entry = recordDecision(data.target, { quote: data.text ?? '', how: 'typed' });
+          pushState();
+          return json(res, 200, { ok: true, entry });
+        }
+        if (data.action !== 'find') throw new HttpError(400, 'action must be find or say');
+        const { target, found, targets } = ratedAt(data.target);
+        const hint = (data.text ?? '').trim();
+        const text = `I already decided this. Find where I said it.${hint ? `\n\nWhere I think I said it: ${hint}` : ''}`;
+        let questions;
+        try {
+          questions = readQuestions(reviewDir);
+        } catch (e) {
+          throw new HttpError(409, `Not asked: ${e.message}`);
+        }
+        let made;
+        try {
+          made = newQuestion(targets, { ...addressOf(found), text }, questions, new Date(), { kind: 'find-decision' });
+        } catch (e) {
+          if (e instanceof FileError) throw new HttpError(400, e.message);
+          throw e;
+        }
+        writeQuestions(reviewDir, [...questions, made.question]);
+        lastQuestions = [...questions, made.question];
+        const line = questionLine(made.question, made.target);
+        out(line);
+        const info = JSON.parse(line.slice('QUESTION '.length));
+        sendWatch(info);
+        waker.asked(info);
+        pushState();
+        return json(res, 200, { ok: true, question: made.question, on: target });
       }
       // The reviewer's click on a proposed answer: { question, action: use | dismiss | restore, fp }.
       // What is recorded is the proposal as stored, never text from the request.
@@ -651,8 +804,10 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
           if (e instanceof FileError) throw new HttpError(e.conflict ? 409 : 400, e.message);
           throw e;
         }
+        // a confirmed quote: the told decision is recorded before the proposal says it was used
+        if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question });
         // the decision first: the proposal's own record of its use only says so on the page
-        if (r.answers !== answers) {
+        else if (r.answers !== answers) {
           writeAnswers(reviewDir, r.answers);
           answers = r.answers;
         }
@@ -663,7 +818,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         return json(res, 200, { ok: true, ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) });
       }
       default:
-        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal', '/api/factors','/api/changes', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
+        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
     }
   }
@@ -744,7 +899,7 @@ function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '',
   const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
   // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js')}`;
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js')}`;
 }
 
 function errorPage(message) {
@@ -790,7 +945,7 @@ export function reply(dir, id, text, { adapter, proposal = null, dropInvalid = f
 
 const targetIdOf = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
 
-const PROPOSE_FLAGS = { 'propose-on-note': 'note', 'propose-verdict': 'verdict', 'propose-answer': 'answer', 'propose-comment': 'comment' };
+const PROPOSE_FLAGS = { 'propose-on-note': 'note', 'propose-verdict': 'verdict', 'propose-answer': 'answer', 'propose-comment': 'comment', 'propose-quote': 'quote', 'propose-date': 'date' };
 function proposalFrom(flags) {
   const given = Object.keys(PROPOSE_FLAGS).filter((f) => flags[f] !== undefined);
   return given.length ? Object.fromEntries(given.map((f) => [PROPOSE_FLAGS[f], flags[f]])) : null;
@@ -824,7 +979,7 @@ export class CalibrateError extends Error {}
 // <reviewersRoot>/<reviewer>/calibration.jsonl. The reviewer defaults to the
 // ratings file's. It leaves the answers alone: the skill removes them after.
 // Returns { file, entries }.
-export async function calibrate(dir, { adapter, reviewersRoot = process.env.REVIEWERS_ROOT, reviewer = process.env.REVIEWER, date } = {}) {
+export async function calibrate(dir, { adapter, reviewersRoot = null, reviewer = null, env = process.env, date } = {}) {
   dir = path.resolve(dir);
   const att = attentionConfig(adapter);
   if (!att) throw new CalibrateError(`${adapter.name ?? 'This skill'}'s pages have no attention ratings`);
@@ -832,7 +987,9 @@ export async function calibrate(dir, { adapter, reviewersRoot = process.env.REVI
   if (!rater) throw new CalibrateError('calibrate needs the attention-rater skill (its rule and calibration log), which could not be loaded');
   const ratings = readRatings(dir, undefined, att.file);
   if (!ratings) throw new CalibrateError(`There is no ratings file (${att.file})`);
-  reviewer = reviewer || ratings.reviewer;
+  const r = resolveReviewer({ flags: { reviewersRoot, reviewer }, env, ratedFor: ratings.reviewer });
+  reviewersRoot = r.root;
+  reviewer = r.reviewer;
   if (!reviewersRoot || !reviewer) throw new CalibrateError('calibrate needs --reviewers-root (or REVIEWERS_ROOT) and --reviewer (or REVIEWER, or the ratings file\'s reviewer)');
   const file = rater.log.logPath({ reviewersRoot, reviewer });
   const entries = correctionLines(ratings, readAnswers(path.join(dir, 'review')), { targetOf: att.targetOf, rate: rater.rate, log: rater.log, date });
@@ -896,13 +1053,14 @@ function wakeEnvFrom(flags) {
 function usage(folder, extra = []) {
   return [
     'Usage:',
-    `  node review-server.mjs <${folder}> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token]`,
+    `  node review-server.mjs <${folder}> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token] [--reviewers-root <dir>] [--reviewer <name>]`,
     `  node review-server.mjs watch <${folder}>`,
-    `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--drop-invalid-proposal]`,
+    `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--propose-quote "..." [--propose-date YYYY-MM-DD]] [--drop-invalid-proposal]`,
     `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
+    '  node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]',
     ...extra.map((l) => `  node review-server.mjs ${l}`),
   ].join('\n');
 }
@@ -1015,7 +1173,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 2;
     }
     try {
-      const { file, entries } = await calibrate(dir, { adapter, reviewersRoot: flags['reviewers-root'] ?? process.env.REVIEWERS_ROOT, reviewer: flags.reviewer ?? process.env.REVIEWER });
+      const { file, entries } = await calibrate(dir, { adapter, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null });
       if (!entries.length) console.error('No factor corrections to log.');
       for (const e of entries) console.error(`Logged: ${e.item} ${e.factor} ${e.from} -> ${e.to} (level ${e.level.from} -> ${e.level.to})`);
       if (entries.length) console.error(`${entries.length} line${entries.length === 1 ? '' : 's'} written to ${file}`);
@@ -1024,6 +1182,17 @@ export async function runCli(argv, { adapter, commands = {} }) {
       console.error(e instanceof CalibrateError || e instanceof AttentionError ? e.message : `Failed: ${e.message}`);
       return 1;
     }
+  }
+  // who the review is for, as the server and calibrate would work it out
+  if (rest[0] === 'reviewer') {
+    if (rest.length > 1) {
+      console.error(usageText());
+      return 2;
+    }
+    const r = resolveReviewer({ flags: { reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null } });
+    if (r.problem) console.error(r.problem);
+    console.log(JSON.stringify({ reviewersRoot: r.root, reviewer: r.reviewer, from: { reviewersRoot: r.rootFrom, reviewer: r.reviewerFrom }, settingsFile: settingsFile() }, null, 2));
+    return r.root && r.reviewer ? 0 : 1;
   }
   if (rest[0] === 'revising' || rest[0] === 'revised') {
     const [cmd, dir] = rest;
@@ -1069,7 +1238,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
     return 2;
   }
   try {
-    const s = await startServer(dir, { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, token: flags.token, newToken: flags['new-token'] === true, serverFile: true });
+    const s = await startServer(dir, { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, token: flags.token, newToken: flags['new-token'] === true, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null });
     stopOn(s.close);
     return null; // keeps running
   } catch (e) {

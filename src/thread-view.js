@@ -46,11 +46,11 @@
   // Its text is shown exactly as it would be recorded: escaped, never
   // rendered. readOnly leaves the buttons out. item.propStatus is a line to
   // show by the buttons (a failed save), item.propRetry the action to retry.
-  var FIELD = { verdict: 'Verdict', answer: 'Answer', comment: 'Comment' };
+  var FIELD = { verdict: 'Verdict', answer: 'Answer', comment: 'Comment', quote: 'Your words', date: 'Said on' };
   var VERDICT = { accept: 'Accept', overrule: 'Overrule' };
   function fields(f) {
     var out = '';
-    ['verdict', 'answer', 'comment'].forEach(function (k) {
+    ['verdict', 'answer', 'comment', 'quote', 'date'].forEach(function (k) {
       if (f && f[k]) out += '<dt>' + FIELD[k] + '</dt><dd class="th-text">' + esc(k === 'verdict' ? VERDICT[f[k]] || f[k] : f[k]) + '</dd>';
     });
     return '<dl class="th-prop-fields">' + out + '</dl>';
@@ -66,6 +66,7 @@
       return '<section class="th-prop th-prop-off" aria-label="Proposed answer, dismissed"><p class="th-prop-row">Proposed answer dismissed.' +
         (readOnly ? '' : ' ' + propBtn('restore', q, p, 'Show it again') + status) + '</p></section>';
     }
+    if (p.kind === 'decision') return decision(item, q, p, status, now, readOnly);
     var out = '<section class="th-prop th-prop-' + esc(p.status) + '" aria-label="Proposed answer">' + label('Proposed answer') +
       '<p class="th-prop-on">' + (p.status === 'used' || p.status === 'changed' ? 'For ' : 'Would record on ') + esc(p.targetName) +
       (p.elsewhere ? ' <strong>(not what you asked about)</strong>' : '') + ':</p>' + fields(p.fields);
@@ -82,6 +83,19 @@
         (p.status === 'open' ? propBtn('use', q, p, item.propRetry === 'use' ? 'Retry' : p.replace ? 'Replace' : 'Use this', true) : '') +
         (p.gone ? '' : propBtn('edit', q, p, 'Edit first')) +
         propBtn('dismiss', q, p, item.propRetry === 'dismiss' ? 'Retry dismiss' : 'Dismiss') + status + '</div>';
+    }
+    return out + '</section>';
+  }
+
+  // A find-decision reply's quote: where the reviewer decided the item.
+  // Using it records the item as decided by them (a told decision).
+  function decision(item, q, p, status, now, readOnly) {
+    var out = '<section class="th-prop th-prop-' + esc(p.status) + '" aria-label="Where you decided it">' + label('Where you decided it') + fields(p.fields);
+    if (p.status === 'stale') out += '<p class="th-prop-warn">Out of date: ' + esc(p.reason) + '. It can no longer be used.</p>';
+    if (p.status === 'used') out += '<p class="th-prop-done">Recorded as decided by you' + (p.used && when(p.used, now) ? ' ' + esc(when(p.used, now)) : '') + '.</p>';
+    if (!readOnly && p.status === 'open') {
+      out += '<div class="th-prop-btns">' + propBtn('use', q, p, item.propRetry === 'use' ? 'Retry' : 'That’s it', true) +
+        propBtn('dismiss', q, p, item.propRetry === 'dismiss' ? 'Retry dismiss' : 'Not this') + status + '</div>';
     }
     return out + '</section>';
   }
