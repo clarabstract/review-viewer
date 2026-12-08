@@ -1,9 +1,10 @@
 // Waking a session when nobody watches: the argv splitter, watcher presence,
-// the wake queue (with a fake wake command) and the watch subcommand. Ported
+// the wake queue (with a fake wake command), the watch subcommand, and the
+// command line wake-claude-code.mjs builds (printed, never run). Ported
 // from the solution planner's tests, against the stub adapter.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -17,6 +18,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixture');
 const SCRIPT = path.join(HERE, 'stub-cli.mjs');
 const FAKE = path.join(HERE, 'fake-wake.mjs');
+const WAKE_CC = path.join(HERE, '..', 'src', 'wake-claude-code.mjs');
 const ON = 'doc';
 const startServer = (dir, opts) => viewerStart(dir, { adapter, ...opts });
 const temps = [];
@@ -292,4 +294,170 @@ test('watch: exits 0 when the server stops, and 1 when there is no server', asyn
   const stale = spawnSync(process.execPath, [SCRIPT, 'watch', dir], { encoding: 'utf8' });
   assert.equal(stale.status, 1);
   assert.match(stale.stderr, /no longer running/);
+});
+
+// ---- wake-claude-code.mjs, with a stand-in claude (the real one is never run) ----
+
+const FAKE_CLAUDE = path.join(HERE, 'fake-claude.mjs');
+const fakeClaude = (mode) => `"${process.execPath}" "${FAKE_CLAUDE}" ${mode}`;
+const REPLY_CMD = 'node C:/s/review-server.mjs reply C:/sol q4';
+
+// A Claude config folder with transcripts: [{ slug, id, cwd, title, size, age }]
+function claudeConfig(transcripts) {
+  const config = tempDir('claude-config-');
+  for (const t of transcripts) {
+    const d = path.join(config, 'projects', t.slug);
+    mkdirSync(d, { recursive: true });
+    const file = path.join(d, `${t.id}.jsonl`);
+    let text = `{"type":"summary"}\n${JSON.stringify({ cwd: t.cwd })}\n`;
+    if (t.title) text += `${JSON.stringify({ type: 'ai-title', aiTitle: 'Old name', sessionId: t.id })}\n${JSON.stringify({ type: 'custom-title', customTitle: t.title, sessionId: t.id })}\n`;
+    if (t.size) text += 'x'.repeat(t.size);
+    writeFileSync(file, text);
+    if (t.age) utimesSync(file, new Date(Date.now() - t.age), new Date(Date.now() - t.age));
+  }
+  return config;
+}
+
+function printed(config, extra = [], { mode = 'fork', origin = FIXTURE } = {}) {
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: config, REVIEW_QUESTION: '{"id":"q4","text":"Why?"}', REVIEW_QUESTION_ID: 'q4', REVIEW_SOLUTION_DIR: FIXTURE, REVIEW_REPLY_COMMAND: REPLY_CMD, REVIEW_ORIGIN_CWD: origin };
+  for (const k of ['CLAUDE_CODE_SESSION_ID', 'REVIEW_SESSION_ID', 'REVIEW_SESSION_TITLE']) delete env[k];
+  const r = spawnSync(process.execPath, [WAKE_CC, '--fork', '--print-command', '--claude', fakeClaude(mode), ...extra], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const argOf = (argv, flag) => argv[argv.indexOf(flag) + 1];
+const ID = '0e03dd6e-1200-4833-97d6-563d407af157';
+
+test('wake-claude-code: an id it finds is forked, never resumed in place, with read-only tools only', () => {
+  const cwd = tempDir('session-cwd-');
+  const { found, attempts } = printed(claudeConfig([{ slug: 'anything', id: ID, cwd }]), ['--session-id', ID]);
+  assert.equal(found.how, 'id');
+  assert.equal(attempts.length, 2, 'a fresh session if the fork fails');
+  const [fork, fresh] = attempts;
+  assert.equal(fork.cwd, cwd);
+  assert.equal(fork.first, '(Forked from the planning session.)');
+  const a = fork.argv;
+  assert.equal(argOf(a, '--resume'), ID);
+  assert.ok(a.includes('--fork-session'));
+  assert.ok(!a.includes('--continue') && !a.includes('-c'));
+  assert.equal(argOf(a, '--model'), 'sonnet');
+  assert.equal(argOf(a, '--tools'), 'Read,Glob,Grep');
+  assert.deepEqual(JSON.parse(argOf(a, '--settings')).permissions.allow, ['Read', 'Glob', 'Grep']);
+  assert.equal(argOf(a, '--permission-mode'), 'dontAsk');
+  assert.match(argOf(a, '-p'), /"id":"q4"/);
+  assert.match(argOf(a, '-p'), /node C:\/s\/review-server\.mjs reply C:\/sol q4/, 'the reply command as context');
+  assert.ok(!fresh.argv.includes('--resume'));
+  assert.match(fresh.first, /new session .*fork.*failed/);
+});
+
+test('wake-claude-code: an id it can not find falls back to the newest transcript with the title, in the origin folder projects', () => {
+  const origin = tempDir('origin-');
+  const slug = origin.replace(/[^A-Za-z0-9]/g, '-');
+  const config = claudeConfig([
+    { slug, id: 'aaaaaaaa-0000-4000-8000-000000000001', cwd: origin, title: 'Plan the thing', age: 60000 },
+    { slug, id: 'aaaaaaaa-0000-4000-8000-000000000002', cwd: origin, title: 'Plan the thing' },
+    { slug, id: 'aaaaaaaa-0000-4000-8000-000000000003', cwd: origin, title: 'Something else' },
+    { slug: 'other-project', id: 'aaaaaaaa-0000-4000-8000-000000000004', cwd: origin, title: 'Plan the thing' },
+  ]);
+  const { found, attempts } = printed(config, ['--session-id', ID, '--session-title', 'plan the thing'], { origin });
+  assert.equal(found.how, 'title');
+  assert.equal(found.id, 'aaaaaaaa-0000-4000-8000-000000000002');
+  assert.equal(argOf(attempts[0].argv, '--resume'), 'aaaaaaaa-0000-4000-8000-000000000002');
+});
+
+test('wake-claude-code: neither found, an oversize transcript, or no --fork-session: a fresh session that says why', () => {
+  const none = printed(claudeConfig([]), ['--session-id', ID, '--session-title', 'Nope', '--model', 'haiku']);
+  assert.equal(none.attempts.length, 1);
+  const [f] = none.attempts;
+  assert.equal(f.cwd, FIXTURE);
+  assert.ok(!f.argv.includes('--resume'));
+  assert.equal(argOf(f.argv, '--model'), 'haiku');
+  assert.match(f.first, /^\(From a new session that knows only what's on disk: the planning session's transcript wasn't found\.\)$/);
+  const p = argOf(f.argv, '-p');
+  assert.match(p, /read the files in /, 'with no answerer in the adapter, the folder itself');
+
+  const big = claudeConfig([{ slug: 'p', id: ID, cwd: FIXTURE, size: 2 * 1024 * 1024 }]);
+  const over = printed(big, ['--session-id', ID, '--max-fork-mb', '1']);
+  assert.equal(over.attempts.length, 1);
+  assert.ok(!over.attempts[0].argv.includes('--resume'));
+  assert.match(over.attempts[0].first, /2\.0 MB, over the 1 MB fork limit/);
+  assert.equal(printed(big, ['--session-id', ID]).attempts.length, 2, 'under the 5 MB default it forks');
+
+  const old = printed(claudeConfig([{ slug: 'p', id: ID, cwd: FIXTURE }]), ['--session-id', ID], { mode: 'nofork' });
+  assert.equal(old.attempts.length, 1);
+  assert.match(old.attempts[0].first, /no --fork-session/);
+});
+
+// The whole wake through the server, with the stand-in claude printing the reply.
+async function wakeWith(mode, extra) {
+  const dir = copyFixture();
+  const config = claudeConfig([{ slug: 'p', id: ID, cwd: dir }]);
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = config;
+  const claude = fakeClaude(mode).replace(/"/g, '\\"');
+  const t = await startServer(dir, { out: () => {}, log: () => {}, watchFiles: false, wakeCommand: `"${process.execPath}" "${WAKE_CC}" --fork --claude "${claude}" ${extra}`, wakeEnv: { REVIEW_SESSION_ID: ID } });
+  try {
+    const r = await fetch(`http://127.0.0.1:${t.port}/api/question`, { method: 'POST', headers: { 'X-Review-Token': t.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ on: ON, text: 'Why?' }) });
+    assert.equal(r.status, 200);
+    const file = path.join(dir, 'review', 'questions.yaml');
+    return await until(() => parse(readFileSync(file, 'utf8')).questions[0].reply, 'the reply', 20000);
+  } finally {
+    await t.close();
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prev;
+  }
+}
+
+test('wake-claude-code as the wake command: the script writes the reply, saying how it was answered and by which model', async () => {
+  assert.equal(await wakeWith('fork', '--model haiku'), `(Forked from the planning session.)\n\nBody from a fork of ${ID}.\n\n(Answered by haiku.)`);
+  assert.equal(await wakeWith('forkfails', ''), "(From a new session that knows only what's on disk: forking the planning session failed.)\n\nBody from a fresh session.\n\n(Answered by sonnet.)");
+});
+
+test('wake-claude-code: the prompt says how to point at a note, and to sign nothing', () => {
+  const p = argOf(printed(claudeConfig([])).attempts[0].argv, '-p');
+  assert.match(p, /To point at a note, write \{note\.<key>\}, and never write a note's key as code: keys are internal/);
+  assert.match(p, /Do not add a sign-off, an attribution, or any statement of which session or model you are/);
+  assert.doesNotMatch(p, /Answered by|Forked from|From a new session/);
+});
+
+test('wake-claude-code: attribution the model wrote at either end is dropped before the script adds its own', () => {
+  const dir = tempDir('echo-');
+  const out = path.join(dir, 'reply.txt');
+  const capture = path.join(dir, 'capture.cjs');
+  writeFileSync(capture, "require('fs').copyFileSync(process.argv.at(-1), process.argv[2]);\n");
+  const answer = (reply) => {
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, REVIEW_QUESTION: '{"id":"q1"}', REVIEW_SOLUTION_DIR: dir, REVIEW_REPLY_COMMAND: `node "${capture}" "${out}"`, FAKE_REPLY: reply };
+    for (const k of ['CLAUDE_CODE_SESSION_ID', 'REVIEW_SESSION_ID', 'REVIEW_SESSION_TITLE']) delete env[k];
+    const r = spawnSync(process.execPath, [WAKE_CC, '--one-shot', '--claude', fakeClaude('echo')], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, r.stderr);
+    return readFileSync(out, 'utf8');
+  };
+  const wrapped = (body) => `(From a new session that knows only what's on disk.)\n\n${body}\n\n(Answered by sonnet.)`;
+  const forms = [
+    '(Answered by sonnet.)',
+    'Answered by sonnet.',
+    "Answered by a new session that knows only what's on disk. Model: sonnet.",
+    "(From a new session that knows only what's on disk.)",
+    "From a new session that knows only what's on disk.",
+    '(Forked from the planning session.)',
+    'Forked from the planning session.',
+    "(From a warm new session that knows only what's on disk.)",
+    'From a warm session.',
+    'Model: claude-sonnet',
+    '(Model: sonnet)',
+    '*(Answered by sonnet.)*',
+  ];
+  for (const f of forms) {
+    assert.equal(answer(`${f}\n\nThe body.`), wrapped('The body.'), `at the start: ${f}`);
+    assert.equal(answer(`The body.\n\n${f}`), wrapped('The body.'), `at the end: ${f}`);
+  }
+  assert.equal(answer('Forked from the planning session.\n\nThe body.\n\n---\n\nModel: sonnet\n\n(Answered by sonnet.)'), wrapped('The body.'));
+  // the same words in the body, a code block or a long paragraph stay
+  for (const body of [
+    'It is answered by sonnet, and the Model: line says so.',
+    'First.\n\nAnswered by the queue, not the caller.\n\nLast.',
+    'Like this:\n\n```\n\nModel: invoice\n```',
+    `Model: ${'each tenant has its own table. '.repeat(10).trim()}`,
+    'One.\n\n---\n\nTwo.',
+  ]) assert.equal(answer(body), wrapped(body), body);
 });
