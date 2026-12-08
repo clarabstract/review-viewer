@@ -103,7 +103,7 @@ The client scripts find things on the page only by these markers, so a renderer 
 
 ## Tests
 
-`npm test` runs the package's own tests against a stub adapter (`test/stub-adapter.mjs`, a folder of notes): serving, answers, questions and replies, revisions, the command line, and that the client scripts find things by markers alone. Most of the server's behaviour is still tested only through the solution planner's suite (`npm test` in its `scripts/`), which starts this server on a real plan.
+`npm test` runs the package's own tests against a stub adapter (`test/stub-adapter.mjs`, a folder of notes, where a `key?:` note is an open question and a note saying TODO is a check result): serving and its security checks, the stable token, answers, questions, replies, proposals and outcomes, revisions, reload and state events, waking an answerer (with stand-in `claude` commands, `fake-claude.mjs` and `fake-claude-stream.mjs`, and the warm answerer), the watch command, attention and "already decided", the connection state and thread markup, ReviewDoc, and that the client scripts find things by markers alone. The solution planner's suite (`npm test` in its `scripts/`) still runs the same server on a real plan, as an integration test.
 
 ## License
 
