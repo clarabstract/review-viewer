@@ -1,0 +1,131 @@
+// The skill's outcome on an answer: the outcome command, and a running server
+// that shows it and never lets a save from the page drop it. Ported from the
+// solution planner's tests, against the stub adapter.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, test } from 'node:test';
+import { parse } from 'yaml';
+import { outcome as viewerOutcome, startServer as viewerStart } from '../src/review-server.mjs';
+import adapter from './stub-adapter.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE = path.join(HERE, 'fixture');
+const SERVER = path.join(HERE, 'stub-cli.mjs');
+const outcome = (dir, address, text) => viewerOutcome(dir, address, text, { adapter });
+const startServer = (dir, opts) => viewerStart(dir, { adapter, watchFiles: false, ...opts });
+const temps = [];
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+
+function copyFixture() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-outcome-'));
+  temps.push(dir);
+  cpSync(FIXTURE, dir, { recursive: true });
+  mkdirSync(path.join(dir, 'review'), { recursive: true });
+  return dir;
+}
+const answersOf = (dir) => {
+  const f = path.join(dir, 'review', 'answers.yaml');
+  return existsSync(f) ? parse(readFileSync(f, 'utf8')).answers : [];
+};
+const writeAnswersFile = (dir, list) => writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${list}`);
+const cli = (...args) => spawnSync(process.execPath, [SERVER, 'outcome', ...args], { encoding: 'utf8' });
+
+test('outcome: each address form, on an entry that exists and on one that does not yet', () => {
+  const dir = copyFixture();
+  writeAnswersFile(dir, '  - note: first\n    verdict: overrule\n    comment: Say it plainly.\n');
+  const a = outcome(dir, { note: 'first' }, 'Reworded the first note.');
+  assert.equal(a.verdict, 'overrule');
+  assert.equal(a.comment, 'Say it plainly.');
+  assert.match(a.outcome, /Reworded/);
+  assert.ok(!Number.isNaN(Date.parse(a.resolved)));
+  // no entry yet means one holding only the outcome
+  const b = outcome(dir, { on: 'doc' }, 'Kept as is.');
+  assert.deepEqual(Object.keys(b), ['on', 'outcome', 'resolved']);
+  outcome(dir, { at: 'summary' }, 'Rewrote the summary.');
+  const list = answersOf(dir);
+  assert.equal(list.length, 3);
+  assert.deepEqual(list.map((e) => e.note ?? e.on ?? e.at), ['first', 'doc', 'summary']);
+  // a later outcome replaces the earlier one
+  outcome(dir, { at: 'summary' }, 'Rewrote it again.');
+  assert.equal(answersOf(dir).find((e) => e.at === 'summary').outcome, 'Rewrote it again.');
+});
+
+test('outcome: an entry whose item is gone from the plan still takes one, by its stored address', () => {
+  const dir = copyFixture();
+  writeAnswersFile(dir, '  - note: a-note-since-removed\n    verdict: overrule\n');
+  outcome(dir, { note: 'a-note-since-removed' }, 'Removed the choice.');
+  assert.equal(answersOf(dir)[0].outcome, 'Removed the choice.');
+});
+
+test('outcome command: refuses a bad target, a missing address and empty text; reads --file', () => {
+  const dir = copyFixture();
+  let r = cli(dir, '--note', 'no-such-note', '--text', 'x');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no entry for note:no-such-note.*there is no note/);
+  r = cli(dir, '--on', 'nope', '--text', 'x');
+  assert.equal(r.status, 1);
+  r = cli(dir, '--text', 'x');
+  assert.equal(r.status, 2, 'no address');
+  r = cli(dir, '--note', 'first', '--at', 'summary', '--text', 'x');
+  assert.equal(r.status, 2, 'two addresses');
+  r = cli(dir, '--note', 'first', '--text', '   ');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /empty/);
+  assert.equal(answersOf(dir).length, 0, 'nothing written by a refused command');
+  const file = path.join(dir, 'outcome.txt');
+  writeFileSync(file, 'From a file,\nwith `code`.\n');
+  r = cli(dir, '--at', 'summary', '--file', file);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(answersOf(dir)[0].outcome, 'From a file,\nwith `code`.');
+});
+
+test('round trip: the command writes, a running server pushes it, and a save from the page keeps it', async () => {
+  const dir = copyFixture();
+  const s = await startServer(dir, { out: () => {}, log: () => {}, watchFiles: true });
+  const api = (method, p, body) => fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { 'X-Review-Token': s.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  try {
+    assert.equal((await api('POST', '/api/answer', { note: 'first', verdict: 'overrule', comment: 'Say it plainly.' })).status, 200);
+    // the page listens for state on the event stream
+    const ctl = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: { 'X-Review-Token': s.token }, signal: ctl.signal });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    const pushed = (async () => {
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error('stream ended');
+        buf += dec.decode(value, { stream: true });
+        const m = /event: state\ndata: (.*)\n\n/.exec(buf);
+        if (m) {
+          const st = JSON.parse(m[1]);
+          const e = st.answers.find((x) => x.note === 'first');
+          if (e?.outcome) return st;
+          buf = buf.slice(m.index + m[0].length);
+        }
+      }
+    })();
+    execFileSync(process.execPath, [SERVER, 'outcome', dir, '--note', 'first', '--text', 'Reworded it; see `notes.txt`.'], { stdio: 'pipe' });
+    const st = await Promise.race([pushed, new Promise((_, j) => setTimeout(() => j(new Error('no state pushed')), 5000))]);
+    ctl.abort();
+    const e = st.answers.find((x) => x.note === 'first');
+    assert.match(e.outcomeHtml, /<p>Reworded it; see <code>notes\.txt<\/code>/);
+    // the page sends the whole entry back, outcomeHtml and all, and can't set an outcome of its own
+    const back = { ...e, comment: 'Say it plainly, really.', outcome: 'forged', resolved: '2000-01-01T00:00:00.000Z' };
+    assert.equal((await api('POST', '/api/answer', back)).status, 200);
+    const saved = answersOf(dir).find((x) => x.note === 'first');
+    assert.equal(saved.comment, 'Say it plainly, really.');
+    assert.equal(saved.outcome, e.outcome);
+    assert.equal(saved.resolved, e.resolved);
+    assert.equal(saved.outcomeHtml, undefined);
+    // emptying the comment and verdict keeps the entry while it has an outcome
+    assert.equal((await api('POST', '/api/answer', { note: 'first' })).status, 200);
+    assert.deepEqual(Object.keys(answersOf(dir).find((x) => x.note === 'first')), ['note', 'outcome', 'resolved']);
+  } finally {
+    await s.close();
+  }
+});
