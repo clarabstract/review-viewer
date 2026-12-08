@@ -2,7 +2,8 @@
 // holds one note per line ("key: text"), shown as a page of notes, plus the
 // file itself as one item and a summary in the walkthrough. A note is a
 // choice (verdict and comment) unless its key ends in "?" ("key?: text"),
-// which makes it an open question (answer and comment).
+// which makes it an open question (answer and comment). A note whose text
+// says TODO is reported as a check result.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,8 @@ function load(dir, reader = folderReader(dir)) {
     if (!m) throw new StubLoadError(`not "key: text": ${line}`);
     notes.push({ key: m[1], kind: m[2] ? 'unresolved' : 'choice', text: m[3] });
   }
-  return { model: { notes }, lines: [] };
+  // its check results: a note still saying TODO
+  return { model: { notes }, lines: notes.filter((n) => /\bTODO\b/.test(n.text)).map((n) => `${n.key} still says TODO`) };
 }
 
 const ACCEPTS = { choice: ['verdict', 'comment'], unresolved: ['answer', 'comment'] };
