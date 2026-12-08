@@ -116,7 +116,9 @@
     var nav = document.querySelector('.toc-nav');
     var top = document.querySelector('.top');
     var view = document.querySelector('.view-ctl');
-    if (view) view.insertAdjacentElement('afterend', box);
+    var slot = document.querySelector('.chg-slot'); // the ReviewDoc sidebar keeps a place for it
+    if (slot) slot.appendChild(box);
+    else if (view) view.insertAdjacentElement('afterend', box);
     else if (nav) nav.insertBefore(box, nav.firstChild);
     else if (top) top.appendChild(box);
   }

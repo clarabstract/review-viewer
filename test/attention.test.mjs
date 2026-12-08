@@ -18,6 +18,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const temps = [];
 after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
 const temp = () => { const d = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-att-')); temps.push(d); return d; };
+// this machine's own reviewer settings never reach the tests
+process.env.REVIEW_VIEWER_SETTINGS = path.join(temp(), 'no-settings.json');
+delete process.env.REVIEWERS_ROOT;
+delete process.env.REVIEWER;
 
 function folder() {
   const dir = temp();

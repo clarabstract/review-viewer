@@ -10,6 +10,9 @@ import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
 import { CODE_CSS, HIGHLIGHT_CSS, codeLines, highlight } from './highlight.mjs';
 import { MENU_BAR, MENU_CSS, MENU_DIALOG, MENU_SCRIPT } from './menu.mjs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Page } from './build/doc-page.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
 
@@ -116,102 +119,93 @@ function legend(diagram, layout) {
   const arrow = '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-arrow"><path d="M2 9 L26 9"/><path class="head" d="M32 9 L25 5 L25 13 Z"/></svg>';
   const both = '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-arrow"><path d="M8 9 L26 9"/><path class="head" d="M32 9 L25 5 L25 13 Z"/><path class="head" d="M2 9 L9 5 L9 13 Z"/></svg>';
   const items = [[box, 'a state'], layout.routes.length && [arrow, 'can change to'], layout.routes.some((r) => r.both) && [both, 'can change either way']].filter(Boolean);
-  return `<ul class="legend" aria-label="Legend">${items.map(([svg, t]) => `<li>${svg}${esc(t)}</li>`).join('')}</ul>`;
+  return items.map(([svg, t]) => `<li>${svg}${esc(t)}</li>`).join('');
 }
 
 // A `map` or `states` diagram: { kind, layers, conns, groups?, subtitles?, caption }.
 // layers are rows of cells { id, name } (or null for a gap); conns are
 // { key, from, to, label?, both? } between cell ids.
 export function drawDiagram(diagram, id = 'diagram', links = new Map()) {
+  const { legend: items, svg } = diagramParts(diagram, id);
+  return `<figure class="doc-diagram">${items ? `<ul class="legend" aria-label="Legend">${items}</ul>` : ''}<div class="diagram">${svg}</div>${diagram.caption ? `<figcaption>${prose(diagram.caption, links)}</figcaption>` : ''}</figure>`;
+}
+
+// A diagram drawn: its legend's items (HTML, empty for a map) and its SVG.
+export function diagramParts(diagram, id = 'diagram') {
   const states = diagram.kind === 'states';
   const layers = (diagram.layers ?? []).map((row) => row.map((c) => (c ? { ...c, outside: true } : { empty: true })));
   const subtitles = diagram.subtitles instanceof Map ? diagram.subtitles : new Map(Object.entries(diagram.subtitles ?? {}));
   const layout = layoutGrid(layers, diagram.conns ?? [], { groups: diagram.groups ?? [], subtitles });
   const svg = renderMap(layout, { id, states, componentsByKey: new Map(), noteCount: () => 0, label: diagram.label ?? (states ? 'State diagram' : 'Map') });
-  return `<figure class="doc-diagram">${legend(diagram, layout)}<div class="diagram">${svg}</div>${diagram.caption ? `<figcaption>${prose(diagram.caption, links)}</figcaption>` : ''}</figure>`;
+  return { legend: legend(diagram, layout), svg };
 }
 
-function drawItem(entry, links) {
-  const { item, dom } = entry;
-  const t = item.target;
-  const kind = t?.note != null ? 'note' : t?.finding != null ? 'finding' : t?.on != null ? 'on' : null;
-  const target = kind ? `${kind}:${t[kind]}` : null;
-  const accepts = target ? (item.accepts ?? ACCEPTS_DEFAULT[kind]) : null;
-  const level = item.level && item.level !== 'normal' ? ` data-attention="${esc(item.level)}"` : '';
-  const marks = target ? ` data-target="${esc(target)}" data-accepts="${esc(accepts.join(' '))}"${level}` : '';
-  const title = item.code ? `<code>${esc(item.title)}</code>` : esc(item.title);
-  const tags = (item.tags ?? []).map((tag) => `<span class="doc-tag${tag.tone ? ` doc-tag-${esc(tag.tone)}` : ''}">${esc(tag.text)}</span>`).join('');
-  const fields = (item.fields ?? []).length
-    ? `<dl class="doc-fields">${item.fields.map((f) => `<dt>${esc(f.label)}</dt><dd>${Array.isArray(f.value) ? `<ul>${f.value.map((v) => `<li>${inlineProse(v, links)}</li>`).join('')}</ul>` : inlineProse(f.value, links)}</dd>`).join('')}</dl>`
-    : '';
-  const where = item.where ? `<span class="doc-where">${esc(item.where)}</span>` : '';
-  const code = item.codeText ? `<details class="doc-code"${item.codeOpen ? ' open' : ''}><summary>${esc(item.codeLabel ?? 'Declaration')}</summary><pre class="wrap"><code>${codeLines(highlight(item.codeText, item.codeLanguage))}</code></pre></details>` : '';
-  const tag = kind === 'note' || kind === 'finding' ? 'aside' : 'article';
-  return `<${tag} class="doc-item doc-${esc(slug(item.kind ?? 'item'))}" id="${esc(dom)}"${marks}><div class="doc-head" data-target-head="flex"><h4>${title}</h4>${tags}${where}</div>${item.body ? prose(item.body, links) : ''}${fields}${code}</${tag}>`;
-}
-
-function drawBlock(block, links, id) {
-  if (block.block === 'prose') return prose(block.text, links);
-  if (block.block === 'code') return `<pre class="doc-pre wrap"><code>${codeLines(highlight(block.text, block.language))}</code></pre>`;
-  if (block.block === 'diagram') return drawDiagram(block.diagram, id, links);
-  if (block.block === 'items') {
-    const all = block.entries.map((e) => drawItem(e, links));
-    const open = block.fold ? all.slice(0, block.fold.after) : all;
-    const folded = block.fold ? all.slice(block.fold.after) : [];
-    return `<div class="doc-items">${open.join('')}</div>${folded.length ? `<details class="doc-fold"><summary>${esc(block.fold.label ?? `${folded.length} more`)}</summary><div class="doc-items">${folded.join('')}</div></details>` : ''}`;
-  }
-  return '';
-}
-
-// The detail control, at the top of the contents. Shown by the page script;
-// it only folds and unfolds items by their data-attention, nothing leaves the page.
-// With no rated item, a hint takes the control's place, so a missing ratings file is visible.
-const VIEW_NONE = '<p class="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>';
-const VIEW_CTL = '<div class="view-ctl" role="radiogroup" aria-label="Detail" hidden><button type="button" role="radio" aria-checked="false" data-view="high">High only</button><button type="button" role="radio" aria-checked="true" data-view="default">Default</button><button type="button" role="radio" aria-checked="false" data-view="all">Everything</button></div>';
-
-// The page. `bodyEnd` goes before </body>.
-export function renderDoc(doc, { bodyEnd = '' } = {}) {
-  const entries = itemsOf(doc);
-  const bySection = new Map();
-  for (const e of entries) bySection.set(e.item, e);
+// What the page component needs, worked out from the document: each item
+// with its element id, target and highlighted code; each block ready to
+// draw; the links {references} make; and the contents for the sidebar.
+export function docView(doc) {
+  const entries = itemsOf(doc).map((e) => {
+    const t = e.item.target;
+    const kind = t?.note != null ? 'note' : t?.finding != null ? 'finding' : t?.on != null ? 'on' : null;
+    return {
+      ...e,
+      kindSlug: slug(e.item.kind ?? 'item'),
+      target: kind ? `${kind}:${t[kind]}` : null,
+      accepts: kind ? (e.item.accepts ?? ACCEPTS_DEFAULT[kind]) : null,
+      code: e.item.codeText ? codeLines(highlight(e.item.codeText, e.item.codeLanguage)) : null,
+    };
+  });
+  const byItem = new Map(entries.map((e) => [e.item, e]));
   // {references} in prose link to the items they name
   const links = new Map();
   for (const { item, dom } of entries) {
     for (const name of [item.id, ...(item.refs ?? [])]) if (!links.has(name)) links.set(name, { dom, label: item.title });
   }
-  // the contents: each section, folding open to its items
-  const toc = (doc.sections ?? [])
-    .map((s) => {
-      const head = `<a href="#${esc(sectionDom(s))}">${esc(s.title)}</a>${s.count != null ? ` <span class="doc-count">${esc(String(s.count))}</span>` : ''}`;
-      const own = entries.filter((e) => e.section === s);
-      if (!own.length) return `<li>${head}</li>`;
-      const list = own.map((e) => `<li><a href="#${esc(e.dom)}">${e.item.code ? `<code>${esc(e.item.title)}</code>` : esc(e.item.title)}</a></li>`).join('');
-      return `<li><details class="toc-sec"><summary>${head}</summary><ul>${list}</ul></details></li>`;
-    })
-    .join('');
   let n = 0;
-  const sections = (doc.sections ?? [])
-    .map((s) => {
-      const blocks = (s.blocks ?? [])
-        .map((b) => drawBlock(b.block === 'items' ? { ...b, entries: (b.items ?? []).map((i) => bySection.get(i)) } : b, links, `${sectionDom(s)}-d${++n}`))
-        .join('');
-      const body = `${s.text ? prose(s.text, links) : ''}${blocks}`;
-      const inner = s.fold
-        ? `<details class="doc-section-fold"><summary>${esc(s.fold)}</summary>${body}</details>`
-        : body;
-      return `<section class="doc-section" id="${esc(sectionDom(s))}" data-target="at:${esc(s.key)}" data-accepts="${esc((s.accepts ?? ['comment']).join(' '))}"><h2 data-target-head>${esc(s.title)}</h2>${inner}</section>`;
-    })
-    .join('');
+  const sections = (doc.sections ?? []).map((section) => ({
+    section,
+    dom: sectionDom(section),
+    blocks: (section.blocks ?? []).map((b) => {
+      const id = `${sectionDom(section)}-d${++n}`;
+      if (b.block === 'items') return { ...b, entries: (b.items ?? []).map((i) => byItem.get(i)) };
+      if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
+      if (b.block === 'diagram') return { ...b, drawn: diagramParts(b.diagram, id) };
+      return b;
+    }),
+  }));
+  const hasLevels = entries.some((e) => e.item.level);
+  const nav = sections.length
+    ? {
+        view: hasLevels ? 'ctl' : 'none',
+        sections: sections.map((s) => ({
+          dom: s.dom,
+          title: s.section.title,
+          count: s.section.count ?? null,
+          items: entries.filter((e) => e.section === s.section).map((e) => ({ dom: e.dom, title: e.item.title, code: Boolean(e.item.code) })),
+        })),
+      }
+    : null;
+  return { entries, links, sections, nav, hasLevels };
+}
+
+// The page: the document drawn with the React components in src/doc (built
+// into src/build), the phone menu around the contents, and the browser
+// bundle that brings the contents sidebar to life. `bodyEnd` goes before </body>.
+export function renderDoc(doc, { bodyEnd = '' } = {}) {
+  const view = docView(doc);
+  const body = renderToStaticMarkup(createElement(Page, { doc, view }));
+  const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script><script>${docClient()}</script>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.title)}</title>
-<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${toc ? MENU_CSS : ''}</style>
-</head><body>${toc ? MENU_BAR : ''}<div class="page">
-<header class="top" id="top">${doc.kicker ? `<p class="kicker">${esc(doc.kicker)}</p>` : ''}<h1>${esc(doc.title)}</h1>${doc.summary ? `<div class="summary">${prose(doc.summary, links)}</div>` : ''}${doc.counts ? `<p class="counts" data-progress-after>${esc(doc.counts)}</p>` : '<p class="counts" data-progress-after></p>'}</header>
-<div class="layout">${toc ? `<nav class="toc-nav" aria-label="Contents">${entries.some((e) => e.item.level) ? VIEW_CTL : VIEW_NONE}<details class="toc" open><summary>Contents</summary><ul>${toc}</ul></details></nav>` : ''}<main>${sections}</main></div>
-</div>${toc ? MENU_DIALOG : ''}
-<script>${DOC_SCRIPT}</script>${toc ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
+<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
+</head><body>${view.nav ? MENU_BAR : ''}${body}${view.nav ? MENU_DIALOG : ''}
+${nav}${view.nav ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
 }
+
+// The browser bundle (src/build/doc-client.js), read once.
+let clientJs = null;
+const docClient = () => (clientJs ??= readFileSync(new URL('./build/doc-client.js', import.meta.url), 'utf8'));
 
 // ---- An adapter from a document -------------------------------------------
 
@@ -377,107 +371,3 @@ html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;
-
-// What the client scripts ask of the page (window.reviewPage): keep and put
-// back the reader's place across a reload, and jump to an element, opening
-// any fold around it.
-export const DOC_SCRIPT = `(function () {
-  var KEY = 'review-doc-place:' + location.pathname;
-  function savePlace() { try { sessionStorage.setItem(KEY, String(window.scrollY)); } catch (e) {} }
-  function restoreScroll() {
-    var y = null;
-    try { y = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (e) {}
-    if (y !== null && !location.hash) window.scrollTo(0, Number(y) || 0);
-  }
-  function jumpTo(node) {
-    if (!node) return;
-    for (var d = node.parentElement; d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;
-    if (node.tagName === 'DETAILS') node.open = true;
-    if (node.classList && node.classList.contains('doc-item')) node.classList.add('rv-open');
-    node.scrollIntoView({ block: 'start' });
-    if (node.focus) { if (!node.hasAttribute('tabindex')) node.setAttribute('tabindex', '-1'); node.focus({ preventScroll: true }); }
-  }
-  // the detail control: High only, Default, Everything (as the planner's)
-  var ctl = document.querySelector('.view-ctl');
-  if (ctl) {
-    var saved = 'default';
-    try { var sv = localStorage.getItem('review-view'); if (sv === 'high' || sv === 'default' || sv === 'all') saved = sv; } catch (e) {}
-    var applyView = function (v) {
-      document.documentElement.setAttribute('data-view', v);
-      [].forEach.call(document.querySelectorAll('.doc-item.rv-open'), function (n) { n.classList.remove('rv-open'); });
-      [].forEach.call(ctl.querySelectorAll('button'), function (b) {
-        var on = b.getAttribute('data-view') === v;
-        b.setAttribute('aria-checked', String(on));
-        b.tabIndex = on ? 0 : -1;
-      });
-    };
-    var chooseView = function (v) {
-      try { localStorage.setItem('review-view', v); } catch (err) {}
-      applyView(v);
-    };
-    ctl.hidden = false;
-    ctl.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) chooseView(b.getAttribute('data-view')); });
-    ctl.addEventListener('keydown', function (e) {
-      var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-      if (!step) return;
-      e.preventDefault();
-      var bs = [].slice.call(ctl.querySelectorAll('button'));
-      var i = bs.indexOf(document.activeElement);
-      if (i < 0) i = bs.findIndex(function (b) { return b.getAttribute('aria-checked') === 'true'; });
-      var next = bs[(i + step + bs.length) % bs.length];
-      chooseView(next.getAttribute('data-view'));
-      next.focus();
-    });
-    // a folded item shows only its head; a click on the head or "show" opens it
-    [].forEach.call(document.querySelectorAll('.doc-item > .doc-head'), function (h) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'doc-show'; b.textContent = 'show';
-      h.appendChild(b);
-    });
-    document.addEventListener('click', function (e) {
-      var h = e.target.closest('.doc-item > .doc-head');
-      if (!h || (e.target.closest('a, input, select, textarea') ) || (e.target.closest('button') && !e.target.closest('.doc-show'))) return;
-      var it = h.parentElement;
-      if (getComputedStyle(h).cursor === 'pointer') it.classList.add('rv-open');
-    });
-    applyView(saved);
-  }
-  window.addEventListener('beforeunload', savePlace);
-  window.addEventListener('hashchange', function () { var n = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (n) jumpTo(n); });
-  // the contents list marks the section being read
-  var links = [].slice.call(document.querySelectorAll('.toc > ul > li > a[href^="#"], .toc-sec > summary > a[href^="#"]'));
-  function mark() {
-    var cur = null;
-    links.forEach(function (a) { var s = document.getElementById(a.getAttribute('href').slice(1)); if (s && s.getBoundingClientRect().top < window.innerHeight * 0.3) cur = a; });
-    if (!cur && links.length) cur = links[0];
-    links.forEach(function (a) {
-      if (a === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
-      var sec = a.closest('.toc-sec');
-      if (sec && a === cur) sec.open = true;
-    });
-    // and the item being read, within the current section
-    var line = window.innerHeight * 0.3;
-    var item = null;
-    var sec = cur && cur.closest('.toc-sec');
-    [].forEach.call(document.querySelectorAll('.toc-sec ul a[aria-current]'), function (a) { a.removeAttribute('aria-current'); });
-    if (sec) {
-      [].forEach.call(sec.querySelectorAll('ul a[href^="#"]'), function (a) {
-        var n = document.getElementById(a.getAttribute('href').slice(1));
-        if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = a;
-      });
-    }
-    if (item) {
-      item.setAttribute('aria-current', 'true');
-      // keep it in view in the sidebar, when the sidebar scrolls on its own
-      var nav = item.closest('.toc-nav');
-      if (nav && nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).position === 'sticky') {
-        var r = item.getBoundingClientRect(), b = nav.getBoundingClientRect();
-        if (r.top < b.top || r.bottom > b.bottom) nav.scrollTop += r.top - b.top - nav.clientHeight / 3;
-      }
-    }
-  }
-  var queued = false;
-  window.addEventListener('scroll', function () { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; mark(); }); }, { passive: true });
-  mark();
-  window.reviewPage = { savePlace: savePlace, restoreScroll: restoreScroll, jumpTo: jumpTo };
-})();`;

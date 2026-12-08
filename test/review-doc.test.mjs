@@ -27,7 +27,7 @@ test('page: markers, links and a state diagram', () => {
   const html = renderDoc(doc, { bodyEnd: '<!--end-->' });
   assert.match(html, /<aside [^>]*id="provisional-c-limit" data-target="note:LIMIT" data-accepts="verdict comment"/);
   assert.match(html, /<article [^>]*id="export-make" data-target="on:make" data-accepts="comment"/);
-  assert.match(html, /data-target="at:exports" data-accepts="comment"><h2 data-target-head>/);
+  assert.match(html, /data-target="at:exports" data-accepts="comment"><h2 data-target-head="">/);
   assert.match(html, /<a class="ref" href="#export-make"><code>make<\/code><\/a>/);
   assert.match(html, /<svg class="map"[^>]*aria-label="State diagram"/);
   assert.match(html, /shape-state/);
@@ -70,6 +70,13 @@ test('detail control renders only when items carry levels', () => {
   assert.doesNotMatch(renderDoc(doc), /view-ctl" role="radiogroup"/);
   const leveled = { ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'a', kind: 'export', title: 'a', level: 'low', target: { on: 'a' } }] }] }] };
   const html = renderDoc(leveled);
-  assert.match(html, /<nav class="toc-nav" aria-label="Contents"><div class="view-ctl" role="radiogroup" aria-label="Detail"/);
+  assert.match(html, /<nav class="toc-nav" aria-label="Contents"><div class="toc-island" data-island="sidebar"><div class="view-ctl" role="radiogroup" aria-label="Detail"/);
+  assert.match(html, /<script type="application\/json" id="review-doc-nav">\{"view":"ctl"/);
+  assert.match(html, /<button type="button" class="doc-show">show<\/button>/);
   assert.match(html, /data-attention="low"/);
+});
+
+test('the built React files are up to date with src/doc', async () => {
+  const { stale } = await import('../scripts/build.mjs');
+  assert.deepEqual(await stale(), [], 'run npm run build');
 });
