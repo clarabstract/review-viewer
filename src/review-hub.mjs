@@ -30,7 +30,15 @@ import { esc } from './util.mjs';
 
 export const HUB_ENV = 'REVIEW_VIEWER_HUB';
 export const hubFile = (env = process.env) => env[HUB_ENV] || path.join(path.dirname(settingsFile(env)), 'hub.json');
-export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+// this copy's version; null when its package.json can't be read (a copy of
+// the modules alone), which no folder is compatible with
+export const VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  } catch {
+    return null;
+  }
+})();
 
 const TOKEN_HEADER = 'x-review-token';
 const MAX_REGISTRATION = 1024 * 1024; // the registrant's environment rides along
