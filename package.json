@@ -1,6 +1,6 @@
 {
   "name": "review-viewer",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "A local review page server: serves a folder's review page, keeps the reviewer's answers and questions, and wakes an agent to answer them. The page and what it reviews come from an adapter.",
   "type": "module",
   "license": "MIT",
@@ -26,6 +26,7 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "jsdom": "31.0.1"
   }
 }

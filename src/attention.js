@@ -4,6 +4,12 @@
 // keeps their data-attention in step with the rating the server sends in
 // its state (`attention`). A correctable factor changed in the popup goes to
 // POST /api/factors, which saves it and re-rates the item.
+//
+// A page may draw a level of its own on a target (data-level-mark), one
+// nobody rated: a planner note's "High". On a rated target the pill replaces
+// it. Elsewhere it becomes a button for the same popup: the rating of the
+// item the target is about (data-about="on:...") when that is rated, else a
+// line saying there is none.
 (function () {
   var rs = window.reviewServer;
   if (!rs || rs.error) return;
@@ -17,7 +23,7 @@
   ];
   var att = null; // the server's attention state: { canCorrect, correctable, items: { [target]: view } }
   var questions = []; // the server's questions, for the find-decision ones
-  var open = null; // { id, pop, pill }
+  var open = null; // { id, pop, pill, mark }: mark is the label of a level mark that isn't a rating
   // "already decided" set to yes: the find panel for these targets is open,
   // and these find-decision questions were put aside with Never mind
   var finding = {};
@@ -53,7 +59,6 @@
       var pill = head.querySelector(':scope > .rv-att-pill');
       if (!pill) {
         pill = el('button', { type: 'button', cls: 'rv-att-pill', 'aria-haspopup': 'dialog' });
-        pill.addEventListener('click', function (e) { e.stopPropagation(); toggle(id, pill); });
         head.insertBefore(pill, head.firstChild);
       }
       pill.setAttribute('data-level', level || '');
@@ -72,21 +77,48 @@
       if (!t || !items[t.getAttribute('data-target')]) p.remove();
     });
     Object.keys(items).forEach(function (id) { setLevel(id, items[id].level, items[id].page); });
+    [].forEach.call(document.querySelectorAll('[data-level-mark]'), function (m) { dressMark(m, items); });
     if (open) {
-      if (items[open.id]) draw(open.id); else close();
+      if (items[open.id] || open.mark) draw(open.id); else close();
     }
   }
+
+  // A level mark: hidden where the pill says the rating, else a button.
+  function dressMark(m, items) {
+    var t = m.closest('[data-accepts][data-target]');
+    if (!t || skip(m)) return;
+    m.style.display = items[t.getAttribute('data-target')] ? 'none' : '';
+    if (m.tagName === 'BUTTON') return;
+    var b = el('button', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'Attention: ' + m.textContent + '. Click for why.' });
+    [].forEach.call(m.attributes, function (a) { b.setAttribute(a.name, a.value); });
+    b.classList.add('rv-att-mark');
+    b.textContent = m.textContent;
+    m.parentNode.replaceChild(b, m);
+  }
+
+  // One listener for every pill and mark, not one on each: the page copies
+  // cards into place and into previews, and a copied node keeps no listeners.
+  // In the capture phase, so a click on one means nothing else to the page.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.rv-att-pill, .rv-att-mark');
+    var t = b && b.closest('[data-accepts][data-target]');
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (b.classList.contains('rv-att-mark')) toggle(t.getAttribute('data-about') || t.getAttribute('data-target'), b, b.textContent);
+    else toggle(t.getAttribute('data-target'), b);
+  }, true);
 
   function close() {
     if (open) { open.pop.remove(); open.pill.setAttribute('aria-expanded', 'false'); }
     open = null;
   }
-  function toggle(id, pill) {
+  function toggle(id, pill, mark) {
     if (open && open.pill === pill) return close();
     close();
     var pop = el('div', { cls: 'rv-att-pop', role: 'dialog', 'aria-label': 'Why this level' });
     document.body.appendChild(pop);
-    open = { id: id, pop: pop, pill: pill };
+    open = { id: id, pop: pop, pill: pill, mark: mark };
     pill.setAttribute('aria-expanded', 'true');
     draw(id);
     var r = pill.getBoundingClientRect();
@@ -97,9 +129,14 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 
   function draw(id) {
-    var v = att.items[id];
+    var v = att && att.items[id];
     var pop = open.pop;
     pop.textContent = '';
+    if (open.mark) {
+      var why = 'Marked ' + open.mark + ' by whoever wrote it, not by the rater.';
+      pop.appendChild(el('p', { cls: 'rv-att-sr', text: v ? why + ' It is about ' + id.slice(id.lastIndexOf('.') + 1).replace(/^on:/, '') + ', rated below. Correcting a factor re-rates that.' : why + ' Nothing it is about has been rated, so there are no factors to show.' }));
+    }
+    if (!v) return;
     var corr = v.corrections || {};
     var head = el('p', { cls: 'rv-att-head' }, [
       el('strong', { text: LABEL[v.level] || v.level }),
@@ -272,6 +309,7 @@
     '.rv-att-pill { font: inherit; font-size: 0.75rem; line-height: 1.4; padding: 0 0.5em; margin-right: 0.5em; border-radius: 1em; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; opacity: 0.85; vertical-align: middle; }',
     '.rv-att-pill[data-level="review"] { font-weight: 600; opacity: 1; }',
     '.rv-att-pill[data-level="skip"] { opacity: 0.6; }',
+    '.rv-att-mark { border: 0; cursor: pointer; }',
     '.rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }',
     '.rv-att-pop p { margin: 0 0 0.4rem; }',
     '.rv-att-route { display: inline-block; font-size: 0.75rem; padding: 0 0.4em; border: 1px solid GrayText; border-radius: 3px; }',
