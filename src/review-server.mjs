@@ -27,7 +27,7 @@
 // See references/review-answers-format.md.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { existsSync, fstatSync, mkdirSync, readFileSync, watch } from 'node:fs';
+import { existsSync, fstatSync, mkdirSync, readFileSync, unlinkSync, watch } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { SourceError, listSources } from './diff-sources.mjs';
@@ -47,6 +47,7 @@ import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
+import { HubTakenError, alive, hubFile, joinHub, readHub, startHub } from './review-hub.mjs';
 
 // Today on this machine's calendar, as YYYY-MM-DD.
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -92,7 +93,11 @@ class HttpError extends Error {
 // a watcher's heartbeat counts. `serverFile` writes review/server.json so
 // `watch` can find the server; the command line turns it on.
 // `adapter` is the feeding skill's (see review-adapter.mjs).
-export async function startServer(dir, { adapter, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
+// `host` mounts the folder on a shared server (review-hub.mjs) instead of a
+// port of its own: { port, hostAllowed(host), originAllowed(origin),
+// mount(token, serve, info), unmount(token) }. Requests reach the folder by
+// its token.
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
   dir = path.resolve(dir);
   for (const h of allowHosts) if (!HOSTNAME.test(h)) throw new StartError(`--allow-host takes a hostname, such as review.example.net, not "${h}"`);
   const extraHosts = allowHosts.map((h) => h.toLowerCase());
@@ -483,11 +488,13 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
   // ---- Requests ----
   let origins = [];
   let hosts = [];
+  const shared = host;
 
-  const hostAllowed = (host) => {
-    if (typeof host !== 'string') return false;
-    if (hosts.includes(host)) return true;
-    const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(host);
+  const hostAllowed = (h) => {
+    if (shared) return shared.hostAllowed(h);
+    if (typeof h !== 'string') return false;
+    if (hosts.includes(h)) return true;
+    const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(h);
     return Boolean(m && extraHosts.includes(m[1].toLowerCase()));
   };
 
@@ -521,7 +528,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
     const type = String(req.headers['content-type'] ?? '');
     if (!/^application\/json\s*(;.*)?$/i.test(type)) throw new HttpError(415, 'A write must be sent as application/json');
     const origin = req.headers.origin;
-    if (origin !== undefined && !origins.includes(origin)) throw new HttpError(403, 'Cross-origin writes are refused');
+    if (origin !== undefined && !(shared ? shared.originAllowed(origin) : origins.includes(origin))) throw new HttpError(403, 'Cross-origin writes are refused');
   };
 
   const json = (res, status, body) => {
@@ -823,7 +830,7 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
     }
   }
 
-  const server = http.createServer((req, res) => {
+  const serve = (req, res) => {
     handle(req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) log(`Request failed: ${e.stack ?? e}`);
@@ -841,15 +848,33 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
         req.resume();
       }
     });
-  });
-  server.headersTimeout = 10000;
-  server.requestTimeout = 30000;
-
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
-  });
-  const actual = server.address().port;
+  };
+  let server = null;
+  let actual;
+  if (shared) {
+    actual = shared.port;
+    shared.mount(token, serve, {
+      dir,
+      allowHosts: extraHosts,
+      title: () => {
+        try {
+          return adapter.title(plan().model);
+        } catch {
+          return path.basename(dir);
+        }
+      },
+      open: () => loadQuestions().filter((x) => x && typeof x === 'object' && x.status !== 'answered').length,
+    });
+  } else {
+    server = http.createServer(serve);
+    server.headersTimeout = 10000;
+    server.requestTimeout = 30000;
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', resolve);
+    });
+    actual = server.address().port;
+  }
   hosts = [`127.0.0.1:${actual}`, `localhost:${actual}`];
   origins = [...hosts.map((h) => `http://${h}`), ...extraHosts.map((h) => `https://${h}`)];
   const url = `http://127.0.0.1:${actual}/?token=${token}`;
@@ -886,8 +911,13 @@ export async function startServer(dir, { adapter, port = 0, allowHosts = [], out
       for (const w of watchers) w.close();
       for (const res of streams) res.end();
       streams.clear();
-      server.close(() => resolve());
-      server.closeAllConnections();
+      if (shared) {
+        shared.unmount(token);
+        resolve();
+      } else {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }
     });
   return { url, port: actual, token, close, reviewDir };
 }
@@ -1053,7 +1083,7 @@ function wakeEnvFrom(flags) {
 function usage(folder, extra = []) {
   return [
     'Usage:',
-    `  node review-server.mjs <${folder}> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token] [--reviewers-root <dir>] [--reviewer <name>]`,
+    `  node review-server.mjs <${folder}> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token] [--reviewers-root <dir>] [--reviewer <name>] [--own-server]`,
     `  node review-server.mjs watch <${folder}>`,
     `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--propose-quote "..." [--propose-date YYYY-MM-DD]] [--drop-invalid-proposal]`,
     `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)`,
@@ -1079,7 +1109,7 @@ function parseArgs(argv, commands = {}) {
     } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--token', '--minutes', '--reviewers-root', '--reviewer', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
-    } else if (a === '--new-token' || a === '--drop-invalid-proposal' || boolFlags.includes(a)) flags[a.slice(2)] = true;
+    } else if (a === '--new-token' || a === '--drop-invalid-proposal' || a === '--own-server' || boolFlags.includes(a)) flags[a.slice(2)] = true;
     else if (a.startsWith('--')) throw new Error(`Unknown option ${a}`);
     else rest.push(a);
   }
@@ -1237,12 +1267,100 @@ export async function runCli(argv, { adapter, commands = {} }) {
     console.error('--wake-timeout must be a number of seconds above 0');
     return 2;
   }
-  try {
-    const s = await startServer(dir, { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, token: flags.token, newToken: flags['new-token'] === true, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null });
-    stopOn(s.close);
-    return null; // keeps running
-  } catch (e) {
-    console.error(e instanceof StartError || e instanceof FileError ? e.message : `Failed: ${e.stack ?? e}`);
-    return 1;
+  const opts = { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, token: flags.token, newToken: flags['new-token'] === true, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
+  const own = async () => {
+    try {
+      const s = await startServer(dir, opts);
+      stopOn(s.close);
+      return null; // keeps running
+    } catch (e) {
+      console.error(e instanceof StartError || e instanceof FileError ? e.message : `Failed: ${e.stack ?? e}`);
+      return 1;
+    }
+  };
+  if (flags['own-server'] === true || process.env[OWN_SERVER_ENV] === '1') return own();
+  return serveShared(dir, opts, own);
+}
+
+// ---- The shared server (review-hub.mjs) --------------------------------------
+
+export const OWN_SERVER_ENV = 'REVIEW_VIEWER_OWN_SERVER';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Serves `dir` on the shared server: registers with a running one, or becomes
+// it. `own` starts a server of the folder's own instead, as the fallback.
+// Resolves to null while serving, or an exit code.
+async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), preferPort = null, lease = { stopping: false, stop: null, watched: false } } = {}) {
+  dir = path.resolve(dir);
+  const { adapter, port, ...rest } = opts;
+  const options = { allowHosts: rest.allowHosts, wakeCommand: rest.wakeCommand, wakeTimeoutMs: rest.wakeTimeoutMs, token: rest.token, newToken: rest.newToken, reviewersRoot: rest.reviewersRoot, reviewer: rest.reviewer };
+  // how this process stops serving the folder now; stopOn is set up once
+  const watchStop = () => {
+    if (lease.watched) return;
+    lease.watched = true;
+    stopOn(async () => {
+      lease.stopping = true;
+      await lease.stop?.();
+    });
+  };
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const hub = readHub(file);
+    if (hub && alive(hub.pid) && hub.pid !== process.pid) {
+      const r = await joinHub(hub, { dir, adapterUrl: adapter.url, env: { ...process.env, ...rest.wakeEnv }, options, log });
+      if (r.status === 'joined') {
+        if (port && port !== hub.port) log(`--port ${port} is ignored: the shared review server is on port ${hub.port}`);
+        log(`On the shared review server; every folder it serves is listed at ${hub.url ?? `port ${hub.port}`}`);
+        lease.stop = async () => r.leave();
+        watchStop();
+        r.done.then((lost) => {
+          if (!lost || lease.stopping) return;
+          log('The shared review server stopped; serving this folder again.');
+          // the folder's token is kept in review/server-token, so open pages reconnect
+          serveShared(dir, { ...opts, token: undefined, newToken: false }, own, { file, log, preferPort: hub.port, lease }).then((code) => { if (code !== null) process.exit(code); });
+        });
+        return null;
+      }
+      if (r.status === 'fallback') {
+        log(`Not on the shared review server: ${r.reason}. Starting a server of its own.`);
+        return own();
+      }
+      if (r.status === 'refused') {
+        console.error(r.reason);
+        return 1;
+      }
+      await sleep(100 + Math.random() * 200); // starting, or just gone: look again
+      if (attempt < 5) continue;
+    }
+    if (hub && (!alive(hub.pid) || attempt >= 5)) {
+      try {
+        if (readHub(file)?.token === hub.token) unlinkSync(file);
+      } catch {}
+    }
+    let h;
+    try {
+      h = await startHub({ start: startServer, port: attempt < 10 ? (preferPort ?? port) : port, file, log });
+    } catch (e) {
+      if (e.code === 'EADDRINUSE' || e instanceof HubTakenError) {
+        await sleep(100 + Math.random() * 200);
+        continue;
+      }
+      throw e;
+    }
+    try {
+      const s = await startServer(dir, { ...opts, host: h.api });
+      log(`Shared review server: every folder it serves is listed at ${h.url}`);
+      lease.stop = async () => {
+        await s.close();
+        await h.close();
+      };
+      watchStop();
+      return null;
+    } catch (e) {
+      await h.close();
+      console.error(e instanceof StartError || e instanceof FileError ? e.message : `Failed: ${e.stack ?? e}`);
+      return 1;
+    }
   }
+  log('Could not reach or start the shared review server. Starting a server of its own.');
+  return own();
 }

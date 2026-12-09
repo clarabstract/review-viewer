@@ -19,7 +19,7 @@ runCli(process.argv, { adapter }).then((code) => { if (code !== null) process.ex
 ```
 
 ```
-node review-server.mjs <folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"]
+node review-server.mjs <folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--own-server]
 node review-server.mjs watch <folder>
 node review-server.mjs reply <folder> <id> (--text "..." | --file <path>)
 node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)
@@ -30,6 +30,8 @@ node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
 ```
 
 `runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `calibrate`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
+
+**One server for many folders.** The first `review-server.mjs <folder>` to start becomes the shared server; each later one, from any skill, registers its folder with it and keeps running for as long as the folder should be served. Every folder keeps its own token, `review/server.json`, questions and wake command, so the page, `watch` and `reply` work as they do on a server of the folder's own, and the shared server's own page (the URL it prints, with its hub token) lists every folder with a link. Where it is is kept in `hub.json` beside the reviewer settings (`REVIEW_VIEWER_HUB` names another file). A folder gets a server of its own instead when the shared one runs another review-viewer version (another major, or another minor before 1.0), was started with another `ATTENTION_RATER_DIR`, or loaded the skill's code before it changed; `--own-server` (or `REVIEW_VIEWER_OWN_SERVER=1`) asks for one outright. When the shared server stops, a registered folder takes over on the same port, and open pages reconnect. A browser holds only about six plain-http connections to one address, and each open review page keeps one, so past five pages open at once on `127.0.0.1` the rest wait; an HTTPS forwarding proxy (`--allow-host`) doesn't have that limit. A test suite that starts servers from the command line runs with `node --import review-viewer/isolate-hub.mjs --test`, so its servers never join a real shared server.
 
 How the server behaves (its output, the token, revisions, watching, waking, what it refuses) is in [docs/server.md](docs/server.md). `wake-claude-code.mjs` is a ready-made wake for Claude Code; a skill runs it the same way, through a script that calls its `main(args, { adapter })`.
 
@@ -103,7 +105,7 @@ The client scripts find things on the page only by these markers, so a renderer 
 
 ## Tests
 
-`npm test` runs the package's own tests against a stub adapter (`test/stub-adapter.mjs`, a folder of notes, where a `key?:` note is an open question and a note saying TODO is a check result): serving and its security checks, the stable token, answers, questions, replies, proposals and outcomes, revisions, reload and state events, waking an answerer (with stand-in `claude` commands, `fake-claude.mjs` and `fake-claude-stream.mjs`, and the warm answerer), the watch command, attention and "already decided", the connection state and thread markup, ReviewDoc, and that the client scripts find things by markers alone. The solution planner's suite (`npm test` in its `scripts/`) still runs the same server on a real plan, as an integration test.
+`npm test` runs the package's own tests against a stub adapter (`test/stub-adapter.mjs`, a folder of notes, where a `key?:` note is an open question and a note saying TODO is a check result): serving and its security checks, the stable token, answers, questions, replies, proposals and outcomes, revisions, reload and state events, waking an answerer (with stand-in `claude` commands, `fake-claude.mjs` and `fake-claude-stream.mjs`, and the warm answerer), the watch command, the shared server, attention and "already decided", the connection state and thread markup, ReviewDoc, and that the client scripts find things by markers alone. The solution planner's suite (`npm test` in its `scripts/`) still runs the same server on a real plan, as an integration test.
 
 ## License
 
