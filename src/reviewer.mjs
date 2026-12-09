@@ -123,7 +123,7 @@ Read by the attention rater on every run, together with \`calibration.jsonl\` in
 
 - Functionality: does it do the right thing for the people it's for?
 - Usability.
-- Product design questions, including the policy half of security items (who may see or do what).
+- Product design questions, including the policy half of security items (who may see or do what), unless a specialist below decides alone.
 
 ## Specialties (raise reviewer leverage, never make a trivial item worth a look)
 
@@ -131,10 +131,10 @@ Read by the attention rater on every run, together with \`calibration.jsonl\` in
 
 ## Specialists
 
-Items in these areas go to the specialist instead of me. The policy and usability half still comes to me. If the specialist can't decide, it comes to me.
+Items in these areas go to the specialist instead of me. The policy and usability half still comes to me, unless the specialist decides alone: then nothing waits for me. If the specialist can't decide, it comes to me.
 
-| Area | Specialist |
-| --- | --- |
+| Area | Specialist | Decides alone |
+| --- | --- | --- |
 `;
 
 // What the calibration log holds, in counts: { total, corrections, misses }

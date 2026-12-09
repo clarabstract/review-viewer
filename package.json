@@ -1,6 +1,6 @@
 {
   "name": "review-viewer",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "A local review page server: serves a folder's review page, keeps the reviewer's answers and questions, and wakes an agent to answer them. The page and what it reviews come from an adapter.",
   "type": "module",
   "license": "MIT",
