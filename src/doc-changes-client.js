@@ -24,6 +24,10 @@
     return n;
   }
   var SYMBOL = { added: '+', changed: '~', removed: '−' };
+  // breaking-change verdicts (doc-diff.mjs attachVerdicts), as the tag and the explanation say them
+  var VERDICT = { major: 'breaking', check: 'check for callers' };
+  var VERDICT_TEXT = { major: 'Breaks callers', check: 'May break callers', minor: 'Additive' };
+  var EFFECT_TEXT = { major: 'Version effect: major (breaks callers).', check: 'Version effect: a person decides (some changes may break callers).', minor: 'Version effect: minor (additive only).', none: 'Version effect: none.' };
 
   var style = el('style');
   style.textContent = [
@@ -46,6 +50,9 @@
     '.chg-mark-added { color: var(--chg-add); } .chg-mark-changed { color: var(--chg-mod); } .chg-mark-removed { color: var(--chg-del); }',
     'button.chg-tag { position: relative; font: 600 0.72rem var(--sans, inherit); border-radius: 3px; padding: 0 0.3rem; margin-left: 0.4rem; cursor: pointer; background: var(--surface); border: 1px solid currentColor; }',
     'button.chg-tag-added { color: var(--chg-add); } button.chg-tag-changed { color: var(--chg-mod); border-style: dashed; }',
+    'button.chg-tag-major { color: var(--chg-del); } button.chg-tag-check { color: var(--chg-mod); }',
+    '.chg-strip .chg-effect { font-weight: 600; margin: 0.4rem 0 0; } .chg-strip .chg-effect-major { color: var(--chg-del); }',
+    '.chg-why { color: var(--muted); font-size: 0.85em; }',
     '.chg { outline: 2px solid var(--chg-mod); outline-offset: 3px; } .chg-added { outline-color: var(--chg-add); }',
     '.chg-box { border-left: 3px solid var(--chg-mod); padding: 0.3rem 0.6rem; margin: 0.4rem 0; font-size: 0.88rem; }',
     '.chg-box dt { font-weight: 600; } .chg-box dd { margin: 0 0 0.4rem; overflow-wrap: anywhere; }',
@@ -136,6 +143,10 @@
 
   function changeBox(row) {
     var dl = el('dl');
+    if (row.breaking) {
+      dl.appendChild(el('dt', { text: 'For callers' }));
+      dl.appendChild(el('dd', { text: VERDICT_TEXT[row.breaking.verdict] + ': ' + row.breaking.why }));
+    }
     row.fields.forEach(function (f) {
       dl.appendChild(el('dt', { text: f.label }));
       dl.appendChild(el('dd', {}, [f.note ? f.note : words(f.words)]));
@@ -154,8 +165,14 @@
     if (section) section.classList.add('chg-has');
     var t = el('button', { type: 'button', cls: 'chg-tag chg-tag-' + row.change, 'aria-expanded': 'false', title: row.change === 'added' ? 'New since the comparison' : 'What changed?' }, [SYMBOL[row.change] + ' ' + row.change]);
     head.appendChild(t);
+    var verdictTag = null;
+    if (row.breaking && row.breaking.verdict !== 'minor') {
+      verdictTag = el('button', { type: 'button', cls: 'chg-tag chg-tag-' + row.breaking.verdict, 'aria-expanded': 'false', title: row.breaking.why }, [VERDICT[row.breaking.verdict]]);
+      head.appendChild(verdictTag);
+    }
     if (row.change !== 'changed') return;
     var box = changeBox(row);
+    if (verdictTag) verdictTag.addEventListener('click', function () { t.click(); });
     head.insertAdjacentElement('afterend', box);
     t.addEventListener('click', function () {
       var open = box.hidden;
@@ -191,7 +208,8 @@
       box.appendChild(el('p', { cls: 'chg-problem', text: cfg.error }));
     } else {
       var rows = (cmp.items || []).map(function (r) { return [r.change, itemLink(r, false)]; })
-        .concat((cmp.gone || []).map(function (r) { return ['removed', itemLink(r, true)]; }))
+        .concat((cmp.gone || []).map(function (r) { return ['removed', r.breaking ? el('span', {}, [itemLink(r, true), ' ', el('span', { cls: 'chg-why', text: VERDICT_TEXT[r.breaking.verdict] + ': ' + r.breaking.why })]) : itemLink(r, true)]; }))
+        .concat((cmp.verdictsElsewhere || []).filter(function (v) { return v.verdict !== 'minor'; }).map(function (v) { return ['changed', el('span', {}, [el('code', { text: v.ref }), ' ', el('span', { cls: 'chg-why', text: VERDICT_TEXT[v.verdict] + ': ' + v.why })])]; }))
         .concat((cmp.sections || []).map(function (r) { return [r.change, el('a', { href: '#' + r.dom }, [r.title + ' (section)'])]; }));
       if (!rows.length) box.appendChild(el('p', { text: 'Nothing on this page changed.' }));
       else box.appendChild(el('ul', {}, rows.map(function (r) {
@@ -200,6 +218,8 @@
       var c = cmp.counts || {};
       var meta = (cmp.source ? cmp.source.label + ' (' + cmp.source.oldLabel + ' → ' + cmp.source.newLabel + '). ' : '') +
         [c.added + ' added', c.changed + ' changed', c.removed + ' removed'].join(', ') + '.';
+      if (cmp.effect) box.appendChild(el('p', { cls: 'chg-effect chg-effect-' + cmp.effect, text: EFFECT_TEXT[cmp.effect] }));
+      if (cmp.verdictsError) box.appendChild(el('p', { cls: 'chg-problem', text: 'The breaking-change check failed: ' + cmp.verdictsError }));
       box.appendChild(el('p', { cls: 'chg-meta', text: meta + (cmp.notice ? ' ' + cmp.notice : '') }));
     }
     var main = document.querySelector('main');

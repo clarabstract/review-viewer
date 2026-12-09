@@ -48,7 +48,7 @@ export function compareDocs(oldDoc, newDoc) {
   for (const { item, dom, section } of newItems) {
     const key = keyOf(item);
     const was = oldItems.get(key);
-    const row = { key, dom, section: section.key, title: item.title, code: Boolean(item.code) };
+    const row = { key, id: item.id, dom, section: section.key, title: item.title, code: Boolean(item.code) };
     if (!was) items.push({ ...row, change: 'added', fields: [] });
     else {
       const fields = itemFields(was.item, item);
@@ -58,7 +58,7 @@ export function compareDocs(oldDoc, newDoc) {
   const newKeys = new Set(newItems.map((e) => keyOf(e.item)));
   const gone = [...oldItems.entries()]
     .filter(([key]) => !newKeys.has(key))
-    .map(([key, { item, section }]) => ({ key, section: section.key, title: item.title, code: Boolean(item.code) }));
+    .map(([key, { item, section }]) => ({ key, id: item.id, section: section.key, title: item.title, code: Boolean(item.code) }));
 
   const oldSections = new Map((oldDoc.sections ?? []).map((s) => [s.key, s]));
   const sections = [];
@@ -97,7 +97,42 @@ export async function compareDocSources(base, dir, sourceId, reader) {
     }
   };
   const cmp = compareDocs(docOf(sides.old), docOf(sides.new));
+  if (base.classify) attachVerdicts(cmp, () => base.classify(sides.old.reader, sides.new.reader, dir));
   cmp.source = { id: sides.id, label: sides.label, oldLabel: sides.oldLabel, newLabel: sides.newLabel };
   if (sides.notice) cmp.notice = sides.notice;
+  return cmp;
+}
+
+// Breaking-change verdicts from the skill's own checker (the adapter's
+// classify(oldReader, newReader, dir) -> [{ ref, verdict: major | check |
+// minor, why }]): each goes on the item row or gone row whose id is its ref,
+// as row.breaking { verdict, why } (the worst verdict, every reason); the
+// rest are cmp.verdictsElsewhere. cmp.effect is the worst of them all, or
+// none; a checker that fails is cmp.verdictsError, never a failed comparison.
+const RANK = { major: 0, check: 1, minor: 2 };
+export function attachVerdicts(cmp, classify) {
+  let list;
+  try {
+    list = classify() ?? [];
+  } catch (e) {
+    cmp.verdictsError = String(e?.message ?? e);
+    return cmp;
+  }
+  const rows = new Map();
+  for (const r of [...cmp.items, ...cmp.gone]) if (r.id != null && !rows.has(String(r.id))) rows.set(String(r.id), r);
+  const elsewhere = [];
+  for (const v of list) {
+    if (!(v.verdict in RANK)) continue;
+    const row = rows.get(String(v.ref));
+    if (!row) {
+      elsewhere.push({ ref: v.ref, verdict: v.verdict, why: v.why });
+      continue;
+    }
+    const was = row.breaking;
+    row.breaking = !was ? { verdict: v.verdict, why: v.why } : { verdict: RANK[v.verdict] < RANK[was.verdict] ? v.verdict : was.verdict, why: was.why + '; ' + v.why };
+  }
+  cmp.verdictsElsewhere = elsewhere;
+  const worst = list.filter((v) => v.verdict in RANK).sort((a, b) => RANK[a.verdict] - RANK[b.verdict])[0];
+  cmp.effect = worst ? worst.verdict : 'none';
   return cmp;
 }

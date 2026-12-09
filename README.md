@@ -89,6 +89,8 @@ export default { /* ... */ attention: { rater: () => loadRater([process.env.ATTE
 
 The ReviewDoc page is drawn by React components in `src/doc/` (`Page.jsx`, `Sidebar.jsx`, `Prose.jsx`). The server renders the whole page to static markup; in the browser only the contents sidebar (the view control, the "what changed" slot `.chg-slot`, the section list that opens the section being read) is rendered again as a live React island, before the page's other scripts run. The main column stays the server's markup, so the page scripts (verdicts, comments, attention pills, progress) work on the same markers as before. JSX is built with esbuild into `src/build/` (`doc-page.mjs` for the server, `doc-client.js` inlined into the page); the built files are committed, because skills install this package from GitHub without building. After changing anything in `src/doc/`, run `npm run build`; a test fails when the built files are out of date.
 
+
+A skill whose items can break their callers adds `classify(oldReader, newReader, dir)`, returning `[{ ref, verdict: 'major' | 'check' | 'minor', why }]` with `ref` an item's id. The "what changed" view then tags each changed or removed item that breaks callers (`breaking`) or might (`check for callers`), says why in the item's change box, and gives the version effect at the top. A checker that throws is reported there, and the comparison still shows.
 ## The page
 
 The client scripts find things on the page only by these markers, so a renderer can use any markup and classes it likes:

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareDocs } from '../src/doc-diff.mjs';
+import { attachVerdicts, compareDocs } from '../src/doc-diff.mjs';
 import { changesTags, renderDoc } from '../src/review-doc.mjs';
 
 const doc = (items, text = 'Intro.') => ({
@@ -35,4 +35,32 @@ test('changesTags puts the comparison and the client in the page', () => {
   assert.match(html, /id="changes-data"/);
   assert.match(html, /What changed/);
   assert.equal(changesTags({ mode: 'static' }), '');
+});
+
+test('attachVerdicts: each verdict on its item or gone row, the rest elsewhere, the worst as the effect', () => {
+  const old = doc([
+    { kind: 'export', id: 'a', title: 'a', body: 'One.' },
+    { kind: 'export', id: 'gone', title: 'gone' },
+  ]);
+  const now = doc([
+    { kind: 'export', id: 'a', title: 'a', body: 'Two.' },
+    { kind: 'export', id: 'c', title: 'c' },
+  ]);
+  const cmp = attachVerdicts(compareDocs(old, now), () => [
+    { ref: 'a', verdict: 'check', why: 'its documented behaviour changed' },
+    { ref: 'a', verdict: 'major', why: 'parameter x was removed' },
+    { ref: 'gone', verdict: 'major', why: 'the export was removed' },
+    { ref: 'c', verdict: 'minor', why: 'a new export' },
+    { ref: 'schema.Role', verdict: 'check', why: 'Role changed' },
+  ]);
+  const a = cmp.items.find((i) => i.id === 'a');
+  assert.deepEqual(a.breaking, { verdict: 'major', why: 'its documented behaviour changed; parameter x was removed' });
+  assert.equal(cmp.items.find((i) => i.id === 'c').breaking.verdict, 'minor');
+  assert.equal(cmp.gone[0].breaking.verdict, 'major');
+  assert.deepEqual(cmp.verdictsElsewhere, [{ ref: 'schema.Role', verdict: 'check', why: 'Role changed' }]);
+  assert.equal(cmp.effect, 'major');
+  assert.equal(attachVerdicts(compareDocs(old, old), () => []).effect, 'none');
+  const failed = attachVerdicts(compareDocs(old, now), () => { throw new Error('no schema'); });
+  assert.equal(failed.verdictsError, 'no schema');
+  assert.equal(failed.effect, undefined);
 });
