@@ -82,7 +82,7 @@ export function renderMap(layout, ctx) {
         `<text class="box-kind" x="${cxm}" y="${fmt(b.y + b.h - 10)}" text-anchor="middle">${esc([c.kind, action].filter(Boolean).join(' · '))}</text></a>`,
     );
     if (lvl === 'high') {
-      badges.push(`<g class="high-flag"><title>High attention</title><circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="9"/><text x="${fmt(b.x)}" y="${fmt(b.y + 4)}" text-anchor="middle">!</text></g>`);
+      badges.push(`<g class="high-flag"><title>Rated Review</title><circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="9"/><text x="${fmt(b.x)}" y="${fmt(b.y + 4)}" text-anchor="middle">!</text></g>`);
     }
     const n = ctx.noteCount(b.key);
     if (n) {

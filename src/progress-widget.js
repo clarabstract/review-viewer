@@ -47,7 +47,7 @@
   // what's left to decide
   var title = el('p', { cls: 'pw-title', id: 'pw-title' });
   var list = el('ul', { cls: 'pw-list', 'aria-labelledby': 'pw-title' });
-  var empty = el('p', { cls: 'pw-empty', text: 'Every note has a verdict or an answer, and every high requirement’s cases are reviewed.' });
+  var empty = el('p', { cls: 'pw-empty', text: 'Every note has a verdict or an answer, and the cases of every requirement rated Review are reviewed.' });
   var paneNotes = el('div', { cls: 'pw-pane', role: 'tabpanel', id: 'pw-pane-notes', 'aria-labelledby': 'pw-tab-notes' }, [title, list, empty]);
   // the questions
   var qTitle = el('p', { cls: 'pw-title', id: 'pw-qtitle' });
@@ -170,7 +170,7 @@
     open = rows;
     pillText.textContent = open.length ? open.length + ' left to decide' : 'All decided';
     fill.style.width = (total ? Math.round(((total - open.length) / total) * 100) : 100) + '%';
-    title.textContent = open.length ? open.length + ' still to decide' + (highOpen ? ', ' + highOpen + ' high' : '') : 'Nothing left to decide';
+    title.textContent = open.length ? open.length + ' still to decide' + (highOpen ? ', ' + highOpen + ' to review' : '') : 'Nothing left to decide';
     tabNotes.textContent = 'To decide (' + open.length + ')';
     keepFocus(list, function () {
       list.textContent = '';
@@ -185,7 +185,7 @@
         }
         if (n.dom && n.key) {
           list.appendChild(el('li', {}, [el('button', { type: 'button', cls: 'pw-item', 'data-id': 'cases:' + n.key, 'data-cases': n.dom }, [
-            el('span', { cls: 'pw-meta' }, [el('span', { cls: 'pw-high', text: 'High' })]),
+            el('span', { cls: 'pw-meta' }, [el('span', { cls: 'pw-high', text: 'Review' })]),
             el('span', { cls: 'pw-name', text: 'Read the ' + plural(n.n, 'case') + ' of ' + n.key + (n.again ? ' again: changed since reviewed' : '') }),
           ])]));
           return;
@@ -193,7 +193,7 @@
         list.appendChild(el('li', {}, [el('button', { type: 'button', cls: 'pw-item', 'data-id': n.note, 'data-key': n.note }, [
           el('span', { cls: 'pw-meta' }, [
             el('span', { cls: 'pw-kind', text: KIND[n.kind] || n.kind }),
-            n.level === 'high' ? el('span', { cls: 'pw-high', text: 'High' }) : null,
+            n.level === 'high' ? el('span', { cls: 'pw-high', text: 'Review' }) : null,
             n.on ? el('span', { cls: 'pw-on', text: 'on ' + shortOn(n.on) }) : null,
           ]),
           el('span', { cls: 'pw-name', text: n.name || n.note }),

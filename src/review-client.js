@@ -726,7 +726,7 @@
     var high = notes.filter(function (n) { return n.level === 'high'; });
     var waiting = (state.questions || []).filter(function (q) { return q.status !== 'answered'; }).length;
     var stale = (state.stale.answers || []).length + (state.stale.questions || []).length;
-    var text = notes.length ? (high.length ? high.filter(decided).length + ' of ' + high.length + ' high decided, ' : '') + notes.filter(decided).length + ' of ' + notes.length + ' in all' : '';
+    var text = notes.length ? (high.length ? high.filter(decided).length + ' of ' + high.length + ' rated Review decided, ' : '') + notes.filter(decided).length + ' of ' + notes.length + ' notes in all' : '';
     var findings = state.findings || [];
     if (findings.length) {
       var dismissed = findings.filter(function (f) { return (answers['finding:' + f.finding] || {}).verdict === 'overrule'; }).length;

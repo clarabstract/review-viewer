@@ -6,7 +6,7 @@
 // POST /api/factors, which saves it and re-rates the item.
 //
 // A page may draw a level of its own on a target (data-level-mark), one
-// nobody rated: a planner note's "High". On a rated target the pill replaces
+// nobody rated: a planner note nobody has rated yet. On a rated target the pill replaces
 // it. Elsewhere it becomes a button for the same popup: the rating of the
 // item the target is about (data-about="on:...") when that is rated, else a
 // line saying there is none.
@@ -133,7 +133,7 @@
     var pop = open.pop;
     pop.textContent = '';
     if (open.mark) {
-      var why = 'Marked ' + open.mark + ' by whoever wrote it, not by the rater.';
+      var why = 'Marked ' + open.mark + ' by whoever wrote it; the rater hasn’t rated it.';
       pop.appendChild(el('p', { cls: 'rv-att-sr', text: v ? why + ' It is about ' + id.slice(id.lastIndexOf('.') + 1).replace(/^on:/, '') + ', rated below. Correcting a factor re-rates that.' : why + ' Nothing it is about has been rated, so there are no factors to show.' }));
     }
     if (!v) return;

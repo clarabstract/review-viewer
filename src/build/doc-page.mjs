@@ -26,7 +26,7 @@ function InlineProse({ text, links }) {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Fragment, jsx as jsx2, jsxs } from "react/jsx-runtime";
 var VIEWS = [
-  ["high", "High only"],
+  ["high", "Review only"],
   ["default", "Default"],
   ["all", "Everything"]
 ];

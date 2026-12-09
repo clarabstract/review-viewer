@@ -10,7 +10,7 @@ const ITEM = {
   ref: 'parts.runner', level: 'review', page: 'high', route: 'reviewer', rated: { level: 'review', route: 'reviewer' }, corrections: null, decision: null,
   factors: { decided: f('no', 'Not settled'), uncertainty: f('medium', 'A guess'), impact: f('high', 'All use it'), leverage: f('high', 'Your call') },
 };
-const mark = '<span class="lvl" data-level-mark>High</span>';
+const mark = '<span class="lvl" data-level-mark>Review</span>';
 const BODY = `
 <article data-target="on:parts.runner" data-accepts="comment"><h4 data-target-head>runner ${mark}</h4></article>
 <aside data-target="note:about-runner" data-accepts="verdict" data-about="on:parts.runner"><p data-target-head>Choice ${mark}</p></aside>
@@ -48,14 +48,14 @@ test('a rated item: the pill opens the factors, and the page\'s own mark is not 
   assert.equal(p.pop(), null);
 });
 
-test('a note marked High: the mark is a button that opens, and corrects, the rating of the item it is about', () => {
+test('a note marked Review: the mark is a button that opens, and corrects, the rating of the item it is about', () => {
   const p = page();
   const b = p.at('note:about-runner').querySelector('[data-level-mark]');
   assert.equal(b.tagName, 'BUTTON');
-  assert.equal(b.textContent, 'High');
+  assert.equal(b.textContent, 'Review');
   assert.ok(b.classList.contains('lvl'));
   b.click();
-  assert.match(p.pop().textContent, /not by the rater\. It is about runner, rated below/);
+  assert.match(p.pop().textContent, /the rater hasn’t rated it\. It is about runner, rated below/);
   assert.ok(p.pop().textContent.includes('All use it'));
   const impact = p.pop().querySelector('select[aria-label="Impact"]');
   impact.value = 'low';

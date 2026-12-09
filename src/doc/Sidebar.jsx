@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const VIEWS = [
-  ['high', 'High only'],
+  ['high', 'Review only'],
   ['default', 'Default'],
   ['all', 'Everything'],
 ];
