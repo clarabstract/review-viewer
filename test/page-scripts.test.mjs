@@ -93,3 +93,11 @@ test('the thread panel opens beside its item when there is room, and never under
   assert.match(ia, /if \(vw - hr - 20 >= w\) \{ left = hr \+ 12;/);
   assert.match(ia, /getPropertyValue\('--conn-h'\)/);
 });
+
+test('the banner and the update notice both make room at the top: the page, the sidebar and the pinned headings start below them', () => {
+  const rc = src('review-client.js');
+  assert.match(rc, /notice\.hidden = false;\s*fitBars\(\);/);
+  assert.match(rc, /html\.rv-conn-on body::before \{[^}]*height: var\(--conn-h, 0px\)/);
+  assert.match(rc, /html\.rv-conn-on \.toc-nav \{ top: calc\(var\(--conn-h, 0px\) \+ 1rem\)/);
+  assert.match(rc, /\.rv-update \{ position: fixed; z-index: 59; top: var\(--banner-h, 0px\)/);
+});

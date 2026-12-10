@@ -90,10 +90,31 @@
       showNotice();
     }, function () { changesSource = undefined; }); // asked again the next time the notice is drawn
   }
+  // The banner and the update notice are pinned over the top of the page. While
+  // either shows, --conn-h is their height together (and --banner-h the
+  // banner's alone): the page starts below it and everything pinned steps down
+  // by it, so nothing is stuck underneath.
+  var banner = null;
+  var barSizes = null;
+  function fitBars() {
+    var root = document.documentElement;
+    var b = banner && !banner.hidden ? banner.offsetHeight : 0;
+    var h = b + (notice && !notice.hidden ? notice.offsetHeight : 0);
+    root.classList.toggle('rv-conn-on', h > 0);
+    [['--banner-h', b], ['--conn-h', h]].forEach(function (x) {
+      if (h) root.style.setProperty(x[0], x[1] + 'px'); else root.style.removeProperty(x[0]);
+    });
+  }
+  // a bar's text wraps differently as the window changes width
+  function watchBar(bar) {
+    if (typeof ResizeObserver !== 'function') return;
+    if (!barSizes) barSizes = new ResizeObserver(fitBars);
+    barSizes.observe(bar);
+  }
   function showNotice() {
     if (!document.body) return;
     var text = cs.noticeText(upd);
-    if (!text) { if (notice) notice.hidden = true; return; }
+    if (!text) { if (notice) { notice.hidden = true; fitBars(); } return; }
     if (!notice) {
       notice = el('div', { cls: 'rv-update', role: 'status' }, [el('span', { cls: 'rv-update-msg' })]);
       var go = el('button', { type: 'button', cls: 'rv-btn', text: 'Reload' });
@@ -106,11 +127,13 @@
       notice.appendChild(diff);
       notice.appendChild(no);
       document.body.appendChild(notice);
+      watchBar(notice);
     }
     if (upd.plan && changesSource === undefined) { changesSource = null; askSources(); }
     notice.querySelector('.rv-update-msg').textContent = text;
     notice.querySelector('.rv-update-changes').hidden = !(upd.plan && changesSource);
     notice.hidden = false;
+    fitBars();
   }
 
   // Server-sent events over fetch, so the token travels as a header like
@@ -258,30 +281,28 @@
 
   // ---- The banner ----
   // Shown in every state but connected: pinned to the top of the viewport,
-  // over the page (nothing moves), above the pinned headings, which step down
-  // by its height (--conn-h) while it shows.
+  // above the pinned headings (fitBars makes room for it).
   // It also says when the planner is revising the plan (the server's state.revision).
-  var banner = null;
   var tick = 0;
   var revision = null;
   listeners.push(function (s) { revision = s.revision || null; drawBanner(); });
   function drawBanner() {
     var b = cs.bannerWith(conn, Date.now(), revision);
     if (!b) {
-      if (banner) { banner.hidden = true; document.documentElement.classList.remove('rv-conn-on'); document.documentElement.style.removeProperty('--conn-h'); }
+      if (banner) { banner.hidden = true; fitBars(); }
       clearInterval(tick); tick = 0;
       return;
     }
     if (!banner) {
       banner = el('div', { cls: 'rv-conn' });
       document.body.appendChild(banner);
+      watchBar(banner);
     }
     banner.hidden = false;
     banner.className = 'rv-conn rv-conn-' + b.tone;
     banner.setAttribute('role', b.role);
     if (banner.textContent !== b.text) banner.textContent = b.text;
-    document.documentElement.classList.add('rv-conn-on');
-    document.documentElement.style.setProperty('--conn-h', banner.offsetHeight + 'px');
+    fitBars();
     if (!tick && conn.status !== 'expired' && conn.status !== 'connected') tick = setInterval(drawBanner, 1000);
     if (tick && (conn.status === 'expired' || conn.status === 'connected')) { clearInterval(tick); tick = 0; }
   }
@@ -586,8 +607,26 @@
     return count;
   }
 
+  // A requirement shown outside its own entry (a row in a component's card)
+  // gets the same controls as the entry, inside the fold that holds its cases,
+  // so they show once it is expanded. Both are drawn from the one saved answer.
+  function attachEmbedded(root) {
+    var count = 0;
+    [].forEach.call(root.querySelectorAll('[data-accepts~="cases"][data-attention="high"][data-target^="on:"]'), function (node) {
+      if (skip(node)) return;
+      var on = node.getAttribute('data-target').slice(3);
+      var it = (state.items || []).find(function (x) { return x.on === on; });
+      var fold = node.querySelector(':scope > [data-cases-fold]');
+      if (!it || node.id === it.dom || !fold || fold.querySelector(':scope > .rv')) return;
+      fold.appendChild(requirementControls(on, true));
+      count++;
+    });
+    return count;
+  }
+
   function attachAll() {
     attachNotes(document);
+    attachEmbedded(document);
     (state.items || []).forEach(function (it) {
       var node = document.getElementById(it.dom);
       if (!node || node.querySelector(':scope > .rv')) return;
@@ -628,7 +667,7 @@
         // the controls' own changes (lists, questions) are not copies
         if (n.nodeType !== 1 || n.closest('.rv')) return;
         [].forEach.call(n.querySelectorAll('.rv'), function (x) { if (!x.rvLive) x.parentNode.removeChild(x); });
-        if (!skip(n) && attachNotes(n)) attached = true;
+        if (!skip(n) && attachNotes(n) + attachEmbedded(n)) attached = true;
       });
     });
     if (attached) refresh();
@@ -683,7 +722,8 @@
       // what the open-only filter hides
       var host = wrap.parentElement;
       if (wrap.classList.contains('rv-note')) toggleDone(host, Boolean(a.verdict || a.answer));
-      if (wrap.classList.contains('rv-req')) toggleDone(host, reviewedNow(a));
+      // only its own entry: an embedded row keeps its cases on show
+      if (wrap.classList.contains('rv-req') && !host.hasAttribute('data-cases-fold')) toggleDone(host, reviewedNow(a));
       if (fs) toggleDone(host, fs.done);
     });
     markCases();
@@ -799,21 +839,27 @@
     '.rv-missing { margin: 0.2rem 0; }',
     '.rv-fail { margin: 0.3rem 0; padding: 0.3rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.88rem; overflow-wrap: anywhere; }',
     '.rv-btn:disabled, .ia-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
-    // the banner: an overlay, so nothing moves; the pinned headings step down by its height
+    // the banner and the update notice: overlays, with a spacer of their height (fitBars) at the top of the
+    // page. The spacer is an element and not padding, which would turn off the browser's scroll
+    // anchoring: scrolled down, the text being read stays where it is when a bar comes or goes.
+    'html.rv-conn-on body::before { content: ""; display: block; height: var(--conn-h, 0px); }',
+    '@media (min-width: 61em) { html.rv-conn-on .toc-nav { top: calc(var(--conn-h, 0px) + 1rem); max-height: calc(100vh - var(--conn-h, 0px) - 2rem); } }',
     '.rv-conn { position: fixed; z-index: 60; top: 0; left: 0; right: 0; box-sizing: border-box; padding: 0.45rem 16px; font: 600 0.88rem/1.4 var(--sans); text-align: center; border-bottom: 2px solid var(--accent); background: var(--surface); color: var(--fg); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }',
     '.rv-conn[hidden] { display: none; }',
     // the update notice sits where the banner would, under it when both show
-    '.rv-update { position: fixed; z-index: 59; top: var(--conn-h, 0px); left: 0; right: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem 0.8rem; padding: 0.4rem 16px; font: 600 0.88rem/1.4 var(--sans); background: var(--accent-tint); color: var(--fg); border-bottom: 2px solid var(--accent); }',
+    '.rv-update { position: fixed; z-index: 59; top: var(--banner-h, 0px); left: 0; right: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem 0.8rem; padding: 0.4rem 16px; font: 600 0.88rem/1.4 var(--sans); background: var(--accent-tint); color: var(--fg); border-bottom: 2px solid var(--accent); }',
     '.rv-update[hidden] { display: none; }',
     '.rv-conn-bad { background: var(--fg); color: var(--bg); border-bottom-color: var(--accent); }',
     '.rv-conn-ok, .rv-conn-info { background: var(--accent-tint); }',
     'html.rv-conn-on main h2, html.rv-conn-on .part > h3 { top: var(--conn-h, 0px); }',
     'html.rv-conn-on main section.reference > h2 { top: auto; }',
     'html.rv-conn-on .story .card > header, html.rv-conn-on .reference .card > header, html.rv-conn-on .story article.req > h4, html.rv-conn-on .reference .group > h4 { top: calc(var(--conn-h, 0px) + var(--bar1)); }',
+    'html.rv-conn-on .reference .group article.req > h4 { top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2)); }',
     'html.rv-conn-on [id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2) + 0.75rem); }',
     'html.rv-conn-on article[id], html.rv-conn-on li[id], html.rv-conn-on h4[id], html.rv-conn-on .group[id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + 0.25rem); }',
     'html.rv-conn-on .reference .group article[id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2) + 0.25rem); }',
     'html.rv-conn-on section.story[id], html.rv-conn-on section.checks[id], html.rv-conn-on .part > h3[id], html.rv-conn-on #top { scroll-margin-top: var(--conn-h, 0px); }',
+    '@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }',
     '.rv-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.6rem 0 0; padding: 0.4rem 0.6rem; border: 1px solid var(--accent); background: var(--accent-tint); }',
     '.rv-progress-text { font-weight: 600; }',
     '.rv-stale, .rv-problem { flex-basis: 100%; margin: 0; }',
