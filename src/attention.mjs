@@ -7,7 +7,7 @@
 // Format of the ratings file: attention-rater's references/ratings-format.md.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { Document, isMap, parseDocument } from 'yaml';
+import { Document, isMap, parse, parseDocument } from 'yaml';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { folderReader } from './readers.mjs';
@@ -88,6 +88,36 @@ export function ratedTargets(ratings, targetOf = (ref) => `on:${ref}`) {
   return out;
 }
 
+// The provenance record as a plain mapping, or {} when there is none or it
+// can't be read (writeTold says what is wrong with it when it matters).
+export function readProvenance(dir, file = PROVENANCE_FILE) {
+  try {
+    const p = parse(readFileSync(path.resolve(dir, file), 'utf8'));
+    return isObject(p) ? p : {};
+  } catch {
+    return {};
+  }
+}
+
+// Where an item stands with its specialist, or null when it has none:
+//   waiting         it is routed to one, and no review by it is on record
+//   needs-approval  the specialist decided, and the reviewer hasn't approved it
+//   cant-decide     the specialist handed it back to the reviewer
+//   decided/agreed  the specialist is done
+// `entry` is the item's provenance entry, which is written as soon as the
+// specialist answers; the ratings file only catches up at the next rating.
+// Formats: attention-rater's references/provenance-format.md.
+export function specialistState(item, entry) {
+  const who = (x) => x ?? item.specialist ?? null;
+  const pick = (x) => Object.fromEntries(['decision', 'why', 'date'].filter((k) => x[k] != null).map((k) => [k, String(x[k])]));
+  if (isObject(entry) && entry.origin === 'specialist') return { state: 'decided', specialist: who(entry.specialist), ...pick(entry) };
+  const sr = isObject(entry) && isObject(entry['specialist-review']) ? entry['specialist-review'] : item.specialistReview;
+  const state = isObject(sr) && { 'needs-approval': 'needs-approval', 'cant-decide': 'cant-decide', agrees: 'agreed' }[sr.outcome];
+  if (state) return { state, specialist: who(sr.specialist), ...pick(sr) };
+  if (item.factors?.decided?.origin === 'specialist') return { state: 'decided', specialist: who(null) };
+  return item.specialist ? { state: 'waiting', specialist: item.specialist } : null;
+}
+
 // The options the rule takes for an item: the specialist, and whether it
 // looked and couldn't decide (specialistReview).
 export function rateOptions(item) {
@@ -135,7 +165,7 @@ export const correctableOf = (rater) => rater?.log?.CORRECTABLE ?? DEFAULT_CORRE
 
 // What the page is sent for each rated target on it: the rating as the
 // reviewer's corrections leave it. { [targetId]: view }.
-export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true } = {}) {
+export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true, provenance = {} } = {}) {
   const byId = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.factors)).map((a) => [answerId(a), a.factors]));
   const decisions = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.decision)).map((a) => [answerId(a), a.decision]));
   const out = {};
@@ -159,7 +189,7 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
       corrections,
       decision: decisions.get(primary) ?? decisions.get(id) ?? null,
       specialist: item.specialist ?? null,
-      specialistReview: item.specialistReview ?? null,
+      specialistState: specialistState(item, provenance[ref]),
     };
   }
   return out;

@@ -42,7 +42,7 @@ import {
   ANSWERS, FileError, QUESTIONS, actOnProposal, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
 } from './review-files.mjs';
-import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctionLines, ratedTargets, readRatings, rerate } from './attention.mjs';
+import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
@@ -148,7 +148,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const ratings = ratingsNow();
     if (!ratings) return null;
     const onPage = (id) => !findTarget(targets, addressOfId(id)).error;
-    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), items: attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage }) };
+    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), items: attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage, provenance: readProvenance(dir, att.provenance) }) };
   };
 
   // The rated item a page target stands for: { rated, target, found }, where
@@ -481,6 +481,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         else if (f === QUESTIONS) questionsChanged();
         else if (f === ANSWERS) answersChanged();
         else if (f === MARK) checkRevision();
+        else if (att && relOf(reviewBase, f) === att.provenance) soon('provenance', pushState); // the popup says where a specialist's review stands
       });
     }
   }

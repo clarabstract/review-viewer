@@ -53,7 +53,8 @@ test('ratings are read and mapped to the page\'s levels; unrated and off-page it
     assert.equal(v.level, 'review');
     assert.equal(v.page, 'high');
     assert.equal(v.route, 'reviewer');
-    assert.equal(v.specialistReview.outcome, 'cant-decide');
+    assert.equal(v.specialistState.state, 'cant-decide');
+    assert.equal(v.specialistState.why, 'Policy question');
     assert.equal(body.attention.canCorrect, true);
     const page = await fetch(`http://127.0.0.1:${s.port}/?token=${s.token}`).then((r) => r.text());
     assert.match(page, /<script>[^]*rv-att-pill/);
@@ -127,6 +128,53 @@ test('loadRater takes the first folder that has the scripts; rateDoc sets rated 
   const doc = { title: 'T', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'a', title: 'A', target: { on: 'doc' }, level: 'low' }, { id: 'b', title: 'B', target: { on: 'b' }, level: 'low' }] }] }] };
   const items = rateDoc(doc, { ratings: RATINGS, targetOf: (ref) => `on:${ref}` }).sections[0].blocks[0].items;
   assert.deepEqual(items.map((i) => i.level), ['high', 'low']);
+});
+
+test('where an item stands with its specialist comes from the provenance record', () => {
+  const ratings = { items: { Foo: { level: 'maybe', route: 'specialist:security', specialist: 'security', factors: { decided: { value: 'no', origin: 'own' } } } } };
+  const state = (entry) => attentionView(ratings, [], { provenance: entry ? { Foo: entry } : {} })['on:Foo'].specialistState;
+  assert.deepEqual(state(null), { state: 'waiting', specialist: 'security' });
+  assert.equal(state({ origin: 'own' }).state, 'waiting');
+  assert.deepEqual(state({ origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'no off switch', why: 'a forgotten check fails silently', date: '2026-12-09' } }),
+    { state: 'needs-approval', specialist: 'security', decision: 'no off switch', why: 'a forgotten check fails silently', date: '2026-12-09' });
+  assert.equal(state({ origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'cant-decide', why: 'x' } }).state, 'cant-decide');
+  assert.equal(state({ origin: 'told', quote: 'q', 'specialist-review': { specialist: 'security', outcome: 'agrees' } }).state, 'agreed');
+  assert.equal(state({ origin: 'specialist', specialist: 'security', decision: 'd' }).state, 'decided');
+  ratings.items.Foo.specialist = null;
+  ratings.items.Foo.route = 'reviewer';
+  assert.equal(state(null), null);
+  ratings.items.Foo.factors.decided = { value: 'yes', origin: 'specialist' };
+  assert.equal(state(null).state, 'decided');
+});
+
+test('a provenance record changed while the page is open reaches it; a broken one is no review', async () => {
+  const dir = folder();
+  const r = structuredClone(RATINGS);
+  delete r.items.doc.specialistReview;
+  r.items.doc.route = 'specialist:security';
+  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(r));
+  const file = path.join(dir, 'review', 'provenance.yaml');
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {} });
+  const ctl = new AbortController();
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.port}/api/events?token=${s.token}`, { headers: { 'X-Review-Token': s.token }, signal: ctl.signal });
+    assert.equal(res.status, 200);
+    const reader = res.body.getReader();
+    const seen = async (what) => {
+      for (let text = ''; !text.includes(what);) {
+        const { value, done } = await reader.read();
+        assert.ok(!done, `the stream ended before ${what}`);
+        text += Buffer.from(value).toString('utf8');
+      }
+    };
+    writeFileSync(file, 'doc:\n  origin: own\n  specialist-review:\n    specialist: security\n    outcome: needs-approval\n');
+    await seen('"state":"needs-approval"');
+    writeFileSync(file, 'doc: [');
+    await seen('"state":"waiting"');
+  } finally {
+    ctl.abort();
+    await s.close();
+  }
 });
 
 test('an item shown in two places gets the same rating on both, with one set of corrections', () => {

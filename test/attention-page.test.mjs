@@ -48,6 +48,21 @@ test('a rated item: the pill opens the factors, and the page\'s own mark is not 
   assert.equal(p.pop(), null);
 });
 
+test('the popup says whether the specialist has reviewed, needs approval, or is done', () => {
+  for (const [specialistState, text, chip] of [
+    [{ state: 'waiting', specialist: 'security' }, /The security specialist hasn’t reviewed this yet/, 'Specialist: security'],
+    [{ state: 'needs-approval', specialist: 'security', decision: 'No off switch', date: '2026-12-09' }, /has reviewed this \(2026-12-09\)\. Their decision is waiting for your approval\.Their decision: No off switch/, 'Needs your approval'],
+    [{ state: 'cant-decide', specialist: 'security', why: 'Policy question' }, /couldn’t decide, so it’s yours to decide\.Policy question/, 'Specialist: security'],
+    [{ state: 'decided', specialist: 'security' }, /reviewed and decided this\. Nothing to approve/, 'Specialist: security'],
+    [{ state: 'agreed', specialist: 'security' }, /agrees with your decision/, 'Specialist: security'],
+  ]) {
+    const p = page({ canCorrect: false, items: { 'on:parts.runner': { ...ITEM, route: 'specialist:security', specialistState } } });
+    p.at('on:parts.runner').querySelector('.rv-att-pill').click();
+    assert.match(p.pop().textContent, text);
+    assert.equal(p.pop().querySelector('.rv-att-route').textContent, chip);
+  }
+});
+
 test('a note marked Review: the mark is a button that opens, and corrects, the rating of the item it is about', () => {
   const p = page();
   const b = p.at('note:about-runner').querySelector('[data-level-mark]');

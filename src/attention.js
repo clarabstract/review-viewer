@@ -52,6 +52,19 @@
     return route.indexOf('specialist:') === 0 ? 'Specialist: ' + route.slice(11) : route;
   }
 
+  // Where the item stands with its specialist (specialistState in attention.mjs).
+  function specialistText(ss) {
+    var name = 'The ' + (ss.specialist ? ss.specialist + ' ' : '') + 'specialist';
+    var on = ss.date ? ' (' + ss.date + ')' : '';
+    return {
+      waiting: name + ' hasn’t reviewed this yet, or their review isn’t recorded.',
+      'needs-approval': name + ' has reviewed this' + on + '. Their decision is waiting for your approval.',
+      'cant-decide': name + ' reviewed this' + on + ' but couldn’t decide, so it’s yours to decide.',
+      decided: name + ' reviewed and decided this' + on + '. Nothing to approve.',
+      agreed: name + ' reviewed this' + on + ' and agrees with your decision.',
+    }[ss.state] || '';
+  }
+
   function setLevel(id, level, page) {
     targetsFor(id).forEach(function (node) {
       if (page) node.setAttribute('data-attention', page); else node.removeAttribute('data-attention');
@@ -141,18 +154,15 @@
     var head = el('p', { cls: 'rv-att-head' }, [
       el('strong', { text: LABEL[v.level] || v.level }),
       ' ',
-      el('span', { cls: 'rv-att-route', text: routeText(v.route) }),
+      el('span', { cls: 'rv-att-route', text: v.specialistState && v.specialistState.state === 'needs-approval' ? 'Needs your approval' : routeText(v.route) }),
     ]);
     if (v.rated && v.rated.level !== v.level) head.appendChild(el('span', { cls: 'rv-att-was', text: ' rated ' + (LABEL[v.rated.level] || v.rated.level) + ' before your corrections' }));
     pop.appendChild(head);
-    if (v.specialistReview) {
-      var sr = v.specialistReview;
-      pop.appendChild(el('p', { cls: 'rv-att-sr' }, [
-        el('span', { cls: 'rv-att-route', text: (sr.specialist || 'Specialist') + ': couldn’t decide' }),
-        ' ' + (sr.why || '') + (sr.date ? ' (' + sr.date + ')' : ''),
-      ]));
-    } else if (v.route && v.route.indexOf('specialist:') === 0) {
-      pop.appendChild(el('p', { cls: 'rv-att-sr', text: 'Waiting for the ' + v.route.slice(11) + ' specialist.' }));
+    var ss = v.specialistState;
+    if (ss) {
+      pop.appendChild(el('p', { cls: 'rv-att-sr', 'data-specialist-state': ss.state, text: specialistText(ss) }));
+      if (ss.decision) pop.appendChild(el('p', { cls: 'rv-att-sr', text: 'Their decision: ' + ss.decision }));
+      if (ss.why) pop.appendChild(el('p', { cls: 'rv-att-sr rv-att-why', text: ss.why }));
     }
     var list = el('dl', { cls: 'rv-att-factors' });
     var editable = att.canCorrect ? att.correctable || [] : [];
