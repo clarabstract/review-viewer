@@ -103,7 +103,7 @@ The client scripts find things on the page only by these markers, so a renderer 
 | `data-target-head` (`""`, `"flex"` or `"row"`) | The element the actions go in: the target itself or a direct child |
 | `data-level-mark` | A label saying a level the page set itself, not the rater. Hidden where the rating pill is shown, else a button for the popup |
 | `data-about` (`on:<reference>`) | On a target with a level mark: the item whose rating the mark's popup shows |
-| `data-cases="<n>"`, `data-case-state`, `data-cases-fold` | A target that takes `cases`: how many, where its state is written, and the fold that holds them |
+| `data-cases="<n>"`, `data-case-state`, `data-cases-fold` | A target that takes `cases`: how many, where its state is written, and the fold that holds them. A target shown outside its own entry gets its "Cases reviewed" box inside the fold |
 | `data-progress-after` | The element the progress line goes after |
 | `data-preview`, `data-copy` | A preview popup and a copy of the page's content (such as a diagram viewer), which get no controls of their own |
 

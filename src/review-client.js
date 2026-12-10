@@ -612,7 +612,7 @@
   // so they show once it is expanded. Both are drawn from the one saved answer.
   function attachEmbedded(root) {
     var count = 0;
-    [].forEach.call(root.querySelectorAll('[data-accepts~="cases"][data-attention="high"][data-target^="on:"]'), function (node) {
+    [].forEach.call(root.querySelectorAll('[data-accepts][data-accepts~="cases"][data-attention="high"][data-target^="on:"]'), function (node) {
       if (skip(node)) return;
       var on = node.getAttribute('data-target').slice(3);
       var it = (state.items || []).find(function (x) { return x.on === on; });
