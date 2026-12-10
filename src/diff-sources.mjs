@@ -121,6 +121,40 @@ export async function readerAtRef(dir, ref, files) {
   return { sha, reader: await commitReader(repo, sha, files) };
 }
 
+// { ref: { sha, subject, body, author, date } } for each of `refs` that names
+// a commit in the folder's repository. One that can't be a ref, or names
+// nothing here, is left out; outside a repository all are.
+const MAX_BODY_CHARS = 4000;
+export async function describeRefs(dir, refs) {
+  const asked = [...new Set(refs)].filter((r) => {
+    try {
+      return Boolean(checkRef(r));
+    } catch {
+      return false;
+    }
+  });
+  const repo = asked.length ? await findRepo(dir) : null;
+  if (!repo) return {};
+  const shas = new Map(); // ref -> sha
+  for (let i = 0; i < asked.length; i += 8) {
+    await Promise.all(asked.slice(i, i + 8).map(async (ref) => {
+      const sha = await resolveCommit(repo, ref).catch(() => null);
+      // a hash is only ever a hash, not a branch that is spelled like one
+      if (sha && (!/^[0-9a-f]{7,64}$/.test(ref) || sha.startsWith(ref))) shas.set(ref, sha);
+    }));
+  }
+  if (!shas.size) return {};
+  const { stdout } = await git(repo.top, ['log', '--no-walk=unsorted', '-z', '--no-show-signature', '--no-color', '--format=%H%x1f%an%x1f%aI%x1f%s%x1f%b', ...new Set(shas.values()), '--']);
+  const commits = new Map();
+  for (const entry of stdout.split('\0')) {
+    const [sha, author, date, subject, ...rest] = entry.split('\x1f');
+    if (subject === undefined) continue;
+    const body = rest.join('\x1f').trim();
+    commits.set(sha, { sha, subject, body: body.length > MAX_BODY_CHARS ? `${body.slice(0, MAX_BODY_CHARS)}…` : body, author, date });
+  }
+  return Object.fromEntries([...shas].filter(([, sha]) => commits.has(sha)).map(([ref, sha]) => [ref, commits.get(sha)]));
+}
+
 // Changed or untracked files under the folder that matter to the page.
 async function workingChanges(repo, files) {
   const { stdout } = await git(repo.top, [

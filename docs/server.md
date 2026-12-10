@@ -26,6 +26,10 @@ It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. Wh
 
 **From an agent session,** start it as a background process and read the `SERVING` line for the URL to give the person. Then run [`watch`](#watching) as a second background process and wait for its `QUESTION ` lines (tailing the server's own stdout still works, but the server can't tell anyone is reading it). Each one is a question to answer with [the reply command](#replying). Stop the server when the review is over.
 
+## Commits named on the page
+
+A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/git-refs.js`) asks `GET /api/commits?refs=a,b` for those it finds, at most 50 at a time, and the server answers `{ "commits": { "<ref>": { sha, subject, body, author, date } } }` from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. `HEAD` alone counts only in the changes view.
+
 ## Revisions in progress
 
 ```

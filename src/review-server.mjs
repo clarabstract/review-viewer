@@ -30,7 +30,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, fstatSync, mkdirSync, readFileSync, unlinkSync, watch } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { SourceError, listSources } from './diff-sources.mjs';
+import { SourceError, describeRefs, listSources } from './diff-sources.mjs';
 
 export { SourceError };
 import { globBases, globsMatch, deepGlob } from './globs.mjs';
@@ -56,6 +56,7 @@ const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() +
 export class StartError extends Error {}
 
 export const MAX_BODY = 64 * 1024;
+const MAX_REFS = 50; // looked up in one request
 const DEBOUNCE_MS = 150;
 const HEARTBEAT_MS = 15000; // the page counts a stream silent for 40s as dead
 const TOKEN_HEADER = 'x-review-token';
@@ -566,6 +567,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       }
       case 'GET /api/changes/sources':
         return json(res, 200, await listSources(dir, adapter.files, readerNow()));
+      // what the commits named on the page are; one the repository doesn't have is left out
+      case 'GET /api/commits': {
+        const refs = (query.get('refs') ?? '').split(',').filter(Boolean);
+        if (refs.length > MAX_REFS) throw new HttpError(400, `At most ${MAX_REFS} refs at a time`);
+        return json(res, 200, { commits: await describeRefs(dir, refs) });
+      }
       case 'GET /api/changes': {
         const { comparison, error } = await comparisonFor(query.get('source') ?? '');
         if (error) throw new HttpError(400, error);
@@ -826,7 +833,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         return json(res, 200, { ok: true, ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) });
       }
       default:
-        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
+        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/commits', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
     }
   }
@@ -930,7 +937,7 @@ function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '',
   const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
   // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js')}`;
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js') + script('git-refs.js')}`;
 }
 
 function errorPage(message) {
