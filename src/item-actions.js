@@ -962,7 +962,9 @@
     markSeen(qs, null);
     Object.keys(answers).forEach(function (id) { markSeen([], id); });
   }
-  window.itemActions = { open: openThread, isNew: isNew, markAllSeen: markAllSeen };
+  // How many outcomes show as new on the page (one on something since gone from it doesn't).
+  function newOutcomes() { return Object.keys(answers).filter(function (id) { return names[id] && outcomeNew(id); }).length; }
+  window.itemActions = { open: openThread, isNew: isNew, newOutcomes: newOutcomes, markAllSeen: markAllSeen };
 
   rs.onState(apply);
 })();

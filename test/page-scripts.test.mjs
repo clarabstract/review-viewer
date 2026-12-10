@@ -43,10 +43,13 @@ test('the served page has the item actions and the progress widget after the cli
   assert.ok(html.indexOf(CLIENT) < html.search(WIDGET), 'widget comes after review-client.js');
   // the question index: its tab, and item-actions' hooks it uses to open a thread and share "new"
   assert.match(html, /id: 'pw-tab-qs'/);
-  assert.match(html, /window\.itemActions = \{ open: openThread, isNew: isNew, markAllSeen: markAllSeen \}/);
+  assert.match(html, /window\.itemActions = \{ open: openThread, isNew: isNew, newOutcomes: newOutcomes, markAllSeen: markAllSeen \}/);
   // "Mark all as read": shown only while something is new, and only with item-actions to do it
   assert.match(html, /cls: 'pw-filter pw-allread', hidden: '', text: 'Mark all as read'/);
-  assert.match(html, /allRead\.hidden = !nNew \|\| !\(window\.itemActions && window\.itemActions\.markAllSeen\);/);
+  assert.match(html, /allRead\.hidden = !nFresh \|\| !\(window\.itemActions && window\.itemActions\.markAllSeen\);/);
+  // in the panel's foot, under either tab, and counting new outcomes as well as replies
+  assert.match(html, /cls: 'pw-foot' \}, \[allRead, filter, extra\]/);
+  assert.match(html, /var nFresh = nNew \+ nOut;/);
   assert.match(html, /new CustomEvent\('itemactions:seen'\)/);
   // the pill says how many are left, not which one this is
   assert.ok(html.includes("open.length + ' left to decide' : 'All decided'"));

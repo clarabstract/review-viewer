@@ -56,13 +56,13 @@
   allRead.addEventListener('click', function () { if (window.itemActions && window.itemActions.markAllSeen) window.itemActions.markAllSeen(); });
   var qList = el('ul', { cls: 'pw-list', 'aria-labelledby': 'pw-qtitle' });
   var qEmpty = el('p', { cls: 'pw-empty', text: 'No questions asked yet. Use Ask on any item.' });
-  var paneQs = el('div', { cls: 'pw-pane', role: 'tabpanel', id: 'pw-pane-qs', 'aria-labelledby': 'pw-tab-qs', hidden: '' }, [qTitle, allRead, qList, qEmpty]);
+  var paneQs = el('div', { cls: 'pw-pane', role: 'tabpanel', id: 'pw-pane-qs', 'aria-labelledby': 'pw-tab-qs', hidden: '' }, [qTitle, qList, qEmpty]);
   var filter = el('button', { type: 'button', cls: 'pw-filter', 'aria-pressed': 'false', text: 'Show only what’s open' });
   var extra = el('div', { cls: 'pw-extra' });
   panel.appendChild(el('div', { cls: 'pw-head' }, [tabs, close]));
   panel.appendChild(paneNotes);
   panel.appendChild(paneQs);
-  panel.appendChild(el('div', { cls: 'pw-foot' }, [filter, extra]));
+  panel.appendChild(el('div', { cls: 'pw-foot' }, [allRead, filter, extra]));
   var pillText = el('span', { cls: 'pw-pill-text' });
   var fresh = el('span', { cls: 'pw-new', hidden: '' });
   var flag = el('span', { cls: 'pw-flag', hidden: '' });
@@ -213,6 +213,9 @@
     });
     qs.sort(function (a, b) { return a.group - b.group || a.i - b.i; });
     var nNew = qs.filter(function (x) { return x.st === 'new'; }).length;
+    // what the page marks new: replies, and outcomes on comments and notes (in no list here)
+    var nOut = window.itemActions && window.itemActions.newOutcomes ? window.itemActions.newOutcomes() : 0;
+    var nFresh = nNew + nOut;
     var nWait = qs.filter(function (x) { return x.st === 'waiting'; }).length;
     var STATE = { new: 'New reply', waiting: 'Waiting', answered: 'Answered' };
     tabQs.textContent = 'Questions (' + qs.length + ')';
@@ -252,11 +255,12 @@
     var notices = problems.length;
     flag.hidden = !notices;
     flag.textContent = notices ? '!' : '';
-    fresh.hidden = !nNew;
-    fresh.textContent = nNew ? nNew + ' new' : '';
-    allRead.hidden = !nNew || !(window.itemActions && window.itemActions.markAllSeen);
+    fresh.hidden = !nFresh;
+    fresh.textContent = nFresh ? nFresh + ' new' : '';
+    allRead.hidden = !nFresh || !(window.itemActions && window.itemActions.markAllSeen);
     pill.setAttribute('aria-label', pillText.textContent +
       (nNew ? ', ' + plural(nNew, 'new reply', 'new replies') : '') +
+      (nOut ? ', ' + plural(nOut, 'new outcome') : '') +
       (nWait ? ', ' + plural(nWait, 'question') + ' waiting' : '') +
       (notices ? ', ' + plural(notices, 'notice') : ''));
     counts = { open: open.length, fresh: nNew };
@@ -469,7 +473,7 @@
     '.pw-foot { padding: 8px 12px; border-top: 1px solid var(--rule); }',
     '.pw-filter { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }',
     '.pw-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
-    '.pw-allread { margin: 0 0 8px; min-height: 36px; font-size: 0.85rem; }',
+    '.pw-allread { display: block; margin: 0 0 8px; }',
     '.pw-allread[hidden] { display: none; }',
     '.pw-extra p { margin: 6px 0 0; }',
     '.pw-waiting { color: var(--muted); }',
