@@ -16,7 +16,9 @@ import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
 import { createLive } from '../live/store.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
+import { GitRefs } from '../ui/GitRefs.jsx';
 import { CSS } from '../ui/css.mjs';
+import { createCommits } from '../ui/git-refs.mjs';
 import { revisionDetail, STORE_TEXT } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installPage } from './page.mjs';
@@ -54,5 +56,8 @@ whenReady(() => {
   if (!window.REVIEW_SERVER) return; // a static copy of the page
   live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
-  if (!window.REVIEW_SERVER.error) mounts.add('bars', <ReviewBars live={live} />, document.body);
+  if (window.REVIEW_SERVER.error) return;
+  mounts.add('bars', <ReviewBars live={live} />, document.body);
+  // commits named on the page show their message on hover or tap
+  mounts.add('git-refs', <GitRefs commits={createCommits(live.get)} />, document.body);
 });

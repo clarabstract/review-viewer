@@ -1,20 +1,26 @@
 // The commits behind the refs a page names: looked up from git by the server,
-// and marked on the page by git-refs.js.
+// and marked on the page by the browser bundle (src/ui/GitRefs.jsx).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { fileURLToPath } from 'node:url';
 import { describeRefs } from '../src/diff-sources.mjs';
 import { startServer } from '../src/review-server.mjs';
+import { clientBundleTag } from '../src/client-tag.mjs';
+import { loadPage, settle } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const temps = [];
-after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+const windows = []; // closed at the end, which stops their timers and streams
+after(() => {
+  for (const w of windows) w.close();
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Ann Author', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
 
 function folder({ repo = true } = {}) {
@@ -55,30 +61,33 @@ test('GET /api/commits needs the token, takes at most 50 refs, and finds nothing
     assert.equal((await (await get(`HEAD,nope1`)).json()).commits.HEAD.sha, second);
     assert.equal((await get(Array(51).fill('HEAD').join(','))).status, 400);
     assert.deepEqual(await (await get('')).json(), { commits: {} });
-    assert.match(await (await fetch(s.url)).text(), /The review server's git refs/);
+    assert.match(await (await fetch(s.url)).text(), /data-git-ref/, 'the page carries what marks them');
   } finally {
     await s.close();
   }
   assert.deepEqual(await describeRefs(folder({ repo: false }).dir, ['HEAD']), {});
 });
 
-const settle = (ms = 200) => new Promise((r) => { setTimeout(r, ms); });
 async function page(body) {
   const asked = [];
   const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say <b>one</b>', body: 'Why: abcdef1', author: 'Ann', date: '2026-12-01T10:00:00Z' };
-  const dom = new JSDOM(`<!doctype html><body>${body}</body>`, { url: 'http://127.0.0.1:1/?token=tok', runScripts: 'outside-only' });
-  const w = dom.window;
-  w.REVIEW_SERVER = { error: false };
-  w.fetch = async (url, opts) => {
+  const reply = (json) => ({ ok: true, status: 200, json: async () => json });
+  const fetch = async (url, opts) => {
     assert.equal(opts.headers['X-Review-Token'], 'tok');
-    const refs = new URL(url, w.location.href).searchParams.get('refs').split(',');
+    const u = new URL(url, 'http://127.0.0.1:1/');
+    if (u.pathname === '/api/events') return new Promise(() => {}); // a stream that says nothing
+    if (u.pathname === '/api/state') return reply({ version: 'v1' });
+    assert.equal(u.pathname, '/api/commits');
+    const refs = u.searchParams.get('refs').split(',');
     asked.push(...refs);
-    const commits = Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD', 'v1.2.3'].includes(r)).map((r) => [r, commit]));
-    return { ok: true, json: async () => ({ commits }) };
+    return reply({ commits: Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD', 'v1.2.3'].includes(r)).map((r) => [r, commit])) });
   };
-  w.eval(readFileSync(path.join(HERE, '..', 'src', 'git-refs.js'), 'utf8'));
-  await settle();
-  return { w, d: w.document, asked, marked: () => [...w.document.querySelectorAll('.git-ref')].map((n) => n.textContent) };
+  const html = `<!doctype html><body>${body}${clientBundleTag()}</body>`;
+  const { w, d, errors } = loadPage(html, { fetch, before: (win) => { win.REVIEW_SERVER = { error: false }; } });
+  windows.push(w);
+  await settle(200);
+  assert.deepEqual(errors, []);
+  return { w, d, asked, marked: () => [...d.querySelectorAll('.git-ref')].map((n) => n.textContent) };
 }
 
 test('the page marks refs it can resolve, leaves the rest, and changes no text', async () => {
@@ -102,7 +111,7 @@ test('text that arrives later is marked; hover, tap and Escape show and hide the
   const point = (type, pointerType) => { const e = new w.Event(type, { bubbles: true }); e.pointerType = pointerType; t.dispatchEvent(e); };
   const tap = () => { point('pointerdown', 'touch'); t.focus(); t.click(); };
   point('pointerover', 'mouse');
-  await settle();
+  await settle(200);
   assert.equal(pop().querySelector('.git-ref-subject').textContent, 'Say <b>one</b>', 'the message is text, not markup');
   assert.match(pop().querySelector('.git-ref-by').textContent, /^Ann · .*2026/);
   point('pointerout', 'mouse');

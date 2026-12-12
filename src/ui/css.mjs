@@ -26,4 +26,19 @@ export const BARS_CSS = [
   '@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }',
 ].join('\n');
 
-export const CSS = [BARS_CSS].join('\n');
+// What React puts into the page's markup goes in a host element that adds no box of its own.
+export const MOUNT_CSS = '[data-rv-mount] { display: contents; }';
+
+// Commits named on the page (GitRefs).
+export const GIT_REFS_CSS = [
+  '.git-ref { text-decoration: underline dotted; text-underline-offset: 0.2em; cursor: help; }',
+  '.git-ref-pop { position: fixed; z-index: 1001; box-sizing: border-box; width: max-content; max-width: min(34rem, calc(100vw - 16px)); overflow: auto; padding: 0.5rem 0.75rem; text-align: left;',
+  '  font: 0.85rem/1.4 var(--sans, system-ui, sans-serif); background: var(--surface, Canvas); color: var(--fg, CanvasText); border: 1px solid var(--rule, GrayText); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); overflow-wrap: anywhere; }',
+  '.git-ref-pop[hidden] { display: none; }',
+  '.git-ref-subject { font-weight: 600; }',
+  '.git-ref-by { color: var(--muted, GrayText); }',
+  '.git-ref-body { margin-top: 0.4rem; white-space: pre-wrap; }',
+  '@media print { .git-ref { text-decoration: none; } .git-ref-pop { display: none; } }',
+].join('\n');
+
+export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS].join('\n');
