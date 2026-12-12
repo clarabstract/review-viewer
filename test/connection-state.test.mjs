@@ -134,7 +134,7 @@ test('the served client has no automatic-reload path left', () => {
   // location.reload is called only from the store's reload(), which only the notice's buttons and the error page call
   assert.equal((store.match(/location\.reload\(/g) || []).length, 1);
   assert.equal((client.match(/location\.reload\(/g) || []).length, 0);
-  assert.match(client, /'Reload and show changes'/);
+  assert.match(readFileSync(scriptUrl('ui/Banner.jsx'), 'utf8'), /'Reload and show changes'/);
 });
 
 test('build: editing a client file or a server module changes it; the files under review do not', () => {

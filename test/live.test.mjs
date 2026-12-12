@@ -42,7 +42,7 @@ const reply = (status, body) => ({ ok: status < 300, status, json: async () => b
 // /api/events answers instead of a stream; `offline` makes saves fail at the
 // network. Every request is in `calls`; the streams opened are in `streams`.
 function stage() {
-  const server = { state: structuredClone(served.state), refuse: 0, offline: false, calls: [], streams: [] };
+  const server = { state: structuredClone(served.state), refuse: 0, offline: false, sources: [], calls: [], streams: [] };
   server.fetch = async (url, opts = {}) => {
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
     const method = opts.method || 'GET';
@@ -59,7 +59,7 @@ function stage() {
       return { ok: true, status: 200, body };
     }
     if (p === '/api/state') return reply(200, structuredClone(server.state));
-    if (p === '/api/changes/sources') return reply(200, { sources: [] });
+    if (p === '/api/changes/sources') return reply(200, { sources: server.sources });
     if (method === 'POST') {
       if (server.offline) throw new TypeError('Failed to fetch');
       return reply(200, { ok: true });
@@ -69,9 +69,13 @@ function stage() {
   return server;
 }
 
-async function open() {
-  const server = stage();
-  const page = loadPage(served.html, { fetch: server.fetch });
+// jsdom lays nothing out: here each bar is 30px high, anything else 0
+function heights(w) {
+  Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return /\brv-(conn|update)\b/.test(this.className) ? 30 : 0; } });
+}
+
+async function open(server = stage()) {
+  const page = loadPage(served.html, { fetch: server.fetch, before: heights });
   windows.push(page.w);
   await settle(50);
   const { d } = page;
@@ -182,4 +186,52 @@ test('a save sent from a stale page brings back the notice that was dismissed', 
   await settle();
   assert.equal(p.count('POST', '/api/answer'), 1);
   assert.equal(p.notice().querySelector('.rv-update-msg').textContent, 'The plan has changed.');
+});
+
+test('each bar makes room at the top while it shows: --conn-h for both, --banner-h for the banner', async () => {
+  const p = await open();
+  const root = p.d.documentElement;
+  const vars = () => [root.classList.contains('rv-conn-on'), root.style.getPropertyValue('--banner-h'), root.style.getPropertyValue('--conn-h')];
+  assert.deepEqual(vars(), [false, '', '']);
+  p.stream().send('state', { ...p.server.state, version: 'v-next' });
+  await settle();
+  assert.deepEqual(vars(), [true, '0px', '30px'], 'the notice alone');
+  p.stream().drop();
+  await settle();
+  assert.deepEqual(vars(), [true, '30px', '60px'], 'the banner over the notice');
+  [...p.notice().querySelectorAll('button')].find((b) => b.textContent === 'Dismiss').click();
+  await settle();
+  assert.deepEqual(vars(), [true, '30px', '30px']);
+  p.w.dispatchEvent(new p.w.Event('online'));
+  await settle();
+  assert.equal(p.banner(), null);
+  assert.deepEqual(vars(), [false, '', ''], 'and gives it back');
+});
+
+test('with something to compare with, the notice offers "Reload and show changes", which opens the page on it', async () => {
+  const server = stage();
+  server.sources = [{ id: 'git:HEAD', label: 'Last commit' }];
+  const p = await open(server);
+  const changes = () => p.d.querySelector('.rv-update-changes');
+  p.stream().send('state', { ...server.state, build: 'other-build' });
+  await settle();
+  assert.equal(changes().hidden, true, 'not for new code alone');
+  assert.equal(p.count('GET', '/api/changes/sources'), 0);
+  p.stream().send('state', { ...server.state, build: 'other-build', version: 'v-next' });
+  await settle();
+  assert.equal(p.count('GET', '/api/changes/sources'), 1);
+  assert.equal(changes().hidden, false);
+  changes().click();
+  assert.equal(p.navigations(), 1);
+});
+
+test('the revision shows in the banner while the agent holds the work, beside the connection', async () => {
+  const p = await open();
+  p.stream().send('state', { ...p.server.state, revision: { status: 'holding' } });
+  await settle();
+  assert.equal(p.banner().textContent, 'The planner is revising the plan. You are seeing the version from before the revision.');
+  assert.equal(p.banner().className, 'rv-conn rv-conn-info');
+  p.stream().send('state', { ...p.server.state, revision: null });
+  await settle();
+  assert.equal(p.banner(), null);
 });

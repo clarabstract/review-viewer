@@ -8,7 +8,7 @@
 
 import { canSave, initial, reduce, saveReduce } from '../live/connection.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
-import { banner, bannerWith, noticeText, revisionBanner, revisionDetail, whyNot, wordsOf } from '../ui/words.mjs';
+import { banner, bannerWith, revisionBanner, revisionDetail, whyNot, wordsOf } from '../ui/words.mjs';
 
 export function installShims(live, drafts) {
   const words = () => wordsOf(window.REVIEW_SERVER);
@@ -20,7 +20,6 @@ export function installShims(live, drafts) {
     saveReduce,
     banner: (s, now) => banner(s, now, words()),
     bannerWith: (s, now, r) => bannerWith(s, now, r, words()),
-    noticeText: (n) => noticeText(n, words()),
     revisionBanner: (r) => revisionBanner(r, words()),
     revisionDetail,
   };
@@ -40,14 +39,8 @@ export function installShims(live, drafts) {
     adopt: (entry) => { if (provided.adopt) provided.adopt(entry); },
     applyOffline: () => { if (provided.applyOffline) provided.applyOffline(); },
     provide: (fns) => { Object.assign(provided, fns); },
-    // for review-client.js's banner and update notice, until they are React
+    // the version the page was drawn from, which a "cases reviewed" tick records
     version: live.version,
-    notice: live.notice,
-    dismiss: live.dismiss,
-    reload: live.reload,
-    get: live.get,
-    unreadable: live.unreadable,
-    onChange: live.subscribe,
   });
   Object.defineProperty(window, 'reviewServer', { configurable: true, enumerable: true, get: () => rs || (rs = make()) });
 }

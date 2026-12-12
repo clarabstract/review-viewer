@@ -10,6 +10,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../src/review-server.mjs';
+import { CSS } from '../src/ui/css.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -100,10 +101,9 @@ test('the thread panel opens beside its item when there is room, and never under
   assert.match(ia, /getPropertyValue\('--conn-h'\)/);
 });
 
+// that both bars set --conn-h when they show is checked in the page (live.test.mjs)
 test('the banner and the update notice both make room at the top: the page, the sidebar and the pinned headings start below them', () => {
-  const rc = src('review-client.js');
-  assert.match(rc, /notice\.hidden = false;\s*fitBars\(\);/);
-  assert.match(rc, /html\.rv-conn-on body::before \{[^}]*height: var\(--conn-h, 0px\)/);
-  assert.match(rc, /html\.rv-conn-on \.toc-nav \{ top: calc\(var\(--conn-h, 0px\) \+ 1rem\)/);
-  assert.match(rc, /\.rv-update \{ position: fixed; z-index: 59; top: var\(--banner-h, 0px\)/);
+  assert.match(CSS, /html\.rv-conn-on body::before \{[^}]*height: var\(--conn-h, 0px\)/);
+  assert.match(CSS, /html\.rv-conn-on \.toc-nav \{ top: calc\(var\(--conn-h, 0px\) \+ 1rem\)/);
+  assert.match(CSS, /\.rv-update \{ position: fixed; z-index: 59; top: var\(--banner-h, 0px\)/);
 });

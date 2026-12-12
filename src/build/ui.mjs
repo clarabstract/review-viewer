@@ -124,6 +124,196 @@ function Sidebar({ nav, live = false }) {
     ] })
   ] });
 }
+
+// src/ui/Banner.jsx
+import { useEffect as useEffect4, useState as useState3 } from "react";
+
+// src/live/hooks.jsx
+import { useEffect as useEffect2, useState as useState2, useSyncExternalStore } from "react";
+var use = (live, read) => useSyncExternalStore(live.subscribe, () => read(live));
+var useConnection = (live) => use(live, (l) => l.connection());
+var useNotice = (live) => use(live, (l) => l.notice());
+var useServerState = (live) => use(live, (l) => l.state());
+var useUnreadable = (live) => use(live, (l) => l.unreadable());
+function useNow(on, ms = 1e3) {
+  const [now, setNow] = useState2(() => Date.now());
+  useEffect2(() => {
+    if (!on) return void 0;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [on, ms]);
+  return on ? now : Date.now();
+}
+
+// src/live/TopBars.jsx
+import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useRef as useRef2 } from "react";
+import { jsx as jsx2 } from "react/jsx-runtime";
+function fit(nodes) {
+  const root = document.documentElement;
+  const heights = nodes.map((n) => n && !n.hidden ? n.offsetHeight : 0);
+  const h = heights.reduce((a, b) => a + b, 0);
+  root.classList.toggle("rv-conn-on", h > 0);
+  for (const [name, v] of [["--banner-h", heights[0] || 0], ["--conn-h", h]]) {
+    if (h) root.style.setProperty(name, `${v}px`);
+    else root.style.removeProperty(name);
+  }
+}
+function TopBars({ bars }) {
+  const nodes = useRef2([]);
+  const shown = useRef2(/* @__PURE__ */ new Set());
+  for (const b of bars) if (b.show) shown.current.add(b.key);
+  const refit = () => fit(bars.map((_, i) => nodes.current[i]));
+  const latest = useRef2(refit);
+  latest.current = refit;
+  useLayoutEffect2(refit);
+  useEffect3(() => {
+    if (typeof ResizeObserver !== "function") return void 0;
+    const sizes = new ResizeObserver(() => latest.current());
+    for (const n of nodes.current) if (n) sizes.observe(n);
+    return () => sizes.disconnect();
+  });
+  return bars.map(
+    (b, i) => shown.current.has(b.key) ? /* @__PURE__ */ jsx2("div", { ref: (n) => {
+      nodes.current[i] = n;
+    }, className: b.className, role: b.role, hidden: !b.show, children: b.children }, b.key) : null
+  );
+}
+
+// src/live/UpdateNotice.jsx
+import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
+function UpdateNotice({ text, actions }) {
+  return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+    /* @__PURE__ */ jsx3("span", { className: "rv-update-msg", children: text }),
+    actions.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `rv-btn${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
+  ] });
+}
+
+// src/live/connection.mjs
+function ago(ms) {
+  const sec = Math.max(0, Math.round(ms / 1e3));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+function bannerText(s, now, text) {
+  if (!s) return null;
+  if (s.status === "connected") return s.recovered ? { role: "status", text: text.reconnected, tone: "ok" } : null;
+  if (s.status === "expired") return { role: "alert", text: text.expired, tone: "bad" };
+  const since = s.since != null && now != null ? text.since(ago(now - s.since)) : "";
+  if (s.status === "error") return { role: "status", text: text.error + since, tone: "bad" };
+  return { role: "status", text: text.lost + since, tone: "bad" };
+}
+var noticeShows = (n) => Boolean(n && !n.dismissed && (n.content || n.build));
+
+// src/ui/words.mjs
+var wordsOf = (cfg) => {
+  const w = cfg && cfg.words || {};
+  return { agent: w.agent || "planner", work: w.work || "plan" };
+};
+var EXPIRED = "This link no longer works: the review server now uses a new one";
+var connectionText = (words) => ({
+  reconnected: "Reconnected",
+  expired: `${EXPIRED}. Ask the ${words.agent} for it.`,
+  error: "The review server reports an error. Nothing you enter is being saved. Retrying…",
+  lost: "Lost contact with the review server. Nothing you enter is being saved. Reconnecting…",
+  since: (ago2) => ` (lost ${ago2} ago)`
+});
+var banner = (s, now, words) => bannerText(s, now, connectionText(words));
+function noticeText(n, words) {
+  if (!noticeShows(n)) return null;
+  return n.content ? `The ${words.work} has changed.${n.detail ? ` ${n.detail}` : ""}` : "The page has been updated. What you have typed is kept when you reload.";
+}
+function revisionBanner(r, words) {
+  if (!r) return null;
+  if (r.status === "holding") return { role: "status", text: `The ${words.agent} is revising the ${words.work}. You are seeing the version from before the revision.`, tone: "info" };
+  if (r.status === "unfinished") return { role: "status", text: `The ${words.agent}'s revision didn't finish cleanly${r.reason ? ` (${r.reason})` : ""}. You are seeing the files as they are now, which may be half-revised.`, tone: "bad" };
+  return null;
+}
+function bannerWith(s, now, r, words) {
+  const a = banner(s, now, words);
+  const b = revisionBanner(r, words);
+  if (!a || !b) return a || b;
+  return { role: a.role === "alert" || b.role === "alert" ? "alert" : "status", text: `${a.text} ${b.text}`, tone: a.tone === "ok" ? b.tone : a.tone };
+}
+
+// src/ui/Banner.jsx
+import { jsx as jsx4 } from "react/jsx-runtime";
+function useChangesSource(live, notice) {
+  const [source, setSource] = useState3(void 0);
+  useEffect4(() => {
+    if (!notice.content || notice.dismissed || source !== void 0) return;
+    setSource(null);
+    live.get("/api/changes/sources").then((r) => r.ok ? r.json() : {}).then((s) => {
+      const first = s && s.sources && s.sources[0];
+      setSource(first && typeof first.id === "string" ? first.id : false);
+    }, () => setSource(void 0));
+  }, [notice]);
+  return source;
+}
+function ReviewBars({ live }) {
+  const words = wordsOf(window.REVIEW_SERVER);
+  const conn = useConnection(live);
+  const state = useServerState(live);
+  const revision = useUnreadable(live) ? null : state && state.revision || null;
+  const losing = conn.status !== "connected" && conn.status !== "expired";
+  const now = useNow(losing);
+  const b = bannerWith(conn, now, revision, words);
+  const notice = useNotice(live);
+  const text = noticeText(notice, words);
+  const source = useChangesSource(live, notice);
+  const bars = [
+    { key: "banner", show: Boolean(b), className: b ? `rv-conn rv-conn-${b.tone}` : "rv-conn", role: b ? b.role : "status", children: b ? b.text : "" },
+    {
+      key: "notice",
+      show: Boolean(text),
+      className: "rv-update",
+      role: "status",
+      children: /* @__PURE__ */ jsx4(
+        UpdateNotice,
+        {
+          text: text || "",
+          actions: [
+            { label: "Reload", onClick: () => live.reload() },
+            { label: "Reload and show changes", className: "rv-update-changes", hidden: !(notice.content && source), onClick: () => live.reload({ changes: source }) },
+            { label: "Dismiss", ariaLabel: "Dismiss this notice", onClick: () => live.dismiss() }
+          ]
+        }
+      )
+    }
+  ];
+  return /* @__PURE__ */ jsx4(TopBars, { bars });
+}
+
+// src/ui/css.mjs
+var BARS_CSS = [
+  // the banner and the update notice: overlays, with a spacer of their height (TopBars) at the top of the
+  // page. The spacer is an element and not padding, which would turn off the browser's scroll
+  // anchoring: scrolled down, the text being read stays where it is when a bar comes or goes.
+  'html.rv-conn-on body::before { content: ""; display: block; height: var(--conn-h, 0px); }',
+  "@media (min-width: 61em) { html.rv-conn-on .toc-nav { top: calc(var(--conn-h, 0px) + 1rem); max-height: calc(100vh - var(--conn-h, 0px) - 2rem); } }",
+  ".rv-conn { position: fixed; z-index: 60; top: 0; left: 0; right: 0; box-sizing: border-box; padding: 0.45rem 16px; font: 600 0.88rem/1.4 var(--sans); text-align: center; border-bottom: 2px solid var(--accent); background: var(--surface); color: var(--fg); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }",
+  ".rv-conn[hidden] { display: none; }",
+  // the update notice sits where the banner would, under it when both show
+  ".rv-update { position: fixed; z-index: 59; top: var(--banner-h, 0px); left: 0; right: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem 0.8rem; padding: 0.4rem 16px; font: 600 0.88rem/1.4 var(--sans); background: var(--accent-tint); color: var(--fg); border-bottom: 2px solid var(--accent); }",
+  ".rv-update[hidden] { display: none; }",
+  ".rv-conn-bad { background: var(--fg); color: var(--bg); border-bottom-color: var(--accent); }",
+  ".rv-conn-ok, .rv-conn-info { background: var(--accent-tint); }",
+  "html.rv-conn-on main h2, html.rv-conn-on .part > h3 { top: var(--conn-h, 0px); }",
+  "html.rv-conn-on main section.reference > h2 { top: auto; }",
+  "html.rv-conn-on .story .card > header, html.rv-conn-on .reference .card > header, html.rv-conn-on .story article.req > h4, html.rv-conn-on .reference .group > h4 { top: calc(var(--conn-h, 0px) + var(--bar1)); }",
+  "html.rv-conn-on .reference .group article.req > h4 { top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2)); }",
+  "html.rv-conn-on [id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2) + 0.75rem); }",
+  "html.rv-conn-on article[id], html.rv-conn-on li[id], html.rv-conn-on h4[id], html.rv-conn-on .group[id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + 0.25rem); }",
+  "html.rv-conn-on .reference .group article[id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2) + 0.25rem); }",
+  "html.rv-conn-on section.story[id], html.rv-conn-on section.checks[id], html.rv-conn-on .part > h3[id], html.rv-conn-on #top { scroll-margin-top: var(--conn-h, 0px); }",
+  "@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }"
+].join("\n");
+var CSS = [BARS_CSS].join("\n");
 export {
-  Sidebar
+  CSS,
+  ReviewBars,
+  Sidebar,
+  TopBars,
+  UpdateNotice
 };

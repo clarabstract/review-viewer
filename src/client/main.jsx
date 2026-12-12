@@ -9,17 +9,24 @@
 // ask of it (window.reviewPage, page.mjs). It creates the store that links
 // the page to the review server (src/live/store.mjs) and hands it to the
 // plain scripts (shims.mjs). Once the page is all there, and only on a page
-// the review server serves (window.REVIEW_SERVER), the store starts.
+// the review server serves (window.REVIEW_SERVER), the store starts and the
+// banner and the out-of-date notice are drawn (src/ui/Banner.jsx).
 
 import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
 import { createLive } from '../live/store.mjs';
+import { ReviewBars } from '../ui/Banner.jsx';
+import { CSS } from '../ui/css.mjs';
 import { revisionDetail, STORE_TEXT } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installPage } from './page.mjs';
 import { installShims } from './shims.mjs';
 
 installPage();
+
+const style = document.createElement('style');
+style.textContent = CSS;
+document.head.appendChild(style);
 
 const mounts = createMounts();
 
@@ -44,5 +51,8 @@ const live = createLive({
 installShims(live, createDrafts('review-draft:'));
 
 whenReady(() => {
-  if (window.REVIEW_SERVER) live.start();
+  if (!window.REVIEW_SERVER) return; // a static copy of the page
+  live.start();
+  // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
+  if (!window.REVIEW_SERVER.error) mounts.add('bars', <ReviewBars live={live} />, document.body);
 });

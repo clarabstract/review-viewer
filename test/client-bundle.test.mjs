@@ -87,3 +87,11 @@ test('a page with its own window.reviewPage keeps it', async () => {
   assert.equal(w.reviewPage.savePlace(), 'mine');
   assert.equal(w.reviewPage.jumpTo, undefined);
 });
+
+test('build/ui.mjs draws the parts without a browser: the notice has its message and buttons, a hidden one hidden', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { UpdateNotice } = await import('../src/build/ui.mjs');
+  const html = renderToStaticMarkup(createElement(UpdateNotice, { text: 'Newer.', actions: [{ label: 'Reload' }, { label: 'Other', className: 'x', hidden: true }] }));
+  assert.equal(html, '<span class="rv-update-msg">Newer.</span><button type="button" class="rv-btn">Reload</button><button type="button" class="rv-btn x" hidden="">Other</button>');
+});
