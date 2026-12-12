@@ -58,12 +58,12 @@ test('code wraps line by line under its own indentation', async () => {
   assert.match(page, /<pre class="doc-pre wrap"><code><span class="cl">/);
 });
 
-test('phone menu: bar, panel and script come with the contents', () => {
+test('phone menu: the bar comes with the contents; the panel is the bundle\'s', () => {
   const html = renderDoc(doc);
   assert.match(html, /<body><div class="menu-bar"><button type="button" class="menu-btn" aria-label="Menu"/);
-  assert.match(html, /<dialog class="menu-dialog" aria-label="Menu">/);
-  assert.match(html, /side\.matches/);
-  assert.doesNotMatch(renderDoc({ title: 'Empty', sections: [] }), /menu-bar/);
+  assert.doesNotMatch(html, /<dialog class="menu-dialog"/);
+  assert.doesNotMatch(html, /side\.matches/, 'no menu script of its own');
+  assert.doesNotMatch(renderDoc({ title: 'Empty', sections: [] }), /<div class="menu-bar">/);
 });
 
 test('detail control renders only when items carry levels', () => {

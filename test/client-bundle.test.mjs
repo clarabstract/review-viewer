@@ -41,10 +41,10 @@ const doc = {
 // the stub adapter's folder, drawn as a ReviewDoc
 const docStub = docAdapter({ ...stub, render: undefined, targets: undefined, doc: () => doc });
 
-test('a ReviewDoc page carries the bundle once, before the phone menu script; one without contents too', () => {
+test('a ReviewDoc page carries the bundle once, and no phone menu script; one without contents too', () => {
   const html = renderDoc(doc);
   assert.equal(count(html), 1);
-  assert.ok(html.indexOf('data-review-client') < html.indexOf('var menuBtn'), 'the menu finds the live sidebar');
+  assert.ok(!html.includes('var menuBtn'), 'the bundle draws the menu');
   assert.equal(count(renderDoc({ title: 'Empty', sections: [] })), 1);
 });
 

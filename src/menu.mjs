@@ -1,4 +1,4 @@
-// The phone menu, shared by review pages: below 61em, where the contents
+// The phone menu, for review pages built as strings: below 61em, where the contents
 // sidebar is not a sidebar, a bar pinned at the top holds a menu button (and
 // the name of the section being read), and the button opens the contents nav
 // as a modal panel. The nav element itself moves into the panel and back, so
@@ -10,6 +10,8 @@
 // window.reviewPage: beforeMenu() runs as the panel opens; menuEffect() returns
 // a line saying what the panel's controls did. MENU_SCRIPT adds openMenu,
 // closeMenu and keepMenu (call before a reload that should bring the panel back).
+// A ReviewDoc page has MENU_BAR and MENU_CSS only: the browser bundle draws
+// the rest (src/ui/Menu.jsx), and stays out of a bar MENU_SCRIPT has claimed.
 
 export const MENU_ICON = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M3 6h16M3 11h16M3 16h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 

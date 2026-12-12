@@ -4,8 +4,9 @@
 //
 // When it loads, it draws the contents sidebar again as a live React
 // component (the server drew it once, for a page without scripts),
-// synchronously, so the scripts after it (the phone menu) find it in place, and gives the page what the client scripts
-// ask of it (window.reviewPage, page.mjs). It creates the store that links
+// synchronously, and the phone menu around it (src/ui/Menu.jsx), so the
+// scripts after it find both in place, and gives the page what the client
+// scripts ask of it (window.reviewPage, page.mjs). It creates the store that links
 // the page to the review server (src/live/store.mjs) and hands it to the
 // plain scripts (shims.mjs). Once the page is all there, and only on a page
 // the review server serves (window.REVIEW_SERVER), the store starts and the
@@ -17,6 +18,7 @@ import { createLive } from '../live/store.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
 import { Attention } from '../ui/Attention.jsx';
 import { mountChanges } from '../ui/Changes.jsx';
+import { mountMenu } from '../ui/Menu.jsx';
 import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
@@ -42,6 +44,8 @@ if (island && data) {
   island.textContent = '';
   mounts.add('sidebar', <Sidebar nav={nav} live />, island, { sync: true });
 }
+// the phone menu around the contents, unless the page's own menu script has it
+mountMenu(mounts);
 
 const live = createLive({
   tokenHeader: 'X-Review-Token',

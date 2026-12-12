@@ -8,7 +8,7 @@ import { renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
 import { CODE_CSS, HIGHLIGHT_CSS, codeLines, highlight } from './highlight.mjs';
-import { MENU_BAR, MENU_CSS, MENU_DIALOG, MENU_SCRIPT } from './menu.mjs';
+import { MENU_BAR, MENU_CSS } from './menu.mjs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Page } from './build/doc-page.mjs';
@@ -189,8 +189,8 @@ export function docView(doc) {
 }
 
 // The page: the document drawn with the React components in src/doc (built
-// into src/build), the phone menu around the contents, and the browser
-// bundle (client-tag.mjs) that brings the contents sidebar to life. `bodyEnd` goes before </body>.
+// into src/build), the phone menu's bar, and the browser bundle
+// (client-tag.mjs) that brings the contents sidebar and the menu to life. `bodyEnd` goes before </body>.
 export function renderDoc(doc, { bodyEnd = '' } = {}) {
   const view = docView(doc);
   const body = renderToStaticMarkup(createElement(Page, { doc, view }));
@@ -199,8 +199,8 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.title)}</title>
 <style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
-</head><body>${view.nav ? MENU_BAR : ''}${body}${view.nav ? MENU_DIALOG : ''}
-${nav}${clientBundleTag()}${view.nav ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
+</head><body>${view.nav ? MENU_BAR : ''}${body}
+${nav}${clientBundleTag()}${bodyEnd}</body></html>`;
 }
 
 // ---- An adapter from a document -------------------------------------------
