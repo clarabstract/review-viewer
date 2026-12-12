@@ -1,7 +1,7 @@
 // The "what changed" view for a page drawn from a ReviewDoc: compares two
 // documents item by item, so any adapter made with docAdapter() gets the view
 // without a differ of its own. Items are matched by kind and id; sections by
-// key. The result is plain JSON for doc-changes-client.js:
+// key. The result is plain JSON for the what-changed view (src/ui/Changes.jsx):
 //   { items: [{ key, dom, section, title, code, change, fields }],
 //     gone: [{ key, section, title, code }]          items no longer there
 //     sections: [{ key, dom, title, change, fields }] section text or diagrams

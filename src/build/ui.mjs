@@ -336,7 +336,41 @@ var REVIEWER_SETTINGS_CSS = [
   ".rv-rs-name { font: inherit; }",
   ".rv-rs-float { position: fixed; left: 8px; bottom: 8px; z-index: 4; }"
 ].join("\n");
-var CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS].join("\n");
+var CHANGES_CSS = [
+  ":root { --chg-add: #1d6b35; --chg-mod: #7a4d00; --chg-del: #a3261e; --chg-add-bg: #e3f3e7; --chg-del-bg: #fbe5e3; }",
+  "@media (prefers-color-scheme: dark) { :root { --chg-add: #74d08f; --chg-mod: #f0c060; --chg-del: #ff8f85; --chg-add-bg: #17331f; --chg-del-bg: #3a1a18; } }",
+  ".chg-ctl { border: 1px solid var(--rule); border-radius: 6px; padding: 0.4rem 0.5rem; margin: 0.6rem 0; font-size: 0.8rem; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }",
+  ".chg-ctl label { font-weight: 600; }",
+  ".chg-ctl select, .chg-ctl input, .chg-ctl button { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--rule); border-radius: 3px; padding: 0.2rem 0.35rem; max-width: 100%; }",
+  ".chg-ctl select { flex: 1 1 8rem; min-width: 0; }",
+  ".chg-ctl input { flex: 1 1 7rem; min-width: 0; font-family: var(--mono); }",
+  '.chg-ctl button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
+  ".chg-ctl .chg-note { flex-basis: 100%; color: var(--muted); margin: 0; }",
+  ".chg-strip { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border: 2px solid var(--fg); background: var(--surface); }",
+  ".chg-strip h2 { font-size: 1.05rem; margin: 0 0 0.2rem; }",
+  ".chg-strip ul { list-style: none; margin: 0; padding: 0; }",
+  ".chg-strip li { margin: 0.25rem 0; overflow-wrap: anywhere; }",
+  ".chg-strip .chg-meta { color: var(--muted); font-size: 0.78rem; line-height: 1.35; margin: 0.6rem 0 0; }",
+  ".chg-strip .chg-problem { color: var(--chg-del); }",
+  ".chg-mark { font-weight: 700; display: inline-block; min-width: 1.2em; }",
+  ".chg-mark-added { color: var(--chg-add); } .chg-mark-changed { color: var(--chg-mod); } .chg-mark-removed { color: var(--chg-del); }",
+  "button.chg-tag { position: relative; font: 600 0.72rem var(--sans, inherit); border-radius: 3px; padding: 0 0.3rem; margin-left: 0.4rem; cursor: pointer; background: var(--surface); border: 1px solid currentColor; }",
+  "button.chg-tag-added { color: var(--chg-add); } button.chg-tag-changed { color: var(--chg-mod); border-style: dashed; }",
+  "button.chg-tag-major { color: var(--chg-del); } button.chg-tag-check { color: var(--chg-mod); }",
+  ".chg-strip .chg-effect { font-weight: 600; margin: 0.4rem 0 0; } .chg-strip .chg-effect-major { color: var(--chg-del); }",
+  ".chg-why { color: var(--muted); font-size: 0.85em; }",
+  ".chg { outline: 2px solid var(--chg-mod); outline-offset: 3px; } .chg-added { outline-color: var(--chg-add); }",
+  ".chg-box { border-left: 3px solid var(--chg-mod); padding: 0.3rem 0.6rem; margin: 0.4rem 0; font-size: 0.88rem; }",
+  ".chg-box dt { font-weight: 600; } .chg-box dd { margin: 0 0 0.4rem; overflow-wrap: anywhere; }",
+  "ins.chg-ins { background: var(--chg-add-bg); color: var(--chg-add); text-decoration: none; }",
+  "del.chg-del { background: var(--chg-del-bg); color: var(--chg-del); }",
+  "html.chg-only main .doc-item:not(.chg), html.chg-only main .doc-section:not(.chg-has) { display: none; }",
+  "@media (pointer: coarse), (max-width: 700px) {",
+  "  .chg-ctl select, .chg-ctl input, .chg-ctl button { min-height: 44px; font-size: 16px; }",
+  '  button.chg-tag::after { content: ""; position: absolute; inset: -0.7rem -0.35rem; }',
+  "}"
+].join("\n");
+var CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS].join("\n");
 export {
   CSS,
   ReviewBars,

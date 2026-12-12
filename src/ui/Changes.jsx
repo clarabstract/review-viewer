@@ -1,0 +1,313 @@
+// The "what changed" view for a page drawn from a ReviewDoc. The server puts
+// its configuration in <script id="changes-data">: { kind: 'doc', mode,
+// source, error, comparison } (see doc-diff.mjs for the comparison). Only
+// that kind is drawn here: the planner's page keeps the same id for its own
+// script. With no comparison the page only gets the control that turns the
+// view on. Each changed item gets a tag in its head; the tag opens what
+// changed. Items that are gone are listed at the top.
+//
+// The page's own elements are never given React children: what is drawn goes
+// into hosts added next to them (hostIn, hostAfter), and the classes that mark
+// a changed item are set on the item itself.
+
+import { Fragment, useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CommitsContext, Refs, useLookUp, useTooltips } from './GitRefs.jsx';
+
+const SYMBOL = { added: '+', changed: '~', removed: '−' };
+// breaking-change verdicts (doc-diff.mjs attachVerdicts), as the tag and the explanation say them
+const VERDICT = { major: 'breaking', check: 'check for callers' };
+const VERDICT_TEXT = { major: 'Breaks callers', check: 'May break callers', minor: 'Additive' };
+const EFFECT_TEXT = {
+  major: 'Version effect: major (breaks callers).',
+  check: 'Version effect: a person decides (some changes may break callers).',
+  minor: 'Version effect: minor (additive only).',
+  none: 'Version effect: none.',
+};
+
+// ---- The control ------------------------------------------------------------
+
+function go(source, only) {
+  const u = new URL(location.href);
+  if (source) u.searchParams.set('changes', source); else u.searchParams.delete('changes');
+  if (only) u.searchParams.set('only', '1'); else u.searchParams.delete('only');
+  if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
+  if (window.reviewPage && window.reviewPage.keepMenu) window.reviewPage.keepMenu(); // the phone menu comes back open
+  location.assign(u.toString());
+}
+
+function Control({ cfg, live, hasComparison, only, onOnly }) {
+  const [listed, setListed] = useState(null); // { sources, custom, note } once listed; false if it failed
+  const [choice, setChoice] = useState(cfg.source || '');
+  const [custom, setCustom] = useState(cfg.source && cfg.source.indexOf('git:') === 0 ? cfg.source.slice(4) : '');
+  const [hint, setHint] = useState('');
+  const tooltip = useTooltips();
+
+  useEffect(() => {
+    live.get('/api/changes/sources').then((r) => r.json()).then((s) => setListed(s || {}), () => setListed(false));
+  }, [live]);
+
+  const sources = (listed && listed.sources) || [];
+  const options = [{ value: '', text: 'Off', title: '' }];
+  for (const s of sources) options.push({ value: s.id, text: s.label, title: tooltip(s.label) || s.detail || '' });
+  if (listed && cfg.source && !sources.some((x) => x.id === cfg.source)) options.push({ value: cfg.source, text: cfg.source, title: tooltip(cfg.source) });
+  useLookUp(options.map((o) => o.text));
+  const chosen = options.find((o) => o.value === choice);
+  const tip = chosen && chosen.value ? chosen.title : options.filter((o) => o.value && o.title).map((o) => o.title).join('\n\n');
+
+  const submit = () => {
+    const v = custom.trim();
+    if (!v) { setHint('Type a commit, a branch, or a range such as HEAD~3..HEAD.'); return; }
+    go(v.indexOf('git:') === 0 ? v : `git:${v}`, false);
+  };
+  const note = hint || (listed === false ? 'Could not list what to compare with.' : listed && !sources.length ? listed.note || 'Nothing to compare with.' : '');
+
+  return (
+    <div className="chg-ctl" role="group" aria-label="Changes">
+      <label htmlFor="chg-source">What changed</label>
+      <select
+        id="chg-source"
+        value={choice}
+        title={tip || undefined}
+        disabled={Boolean(listed && !sources.length && !listed.custom)}
+        onChange={(e) => { setChoice(e.target.value); go(e.target.value, false); }}
+      >
+        {options.map((o) => <option key={o.value} value={o.value} title={o.value ? o.title : undefined}>{o.text}</option>)}
+      </select>
+      {hasComparison ? <button type="button" aria-pressed={String(only)} onClick={() => onOnly(!only)}>Changed only</button> : null}
+      {listed && listed.custom ? (
+        <>
+          <input
+            type="text"
+            id="chg-custom"
+            placeholder="ref or a..b"
+            aria-label="Compare with a commit or range"
+            autoComplete="off"
+            spellCheck="false"
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } }}
+          />
+          <button type="button" onClick={submit}>Compare</button>
+        </>
+      ) : null}
+      {listed !== null ? <p className="chg-note" aria-live="polite">{note}</p> : null}
+    </div>
+  );
+}
+
+// ---- The words of a change -----------------------------------------------------
+
+function Words({ list }) {
+  return (
+    <span className="chg-words">
+      {(list || []).map((w, i) => (
+        <Fragment key={i}>
+          {i ? ' ' : null}
+          {w[0] === '+' ? <ins className="chg-ins"><Refs text={w[1]} /></ins> : w[0] === '-' ? <del className="chg-del"><Refs text={w[1]} /></del> : <Refs text={w[1]} />}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function ChangeBox({ row, open }) {
+  return (
+    <div className="chg-box" hidden={!open}>
+      <dl>
+        {row.breaking ? (
+          <>
+            <dt>For callers</dt>
+            <dd><Refs text={`${VERDICT_TEXT[row.breaking.verdict]}: ${row.breaking.why}`} /></dd>
+          </>
+        ) : null}
+        {(row.fields || []).map((f, i) => (
+          <Fragment key={i}>
+            <dt>{f.label}</dt>
+            <dd>{f.note ? <Refs text={f.note} /> : <Words list={f.words} />}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+// One marked item or section: its tags go in `tagHost` (in its head), what changed in `boxHost` (after it).
+function Mark({ row, tagHost, boxHost }) {
+  const [open, setOpen] = useState(false);
+  const changed = row.change === 'changed';
+  const toggle = changed ? () => setOpen((o) => !o) : undefined;
+  const verdict = row.breaking && row.breaking.verdict !== 'minor' ? row.breaking : null;
+  return (
+    <>
+      {createPortal(
+        <>
+          <button type="button" className={`chg-tag chg-tag-${row.change}`} aria-expanded={String(open)} title={row.change === 'added' ? 'New since the comparison' : 'What changed?'} onClick={toggle}>
+            {`${SYMBOL[row.change]} ${row.change}`}
+          </button>
+          {verdict ? <button type="button" className={`chg-tag chg-tag-${verdict.verdict}`} aria-expanded="false" title={verdict.why} onClick={toggle}>{VERDICT[verdict.verdict]}</button> : null}
+        </>,
+        tagHost,
+      )}
+      {changed ? createPortal(<ChangeBox row={row} open={open} />, boxHost) : null}
+    </>
+  );
+}
+
+// ---- The strip at the top ------------------------------------------------------
+
+function ItemLink({ row, gone }) {
+  const name = row.code ? <code><Refs text={row.title} compared control={!gone} /></code> : <Refs text={row.title} compared control={!gone} />;
+  return gone ? name : <a href={`#${row.dom}`}>{name}</a>;
+}
+
+function Strip({ cfg }) {
+  const cmp = cfg.comparison;
+  if (cfg.error) {
+    return (
+      <section className="chg-strip" id="changes" aria-label="What changed">
+        <h2>What changed</h2>
+        <p className="chg-problem"><Refs text={cfg.error} compared /></p>
+      </section>
+    );
+  }
+  const rows = [
+    ...(cmp.items || []).map((r) => [r.change, <ItemLink row={r} />]),
+    ...(cmp.gone || []).map((r) => ['removed', r.breaking ? (
+      <span>
+        <ItemLink row={r} gone />
+        {' '}
+        <span className="chg-why"><Refs text={`${VERDICT_TEXT[r.breaking.verdict]}: ${r.breaking.why}`} compared /></span>
+      </span>
+    ) : <ItemLink row={r} gone />]),
+    ...(cmp.verdictsElsewhere || []).filter((v) => v.verdict !== 'minor').map((v) => ['changed', (
+      <span>
+        <code><Refs text={v.ref} compared /></code>
+        {' '}
+        <span className="chg-why"><Refs text={`${VERDICT_TEXT[v.verdict]}: ${v.why}`} compared /></span>
+      </span>
+    )]),
+    ...(cmp.sections || []).map((r) => [r.change, <a href={`#${r.dom}`}><Refs text={`${r.title} (section)`} compared control /></a>]),
+  ];
+  const c = cmp.counts || {};
+  const meta = `${cmp.source ? `${cmp.source.label} (${cmp.source.oldLabel} → ${cmp.source.newLabel}). ` : ''}${[`${c.added} added`, `${c.changed} changed`, `${c.removed} removed`].join(', ')}.${cmp.notice ? ` ${cmp.notice}` : ''}`;
+  return (
+    <section className="chg-strip" id="changes" aria-label="What changed">
+      <h2>What changed</h2>
+      {!rows.length ? <p>Nothing on this page changed.</p> : (
+        <ul>
+          {rows.map((r, i) => (
+            <li key={i}>
+              <span className={`chg-mark chg-mark-${r[0]}`} aria-label={r[0]}>{SYMBOL[r[0]]}</span>
+              {' '}
+              {r[1]}
+            </li>
+          ))}
+        </ul>
+      )}
+      {cmp.effect ? <p className={`chg-effect chg-effect-${cmp.effect}`}>{EFFECT_TEXT[cmp.effect]}</p> : null}
+      {cmp.verdictsError ? <p className="chg-problem"><Refs text={`The breaking-change check failed: ${cmp.verdictsError}`} compared /></p> : null}
+      <p className="chg-meta"><Refs text={meta} compared /></p>
+    </section>
+  );
+}
+
+// ---- The whole view --------------------------------------------------------------
+
+function Changes({ cfg, live, hosts, marks, only: first }) {
+  const hasComparison = Boolean(cfg.comparison);
+  const [only, setOnly] = useState(first);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('chg-only', only);
+  }, [only]);
+  const choose = (on) => {
+    setOnly(on);
+    const u = new URL(location.href);
+    if (on) u.searchParams.set('only', '1'); else u.searchParams.delete('only');
+    try { history.replaceState(history.state, '', u.toString()); } catch {}
+  };
+  return (
+    <>
+      {hosts.control && cfg.mode === 'server' ? createPortal(<Control cfg={cfg} live={live} hasComparison={hasComparison} only={only} onOnly={choose} />, hosts.control) : null}
+      {hosts.strip && (hasComparison || cfg.error) ? createPortal(<Strip cfg={cfg} />, hosts.strip) : null}
+      {marks.map((m) => <Mark key={m.row.dom} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
+    </>
+  );
+}
+
+// ---- Putting it on the page ------------------------------------------------------
+
+const host = (tag = 'div') => {
+  const n = document.createElement(tag);
+  n.setAttribute('data-rv-mount', '');
+  return n;
+};
+
+// opens every fold the node sits in, so a changed item isn't hidden
+function unfold(node) {
+  for (let p = node.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+}
+
+// Marks the changed items and sections on the page and makes the hosts their tags and boxes go in.
+function marksOf(cmp) {
+  const marks = [];
+  const mark = (node, head, row) => {
+    node.classList.add('chg', `chg-${row.change}`);
+    const section = node.closest('.doc-section');
+    if (section) section.classList.add('chg-has');
+    const tagHost = host('span');
+    head.appendChild(tagHost);
+    let boxHost = null;
+    if (row.change === 'changed') {
+      boxHost = host();
+      head.insertAdjacentElement('afterend', boxHost);
+    }
+    marks.push({ row, tagHost, boxHost });
+  };
+  for (const row of cmp.items || []) {
+    const node = document.getElementById(row.dom);
+    if (!node) continue;
+    const head = node.querySelector('[data-target-head]') || node.firstElementChild;
+    if (head) mark(node, head, row);
+    unfold(node);
+  }
+  for (const row of cmp.sections || []) {
+    const node = document.getElementById(row.dom);
+    const head = node && node.querySelector('h2');
+    if (head) mark(node, head, row);
+  }
+  return marks;
+}
+
+// Draws the view when the page carries a ReviewDoc's changes data; otherwise (no data, or the planner's) does nothing.
+// `commits`: the commits named (GitRefs), null when the page isn't served.
+export function mountChanges(mounts, { live, commits }) {
+  const data = document.getElementById('changes-data');
+  if (!data) return;
+  let cfg;
+  try { cfg = JSON.parse(data.textContent); } catch { return; }
+  if (!cfg || cfg.kind !== 'doc') return;
+  const cmp = cfg.comparison;
+  const hosts = { control: null, strip: null };
+  if (cfg.mode === 'server') {
+    // in the sidebar above the contents, where the sidebar keeps a place for it; the header when there's no sidebar
+    hosts.control = document.querySelector('.chg-slot');
+    if (!hosts.control) {
+      const top = document.querySelector('.top');
+      if (top) top.appendChild((hosts.control = host()));
+    }
+  }
+  if (cmp || cfg.error) {
+    const main = document.querySelector('main');
+    if (main) main.insertBefore((hosts.strip = host()), main.firstChild);
+  }
+  const marks = cmp ? marksOf(cmp) : [];
+  const only = Boolean(cmp) && new URLSearchParams(location.search).get('only') === '1';
+  mounts.add(
+    'changes',
+    <CommitsContext.Provider value={commits}>
+      <Changes cfg={cfg} live={live} hosts={hosts} marks={marks} only={only} />
+    </CommitsContext.Provider>,
+    document.body,
+  );
+}

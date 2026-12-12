@@ -30,10 +30,10 @@ test('compareDocs: added, changed and removed items, and changed section text', 
   assert.equal(cmp.sections[0].change, 'changed');
 });
 
-test('changesTags puts the comparison and the client in the page', () => {
+test('changesTags puts the comparison in the page, marked as a ReviewDoc\'s, for the browser bundle to draw', () => {
   const html = renderDoc(doc([]), { bodyEnd: changesTags({ mode: 'server', source: 'last-commit', comparison: { items: [], gone: [], sections: [], counts: {} } }) });
-  assert.match(html, /id="changes-data"/);
-  assert.match(html, /What changed/);
+  assert.match(html, /id="changes-data">\{"kind":"doc","mode":"server"/);
+  assert.equal((html.match(/<script data-review-client>/g) || []).length, 1, 'the bundle is the one client');
   assert.equal(changesTags({ mode: 'static' }), '');
 });
 

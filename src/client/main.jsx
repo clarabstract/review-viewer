@@ -4,8 +4,7 @@
 //
 // When it loads, it draws the contents sidebar again as a live React
 // component (the server drew it once, for a page without scripts),
-// synchronously, so the scripts after it (the "what changed" control, the
-// phone menu) find it in place, and gives the page what the client scripts
+// synchronously, so the scripts after it (the phone menu) find it in place, and gives the page what the client scripts
 // ask of it (window.reviewPage, page.mjs). It creates the store that links
 // the page to the review server (src/live/store.mjs) and hands it to the
 // plain scripts (shims.mjs). Once the page is all there, and only on a page
@@ -16,6 +15,7 @@ import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
 import { createLive } from '../live/store.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
+import { mountChanges } from '../ui/Changes.jsx';
 import { GitRefs } from '../ui/GitRefs.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
@@ -54,13 +54,17 @@ const live = createLive({
 installShims(live, createDrafts('review-draft:'));
 
 whenReady(() => {
-  if (!window.REVIEW_SERVER) return; // a static copy of the page
+  const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
+  const commits = served && !window.REVIEW_SERVER.error ? createCommits(live.get) : null;
+  // what changed, when the page carries a ReviewDoc's comparison (static copies too)
+  mountChanges(mounts, { live, commits });
+  if (!served) return;
   live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;
   mounts.add('bars', <ReviewBars live={live} />, document.body);
   // commits named on the page show their message on hover or tap
-  mounts.add('git-refs', <GitRefs commits={createCommits(live.get)} />, document.body);
+  mounts.add('git-refs', <GitRefs commits={commits} />, document.body);
   // the reviewer settings: a button in the progress widget's foot (the widget is a plain script, so the button goes in a host of its own there), else one that floats
   const foot = document.querySelector('.pw-foot');
   let footHost = null;
