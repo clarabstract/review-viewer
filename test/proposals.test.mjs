@@ -9,8 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { parse } from 'yaml';
+import { ThreadView } from '../src/build/ui.mjs';
 import { actOnProposal, carryProposedBy, checkProposal, normalizeAnswer, proposalView } from '../src/review-files.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { proposalFlags, takeProposal } from '../src/wake-claude-code.mjs';
@@ -285,10 +287,7 @@ test('the wake block: malformed, repeated, fenced, quoted, misplaced or with ano
 
 // ---- On the page ----
 
-const ctx = { window: {} };
-vm.runInNewContext(readFileSync(path.join(HERE, '..', 'src', 'thread-view.js'), 'utf8'), ctx);
-const tv = ctx.window.threadView;
-const threadWith = (pv, extra = {}, readOnly = false) => tv.html({ readOnly, questions: [{ q: { id: 'q1', text: 'Q', replyHtml: '<p>R</p>', proposalView: pv }, ...extra }] });
+const threadWith = (pv, extra = {}, readOnly = false) => renderToStaticMarkup(createElement(ThreadView, { readOnly, questions: [{ q: { id: 'q1', text: 'Q', replyHtml: '<p>R</p>', proposalView: pv }, ...extra }] }));
 
 test('the box shows the text exactly as stored, escaped, never rendered, with the target and the three buttons', () => {
   const text = '**not bold** <img src=x onerror=alert(1)> {note.x}\nsecond line';

@@ -19,7 +19,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useServerState } from '../live/hooks.jsx';
-import { Refs } from './GitRefs.jsx';
+import { Html, Refs } from './GitRefs.jsx';
 
 const LABEL = { review: 'Review', maybe: 'Maybe', skip: 'Skip' };
 const FACTORS = [
@@ -149,7 +149,7 @@ function FindPanel({ id, q, act }) {
   const hint = useRef(null);
   const typed = useRef(null);
   const p = q && q.proposalView;
-  const reply = (html) => <div className="rv-att-reply" dangerouslySetInnerHTML={{ __html: html || '' }} />; // rendered and escaped by the server, as in the thread view
+  const reply = (html) => <Html className="rv-att-reply" html={html} />; // rendered and escaped by the server, as in the thread view
   const statusEl = <span className="rv-att-status" aria-live="polite">{status}</span>;
   let found = null;
   if (!q) {

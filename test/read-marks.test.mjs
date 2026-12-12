@@ -1,6 +1,6 @@
 // What the reviewer has read (the page's "new" badges) is kept by the server for
 // the reviewer, not by each browser: POST /api/seen, state.seen, and two
-// devices (jsdom windows running the real item-actions.js and the bundle's progress widget
+// devices (jsdom windows running the browser bundle's item actions and progress widget
 // against a real server) that agree.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,6 @@ import adapter from './stub-adapter.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const temps = [];
 after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
-const src = (f) => readFileSync(path.join(HERE, '..', 'src', f), 'utf8');
 
 function copyFixture() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-seen-'));
@@ -134,13 +133,12 @@ test('a file that is not read is never overwritten', async () => {
 // ---- Two devices -----------------------------------------------------------
 
 const BODY = '<div data-target="on:doc" data-accepts="comment"><p data-target-head>The notes file</p></div>';
-const SCRIPTS = ['thread-view.js', 'item-actions.js'];
 const enc = new TextEncoder();
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
 
-// A browser running the page's real scripts (the bundle, with the progress
-// widget, and the plain scripts after it) against the server s; the event
+// A browser running the page's real bundle (the item actions and the progress
+// widget) against the server s; the event
 // stream is the test's, which sends the state when told to
 function device(s, { local = {} } = {}) {
   const calls = [];
@@ -159,7 +157,7 @@ function device(s, { local = {} } = {}) {
     return { ok: r.status < 300, status: r.status, json: async () => r.body };
   };
   const cfg = JSON.stringify({ error: false, words: { agent: 'planner', work: 'notes' } });
-  const html = `<!doctype html><body>${BODY}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}${SCRIPTS.map((f) => `<script>${src(f)}</script>`).join('')}</body>`;
+  const html = `<!doctype html><body>${BODY}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}</body>`;
   const { w: window } = loadPage(html, {
     url: 'http://127.0.0.1/?token=tok',
     fetch,

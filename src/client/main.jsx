@@ -12,7 +12,7 @@
 // the review server serves (window.REVIEW_SERVER), the store starts and the
 // banner and the out-of-date notice are drawn (src/ui/Banner.jsx), and on
 // any page but the error page the attention pills, the progress widget and
-// the reviewer settings.
+// the reviewer settings, and the ask and comment actions.
 
 import { useState } from 'react';
 import { Sidebar } from '../doc/Sidebar.jsx';
@@ -23,11 +23,13 @@ import { Attention } from '../ui/Attention.jsx';
 import { mountChanges } from '../ui/Changes.jsx';
 import { mountMenu } from '../ui/Menu.jsx';
 import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
+import { ItemActions } from '../ui/ItemActions.jsx';
+import { createReview } from '../ui/review-store.mjs';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
-import { revisionDetail, STORE_TEXT } from '../ui/words.mjs';
+import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installPage } from './page.mjs';
 import { installShims } from './shims.mjs';
@@ -35,11 +37,11 @@ import { installShims } from './shims.mjs';
 installPage();
 
 // the widget draws its foot, then the settings button goes in it
-function ReviewTools({ live }) {
+function ReviewTools({ live, review }) {
   const [foot, setFoot] = useState(null);
   return (
     <>
-      <ProgressWidget live={live} footRef={setFoot} />
+      <ProgressWidget live={live} review={review} footRef={setFoot} />
       <ReviewerSettings live={live} foot={foot} />
     </>
   );
@@ -71,7 +73,8 @@ const live = createLive({
   beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
 });
 // unsaved text kept per tab under the keys open tabs already use
-installShims(live, createDrafts('review-draft:'));
+const drafts = createDrafts('review-draft:');
+installShims(live, drafts);
 
 whenReady(() => {
   const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
@@ -79,6 +82,8 @@ whenReady(() => {
   // what changed, when the page carries a ReviewDoc's comparison (static copies too)
   mountChanges(mounts, { live, commits });
   if (!served) return;
+  // what the review controls share: answers, questions and what has been read
+  const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts, onAdopt: (entry) => window.reviewServer.adopt(entry) });
   live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;
@@ -91,5 +96,7 @@ whenReady(() => {
   const host = document.createElement('div');
   host.setAttribute('data-rv-mount', '');
   document.body.appendChild(host);
-  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} /></CommitsContext.Provider>, host);
+  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} review={review} /></CommitsContext.Provider>, host);
+  // Ask and Comment on every target, the panel they open, and the outcomes under notes
+  mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions live={live} review={review} /></CommitsContext.Provider>, document.body);
 });

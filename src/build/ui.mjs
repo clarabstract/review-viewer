@@ -182,10 +182,10 @@ function TopBars({ bars }) {
 
 // src/live/UpdateNotice.jsx
 import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
-function UpdateNotice({ text, actions: actions2 }) {
+function UpdateNotice({ text, actions }) {
   return /* @__PURE__ */ jsxs2(Fragment2, { children: [
     /* @__PURE__ */ jsx3("span", { className: "rv-update-msg", children: text }),
-    actions2.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `rv-btn${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
+    actions.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `rv-btn${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
   ] });
 }
 
@@ -461,7 +461,120 @@ var PROGRESS_CSS = [
   "  .pw-panel { width: 100%; max-height: min(65vh, 34rem); }",
   "}"
 ].join("\n");
-var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS].join("\n");
+var THREAD_CSS = [
+  ".th { margin: 0.2rem 0; }",
+  ".th-qa { margin: 0.6rem 0 0; padding-top: 0.6rem; border-top: 1px solid var(--rule); }",
+  ".th-qa:first-child { margin-top: 0.2rem; padding-top: 0; border-top: 0; }",
+  ".th-blk { box-sizing: border-box; max-width: 62ch; font-size: 0.84rem; line-height: 1.45; overflow-wrap: anywhere; }",
+  ".th-them { margin: 0.35rem 0 0 1.1rem; padding: 0.35rem 0.65rem 0.45rem; background: var(--accent-tint); border-left: 3px solid var(--accent); border-radius: 0 4px 4px 0; }",
+  ".th-k { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; margin: 0 0 0.15rem; font-family: var(--sans); font-size: 0.76rem; font-weight: 600; color: var(--muted); }",
+  ".th-when { font-weight: 400; }",
+  ".th-new { padding: 0 0.35rem; border-radius: 2px; background: var(--accent); color: var(--bg); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }",
+  ".th-text { margin: 0; white-space: pre-wrap; }",
+  ".th-meta { margin: 0.15rem 0; font-size: 0.76rem; font-style: italic; color: var(--muted); }",
+  ".th-body > :first-child { margin-top: 0; }",
+  ".th-body > :last-child { margin-bottom: 0; }",
+  ".th-body p { margin: 0.3rem 0; }",
+  ".th-body ul, .th-body ol { margin: 0.3rem 0; padding-left: 1.3rem; }",
+  ".th-body li > ul, .th-body li > ol { margin: 0.1rem 0; }",
+  ".th-body blockquote { margin: 0.3rem 0; padding-left: 0.6rem; border-left: 2px solid var(--rule); color: var(--muted); }",
+  ".th-body pre { margin: 0.3rem 0; padding: 0.4rem 0.5rem; overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); border-radius: 3px; font-size: 0.9em; max-width: 100%; }",
+  ".th-body pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }",
+  ".th-body a { color: var(--accent); }",
+  ".th-wait { box-sizing: border-box; max-width: 62ch; margin: 0.35rem 0 0 1.1rem; padding: 0.2rem 0.65rem; border-left: 3px dashed var(--rule); font-size: 0.8rem; font-style: italic; color: var(--muted); }",
+  ".th code { font-size: 0.9em; }",
+  // a proposed answer: set apart from the reply, its text in boxes as it would be stored
+  ".th-prop { box-sizing: border-box; max-width: 62ch; margin: 0.45rem 0 0 1.1rem; padding: 0.35rem 0.65rem 0.5rem; border: 1px dashed var(--accent); border-radius: 4px; background: var(--surface); font-size: 0.84rem; line-height: 1.45; overflow-wrap: anywhere; }",
+  ".th-prop-off { padding: 0.15rem 0.65rem; border-style: dotted; border-color: var(--rule); color: var(--muted); }",
+  ".th-prop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }",
+  ".th-prop-on { margin: 0.15rem 0 0.1rem; color: var(--muted); }",
+  ".th-prop-fields { margin: 0.1rem 0 0.3rem; }",
+  ".th-prop-fields dt { font-size: 0.76rem; font-weight: 600; color: var(--muted); }",
+  ".th-prop-fields dd { margin: 0 0 0.2rem; padding: 0.2rem 0.45rem; background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 3px; }",
+  ".th-prop-warn { margin: 0.3rem 0; padding: 0.2rem 0.45rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-weight: 600; }",
+  ".th-prop-done { margin: 0.3rem 0 0; font-weight: 600; }",
+  ".th-prop-note { box-sizing: border-box; max-width: 62ch; margin: 0.35rem 0 0 1.1rem; font-size: 0.8rem; font-style: italic; color: var(--muted); }",
+  ".th-prop-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.4rem; }",
+  ".th-prop-btn { font: inherit; padding: 0.15rem 0.7rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); color: var(--fg); cursor: pointer; }",
+  ".th-prop-btn:hover { border-color: var(--accent); }",
+  ".th-prop-main { background: var(--accent); border-color: var(--accent); color: var(--bg); }",
+  ".th-prop-btn:disabled { opacity: 0.5; cursor: not-allowed; }",
+  ".th-prop-status { color: var(--muted); }",
+  "@media (pointer: coarse), (max-width: 700px) {",
+  "  .th-prop-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; }",
+  "  .th-prop, .th-prop-note { margin-left: 0; }",
+  "}"
+].join("\n");
+var ITEM_ACTIONS_CSS = [
+  // the pair review-client.js adds to every target; the note and requirement controls stay
+  ".rv-common { display: none !important; }",
+  // line-height is left to the heading, so the buttons sit in the middle of a pinned bar
+  ".ia-acts { font-family: var(--sans); font-size: 0.78rem; font-weight: 400; font-style: normal; white-space: nowrap; letter-spacing: normal; text-transform: none; }",
+  ".ia-acts.ia-head { float: right; margin-left: 0.5rem; }",
+  ".ia-acts.ia-flex { order: 9; margin-left: auto; flex: none; display: inline-flex; align-items: center; }",
+  ".ia-acts.ia-row { display: flex; justify-content: flex-end; align-items: center; min-height: 1.6rem; margin: 0 0 0.2rem; }",
+  ".ia-acts button { font: inherit; line-height: 1.4; vertical-align: middle; cursor: pointer; margin-left: 0.25rem; }",
+  ".ia-act, .ia-more { padding: 0 0.45rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); color: var(--accent); }",
+  ".ia-act:hover, .ia-more:hover, .ia-mark:hover { border-color: var(--accent); }",
+  ".ia-mark { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.45rem; border: 1px solid var(--accent); border-radius: 1rem; background: var(--surface); color: var(--accent); font-weight: 600; }",
+  ".ia-mark[hidden] { display: none; }",
+  ".ia-mark.ia-new { background: var(--accent); color: var(--bg); }",
+  ".ia-new-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }",
+  ".ia-acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }",
+  // a device that hovers: the two actions show on hover or focus, in space kept for them
+  "@media (hover: hover) {",
+  "  .ia-more { display: none; }",
+  "  .ia-act { opacity: 0; transition: opacity 0.12s; }",
+  "  .ia-acts.ia-show .ia-act, .ia-acts.ia-showf .ia-act, .ia-acts:focus-within .ia-act, [data-preview] .ia-act { opacity: 1; }",
+  "}",
+  // touch: one "more" button on each item opens the panel with the two actions; in a preview they show at once
+  "@media (hover: none) {",
+  "  :root { --bar1: 44px; --bar2: 44px; }",
+  "  .ia-act { display: none; }",
+  "  [data-preview] .ia-act { display: inline-flex; }",
+  "  [data-preview] .ia-more { display: none; }",
+  "  .ia-acts button { min-height: 44px; min-width: 44px; box-sizing: border-box; align-items: center; justify-content: center; }",
+  "  .ia-more { display: inline-flex; font-size: 1.1rem; line-height: 1; }",
+  "  .ia-acts.ia-row { min-height: 44px; }",
+  "}",
+  "@media (prefers-reduced-motion: reduce) { .ia-act { transition: none; } }",
+  // the panel
+  ".ia-panel { position: absolute; z-index: 21; box-sizing: border-box; max-width: calc(100vw - 16px); background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.2rem 0.7rem 0.6rem; font-size: 0.9rem; }",
+  ".ia-panel[hidden], .ia-panel [hidden] { display: none; }",
+  // the title bar is the drag handle; only it takes touch for itself, so the content still scrolls
+  ".ia-p-head { display: flex; align-items: center; gap: 0.4rem; margin: -0.2rem -0.7rem 0; padding: 0 0.3rem 0 0.5rem; border-bottom: 1px solid var(--rule); border-radius: 4px 4px 0 0; background: var(--accent-tint); cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }",
+  ".ia-p-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }",
+  ".ia-dragging, .ia-dragging .ia-p-head { cursor: grabbing; }",
+  ".ia-dragging { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); }",
+  ".ia-grip { color: var(--muted); font-size: 1rem; line-height: 1; }",
+  ".ia-p-title { flex: 1; margin: 0.3rem 0; font-weight: 600; overflow-wrap: anywhere; }",
+  ".ia-close { min-width: 2.2rem; min-height: 2.2rem; border: 0; background: none; color: var(--fg); font: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; }",
+  ".ia-context { max-height: 9rem; overflow: auto; border-bottom: 1px solid var(--rule); font-size: 0.85rem; }",
+  ".ia-context .note { margin: 0.3rem 0; }",
+  ".ia-context .peek-head { margin: 0.3rem 0; }",
+  ".ia-thread { max-height: min(26rem, 55vh, calc(var(--ia-vvh, 100vh) - 14rem)); min-height: 5rem; overflow: auto; overscroll-behavior: contain; }",
+  ".ia-cue { display: block; margin: 0.3rem auto 0; font: inherit; font-size: 0.8rem; padding: 0.1rem 0.8rem; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-tint); color: var(--fg); cursor: pointer; }",
+  "@media (pointer: coarse), (max-width: 700px) { .ia-cue { min-height: 44px; } }",
+  "[data-ia-outcome] > .ia-outcome { margin-top: 0.5rem; }",
+  ".ia-empty { color: var(--muted); margin: 0.5rem 0; }",
+  ".ia-hint { margin: 0.5rem 0 0; padding: 0.25rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.85rem; }",
+  ".ia-label { display: block; margin: 0.5rem 0 0.2rem; color: var(--muted); }",
+  ".ia-text { font: inherit; width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 3px; padding: 0.35rem; resize: vertical; }",
+  ".ia-row-btns, .ia-p-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.4rem; }",
+  ".ia-btn { font: inherit; padding: 0.15rem 0.7rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); color: var(--fg); cursor: pointer; }",
+  ".ia-btn:hover { border-color: var(--accent); }",
+  ".ia-submit { background: var(--accent); border-color: var(--accent); color: var(--bg); }",
+  ".ia-status { color: var(--muted); }",
+  ".ia-key { color: var(--muted); font-size: 0.8rem; visibility: hidden; }",
+  ".ia-form:focus-within .ia-key { visibility: visible; }",
+  "@media (hover: none), (pointer: coarse) { .ia-key { display: none; } }",
+  "@media (pointer: coarse), (max-width: 700px) {",
+  "  .ia-btn, .ia-close { min-height: 44px; min-width: 44px; }",
+  "  .ia-p-head { min-height: 44px; }",
+  "  .ia-text { font-size: 16px; padding: 0.5rem; }",
+  "}"
+].join("\n");
+var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS].join("\n");
 
 // src/ui/Attention.jsx
 import { Fragment as Fragment3, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useRef as useRef4, useState as useState5 } from "react";
@@ -513,7 +626,54 @@ function Refs({ text, compared = false, control = false }) {
   return segments(text, compared, commits.commitOf).map((p, i) => typeof p === "string" ? p : /* @__PURE__ */ jsx5("span", { className: "git-ref", "data-git-ref": p.ref, tabIndex: control ? void 0 : 0, children: p.ref }, i));
 }
 var OWNED = "[data-rv-root], [data-rv-mount], [data-island]";
-var SKIP = `script, style, textarea, input, select, svg, [contenteditable], ${OWNED}, .rv-conn, .rv-update, .toc-nav, .git-ref, .git-ref-pop`;
+var INSIDE_SKIP = "script, style, textarea, input, select, svg, [contenteditable], .git-ref, .git-ref-pop";
+var SKIP = `${INSIDE_SKIP}, ${OWNED}, .rv-conn, .rv-update, .toc-nav`;
+var reCompared = (node) => Boolean(node.parentElement.closest(".chg-strip"));
+function textNodes(root, skip2) {
+  const out = [];
+  if (root.nodeType === 3) {
+    if (root.parentElement) out.push(root);
+  } else if (root.nodeType === 1) {
+    const w = document.createTreeWalker(root, 4);
+    while (w.nextNode()) out.push(w.currentNode);
+  }
+  return out.filter((n) => n.data.length > 4 || n.data === "HEAD").filter((n) => n.isConnected && refsIn(n.data, reCompared(n)).length && !n.parentElement.closest(skip2));
+}
+function wrap(node, commitOf) {
+  const compared = reCompared(node);
+  const parts = segments(node.data, compared, commitOf);
+  if (!parts.some((p) => typeof p !== "string")) return;
+  const inControl = node.parentElement.closest("a, button, summary, label");
+  const bits = document.createDocumentFragment();
+  for (const p of parts) {
+    if (typeof p === "string") {
+      bits.appendChild(document.createTextNode(p));
+    } else {
+      const s = document.createElement("span");
+      s.className = "git-ref";
+      s.setAttribute("data-git-ref", p.ref);
+      if (!inControl) s.tabIndex = 0;
+      s.textContent = p.ref;
+      bits.appendChild(s);
+    }
+  }
+  node.parentNode.replaceChild(bits, node);
+}
+function markRefs(roots, commits, skip2 = INSIDE_SKIP) {
+  const nodes = roots.flatMap((r) => textNodes(r, skip2));
+  if (!nodes.length) return;
+  commits.lookUp(nodes.flatMap((n) => refsIn(n.data, reCompared(n)))).then(() => {
+    for (const n of nodes) if (n.isConnected && !n.parentElement.closest(skip2)) wrap(n, commits.commitOf);
+  });
+}
+function Html({ html, className, tag: Tag = "div" }) {
+  const commits = useContext(CommitsContext);
+  const ref = useRef3(null);
+  useLayoutEffect3(() => {
+    if (commits && ref.current) markRefs([ref.current], commits);
+  }, [commits, html]);
+  return /* @__PURE__ */ jsx5(Tag, { className, ref, dangerouslySetInnerHTML: { __html: html || "" } });
+}
 
 // src/ui/Attention.jsx
 import { Fragment as Fragment4, jsx as jsx6, jsxs as jsxs4 } from "react/jsx-runtime";
@@ -623,7 +783,7 @@ function FindPanel({ id, q, act }) {
   const hint = useRef4(null);
   const typed = useRef4(null);
   const p = q && q.proposalView;
-  const reply = (html) => /* @__PURE__ */ jsx6("div", { className: "rv-att-reply", dangerouslySetInnerHTML: { __html: html || "" } });
+  const reply = (html) => /* @__PURE__ */ jsx6(Html, { className: "rv-att-reply", html });
   const statusEl = /* @__PURE__ */ jsx6("span", { className: "rv-att-status", "aria-live": "polite", children: status });
   let found = null;
   if (!q) {
@@ -885,6 +1045,15 @@ function Attention({ live }) {
 // src/ui/ProgressWidget.jsx
 import { useEffect as useEffect7, useLayoutEffect as useLayoutEffect5, useRef as useRef5, useState as useState6 } from "react";
 import { flushSync as flushSync3 } from "react-dom";
+
+// src/ui/review-hooks.mjs
+import { useSyncExternalStore as useSyncExternalStore3 } from "react";
+function useReview(review) {
+  useSyncExternalStore3(review.subscribe, review.version);
+  return review;
+}
+
+// src/ui/ProgressWidget.jsx
 import { jsx as jsx7, jsxs as jsxs5 } from "react/jsx-runtime";
 var KIND = { choice: "Choice", inferred: "Inferred", provisional: "Provisional", unresolved: "Unresolved", "left-out": "Left out" };
 var RANK = { high: 0, normal: 1, low: 2 };
@@ -896,15 +1065,6 @@ var rank = (n) => Object.prototype.hasOwnProperty.call(RANK, n.level) ? RANK[n.l
 function shortOn(on) {
   if (on === "solution-spec") return "the whole plan";
   return String(on || "").replace(/(?:solution-spec\.(?:components|connections|constraints|no-gos)\.|requirements\.|solution-spec\.)/g, "");
-}
-function actions() {
-  const ia = window.itemActions;
-  return {
-    isNew: ia && ia.isNew,
-    newOutcomes: ia && ia.newOutcomes,
-    markAllSeen: ia && ia.markAllSeen,
-    open: ia && ia.open
-  };
 }
 function answeringText(q, words) {
   if (q.answering === "watcher") return `the ${words.agent} is answering`;
@@ -928,7 +1088,7 @@ function labelsOf(state) {
   for (const w of state.walkthrough || []) labels[`at:${w.at}`] = w.block ? w.name : w.at === "summary" ? "the summary" : `section: ${w.name}`;
   return labels;
 }
-function viewOf(state, ia, words) {
+function viewOf(state, review, words) {
   const labels = labelsOf(state);
   const answers = {};
   for (const e of state.answers || []) if (e && typeof e === "object") answers[tid(e)] = e;
@@ -946,8 +1106,7 @@ function viewOf(state, ia, words) {
   const rows = unapproved.concat(first, unread, open.slice(first.length));
   const total = notes.length + cases.length + lists.length;
   const highOpen = first.length + unread.length;
-  const seen = state.seen || {};
-  const isNew = ia.isNew || ((q) => Boolean(q && q.status === "answered" && q.replyHtml) && seen[q.id] !== (q.replied || "yes"));
+  const { isNew } = review;
   const gone = {};
   for (const s of (state.stale || {}).questions || []) gone[s.id] = true;
   const qs = (state.questions || []).filter((q) => q && typeof q === "object" && q.id).map((q, i) => {
@@ -956,7 +1115,7 @@ function viewOf(state, ia, words) {
   });
   qs.sort((a, b) => a.group - b.group || a.i - b.i);
   const nNew = qs.filter((x) => x.st === "new").length;
-  const nOut = ia.newOutcomes ? ia.newOutcomes() : 0;
+  const nOut = review.newOutcomes();
   const nFresh = nNew + nOut;
   const nWait = qs.filter((x) => x.st === "waiting").length;
   for (const x of qs) {
@@ -983,7 +1142,7 @@ function viewOf(state, ia, words) {
     problems,
     // the pill's flag is for problems only: entries left behind by a plan revision are normal, and the fold lists them
     notices: problems.length,
-    canClear: Boolean(nFresh && ia.markAllSeen),
+    canClear: Boolean(nFresh),
     pillLabel: pillText + (nNew ? `, ${plural(nNew, "new reply", "new replies")}` : "") + (nOut ? `, ${plural(nOut, "new outcome")}` : "") + (nWait ? `, ${plural(nWait, "question")} waiting` : "") + (problems.length ? `, ${plural(problems.length, "notice")}` : "")
   };
 }
@@ -1010,11 +1169,11 @@ function NoteRow({ n, findings, onPick }) {
   ] }) });
 }
 var rowKey = (n) => n.approve ? `approve:${n.approve.at}` : n.dom && n.key ? `cases:${n.key}` : n.note;
-function ProgressWidget({ live, footRef }) {
+function ProgressWidget({ live, review, footRef }) {
   const words = wordsOf(window.REVIEW_SERVER);
   const conn = useConnection(live);
-  const [state, setState] = useState6(null);
-  const [, setSeenTick] = useState6(0);
+  useReview(review);
+  const state = review.state();
   const [open, setOpenState] = useState6(false);
   const [tab, setTab] = useState6("notes");
   const [menu, setMenuState] = useState6(false);
@@ -1034,8 +1193,7 @@ function ProgressWidget({ live, footRef }) {
   const counts = useRef5({ fresh: 0 });
   const focused = useRef5(null);
   const latest = useRef5(null);
-  const ia = actions();
-  const view = state ? viewOf(state, ia, words) : null;
+  const view = state ? viewOf(state, review, words) : null;
   latest.current = { state, view };
   if (view) counts.current = { fresh: view.nNew };
   function setMenu(on, refocus) {
@@ -1073,31 +1231,15 @@ function ProgressWidget({ live, footRef }) {
   const closeRef = useRef5(closePanel);
   closeRef.current = closePanel;
   useEffect7(() => {
-    let last = live.state();
-    const timers = [];
-    const take = (s) => timers.push(setTimeout(() => setState(s), 0));
-    if (last) take(last);
-    const off2 = live.subscribe(() => {
-      const s = live.state();
-      if (s && s !== last) {
-        last = s;
-        take(s);
-      }
-    });
-    const seen = () => setSeenTick((n) => n + 1);
-    document.addEventListener("itemactions:seen", seen);
     const html = document.documentElement;
     html.classList.add("pw-on");
     const watch = new MutationObserver(() => setOpenOnly(html.classList.contains("rv-open-only")));
     watch.observe(html, { attributes: true, attributeFilter: ["class"] });
     return () => {
-      off2();
-      timers.forEach(clearTimeout);
-      document.removeEventListener("itemactions:seen", seen);
       html.classList.remove("pw-on");
       watch.disconnect();
     };
-  }, [live]);
+  }, []);
   useLayoutEffect5(() => {
     if (view && !view.canClear && menuRef.current) {
       menuRef.current = false;
@@ -1205,8 +1347,7 @@ function ProgressWidget({ live, footRef }) {
   };
   const pickQuestion = (target) => {
     closePanel(false);
-    const { open: openThread } = actions();
-    if (openThread && openThread(target, null, pill.current)) return;
+    if (review.open(target, null, pill.current)) return;
     const node = placeOf(target);
     if (node) show(node);
     else pill.current.focus({ preventScroll: true });
@@ -1279,8 +1420,7 @@ function ProgressWidget({ live, footRef }) {
                 role: "menuitem",
                 ref: allRead,
                 onClick: () => {
-                  const { markAllSeen } = actions();
-                  if (markAllSeen) markAllSeen();
+                  review.markAllSeen();
                   setMenu(false, true);
                 },
                 children: `Mark all as read (${v.nFresh})`
@@ -1335,12 +1475,157 @@ function ProgressWidget({ live, footRef }) {
     ] })
   ] });
 }
+
+// src/ui/thread-plan.mjs
+function when2(iso, now) {
+  const t = iso ? new Date(iso).getTime() : NaN;
+  if (Number.isNaN(t)) return "";
+  const s = Math.max(0, ((now == null ? Date.now() : now) - t) / 1e3);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(t).toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" });
+}
+
+// src/ui/ThreadView.jsx
+import { Fragment as Fragment5, jsx as jsx8, jsxs as jsxs6 } from "react/jsx-runtime";
+var cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+var pageWords = () => wordsOf(typeof window !== "undefined" ? window.REVIEW_SERVER : null);
+function Label({ who, iso, now, fresh }) {
+  const w = when2(iso, now);
+  return /* @__PURE__ */ jsxs6("p", { className: "th-k", children: [
+    /* @__PURE__ */ jsx8("span", { className: "th-who", children: who }),
+    w ? /* @__PURE__ */ jsx8("span", { className: "th-when", children: w }) : null,
+    fresh ? /* @__PURE__ */ jsx8("span", { className: "th-new", children: "new" }) : null
+  ] });
+}
+var Meta = ({ text }) => text ? /* @__PURE__ */ jsx8("p", { className: "th-meta", children: text }) : null;
+function Outcome({ html, resolved, fresh, now }) {
+  return /* @__PURE__ */ jsxs6("section", { className: "th-blk th-them th-outcome", children: [
+    /* @__PURE__ */ jsx8(Label, { who: "Outcome", iso: resolved, now, fresh }),
+    /* @__PURE__ */ jsx8(Html, { className: "th-body", html })
+  ] });
+}
+var FIELD = { verdict: "Verdict", answer: "Answer", comment: "Comment", quote: "Your words", date: "Said on" };
+var VERDICT = { accept: "Accept", overrule: "Overrule" };
+function Fields({ f }) {
+  return /* @__PURE__ */ jsx8("dl", { className: "th-prop-fields", children: ["verdict", "answer", "comment", "quote", "date"].filter((k) => f && f[k]).map((k) => [
+    /* @__PURE__ */ jsx8("dt", { children: FIELD[k] }, `${k}t`),
+    /* @__PURE__ */ jsx8("dd", { className: "th-text", children: k === "verdict" ? VERDICT[f[k]] || f[k] : f[k] }, `${k}d`)
+  ]) });
+}
+function PropBtn({ action, q, p, text, primary, off }) {
+  const records = action !== "edit" && off;
+  return /* @__PURE__ */ jsx8("button", { type: "button", className: `th-prop-btn${primary ? " th-prop-main" : ""}`, "data-prop": action, "data-q": q.id, "data-fp": p.fp, disabled: records ? true : void 0, title: records ? off : void 0, children: text });
+}
+function Status({ text }) {
+  return text ? /* @__PURE__ */ jsx8("span", { className: "th-prop-status", role: "alert", children: text }) : /* @__PURE__ */ jsx8("span", { className: "th-prop-status", "aria-live": "polite" });
+}
+function Proposal({ item, now, readOnly, off }) {
+  const { q } = item;
+  const p = q.proposalView;
+  const status = /* @__PURE__ */ jsx8(Status, { text: item.propStatus });
+  if (p.status === "dismissed") {
+    return /* @__PURE__ */ jsx8("section", { className: "th-prop th-prop-off", "aria-label": "Proposed answer, dismissed", children: /* @__PURE__ */ jsxs6("p", { className: "th-prop-row", children: [
+      "Proposed answer dismissed.",
+      readOnly ? null : /* @__PURE__ */ jsxs6(Fragment5, { children: [
+        " ",
+        /* @__PURE__ */ jsx8(PropBtn, { action: "restore", q, p, text: "Show it again", off }),
+        status
+      ] })
+    ] }) });
+  }
+  if (p.kind === "decision") return /* @__PURE__ */ jsx8(Decision, { item, q, p, status, now, readOnly, off });
+  const hasRecorded = p.recorded && Object.keys(p.recorded).length;
+  const used = p.used && when2(p.used, now);
+  return /* @__PURE__ */ jsxs6("section", { className: `th-prop th-prop-${p.status}`, "aria-label": "Proposed answer", children: [
+    /* @__PURE__ */ jsx8(Label, { who: "Proposed answer" }),
+    /* @__PURE__ */ jsxs6("p", { className: "th-prop-on", children: [
+      `${p.status === "used" || p.status === "changed" ? "For " : "Would record on "}${p.targetName}`,
+      p.elsewhere ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+        " ",
+        /* @__PURE__ */ jsx8("strong", { children: "(not what you asked about)" })
+      ] }) : null,
+      ":"
+    ] }),
+    /* @__PURE__ */ jsx8(Fields, { f: p.fields }),
+    p.status === "open" && p.replace ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+      /* @__PURE__ */ jsx8("p", { className: "th-prop-on", children: "Recorded there now, which this would replace:" }),
+      /* @__PURE__ */ jsx8(Fields, { f: p.recorded })
+    ] }) : null,
+    p.status === "stale" ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+      /* @__PURE__ */ jsx8("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. ${p.gone ? "It can no longer be used." : "Check it with Edit first."}` }),
+      hasRecorded ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+        /* @__PURE__ */ jsx8("p", { className: "th-prop-on", children: "Recorded there now:" }),
+        /* @__PURE__ */ jsx8(Fields, { f: p.recorded })
+      ] }) : null
+    ] }) : null,
+    p.status === "used" ? /* @__PURE__ */ jsx8("p", { className: "th-prop-done", children: `Recorded${used ? ` ${used}` : ""}. Nothing else was changed.` }) : null,
+    p.status === "changed" ? /* @__PURE__ */ jsx8("p", { className: "th-prop-done", children: "Recorded from this proposal, then changed by you." }) : null,
+    !readOnly && (p.status === "open" || p.status === "stale") ? /* @__PURE__ */ jsxs6("div", { className: "th-prop-btns", children: [
+      p.status === "open" ? /* @__PURE__ */ jsx8(PropBtn, { action: "use", q, p, text: item.propRetry === "use" ? "Retry" : p.replace ? "Replace" : "Use this", primary: true, off }) : null,
+      p.gone ? null : /* @__PURE__ */ jsx8(PropBtn, { action: "edit", q, p, text: "Edit first", off }),
+      /* @__PURE__ */ jsx8(PropBtn, { action: "dismiss", q, p, text: item.propRetry === "dismiss" ? "Retry dismiss" : "Dismiss", off }),
+      status
+    ] }) : null
+  ] });
+}
+function Decision({ item, q, p, status, now, readOnly, off }) {
+  const used = p.used && when2(p.used, now);
+  return /* @__PURE__ */ jsxs6("section", { className: `th-prop th-prop-${p.status}`, "aria-label": "Where you decided it", children: [
+    /* @__PURE__ */ jsx8(Label, { who: "Where you decided it" }),
+    /* @__PURE__ */ jsx8(Fields, { f: p.fields }),
+    p.status === "stale" ? /* @__PURE__ */ jsx8("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. It can no longer be used.` }) : null,
+    p.status === "used" ? /* @__PURE__ */ jsx8("p", { className: "th-prop-done", children: `Recorded as decided by you${used ? ` ${used}` : ""}.` }) : null,
+    !readOnly && p.status === "open" ? /* @__PURE__ */ jsxs6("div", { className: "th-prop-btns", children: [
+      /* @__PURE__ */ jsx8(PropBtn, { action: "use", q, p, text: item.propRetry === "use" ? "Retry" : "That’s it", primary: true, off }),
+      /* @__PURE__ */ jsx8(PropBtn, { action: "dismiss", q, p, text: item.propRetry === "dismiss" ? "Retry dismiss" : "Not this", off }),
+      status
+    ] }) : null
+  ] });
+}
+function Question({ item, now, readOnly, off, words }) {
+  const { q } = item;
+  return /* @__PURE__ */ jsxs6("div", { className: "th-qa", "data-qid": q.id, children: [
+    /* @__PURE__ */ jsxs6("section", { className: "th-blk th-you th-question", children: [
+      /* @__PURE__ */ jsx8(Label, { who: "You asked", iso: q.asked, now }),
+      /* @__PURE__ */ jsx8("p", { className: "th-text", children: q.text })
+    ] }),
+    q.replyHtml ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+      /* @__PURE__ */ jsxs6("section", { className: `th-blk th-them th-reply${item.fresh ? " th-fresh" : ""}`, children: [
+        /* @__PURE__ */ jsx8(Label, { who: `${cap(words.agent)} replied`, iso: q.replied, now, fresh: item.fresh }),
+        /* @__PURE__ */ jsx8(Meta, { text: q.replyHead }),
+        /* @__PURE__ */ jsx8(Html, { className: "th-body", html: q.replyHtml }),
+        /* @__PURE__ */ jsx8(Meta, { text: q.replyFoot })
+      ] }),
+      q.proposalView ? /* @__PURE__ */ jsx8(Proposal, { item, now, readOnly, off }) : q["proposal-dropped"] ? /* @__PURE__ */ jsx8("p", { className: "th-prop-note", children: `A proposed answer came with this reply and was left out: ${q["proposal-dropped"]}.` }) : null
+    ] }) : /* @__PURE__ */ jsx8("p", { className: "th-wait", role: "status", children: item.waiting || "Waiting for a reply" })
+  ] });
+}
+function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = "", words = pageWords() }) {
+  if (!comment && !outcomeHtml && !questions.length) return null;
+  return /* @__PURE__ */ jsxs6("div", { className: "th", children: [
+    comment || outcomeHtml ? (
+      // the comment and what was done about it are one group
+      /* @__PURE__ */ jsxs6("div", { className: "th-qa", children: [
+        comment ? /* @__PURE__ */ jsxs6("section", { className: "th-blk th-you th-comment", children: [
+          /* @__PURE__ */ jsx8(Label, { who: "You commented" }),
+          /* @__PURE__ */ jsx8("p", { className: "th-text", children: comment })
+        ] }) : null,
+        outcomeHtml ? /* @__PURE__ */ jsx8(Outcome, { html: outcomeHtml, resolved, fresh: outcomeFresh, now }) : null
+      ] })
+    ) : null,
+    questions.map((x, i) => /* @__PURE__ */ jsx8(Question, { item: x, now, readOnly, off: propsOff, words }, x.q.id || i))
+  ] });
+}
 export {
   Attention,
   CSS2 as CSS,
   ProgressWidget,
   ReviewBars,
   Sidebar,
+  ThreadView,
   TopBars,
   UpdateNotice
 };

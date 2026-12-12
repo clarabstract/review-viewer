@@ -12,16 +12,17 @@
 // are never waited on.
 //
 // Questions: a reply is "new" until its thread is opened, by the same rule
-// and the same record as item-actions.js (window.itemActions, a plain script
-// for now, read through `actions()` below): kept by the server for the
-// reviewer, so every device agrees. item-actions.js also opens an item's
-// thread when a question row is chosen. "Mark all as read" sits under the
-// panel's "more" menu, since nothing has to be cleared per device.
+// and the same record as the item actions (the review store,
+// review-store.mjs): kept by the server for the reviewer, so every device
+// agrees. The item actions also open an item's thread when a question row is
+// chosen. "Mark all as read" sits under the panel's "more" menu, since
+// nothing has to be cleared per device.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useConnection } from '../live/hooks.jsx';
 import { Refs } from './GitRefs.jsx';
+import { useReview } from './review-hooks.mjs';
 import { wordsOf } from './words.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
@@ -35,18 +36,6 @@ const rank = (n) => (Object.prototype.hasOwnProperty.call(RANK, n.level) ? RANK[
 function shortOn(on) {
   if (on === 'solution-spec') return 'the whole plan';
   return String(on || '').replace(/(?:solution-spec\.(?:components|connections|constraints|no-gos)\.|requirements\.|solution-spec\.)/g, '');
-}
-
-// What item-actions.js offers the widget, while it is a plain script:
-// isNew(q), newOutcomes(), markAllSeen(), open(target, opener, returnTo).
-function actions() {
-  const ia = window.itemActions;
-  return {
-    isNew: ia && ia.isNew,
-    newOutcomes: ia && ia.newOutcomes,
-    markAllSeen: ia && ia.markAllSeen,
-    open: ia && ia.open,
-  };
 }
 
 // a waiting question: who is answering it, as the server's state says
@@ -77,8 +66,8 @@ function labelsOf(state) {
   return labels;
 }
 
-// Everything the widget shows, from the state and what item-actions knows.
-function viewOf(state, ia, words) {
+// Everything the widget shows, from the state and what has been read (the review store).
+function viewOf(state, review, words) {
   const labels = labelsOf(state);
   const answers = {};
   for (const e of state.answers || []) if (e && typeof e === 'object') answers[tid(e)] = e;
@@ -103,9 +92,7 @@ function viewOf(state, ia, words) {
   const highOpen = first.length + unread.length;
 
   // questions: waiting or with an unread reply first, then the rest, each in the order asked
-  // (the same rule and record as item-actions.js: the server's, in state.seen, used when it isn't there)
-  const seen = state.seen || {};
-  const isNew = ia.isNew || ((q) => Boolean(q && q.status === 'answered' && q.replyHtml) && seen[q.id] !== (q.replied || 'yes'));
+  const { isNew } = review;
   const gone = {};
   for (const s of (state.stale || {}).questions || []) gone[s.id] = true;
   const qs = (state.questions || []).filter((q) => q && typeof q === 'object' && q.id).map((q, i) => {
@@ -115,7 +102,7 @@ function viewOf(state, ia, words) {
   qs.sort((a, b) => a.group - b.group || a.i - b.i);
   const nNew = qs.filter((x) => x.st === 'new').length;
   // what the page marks new: replies, and outcomes on comments and notes (in no list here)
-  const nOut = ia.newOutcomes ? ia.newOutcomes() : 0;
+  const nOut = review.newOutcomes();
   const nFresh = nNew + nOut;
   const nWait = qs.filter((x) => x.st === 'waiting').length;
   for (const x of qs) {
@@ -143,7 +130,7 @@ function viewOf(state, ia, words) {
     problems,
     // the pill's flag is for problems only: entries left behind by a plan revision are normal, and the fold lists them
     notices: problems.length,
-    canClear: Boolean(nFresh && ia.markAllSeen),
+    canClear: Boolean(nFresh),
     pillLabel: pillText
       + (nNew ? `, ${plural(nNew, 'new reply', 'new replies')}` : '')
       + (nOut ? `, ${plural(nOut, 'new outcome')}` : '')
@@ -190,11 +177,11 @@ function NoteRow({ n, findings, onPick }) {
 const rowKey = (n) => (n.approve ? `approve:${n.approve.at}` : n.dom && n.key ? `cases:${n.key}` : n.note);
 
 // `footRef` is given the element at the end of the panel's foot, for a button of the page's own there.
-export function ProgressWidget({ live, footRef }) {
+export function ProgressWidget({ live, review, footRef }) {
   const words = wordsOf(window.REVIEW_SERVER);
   const conn = useConnection(live);
-  const [state, setState] = useState(null);
-  const [, setSeenTick] = useState(0);
+  useReview(review);
+  const state = review.state();
   const [open, setOpenState] = useState(false);
   const [tab, setTab] = useState('notes');
   const [menu, setMenuState] = useState(false);
@@ -215,8 +202,7 @@ export function ProgressWidget({ live, footRef }) {
   const focused = useRef(null); // the list a row had focus in, to keep it there across a redraw
   const latest = useRef(null);
 
-  const ia = actions();
-  const view = state ? viewOf(state, ia, words) : null;
+  const view = state ? viewOf(state, review, words) : null;
   latest.current = { state, view };
   if (view) counts.current = { fresh: view.nNew };
 
@@ -253,30 +239,16 @@ export function ProgressWidget({ live, footRef }) {
   const closeRef = useRef(closePanel);
   closeRef.current = closePanel;
 
-  // the state, a tick after it comes, so item-actions.js (told of it too) has taken it and what has been seen
   useEffect(() => {
-    let last = live.state();
-    const timers = [];
-    const take = (s) => timers.push(setTimeout(() => setState(s), 0));
-    if (last) take(last);
-    const off = live.subscribe(() => {
-      const s = live.state();
-      if (s && s !== last) { last = s; take(s); }
-    });
-    const seen = () => setSeenTick((n) => n + 1);
-    document.addEventListener('itemactions:seen', seen);
     const html = document.documentElement;
     html.classList.add('pw-on');
     const watch = new MutationObserver(() => setOpenOnly(html.classList.contains('rv-open-only')));
     watch.observe(html, { attributes: true, attributeFilter: ['class'] });
     return () => {
-      off();
-      timers.forEach(clearTimeout);
-      document.removeEventListener('itemactions:seen', seen);
       html.classList.remove('pw-on');
       watch.disconnect();
     };
-  }, [live]);
+  }, []);
 
   // nothing to clear: the menu goes
   useLayoutEffect(() => {
@@ -368,7 +340,7 @@ export function ProgressWidget({ live, footRef }) {
     }
     return null;
   }
-  // where a target is on the page, when item-actions can't open its thread
+  // where a target is on the page, when the item actions can't open its thread
   function placeOf(target) {
     const s = latest.current.state;
     const i = target.indexOf(':');
@@ -397,8 +369,7 @@ export function ProgressWidget({ live, footRef }) {
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
-    const { open: openThread } = actions();
-    if (openThread && openThread(target, null, pill.current)) return;
+    if (review.open(target, null, pill.current)) return;
     const node = placeOf(target);
     if (node) show(node); else pill.current.focus({ preventScroll: true });
   };
@@ -464,8 +435,7 @@ export function ProgressWidget({ live, footRef }) {
               role="menuitem"
               ref={allRead}
               onClick={() => {
-                const { markAllSeen } = actions();
-                if (markAllSeen) markAllSeen();
+                review.markAllSeen();
                 setMenu(false, true);
               }}
             >

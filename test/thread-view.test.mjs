@@ -3,15 +3,15 @@
 // Ported from the solution planner's tests; references go through a stand-in
 // for an adapter's richText.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ThreadView } from '../src/build/ui.mjs';
 import { markdown, splitReplyMeta } from '../src/markdown.mjs';
+import { THREAD_CSS } from '../src/ui/css.mjs';
+import { revealTop, scrollPlan } from '../src/ui/thread-plan.mjs';
 import { esc } from '../src/util.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 // an adapter's richText: text is escaped, and {ref} links to its item
 const rich = (t) => esc(t).replace(/\{([\w.-]+)\}/g, (_, r) => `<a class="ref" href="#${r}">${r}</a>`);
 const md = (s) => markdown(s, rich);
@@ -91,10 +91,8 @@ test('splitReplyMeta leaves any other reply alone', () => {
   }
 });
 
-// ---- the shared thread markup ----
-const ctx = { window: {} };
-vm.runInNewContext(readFileSync(path.join(HERE, '..', 'src', 'thread-view.js'), 'utf8'), ctx);
-const tv = ctx.window.threadView;
+// ---- the shared thread markup (ThreadView, drawn without a browser) ----
+const tv = { html: (props) => renderToStaticMarkup(createElement(ThreadView, props)), css: THREAD_CSS, scrollPlan, revealTop };
 const NOW = Date.parse('2026-11-27T12:00:00Z');
 
 test('thread: a question with a reply is two labelled blocks, the metadata split out', () => {

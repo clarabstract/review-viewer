@@ -144,7 +144,7 @@ test('build: editing a client file or a server module changes it; the files unde
   const first = buildOf(start, readClient(dir));
   assert.match(first, /^[A-Za-z0-9_-]{16}$/);
   assert.equal(buildOf(start, readClient(dir)), first, 'stable');
-  for (const f of ['item-actions.js', 'thread-view.js', 'build/client.js', 'review-client.js']) {
+  for (const f of ['build/client.js', 'review-client.js']) {
     const before = buildOf(start, readClient(dir));
     appendFileSync(path.join(dir, f), '//changed');
     assert.notEqual(buildOf(start, readClient(dir)), before, f);
@@ -179,7 +179,7 @@ test('a client file edited while the server runs: the next page and the next sta
     };
     const one = await pair();
     assert.equal(one.page, one.state);
-    appendFileSync(path.join(copy, 'item-actions.js'), '//edited while the server runs');
+    appendFileSync(path.join(copy, 'review-client.js'), '//edited while the server runs');
     const two = await pair();
     assert.notEqual(two.state, one.state, 'the edit changes the build');
     assert.equal(two.page, two.state, 'and the page served next carries that build');

@@ -1,7 +1,7 @@
-// What the page's plain scripts (review-client.js, item-actions.js and the
-// rest) still ask of the bundle, under the names they know: the store as
-// window.reviewServer and the connection's rules and wording as
-// window.connectionState. These go as the scripts become React.
+// What the page's plain script (review-client.js) still asks of the
+// bundle, under the names it knows: the store as window.reviewServer and the
+// connection's rules and wording as window.connectionState. These go when
+// it becomes React.
 //
 // window.reviewServer is made when first asked for: the plain scripts run
 // after window.REVIEW_SERVER is set, and the bundle may run before it.

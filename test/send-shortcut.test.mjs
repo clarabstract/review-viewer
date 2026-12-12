@@ -1,6 +1,7 @@
 // Saving from the keyboard in the served page's text boxes. The two pure
-// functions (src/live/keys.mjs) are run; the plain scripts need a page to
-// run, so their wiring is checked in the source.
+// functions (src/live/keys.mjs) are run; the plain script needs a page to
+// run, so its wiring is checked in the source (the item actions' panel is
+// run in item-actions.test.mjs).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -8,7 +9,6 @@ import { isSendKey, keyHint } from '../src/live/keys.mjs';
 
 const read = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const client = read('review-client.js');
-const actions = read('item-actions.js');
 
 const enter = (more = {}) => ({ key: 'Enter', keyCode: 13, ...more });
 
@@ -38,13 +38,10 @@ test('the hint names the key for the box and the platform', () => {
   assert.equal(keyHint(true, 'save', 'Win32'), 'Enter to save');
 });
 
-test('both kinds of box use the shortcut, guard against a second send, and hide the hint on touch', () => {
+test('the note controls use the shortcut, guard against a second send, and hide the hint on touch', () => {
   assert.match(client, /if \(!isSendKey\(e, opts\.single\)\) return;\n      e\.preventDefault\(\);\n      send\(\);/);
   assert.match(client, /if \(sending === text\) return;/);
-  assert.match(actions, /if \(rs\.isSendKey\(e\)\) \{ e\.preventDefault\(\); submit\(\); \}/);
-  assert.match(actions, /if \(sending\[key\]\) return;/);
   assert.match(client, /@media \(hover: none\), \(pointer: coarse\) \{ \.rv-hint \{ display: none; \} \}/);
-  assert.match(actions, /@media \(hover: none\), \(pointer: coarse\) \{ \.ia-key \{ display: none; \} \}/);
   // nothing saves on losing focus, so the shortcut can't be followed by a second save
-  for (const src of [client, actions]) assert.doesNotMatch(src, /addEventListener\('(blur|change)', function \(\) \{ save\([^)]*(comment|answer|missing)/);
+  assert.doesNotMatch(client, /addEventListener\('(blur|change)', function \(\) \{ save\([^)]*(comment|answer|missing)/);
 });

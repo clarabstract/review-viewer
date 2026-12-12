@@ -3,7 +3,8 @@
 // tap. What looks like a ref is looked up (git-refs.mjs); one the folder's
 // repository doesn't have stays plain text.
 //
-// Text React draws is marked by <Refs>. Text other scripts put on the page
+// Text React draws is marked by <Refs>, HTML it puts on the page as it is
+// (a reply from the server) by <Html>. Text other scripts put on the page
 // is marked by a scan of the page's own DOM, which never touches what React
 // owns (the root, its mount hosts, the sidebar island, the bars): it wraps
 // the ref in a span in place, and looks again at whatever is added later.
@@ -52,7 +53,64 @@ export function useLookUp(texts) {
 
 // not React's: scripts' own text is scanned, these are left alone
 const OWNED = '[data-rv-root], [data-rv-mount], [data-island]';
-const SKIP = `script, style, textarea, input, select, svg, [contenteditable], ${OWNED}, .rv-conn, .rv-update, .toc-nav, .git-ref, .git-ref-pop`;
+const INSIDE_SKIP = 'script, style, textarea, input, select, svg, [contenteditable], .git-ref, .git-ref-pop';
+const SKIP = `${INSIDE_SKIP}, ${OWNED}, .rv-conn, .rv-update, .toc-nav`;
+
+// ---- Marking text that is already on the page ----
+const reCompared = (node) => Boolean(node.parentElement.closest('.chg-strip'));
+function textNodes(root, skip) {
+  const out = [];
+  if (root.nodeType === 3) {
+    if (root.parentElement) out.push(root);
+  } else if (root.nodeType === 1) {
+    const w = document.createTreeWalker(root, 4);
+    while (w.nextNode()) out.push(w.currentNode);
+  }
+  return out
+    .filter((n) => n.data.length > 4 || n.data === 'HEAD')
+    .filter((n) => n.isConnected && refsIn(n.data, reCompared(n)).length && !n.parentElement.closest(skip));
+}
+function wrap(node, commitOf) {
+  const compared = reCompared(node);
+  const parts = segments(node.data, compared, commitOf);
+  if (!parts.some((p) => typeof p !== 'string')) return;
+  // in a link or a button, that is what is focused and tapped
+  const inControl = node.parentElement.closest('a, button, summary, label');
+  const bits = document.createDocumentFragment();
+  for (const p of parts) {
+    if (typeof p === 'string') {
+      bits.appendChild(document.createTextNode(p));
+    } else {
+      const s = document.createElement('span');
+      s.className = 'git-ref';
+      s.setAttribute('data-git-ref', p.ref);
+      if (!inControl) s.tabIndex = 0;
+      s.textContent = p.ref;
+      bits.appendChild(s);
+    }
+  }
+  node.parentNode.replaceChild(bits, node);
+}
+// Marks the refs in the text under `roots` (elements or text nodes) once they are looked up.
+export function markRefs(roots, commits, skip = INSIDE_SKIP) {
+  const nodes = roots.flatMap((r) => textNodes(r, skip));
+  if (!nodes.length) return;
+  commits.lookUp(nodes.flatMap((n) => refsIn(n.data, reCompared(n)))).then(() => {
+    // the page may have changed while it was looked up, and two looks can overlap
+    for (const n of nodes) if (n.isConnected && !n.parentElement.closest(skip)) wrap(n, commits.commitOf);
+  });
+}
+
+// HTML that React puts on the page as it is (a reply or an outcome, rendered
+// and escaped by the server), with the commits named in it marked.
+export function Html({ html, className, tag: Tag = 'div' }) {
+  const commits = useContext(CommitsContext);
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    if (commits && ref.current) markRefs([ref.current], commits);
+  }, [commits, html]);
+  return <Tag className={className} ref={ref} dangerouslySetInnerHTML={{ __html: html || '' }} />;
+}
 
 function place(pop, target) {
   const r = target.getBoundingClientRect();
@@ -122,42 +180,6 @@ export function GitRefs({ commits }) {
     }
     const hideSoon = () => { clearTimeout(openTimer); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 200); };
 
-    // ---- Marking the page's own text ----
-    const reCompared = (node) => Boolean(node.parentElement.closest('.chg-strip'));
-    function textNodes(root) {
-      const out = [];
-      if (root.nodeType === 3) {
-        if (root.parentElement) out.push(root);
-      } else if (root.nodeType === 1) {
-        const w = document.createTreeWalker(root, 4);
-        while (w.nextNode()) out.push(w.currentNode);
-      }
-      return out
-        .filter((n) => n.data.length > 4 || n.data === 'HEAD')
-        .filter((n) => n.isConnected && refsIn(n.data, reCompared(n)).length && !n.parentElement.closest(SKIP));
-    }
-    function wrap(node) {
-      const compared = reCompared(node);
-      const text = node.data;
-      const parts = segments(text, compared, commitOf);
-      if (!parts.some((p) => typeof p !== 'string')) return;
-      // in a link or a button, that is what is focused and tapped
-      const inControl = node.parentElement.closest('a, button, summary, label');
-      const bits = document.createDocumentFragment();
-      for (const p of parts) {
-        if (typeof p === 'string') {
-          bits.appendChild(document.createTextNode(p));
-        } else {
-          const s = document.createElement('span');
-          s.className = 'git-ref';
-          s.setAttribute('data-git-ref', p.ref);
-          if (!inControl) s.tabIndex = 0;
-          s.textContent = p.ref;
-          bits.appendChild(s);
-        }
-      }
-      node.parentNode.replaceChild(bits, node);
-    }
     // an option can hold no markup: its commits go in its tooltip, and the list's
     const optionsOnPage = () => [...document.querySelectorAll('#chg-source option')].filter((o) => !o.closest(OWNED));
     function options() {
@@ -175,14 +197,7 @@ export function GitRefs({ commits }) {
         if (sel && sel.title !== tip) sel.title = tip;
       });
     }
-    function look(roots) {
-      const nodes = roots.flatMap(textNodes);
-      if (!nodes.length) return;
-      lookUp(nodes.flatMap((n) => refsIn(n.data, reCompared(n)))).then(() => {
-        // the page may have changed while it was looked up, and two looks can overlap
-        for (const n of nodes) if (n.isConnected && !n.parentElement.closest(SKIP)) wrap(n);
-      });
-    }
+    const look = (roots) => markRefs(roots, commits, SKIP);
 
     // ---- Showing one ----
     const on = (target, type, fn, opts) => {

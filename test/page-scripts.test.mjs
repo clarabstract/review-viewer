@@ -35,13 +35,12 @@ async function pageOf(dir) {
   }
 }
 const CLIENT = "The review server's client script";
-const ACTIONS = /The review server's ask and comment actions/;
 const src = (f) => readFileSync(path.join(HERE, '..', 'src', f), 'utf8');
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
 const reply = (json) => ({ ok: true, status: 200, json: async () => json });
 
-test('the served page has the item actions after the client, and the bundle draws the progress widget', async () => {
+test('the served page has the client after the bundle, which draws the item actions and the progress widget', async () => {
   const dir = copyFixture();
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
   let html;
@@ -52,13 +51,9 @@ test('the served page has the item actions after the client, and the bundle draw
   } finally {
     await s.close();
   }
-  assert.ok(html.indexOf(CLIENT) > 0);
-  assert.ok(html.indexOf(CLIENT) < html.search(ACTIONS), 'actions come after review-client.js');
-  // item-actions' hooks the widget uses to open a thread and share "new"
-  assert.match(html, /window\.itemActions = \{ open: openThread, isNew: isNew, newOutcomes: newOutcomes, markAllSeen: markAllSeen \}/);
+  assert.ok(html.indexOf(CLIENT) > html.indexOf('data-review-client'), 'the client comes after the bundle');
   // read marks are the server's, so nothing is kept in this browser
-  assert.doesNotMatch(src('item-actions.js') + src('ui/ProgressWidget.jsx'), /localStorage\.setItem/);
-  assert.match(html, /new CustomEvent\('itemactions:seen'\)/);
+  assert.doesNotMatch(src('ui/review-store.mjs') + src('ui/ProgressWidget.jsx') + src('ui/ItemActions.jsx'), /localStorage\.setItem/);
   const page = loadPage(html, { fetch: async (url) => (new URL(url, 'http://127.0.0.1:1/').pathname === '/api/state' ? reply(state) : new Promise(() => {})) });
   windows.push(page.w);
   for (let i = 0; i < 100 && !(page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden); i++) await settle(20);
@@ -66,6 +61,8 @@ test('the served page has the item actions after the client, and the bundle draw
   assert.ok(pw && !pw.hidden, 'the widget shows once the state is in');
   assert.match(page.d.querySelector('.pw-pill-text').textContent, /^(\d+ left to decide|All decided)$/);
   assert.ok(page.d.documentElement.classList.contains('pw-on'), 'it hides the progress line');
+  assert.deepEqual([...page.d.querySelectorAll('.ia-acts')].map((a) => a.getAttribute('data-target')), ['at:summary', 'on:doc', 'note:first', 'note:second']);
+  assert.equal(page.w.itemActions, undefined, 'nothing for plain scripts');
 });
 
 test('the error page has the client but neither the item actions nor the progress widget', async () => {
@@ -74,18 +71,19 @@ test('the error page has the client but neither the item actions nor the progres
   const html = await pageOf(dir);
   assert.match(html, /can't be rendered/);
   assert.ok(html.includes(CLIENT));
-  assert.doesNotMatch(html, ACTIONS);
   const page = loadPage(html, { fetch: async () => new Promise(() => {}) });
   windows.push(page.w);
   await settle(50);
   assert.equal(page.d.querySelector('.pw'), null);
+  assert.equal(page.d.querySelector('.ia-acts, .ia-panel'), null);
 });
 
-// ---- The progress widget, in jsdom, with a stand-in item-actions ----
+// ---- The progress widget, in jsdom, with the item actions' record of what is read ----
 
 const STATE = {
   version: 'v1',
   notes: [{ note: 'A', kind: 'choice', name: 'Pick A', level: 'high' }, { note: 'B', kind: 'inferred', name: 'B' }, { note: 'C', kind: 'provisional', name: 'C' }],
+  items: [{ on: 'doc', type: 'file', dom: 'doc' }],
   answers: [{ note: 'B', verdict: 'accept' }],
   questions: [
     { id: 'q1', note: 'A', text: 'Why  A?', status: 'answered', replyHtml: '<p>Because.</p>', replied: 'r1' },
@@ -93,27 +91,27 @@ const STATE = {
     { id: 'q3', note: 'C', text: 'And C?', status: 'open', answering: 'watcher' },
   ],
   stale: { questions: [{ id: 'q2', reason: 'its note is gone' }] },
-  seen: {},
+  seen: { q2: 'r2' },
 };
+// what was read, as the server's state says: every reply but q1's
+const READ = { q1: 'r1', q2: 'r2' };
+const OUTCOMES = [{ note: 'B', verdict: 'accept', outcome: 'x', outcomeHtml: '<p>x</p>', resolved: 't1' }, { on: 'doc', outcome: 'y', outcomeHtml: '<p>y</p>', resolved: 't2' }];
 
-async function widget({ state = STATE, fresh = ['q1'], outcomes = 0 } = {}) {
-  const ia = { fresh: new Set(fresh), outcomes, cleared: 0, opened: [] };
+async function widget({ state = STATE } = {}) {
+  const posts = [];
   const page = loadPage(`<!doctype html><body><div class="layout"><aside data-target="note:A" data-accepts="verdict comment" id="note-a"><p data-target-head>A</p></aside></div>${clientBundleTag()}</body>`, {
-    fetch: async (url) => (new URL(url, 'http://127.0.0.1:1/').pathname === '/api/state' ? reply(structuredClone(state)) : new Promise(() => {})),
-    before(w) {
-      w.REVIEW_SERVER = { error: false };
-      w.itemActions = {
-        isNew: (q) => ia.fresh.has(q.id),
-        newOutcomes: () => ia.outcomes,
-        markAllSeen: () => { ia.cleared += 1; ia.fresh.clear(); ia.outcomes = 0; w.document.dispatchEvent(new w.CustomEvent('itemactions:seen')); },
-        open: (target, opener, returnTo) => { ia.opened.push([target, opener, returnTo]); return true; },
-      };
+    fetch: async (url, opts = {}) => {
+      const p = new URL(url, 'http://127.0.0.1:1/').pathname;
+      if (p === '/api/state') return reply(structuredClone(state));
+      if (opts.method === 'POST') { posts.push([p, JSON.parse(opts.body)]); return reply({}); }
+      return new Promise(() => {});
     },
+    before(w) { w.REVIEW_SERVER = { error: false }; },
   });
   windows.push(page.w);
   for (let i = 0; i < 100 && !(page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden); i++) await settle(20);
   const q = (sel) => page.d.querySelector(sel);
-  return { ...page, ia, q, key: (n, key) => n.dispatchEvent(new page.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
+  return { ...page, posts, q, key: (n, key) => n.dispatchEvent(new page.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
 }
 
 test('the pill says how many are left, not which one this is, and what is new or waiting', async () => {
@@ -124,7 +122,7 @@ test('the pill says how many are left, not which one this is, and what is new or
   assert.equal(p.q('.pw-pill').getAttribute('aria-label'), '2 left to decide, 1 new reply, 1 question waiting');
   assert.equal(p.q('.pw-fill').style.width, '33%');
   assert.equal(p.q('.pw-flag').hidden, true);
-  const done = await widget({ state: { ...STATE, answers: [{ note: 'A', verdict: 'accept' }, { note: 'B', answer: 'x' }, { note: 'C', outcome: 'done' }] }, fresh: [] });
+  const done = await widget({ state: { ...STATE, answers: [{ note: 'A', verdict: 'accept' }, { note: 'B', answer: 'x' }, { note: 'C', outcome: 'done' }], seen: READ } });
   assert.equal(done.q('.pw-pill-text').textContent, 'All decided');
   assert.equal(done.q('.pw-new').hidden, true);
   assert.equal(done.q('#pw-title').textContent, 'Nothing left to decide');
@@ -178,13 +176,13 @@ test('"Mark all as read" is under the panel\'s menu only while something is new,
   more.click();
   p.q('.pw-allread').click();
   await settle(20);
-  assert.equal(p.ia.cleared, 1);
+  assert.deepEqual(p.posts, [['/api/seen', { marks: { q1: 'r1' } }]], 'read on the server');
   assert.equal(p.q('.pw-menu').hidden, true);
   assert.equal(more.hidden, true, 'nothing to clear now');
 
-  const none = await widget({ fresh: [] });
+  const none = await widget({ state: { ...STATE, seen: READ } });
   assert.equal(none.q('.pw-more').hidden, true);
-  const outcome = await widget({ fresh: [], outcomes: 2 });
+  const outcome = await widget({ state: { ...STATE, seen: READ, answers: OUTCOMES } });
   assert.equal(outcome.q('.pw-more').hidden, false);
   assert.equal(outcome.q('.pw-allread').textContent, 'Mark all as read (2)');
   assert.equal(outcome.q('.pw-new').textContent, '2 new');
@@ -198,8 +196,24 @@ test('a question on something gone says so, and opens by the widget, to read onl
   assert.equal(p.q('.pw-stale > summary').textContent, '1 saved entry points at things no longer in the plan');
   p.q('.pw-pill').click();
   row.click();
-  assert.deepEqual(p.ia.opened, [['note:gone', null, p.q('.pw-pill')]]);
   assert.equal(p.q('.pw-panel').hidden, true);
+  assert.equal(p.q('.ia-panel').hidden, false, 'its thread opens');
+  assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'no longer in the plan: gone');
+  assert.equal(p.q('.ia-panel .ia-p-acts').hidden, true);
+});
+
+test('a question row on something on the page opens its thread there', async () => {
+  const p = await widget();
+  const jumped = [];
+  p.w.reviewPage.jumpTo = (node) => jumped.push(node.getAttribute('data-target'));
+  p.q('.pw-pill').click();
+  p.q('[data-id="q1"]').click();
+  assert.deepEqual(jumped, ['note:A'], 'to its actions');
+  assert.equal(p.q('.ia-panel').hidden, false);
+  assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'note Pick A');
+  await settle(20);
+  assert.deepEqual(p.posts, [['/api/seen', { marks: { q1: 'r1' } }]], 'its reply is read now');
+  assert.equal(p.q('.pw-new').hidden, true);
 });
 
 test('a note row jumps to its card; the filter button follows the page\'s open-only class', async () => {
@@ -223,28 +237,6 @@ test('an overrule with no comment yet opens the note\'s comment box', () => {
   const rc = src('review-client.js');
   assert.match(rc, /if \(v !== 'overrule' \|\| same \|\| \(answers\[id\] \|\| \{\}\)\.comment\) return;/);
   assert.match(rc, /\[data-ia="comment"\], \[data-ia="view"\]\.ia-more/);
-});
-
-test('a question on something gone opens its thread to read only', () => {
-  const ia = src('item-actions.js');
-  assert.match(ia, /if \(!acts && opener && !names\[target\] && \(byTarget\[target\] \|\| \[\]\)\.length\) \{/);
-  assert.match(ia, /q\('\.ia-p-acts'\)\.hidden = true;/);
-  assert.match(ia, /'no longer in the ' \+ words\.work \+ ': ' \+ key/);
-});
-
-test('an outcome shown under a note counts as seen once on screen, not only when its panel opens', () => {
-  const ia = src('item-actions.js');
-  assert.match(ia, /fresh: qs\.filter\(isNew\)\.length \+ \(outcomeNew\(id\) \? 1 : 0\)/);
-  assert.match(ia, /seenWhenShown\(old, aside\.getAttribute\('data-target'\)\);/);
-  assert.match(ia, /if \(!x\.isIntersecting\) return;\s*shown\.unobserve\(x\.target\);\s*markSeen\(\[\], x\.target\.iaTarget\);/);
-  assert.match(ia, /if \(shown\) shown\.observe\(block\);\s*else markSeen\(\[\], id\);/);
-});
-
-test('the thread panel opens beside its item when there is room, and never under the top banner', () => {
-  const ia = src('item-actions.js');
-  assert.match(ia, /opener\.closest\('\[data-accepts\]\[data-target\^="note:"\], \[data-accepts\]\[data-target\^="finding:"\], \[data-accepts\]\[data-target\^="on:"\]'\)/);
-  assert.match(ia, /if \(vw - hr - 20 >= w\) \{ left = hr \+ 12;/);
-  assert.match(ia, /getPropertyValue\('--conn-h'\)/);
 });
 
 // that both bars set --conn-h when they show is checked in the page (live.test.mjs)

@@ -37,7 +37,7 @@
 
   // Buttons that send something are off while the server can't be reached;
   // the text boxes stay editable, so nothing typed is lost.
-  var SENDERS = '.rv-field .rv-btn, .rv-row [data-verdict], .rv-check input, .rv-missing .rv-btn, .ia-submit';
+  var SENDERS = '.rv-field .rv-btn, .rv-row [data-verdict], .rv-check input, .rv-missing .rv-btn';
   function applyOffline() {
     var conn = rs.connection();
     var ok = cs.canSave(conn);
@@ -172,7 +172,6 @@
     }, { clear: true, key: id + '|ask' });
     var aDetails = el('details', { cls: 'rv-more' }, [el('summary', { text: 'ask' }), ask.root]);
     wrap.appendChild(el('div', { cls: 'rv-pair' }, [cDetails, aDetails]));
-    wrap.appendChild(el('div', { cls: 'rv-questions', 'data-rv-questions': '' }));
     return wrap;
   }
 
@@ -428,12 +427,6 @@
           ul.appendChild(el('li', {}, [el('span', { text: m }), document.createTextNode(' '), rm]));
         });
       }
-      var qs = wrap.querySelector('[data-rv-questions]');
-      if (qs) {
-        qs.textContent = '';
-        // a copy kept out of sight (item-actions.js hides this pair): proposals without their buttons
-        qs.innerHTML = window.threadView.html({ readOnly: true, questions: (byTarget[id] || []).map(function (q) { return { q: q }; }) });
-      }
       // what the open-only filter hides
       var host = wrap.parentElement;
       if (wrap.classList.contains('rv-note')) toggleDone(host, Boolean(a.verdict || a.answer));
@@ -560,7 +553,6 @@
     'html.rv-open-only [data-rv-done] { display: none; }',
     '.rv-check { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }',
     '.rv-check input { width: 1.2rem; height: 1.2rem; margin: 0; }',
-    window.threadView.css,
     '.rv-missing li { overflow-wrap: anywhere; }',
     // touch: every control at least 44px, text boxes at 16px so focusing one doesn't zoom the page
     '@media (pointer: coarse), (max-width: 700px) {',
