@@ -260,3 +260,16 @@ test('the panel opens beside its item when there is room, and never under the ba
   p.acts('note:A').querySelector('[data-ia="comment"]').click();
   assert.equal(panel.style.top, '68px');
 });
+
+test('the reader\'s place is put back once, after the first state is applied and the actions are drawn', async () => {
+  const calls = [];
+  const p = await page({
+    before(w) {
+      w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll: () => calls.push(w.document.querySelectorAll('.ia-acts').length) };
+    },
+  });
+  assert.deepEqual(calls, [4], 'once, with the actions in place');
+  await p.push({ ...STATE, version: 'v2' });
+  await settle(40);
+  assert.deepEqual(calls, [4], 'not again on a later state');
+});

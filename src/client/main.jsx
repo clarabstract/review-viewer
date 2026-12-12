@@ -83,6 +83,14 @@ whenReady(() => {
   if (!served) return;
   // what the review controls share: answers, questions and what has been read
   const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts });
+  // the reader's place from before a reload goes back once, after the first state is applied and drawn
+  // (the actions and controls it adds move what is below them)
+  let placed = false;
+  live.onState(() => {
+    if (placed) return;
+    placed = true;
+    setTimeout(() => { if (window.reviewPage && window.reviewPage.restoreScroll) window.reviewPage.restoreScroll(); });
+  });
   live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;

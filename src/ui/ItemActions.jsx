@@ -621,7 +621,6 @@ export function ItemActions({ live, review }) {
   const panel = useRef(null);
   const shared = useRef({ lastTrigger: null }).current;
   const hosts = useRef({ heads: new Map(), asides: new Map(), live: new WeakSet(), keys: new WeakMap(), items: new WeakMap(), n: 0 }).current;
-  const restored = useRef(false);
 
   const keyOf = (host) => {
     if (!hosts.keys.has(host)) hosts.keys.set(host, `ia${(hosts.n += 1)}`);
@@ -685,13 +684,6 @@ export function ItemActions({ live, review }) {
 
   // a new state, saved answers and read marks: what is on the page and what it says
   useLayoutEffect(() => { if (review.state()) scan(); }, [review.version()]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // the actions just added moved what is below them: put the reader back
-  useLayoutEffect(() => {
-    if (restored.current || !acts.length) return;
-    restored.current = true;
-    if (window.reviewPage && window.reviewPage.restoreScroll) window.reviewPage.restoreScroll();
-  }, [acts]);
 
   // Opening an item's thread, for the progress widget, the note controls and Edit first.
   useEffect(() => {
