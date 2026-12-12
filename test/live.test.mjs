@@ -1,0 +1,185 @@
+// The store behind a served page (src/live/store.mjs), running in the page:
+// the stub adapter's page, served once for its markup and first state, then
+// loaded in jsdom against a stand-in server whose event stream is a
+// ReadableStream the test writes to, drops or refuses.
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { startServer } from '../src/review-server.mjs';
+import { loadPage, settle } from './jsdom-page.mjs';
+import adapter from './stub-adapter.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const temps = [];
+const windows = []; // closed at the end, which stops their timers and streams
+after(() => {
+  for (const w of windows) w.close();
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+
+let served; // { html, state }
+before(async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-live-'));
+  temps.push(dir);
+  cpSync(path.join(HERE, 'fixture'), dir, { recursive: true });
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  try {
+    const html = await (await fetch(s.url)).text();
+    const state = await (await fetch(new URL('/api/state', s.url), { headers: { 'X-Review-Token': s.token } })).json();
+    served = { html, state };
+  } finally {
+    await s.close();
+  }
+});
+
+const enc = new TextEncoder();
+const reply = (status, body) => ({ ok: status < 300, status, json: async () => body });
+
+// A stand-in server: `state` is what /api/state answers; `refuse` the status
+// /api/events answers instead of a stream; `offline` makes saves fail at the
+// network. Every request is in `calls`; the streams opened are in `streams`.
+function stage() {
+  const server = { state: structuredClone(served.state), refuse: 0, offline: false, calls: [], streams: [] };
+  server.fetch = async (url, opts = {}) => {
+    const p = new URL(url, 'http://127.0.0.1:1/').pathname;
+    const method = opts.method || 'GET';
+    server.calls.push([method, p]);
+    assert.equal(opts.headers['X-Review-Token'], 'tok', `${method} ${p} carries the token`);
+    if (p === '/api/events') {
+      if (server.refuse) return reply(server.refuse, {});
+      let ctl;
+      const body = new ReadableStream({ start(c) { ctl = c; } });
+      server.streams.push({
+        send: (event, data) => ctl.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)),
+        drop: () => ctl.error(new Error('gone')),
+      });
+      return { ok: true, status: 200, body };
+    }
+    if (p === '/api/state') return reply(200, structuredClone(server.state));
+    if (p === '/api/changes/sources') return reply(200, { sources: [] });
+    if (method === 'POST') {
+      if (server.offline) throw new TypeError('Failed to fetch');
+      return reply(200, { ok: true });
+    }
+    return reply(404, { error: 'Not found' });
+  };
+  return server;
+}
+
+async function open() {
+  const server = stage();
+  const page = loadPage(served.html, { fetch: server.fetch });
+  windows.push(page.w);
+  await settle(50);
+  const { d } = page;
+  return {
+    ...page,
+    server,
+    stream: () => server.streams.at(-1),
+    banner: () => { const b = d.querySelector('.rv-conn'); return b && !b.hidden ? b : null; },
+    notice: () => { const n = d.querySelector('.rv-update'); return n && !n.hidden ? n : null; },
+    count: (method, p) => server.calls.filter(([m, x]) => m === method && x === p).length,
+    navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length,
+  };
+}
+
+test('the page connects with the token, fetches the state once, and draws the controls from it', async () => {
+  const p = await open();
+  assert.equal(p.count('GET', '/api/events'), 1);
+  assert.equal(p.count('GET', '/api/state'), 1);
+  assert.equal(p.banner(), null);
+  assert.ok(p.d.querySelector('[data-rv="note:first"]'), 'the note has its controls');
+  assert.deepEqual(p.errors.filter((e) => !/navigation|getComputedStyle/i.test(String(e.message))), []);
+});
+
+test('a dropped stream shows the banner; back online it reconnects, fetches the state again and the banner goes', async () => {
+  const p = await open();
+  p.stream().drop();
+  await settle();
+  assert.match(p.banner().textContent, /^Lost contact with the review server\. Nothing you enter is being saved\. Reconnecting…/);
+  assert.equal(p.banner().getAttribute('role'), 'status');
+  assert.ok(p.d.querySelector('[data-rv="note:first"] [data-verdict]').disabled, 'senders are off while offline');
+  p.w.dispatchEvent(new p.w.Event('online'));
+  await settle();
+  assert.equal(p.count('GET', '/api/events'), 2);
+  assert.equal(p.count('GET', '/api/state'), 2, 'never assumes it missed nothing');
+  // "Reconnected" lasts until the next request that succeeds, here the state fetched again
+  assert.equal(p.banner(), null);
+  assert.equal(p.d.querySelector('[data-rv="note:first"] [data-verdict]').disabled, false);
+});
+
+test('a refused link (403) is final: an alert, and no more tries', async () => {
+  const p = await open();
+  p.server.refuse = 403;
+  p.stream().drop();
+  await settle(1200); // the first retry, a second later, is refused
+  assert.equal(p.banner().getAttribute('role'), 'alert');
+  assert.equal(p.banner().textContent, 'This link no longer works: the review server now uses a new one. Ask the planner for it.');
+  const tries = p.count('GET', '/api/events');
+  p.w.dispatchEvent(new p.w.Event('online'));
+  p.w.dispatchEvent(new p.w.Event('focus'));
+  await settle(1200);
+  assert.equal(p.count('GET', '/api/events'), tries, 'retrying is pointless');
+});
+
+test('a new version shows the notice and never reloads by itself; only its Reload button does', async () => {
+  const p = await open();
+  p.stream().send('state', { ...p.server.state, version: 'v-next' });
+  await settle();
+  assert.equal(p.notice().querySelector('.rv-update-msg').textContent, 'The plan has changed.');
+  assert.equal(p.navigations(), 0);
+  // new code alone says so in its own words; the plan's wording wins when both
+  const q = await open();
+  q.stream().send('state', { ...q.server.state, build: 'other-build' });
+  await settle();
+  assert.equal(q.notice().querySelector('.rv-update-msg').textContent, 'The page has been updated. What you have typed is kept when you reload.');
+  [...p.notice().querySelectorAll('button')].find((b) => b.textContent === 'Reload').click();
+  assert.equal(p.navigations(), 1, 'the button reloads');
+});
+
+test('a reload event asks for the state, and a version the server cannot read says why', async () => {
+  const p = await open();
+  p.stream().send('reload', {});
+  await settle();
+  assert.equal(p.count('GET', '/api/state'), 2);
+  assert.equal(p.notice(), null, 'the same version: nothing to say');
+  const realFetch = p.server.fetch;
+  p.w.fetch = async (url, opts) => (new URL(url, 'http://x/').pathname === '/api/state' ? reply(503, { error: 'notes.txt: line 2 is wrong\nmore' }) : realFetch(url, opts));
+  p.stream().send('reload', {});
+  await settle();
+  assert.equal(p.notice().querySelector('.rv-update-msg').textContent, "The plan has changed. The new version can't be shown. notes.txt: line 2 is wrong");
+  assert.equal(p.navigations(), 0);
+});
+
+test('a save that fails keeps what was typed, in the box and in the tab\'s drafts, and offers Retry', async () => {
+  const p = await open();
+  const box = p.d.querySelector('[data-rv="note:first"] [data-rv-comment]');
+  box.value = 'my long comment';
+  box.dispatchEvent(new p.w.Event('input', { bubbles: true }));
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:first|comment'), 'my long comment', 'kept per tab under the key open tabs use');
+  p.server.offline = true;
+  box.closest('.rv-field').querySelector('.rv-btn').click();
+  await settle();
+  const fail = p.d.querySelector('[data-rv="note:first"] > .rv-fail');
+  assert.equal(fail.querySelector('span').textContent, "Not saved: Can't reach the review server. What you entered is kept. ");
+  assert.ok(fail.querySelector('button'), 'Retry');
+  assert.equal(box.value, 'my long comment');
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:first|comment'), 'my long comment');
+  assert.match(p.banner().textContent, /^Lost contact/, 'a network failure is a connection problem');
+});
+
+test('a save sent from a stale page brings back the notice that was dismissed', async () => {
+  const p = await open();
+  p.stream().send('state', { ...p.server.state, version: 'v-next' });
+  await settle();
+  [...p.notice().querySelectorAll('button')].find((b) => b.textContent === 'Dismiss').click();
+  await settle();
+  assert.equal(p.notice(), null);
+  p.d.querySelector('[data-rv="note:first"] [data-verdict="accept"]').click();
+  await settle();
+  assert.equal(p.count('POST', '/api/answer'), 1);
+  assert.equal(p.notice().querySelector('.rv-update-msg').textContent, 'The plan has changed.');
+});

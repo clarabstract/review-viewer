@@ -2,18 +2,22 @@
 // ReviewDoc page anywhere: bundled with React into build/client.js and
 // inlined once (src/client-tag.mjs), before the page's other scripts.
 //
-// It draws the contents sidebar again as a live React component (the server
-// drew it once, for a page without scripts), synchronously, so the scripts
-// after it (the "what changed" control, the phone menu) find it in place. It
-// also gives the page what the client scripts ask of it (window.reviewPage):
-// keep and put back the reader's place across a reload, and jump to an
-// element, opening any fold around it. And a folded item opens on a click on
-// its head. A page that defines window.reviewPage itself (the planner's)
-// keeps its own.
+// When it loads, it draws the contents sidebar again as a live React
+// component (the server drew it once, for a page without scripts),
+// synchronously, so the scripts after it (the "what changed" control, the
+// phone menu) find it in place, and gives the page what the client scripts
+// ask of it (window.reviewPage, page.mjs). It creates the store that links
+// the page to the review server (src/live/store.mjs) and hands it to the
+// plain scripts (shims.mjs). Once the page is all there, and only on a page
+// the review server serves (window.REVIEW_SERVER), the store starts.
 
 import { Sidebar } from '../doc/Sidebar.jsx';
-import { createMounts } from './mounts.jsx';
+import { createDrafts } from '../live/drafts.mjs';
+import { createLive } from '../live/store.mjs';
+import { revisionDetail, STORE_TEXT } from '../ui/words.mjs';
+import { createMounts, whenReady } from './mounts.jsx';
 import { installPage } from './page.mjs';
+import { installShims } from './shims.mjs';
 
 installPage();
 
@@ -27,3 +31,18 @@ if (island && data) {
   island.textContent = '';
   mounts.add('sidebar', <Sidebar nav={nav} live />, island, { sync: true });
 }
+
+const live = createLive({
+  tokenHeader: 'X-Review-Token',
+  paths: { events: '/api/events', state: '/api/state' },
+  config: () => window.REVIEW_SERVER,
+  text: STORE_TEXT,
+  contentDetail: (s) => revisionDetail(s.revision),
+  beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
+});
+// unsaved text kept per tab under the keys open tabs already use
+installShims(live, createDrafts('review-draft:'));
+
+whenReady(() => {
+  if (window.REVIEW_SERVER) live.start();
+});

@@ -1,15 +1,16 @@
-// The review page's connection state machine: events in, state out, and the
-// banner text; plus a save that fails keeping its text, and the build id the
-// page and the state carry. Ported from the solution planner's tests, against
-// the stub adapter.
+// The review page's connection state machine (src/live/connection.mjs):
+// events in, state out, and the banner text (src/ui/words.mjs); plus a save
+// that fails keeping its text, and the build id the page and the state carry.
+// Ported from the solution planner's tests, against the stub adapter.
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import vm from 'node:vm';
 import { buildOf, modulesHash, readClient } from '../src/build-id.mjs';
+import * as live from '../src/live/connection.mjs';
+import * as words from '../src/ui/words.mjs';
 import { startServer as viewerStart } from '../src/review-server.mjs';
 import adapter from './stub-adapter.mjs';
 
@@ -23,9 +24,17 @@ const temp = (p, under = os.tmpdir()) => { const d = mkdtempSync(path.join(under
 const startServer = (dir, opts) => viewerStart(dir, { adapter, ...opts });
 const folder = () => { const d = temp('review-viewer-conn-'); cpSync(FIXTURE, d, { recursive: true }); return d; };
 
-const ctx = { window: {} };
-vm.runInNewContext(readFileSync(scriptUrl('connection-state.js'), 'utf8'), ctx);
-const cs = ctx.window.connectionState;
+// the rules and the wording together, in the page's default words (planner, plan)
+const W = words.wordsOf(null);
+const cs = {
+  ...live,
+  whyNot: words.whyNot,
+  banner: (s, now) => words.banner(s, now, W),
+  bannerWith: (s, now, r) => words.bannerWith(s, now, r, W),
+  noticeText: (n) => words.noticeText(n, W),
+  revisionBanner: (r) => words.revisionBanner(r, W),
+  revisionDetail: words.revisionDetail,
+};
 const run = (events, from = cs.initial) => events.reduce((s, [ev, now]) => cs.reduce(s, ev, now), from);
 
 test('connection: a dropped stream is reconnecting, and keeps the time contact was lost', () => {
@@ -84,11 +93,11 @@ test('a failed save keeps its text and says why; only a success clears it', () =
   assert.deepEqual({ ...cs.saveReduce(s, { type: 'ok', clear: true }) }, { text: '', phase: 'saved', error: '' });
 });
 
-test('the served page carries the state machine before the client; the pinned offsets and banner styles are there', async () => {
+test('the served page carries the bundle (the store and the state machine) before the client; the pinned offsets and banner styles are there', async () => {
   const s = await startServer(folder(), { out: () => {}, log: () => {}, watchFiles: false });
   try {
     const html = await (await fetch(s.url)).text();
-    assert.ok(html.indexOf('connectionState') > 0 && html.indexOf('window.connectionState') < html.indexOf("The review server's client script"));
+    assert.ok(html.indexOf('connectionState') > 0 && html.indexOf('data-review-client') < html.indexOf("The review server's client script"));
     assert.match(html, /\.rv-conn \{ position: fixed; z-index: 60; top: 0/);
   } finally {
     await s.close();
@@ -99,17 +108,17 @@ test('update notice: a plan or code change shows a notice and never decides to r
   const r = (evs, from = cs.noticeInitial) => evs.reduce((n, ev) => cs.noticeReduce(n, ev), from);
   assert.equal(cs.noticeText(cs.noticeInitial), null);
   assert.equal(cs.updateAction, undefined, 'no automatic-reload decision is left');
-  assert.equal(cs.noticeText(r([{ type: 'plan', target: 'v2' }])), 'The plan has changed.');
+  assert.equal(cs.noticeText(r([{ type: 'content', target: 'v2' }])), 'The plan has changed.');
   assert.equal(cs.noticeText(r([{ type: 'build', target: 'b2' }])), 'The page has been updated. What you have typed is kept when you reload.');
-  assert.equal(cs.noticeText(r([{ type: 'build', target: 'b2' }, { type: 'plan', target: 'v2' }])), 'The plan has changed.');
+  assert.equal(cs.noticeText(r([{ type: 'build', target: 'b2' }, { type: 'content', target: 'v2' }])), 'The plan has changed.');
   // dismissed: hidden, and a dismiss with nothing to say changes nothing
-  const d = r([{ type: 'plan', target: 'v2' }, { type: 'dismiss' }]);
+  const d = r([{ type: 'content', target: 'v2' }, { type: 'dismiss' }]);
   assert.equal(cs.noticeText(d), null);
   assert.equal(cs.noticeReduce(cs.noticeInitial, { type: 'dismiss' }), cs.noticeInitial);
   // the same change told again (every state push repeats it) leaves it dismissed
-  assert.equal(cs.noticeReduce(d, { type: 'plan', target: 'v2' }), d);
+  assert.equal(cs.noticeReduce(d, { type: 'content', target: 'v2' }), d);
   // a second change brings it back, of either kind
-  assert.equal(cs.noticeText(cs.noticeReduce(d, { type: 'plan', target: 'v3' })), 'The plan has changed.');
+  assert.equal(cs.noticeText(cs.noticeReduce(d, { type: 'content', target: 'v3' })), 'The plan has changed.');
   assert.equal(cs.noticeText(cs.noticeReduce(d, { type: 'build', target: 'b2' })), 'The plan has changed.');
   // a save sent while out of date brings it back; with nothing out of date a save changes nothing
   assert.equal(cs.noticeText(cs.noticeReduce(d, { type: 'write' })), 'The plan has changed.');
@@ -118,9 +127,13 @@ test('update notice: a plan or code change shows a notice and never decides to r
 
 test('the served client has no automatic-reload path left', () => {
   const client = readFileSync(scriptUrl('review-client.js'), 'utf8');
-  for (const gone of ['review-auto-reload', 'autoReload', 'maybeReload', 'updateAction', 'setInterval(function () {\n        if (pendingUpdate']) assert.ok(!client.includes(gone), gone);
-  // location.reload is called only from reload(), which only the notice's buttons and the error page call
-  assert.equal((client.match(/location\.reload\(/g) || []).length, 1);
+  const store = readFileSync(scriptUrl('live/store.mjs'), 'utf8');
+  for (const src of [client, store]) {
+    for (const gone of ['review-auto-reload', 'autoReload', 'maybeReload', 'updateAction', 'setInterval(function () {\n        if (pendingUpdate']) assert.ok(!src.includes(gone), gone);
+  }
+  // location.reload is called only from the store's reload(), which only the notice's buttons and the error page call
+  assert.equal((store.match(/location\.reload\(/g) || []).length, 1);
+  assert.equal((client.match(/location\.reload\(/g) || []).length, 0);
   assert.match(client, /'Reload and show changes'/);
 });
 
@@ -131,7 +144,7 @@ test('build: editing a client file or a server module changes it; the files unde
   const first = buildOf(start, readClient(dir));
   assert.match(first, /^[A-Za-z0-9_-]{16}$/);
   assert.equal(buildOf(start, readClient(dir)), first, 'stable');
-  for (const f of ['item-actions.js', 'thread-view.js', 'connection-state.js', 'review-client.js']) {
+  for (const f of ['item-actions.js', 'thread-view.js', 'build/client.js', 'review-client.js']) {
     const before = buildOf(start, readClient(dir));
     appendFileSync(path.join(dir, f), '//changed');
     assert.notEqual(buildOf(start, readClient(dir)), before, f);
@@ -187,9 +200,9 @@ test('revision: the banner while held or unfinished, beside the connection; the 
   assert.equal(lost.tone, 'bad');
   assert.equal(cs.revisionDetail({ status: 'finished', newChecks: [] }), null);
   assert.equal(cs.revisionDetail({ status: 'finished', newChecks: ['a'] }), 'The revised plan has 1 new check result: a');
-  const n = cs.noticeReduce(cs.noticeInitial, { type: 'plan', target: 'v2', detail: 'The new version can\'t be shown. x' });
+  const n = cs.noticeReduce(cs.noticeInitial, { type: 'content', target: 'v2', detail: 'The new version can\'t be shown. x' });
   assert.equal(cs.noticeText(n), 'The plan has changed. The new version can\'t be shown. x');
-  assert.equal(cs.noticeReduce(n, { type: 'plan', target: 'v2', detail: 'The new version can\'t be shown. x' }), n);
+  assert.equal(cs.noticeReduce(n, { type: 'content', target: 'v2', detail: 'The new version can\'t be shown. x' }), n);
   assert.equal(cs.noticeText(cs.noticeReduce(n, { type: 'dismiss' })), null);
-  assert.equal(cs.noticeText(cs.noticeReduce(n, { type: 'plan', target: 'v2' })), 'The plan has changed.');
+  assert.equal(cs.noticeText(cs.noticeReduce(n, { type: 'content', target: 'v2' })), 'The plan has changed.');
 });

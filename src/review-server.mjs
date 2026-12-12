@@ -335,7 +335,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
     return cache;
   };
-  // What the page is told of the revision; see connection-state.js.
+  // What the page is told of the revision; see src/ui/words.mjs.
   const revisionView = (c) => {
     if (revision.status === 'holding') return { status: 'holding', started: revision.started };
     if (revision.status === 'unfinished') return { status: 'unfinished', reason: revision.reason };
@@ -977,7 +977,7 @@ function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '',
   const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
   // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js') + script('git-refs.js')}`;
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js') + script('git-refs.js')}`;
 }
 
 function errorPage(message) {

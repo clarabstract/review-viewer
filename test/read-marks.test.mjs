@@ -9,6 +9,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { canSave } from '../src/live/connection.mjs';
+import { whyNot } from '../src/ui/words.mjs';
 import { parse } from 'yaml';
 import { reply, startServer } from '../src/review-server.mjs';
 import adapter from './stub-adapter.mjs';
@@ -133,7 +135,7 @@ test('a file that is not read is never overwritten', async () => {
 // ---- Two devices -----------------------------------------------------------
 
 const BODY = '<div data-target="on:doc" data-accepts="comment"><p data-target-head>The notes file</p></div>';
-const SCRIPTS = ['connection-state.js', 'thread-view.js', 'item-actions.js', 'progress-widget.js'];
+const SCRIPTS = ['thread-view.js', 'item-actions.js', 'progress-widget.js'];
 
 // A browser running the page's real scripts against the server s
 function device(s, { local = {} } = {}) {
@@ -145,6 +147,8 @@ function device(s, { local = {} } = {}) {
   let offline = false;
   window.REVIEW_SERVER = { words: { agent: 'planner', work: 'notes' } };
   window.reviewPage = { restoreScroll() {}, jumpTo() {} };
+  // what the bundle hands the plain scripts as window.connectionState
+  window.connectionState = { canSave, whyNot };
   window.reviewServer = {
     error: false,
     api: async (method, p, body) => {

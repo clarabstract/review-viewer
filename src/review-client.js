@@ -1,90 +1,30 @@
-// The review server's client script. The server inlines it into the page it
-// serves, never into the static export. Plain browser JavaScript.
+// The review server's client script: the review controls. The server
+// inlines it into the page it serves, never into the static export, after
+// the browser bundle. Plain browser JavaScript.
 //
-// It takes the token from the page's URL once and sends it as a header on
-// every request after that. It listens for the server's events: `reload`
-// (the plan's files changed: if the plan now differs, a notice offers a
-// reload, which keeps the reader's place; nothing reloads by itself) and
-// `state` (answers or questions changed).
+// The bundle's store (window.reviewServer, src/live/store.mjs) talks to the
+// server: it sends the token, follows the event stream, keeps the state and
+// the connection, and keeps the notice that the page is out of date; nothing
+// reloads by itself. This draws the banner and the notice from it, and puts
+// the controls on the page.
 (function () {
-  var cfg = window.REVIEW_SERVER || {};
-  var words = (function () { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; })();
-  var token = new URLSearchParams(location.search).get('token') || '';
-  var listeners = [];
-
-  // ---- The connection ----
-  // connection-state.js decides the state from what happens; this feeds it
-  // every API call and the event stream, and tells whoever listens.
+  var rs = window.reviewServer;
   var cs = window.connectionState;
-  var conn = cs.initial;
+  var words = (function () { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; })();
+  var api = rs.api;
+  var draft = rs.draft;
+  var isSendKey = rs.isSendKey;
+  var keyHint = rs.keyHint;
   var connListeners = [];
-  function feed(ev) {
-    var next = cs.reduce(conn, ev, Date.now());
-    if (next === conn) return;
-    conn = next;
-    connListeners.forEach(function (f) { try { f(conn); } catch (e) {} });
-    // "Reconnected" shows briefly, then the state goes back to plain connected
-    if (conn.status === 'connected' && conn.recovered) setTimeout(function () { feed({ type: 'ok' }); }, 3000);
-  }
-  var NO_SERVER = "Can't reach the review server";
-
-  function api(method, path, body) {
-    // a save from a page that is out of date brings back a dismissed notice
-    if (method !== 'GET' && (upd.plan || upd.build)) { upd = cs.noticeReduce(upd, { type: 'write' }); showNotice(); }
-    var opts = { method: method, headers: { 'X-Review-Token': token } };
-    if (body !== undefined) {
-      opts.headers['Content-Type'] = 'application/json';
-      opts.body = JSON.stringify(body);
-    }
-    return fetch(path, opts).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (data) {
-        if (!r.ok) {
-          feed({ type: 'fail', status: r.status });
-          var e = new Error(r.status === 403 || r.status === 421 ? 'This link no longer works: the review server now uses a new one' : data.error || ('HTTP ' + r.status));
-          e.status = r.status;
-          throw e;
-        }
-        feed({ type: 'ok' });
-        return data;
-      });
-    }, function () {
-      feed({ type: 'fail', network: true });
-      var e = new Error(NO_SERVER);
-      e.network = true;
-      throw e;
-    });
-  }
-
-  // Unsaved text survives a reload, per tab: sessionStorage, if it is there.
-  var draftKey = function (k) { return 'review-draft:' + location.pathname + '|' + k; };
-  var draft = {
-    get: function (k) { try { return sessionStorage.getItem(draftKey(k)) || ''; } catch (e) { return ''; } },
-    set: function (k, v) { try { if (v) sessionStorage.setItem(draftKey(k), v); else sessionStorage.removeItem(draftKey(k)); } catch (e) {} },
-    clear: function (k) { try { sessionStorage.removeItem(draftKey(k)); } catch (e) {} },
-  };
-
-  // Reloads keeping the reader's place, open folds and view (the page's own
-  // script saves them); `changes` opens the reloaded page on that comparison.
-  function reload(changes) {
-    if (window.reviewPage) window.reviewPage.savePlace();
-    if (typeof changes !== 'string') return location.reload();
-    var p = new URLSearchParams(location.search);
-    p.set('changes', changes);
-    location.assign(location.pathname + '?' + p.toString());
-  }
+  rs.onConnection(function (c) { connListeners.forEach(function (f) { try { f(c); } catch (e) {} }); });
 
   // A newer plan or newer code: never a reload by itself, only a notice with
-  // Reload and Dismiss (connection-state.js decides when it shows), and, when
-  // there is something to compare with, "Reload and show changes".
-  var upd = cs.noticeInitial;
+  // Reload and Dismiss (the store decides when it shows), and, when there is
+  // something to compare with, "Reload and show changes".
   var notice = null;
   var changesSource; // the default comparison source once asked: its id, or false for none
-  function outdated(kind, target, detail) {
-    upd = cs.noticeReduce(upd, { type: kind, target: target, detail: detail });
-    showNotice();
-  }
   function askSources() {
-    fetch('/api/changes/sources', { headers: { 'X-Review-Token': token } }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (s) {
+    rs.get('/api/changes/sources').then(function (r) { return r.ok ? r.json() : {}; }).then(function (s) {
       var first = s && s.sources && s.sources[0];
       changesSource = first && typeof first.id === 'string' ? first.id : false;
       showNotice();
@@ -111,150 +51,36 @@
     if (!barSizes) barSizes = new ResizeObserver(fitBars);
     barSizes.observe(bar);
   }
+  var shownNotice = null;
   function showNotice() {
     if (!document.body) return;
+    var upd = rs.notice();
+    shownNotice = upd;
     var text = cs.noticeText(upd);
     if (!text) { if (notice) { notice.hidden = true; fitBars(); } return; }
     if (!notice) {
       notice = el('div', { cls: 'rv-update', role: 'status' }, [el('span', { cls: 'rv-update-msg' })]);
       var go = el('button', { type: 'button', cls: 'rv-btn', text: 'Reload' });
-      go.addEventListener('click', function () { reload(); });
+      go.addEventListener('click', function () { rs.reload(); });
       var diff = el('button', { type: 'button', cls: 'rv-btn rv-update-changes', text: 'Reload and show changes', hidden: '' });
-      diff.addEventListener('click', function () { reload(changesSource); });
+      diff.addEventListener('click', function () { rs.reload({ changes: changesSource }); });
       var no = el('button', { type: 'button', cls: 'rv-btn', text: 'Dismiss', 'aria-label': 'Dismiss this notice' });
-      no.addEventListener('click', function () { upd = cs.noticeReduce(upd, { type: 'dismiss' }); showNotice(); });
+      no.addEventListener('click', function () { rs.dismiss(); });
       notice.appendChild(go);
       notice.appendChild(diff);
       notice.appendChild(no);
       document.body.appendChild(notice);
       watchBar(notice);
     }
-    if (upd.plan && changesSource === undefined) { changesSource = null; askSources(); }
+    if (upd.content && changesSource === undefined) { changesSource = null; askSources(); }
     notice.querySelector('.rv-update-msg').textContent = text;
-    notice.querySelector('.rv-update-changes').hidden = !(upd.plan && changesSource);
+    notice.querySelector('.rv-update-changes').hidden = !(upd.content && changesSource);
     notice.hidden = false;
     fitBars();
   }
+  rs.onChange(function () { if (rs.notice() !== shownNotice) showNotice(); });
 
-  // Server-sent events over fetch, so the token travels as a header like
-  // every other request (EventSource can't send one).
-  //
-  // A phone that sleeps or changes network can leave the stream dead without
-  // an error, so a stream silent for longer than the server's heartbeat
-  // allows is dropped, and the page reconnects when it wakes, comes back
-  // online, or the stream fails. After reconnecting it never assumes it
-  // missed nothing: it fetches the state again, and shows the notice if the
-  // plan's version differs from the one the page was drawn from.
-  var SILENT_MS = 40000;
-  var version = null; // the plan version this page was drawn from
-  var current = null; // { ctl, timer } for the open stream
-  var retry = 0;
-  var connected = false;
-
-  function stop() {
-    if (!current) return;
-    clearTimeout(current.timer);
-    try { current.ctl.abort(); } catch (e) {}
-    current = null;
-    connected = false;
-  }
-  function fetchState() {
-    return fetch('/api/state', { headers: { 'X-Review-Token': token } }).then(function (r) {
-      if (!r.ok) {
-        feed({ type: 'fail', status: r.status });
-        // the server's reason, such as why the plan can't be read, goes into the notice
-        return r.json().catch(function () { return {}; }).then(function (data) {
-          var e = new Error('state ' + r.status); e.status = r.status; e.reason = typeof data.error === 'string' ? data.error.split('\n')[0].slice(0, 300) : ''; throw e;
-        });
-      }
-      feed({ type: 'ok' });
-      return r.json();
-    }, function (e) { feed({ type: 'fail', network: true }); throw e; });
-  }
-  function onState(s) {
-    if (cfg.error) return reload(); // the plan can be read again
-    if (!version) version = s.version;
-    if (s.version && s.version !== version) outdated('plan', s.version, cs.revisionDetail(s.revision));
-    if (cfg.build && s.build && s.build !== cfg.build) outdated('build', s.build);
-    listeners.forEach(function (f) { f(s); });
-  }
-  function listen(isRetry) {
-    stop();
-    if (conn.status === 'expired') return; // a new link is needed; retrying is pointless
-    var me = { ctl: new AbortController(), timer: 0 };
-    current = me;
-    var alive = function () {
-      clearTimeout(me.timer);
-      me.timer = setTimeout(function () { if (current === me) { stop(); feed({ type: 'drop' }); later(); } }, SILENT_MS);
-    };
-    alive();
-    var buf = '';
-    fetch('/api/events', { headers: { 'X-Review-Token': token }, signal: me.ctl.signal, cache: 'no-store' }).then(function (r) {
-      if (!r.ok || !r.body) { var refused = new Error('events refused'); refused.status = r.status; throw refused; }
-      connected = true;
-      feed({ type: 'ok' });
-      retry = 0;
-      // whatever happened while away, start from the server's state now
-      if (isRetry || cfg.error) fetchState().then(onState, function () {});
-      var reader = r.body.getReader();
-      var dec = new TextDecoder();
-      function pump() {
-        return reader.read().then(function (x) {
-          if (current !== me) return;
-          if (x.done) throw new Error('events ended');
-          alive();
-          buf += dec.decode(x.value, { stream: true });
-          var i;
-          while ((i = buf.indexOf('\n\n')) >= 0) {
-            var chunk = buf.slice(0, i);
-            buf = buf.slice(i + 2);
-            var ev = 'message';
-            var data = '';
-            chunk.split('\n').forEach(function (line) {
-              if (line.indexOf('event: ') === 0) ev = line.slice(7);
-              else if (line.indexOf('data: ') === 0) data += line.slice(6);
-            });
-            // the plan's files changed: the error page reloads (it has nothing to lose); any
-            // other page asks for the state, and says so only if the plan really differs
-            if (ev === 'reload') {
-              if (cfg.error) return reload();
-              fetchState().then(onState, function (e) {
-                if (!e || e.status !== 503) return;
-                // the server can't read the plan, so it isn't holding a copy of it either
-                revision = null;
-                drawBanner();
-                outdated('plan', 'unreadable', e.reason ? 'The new version can\'t be shown. ' + e.reason : null);
-              });
-            }
-            if (ev === 'state' && data) onState(JSON.parse(data));
-          }
-          return pump();
-        });
-      }
-      return pump();
-    }).catch(function (err) {
-      if (current !== me) return;
-      stop();
-      if (err && err.status) feed({ type: 'fail', status: err.status });
-      else feed({ type: 'drop' });
-      later();
-    });
-  }
-  function later() {
-    if (conn.status === 'expired') return;
-    // 1s, 2s, 4s ... up to 30s between tries
-    var wait = Math.min(30000, 1000 * Math.pow(2, retry++));
-    setTimeout(function () { if (!current) listen(true); }, wait);
-  }
-  function wake() { if (!connected) { retry = 0; listen(true); } }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { stop(); listen(true); } });
-  window.addEventListener('online', function () { stop(); listen(true); });
-  window.addEventListener('pageshow', function (e) { if (e.persisted) { stop(); listen(true); } });
-  window.addEventListener('focus', wake);
-  listen(false);
-
-  window.reviewServer = {
-    api: api,
+  rs.provide({
     // The server recorded an entry the reviewer chose but did not type (a proposed answer
     // used): show it in the boxes now, over any text typed or kept there, which it replaces.
     adopt: function (entry) {
@@ -268,16 +94,9 @@
       draft.clear(id + '|comment');
       refresh();
     },
-    onState: function (f) { listeners.push(f); },
-    error: !!cfg.error,
-    connection: function () { return conn; },
-    onConnection: function (f) { connListeners.push(f); },
-    draft: draft,
     applyOffline: function () { if (applyOffline) applyOffline(); },
-    isSendKey: isSendKey,
-    keyHint: keyHint,
-  };
-  if (cfg.error) return; // the error page only waits for a reload
+  });
+  if (rs.error) return; // the error page only waits for a reload
 
   // ---- The banner ----
   // Shown in every state but connected: pinned to the top of the viewport,
@@ -285,8 +104,12 @@
   // It also says when the planner is revising the plan (the server's state.revision).
   var tick = 0;
   var revision = null;
-  listeners.push(function (s) { revision = s.revision || null; drawBanner(); });
+  var unreadable = false;
+  rs.onState(function (s) { revision = s.revision || null; drawBanner(); });
+  // the server can't read the plan, so it isn't holding a copy of it either
+  rs.onChange(function () { if (rs.unreadable() !== unreadable) { unreadable = rs.unreadable(); if (unreadable) { revision = null; drawBanner(); } } });
   function drawBanner() {
+    var conn = rs.connection();
     var b = cs.bannerWith(conn, Date.now(), revision);
     if (!b) {
       if (banner) { banner.hidden = true; fitBars(); }
@@ -311,6 +134,7 @@
   // the text boxes stay editable, so nothing typed is lost.
   var SENDERS = '.rv-field .rv-btn, .rv-row [data-verdict], .rv-check input, .rv-missing .rv-btn, .ia-submit';
   function applyOffline() {
+    var conn = rs.connection();
     var ok = cs.canSave(conn);
     var why = cs.whyNot(conn);
     [].forEach.call(document.querySelectorAll(SENDERS), function (b) {
@@ -389,20 +213,6 @@
     });
   }
 
-  // ---- Saving from the keyboard ----
-  // Ctrl+Enter (Cmd+Enter on a Mac) saves or sends from any text box; in a
-  // one-line box plain Enter does too. Never while an input method is still
-  // composing (Enter then picks the word), nor from a key held down.
-  function isSendKey(e, single) {
-    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.repeat) return false;
-    return Boolean(single || e.ctrlKey || e.metaKey);
-  }
-  // said beside the box being typed in; not on touch screens (see the styles)
-  function keyHint(single, verb) {
-    var mod = /Mac|iPhone|iPad/.test((window.navigator && window.navigator.platform) || '') ? 'Cmd' : 'Ctrl';
-    return (single ? 'Enter' : mod + '+Enter') + ' to ' + verb;
-  }
-
   // A labelled text box with a button; `onSave(text)` returns a promise.
   function textBox(label, button, onSave, opts) {
     opts = opts || {};
@@ -414,7 +224,7 @@
     var hint = el('span', { cls: 'rv-hint', text: keyHint(opts.single, /^Send/.test(button) ? 'send' : 'save') });
     var sending = null; // the text on its way, so a second press doesn't send it twice
     function send() {
-      if (!cs.canSave(conn)) { status.textContent = cs.whyNot(conn); return; }
+      if (!cs.canSave(rs.connection())) { status.textContent = cs.whyNot(rs.connection()); return; }
       var text = box.value;
       if (sending === text) return;
       sending = text;
@@ -573,7 +383,7 @@
     }
     var cb = el('input', { type: 'checkbox', 'data-rv-cases': '' });
     // a tick records the cases as the page shows them, so it says which version that is
-    cb.addEventListener('change', function () { save(id, { cases: cb.checked ? 'reviewed' : '', casesChanged: '' }, null, cb.checked ? { seen: version } : null); });
+    cb.addEventListener('change', function () { save(id, { cases: cb.checked ? 'reviewed' : '', casesChanged: '' }, null, cb.checked ? { seen: rs.version() } : null); });
     // the label wraps the box, so the whole label is the touch target
     wrap.appendChild(el('div', { cls: 'rv-row' }, [el('label', { cls: 'rv-check' }, [cb, document.createTextNode('Cases reviewed')])]));
     wrap.appendChild(el('p', { cls: 'rv-changed', 'data-rv-changed': '', hidden: '' }));
@@ -895,6 +705,5 @@
   if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { setTimeout(keepInView, 50); });
   document.head.appendChild(style);
 
-  window.reviewServer.onState(apply);
-  fetchState().then(onState, function () {});
+  rs.onState(apply);
 })();
