@@ -1,8 +1,9 @@
 // What the review controls share, kept from the server's state: the answers
 // and questions by target, which targets the page has, and what the reviewer
-// has read. One store, made when the bundle loads; the item actions, the
-// progress widget and the note controls read it through hooks
-// (useReview), and it tells them of every change.
+// has read. One store, made once the page is there; the item actions, the
+// progress widget and the note controls read it through a hook
+// (review-hooks.mjs), and it tells them of every change. Saves go through
+// it, so a save shows on every control for its target at once.
 //
 // What has been read: a reply counts as new until the reader opens it, kept
 // per question id (with the reply's time, so a later reply is new again),
@@ -34,15 +35,16 @@ export function entryWith(base, change) {
 }
 
 // `live`: the page's store (src/live/store.mjs). `words`: { agent, work }.
-// `drafts`: unsaved text kept per tab (src/live/drafts.mjs). `onAdopt(entry)`:
-// told of an entry the server recorded that the reviewer chose but did not type.
-export function createReview(live, { words, drafts, onAdopt = () => {} }) {
+// `drafts`: unsaved text kept per tab (src/live/drafts.mjs).
+export function createReview(live, { words, drafts }) {
   let state = null;
   let answers = {}; // target id -> entry
   let byTarget = {}; // target id -> questions
   let names = {}; // target id -> { kind, name }, for every target the state has
   let walkAt = {}; // target id of each part of the walkthrough -> true
   const propStatus = {}; // question id -> { text, retry } after a failed or refused click
+  const fails = {}; // target id -> { message, retry() } after a save that failed
+  const adopted = {}; // target id -> how many entries the server recorded there that the reviewer chose
   const listeners = new Set();
   let version = 0;
   const emit = () => {
@@ -155,6 +157,32 @@ export function createReview(live, { words, drafts, onAdopt = () => {} }) {
   const offline = () => !canSave(live.connection());
   const whyOffline = () => whyNot(live.connection());
 
+  // Sends the whole entry for a target, with `change` applied. `extra` goes
+  // with this request only and is never kept in the entry. `status(text)`
+  // says how it went on the control it came from. Resolves to whether it was
+  // saved; a failure is kept (fail(id)) with a way to retry it.
+  function save(id, change, status, extra) {
+    const entry = entryWith(answers[id] || targetOf(id), change);
+    if (status) status('Saving…');
+    // the next save builds on this one, even before the server's state comes back
+    const before = answers[id];
+    answers[id] = entry;
+    emit();
+    return live.api('POST', '/api/answer', extra ? { ...entry, ...extra } : entry).then(() => {
+      delete fails[id];
+      if (status) status('Saved');
+      emit();
+      return true;
+    }, (err) => {
+      // back to what is really saved (a tick or verdict that didn't take), and say so on the control
+      if (answers[id] === entry) { if (before) answers[id] = before; else delete answers[id]; }
+      if (status) status(`Not saved: ${err.message}`);
+      fails[id] = { message: err.message, retry: () => { delete fails[id]; emit(); return save(id, change, status, extra); } };
+      emit();
+      return false;
+    });
+  }
+
   function putQuestion(x) {
     if (!x || !x.id) return;
     for (const k of Object.keys(byTarget)) byTarget[k] = byTarget[k].map((y) => (y.id === x.id ? x : y));
@@ -226,11 +254,16 @@ export function createReview(live, { words, drafts, onAdopt = () => {} }) {
   // read only. The item actions provide it.
   let opener = null;
 
-  // The server recorded an entry the reviewer chose but did not type (a proposed answer used).
+  // The server recorded an entry the reviewer chose but did not type (a
+  // proposed answer used): the boxes show it now, over any text typed or kept
+  // there, which it replaces.
   function adopt(entry) {
     if (!entry || typeof entry !== 'object') return;
-    answers[tid(entry)] = entry;
-    onAdopt(entry);
+    const id = tid(entry);
+    answers[id] = entry;
+    adopted[id] = (adopted[id] || 0) + 1;
+    drafts.clear(`${id}|answer`);
+    drafts.clear(`${id}|comment`);
     emit();
   }
 
@@ -238,6 +271,11 @@ export function createReview(live, { words, drafts, onAdopt = () => {} }) {
     words,
     draft: drafts,
     adopt,
+    adopted: (id) => adopted[id] || 0,
+    save,
+    fail: (id) => fails[id] || null,
+    // the version the page was drawn from, which a "cases reviewed" tick records
+    pageVersion: () => live.version(),
     subscribe(f) {
       listeners.add(f);
       return () => listeners.delete(f);

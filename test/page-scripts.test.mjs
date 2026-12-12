@@ -34,13 +34,12 @@ async function pageOf(dir) {
     await s.close();
   }
 }
-const CLIENT = "The review server's client script";
 const src = (f) => readFileSync(path.join(HERE, '..', 'src', f), 'utf8');
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
 const reply = (json) => ({ ok: true, status: 200, json: async () => json });
 
-test('the served page has the client after the bundle, which draws the item actions and the progress widget', async () => {
+test('the served page\'s bundle draws the item actions, the note controls and the progress widget, and nothing is left for plain scripts', async () => {
   const dir = copyFixture();
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
   let html;
@@ -51,7 +50,6 @@ test('the served page has the client after the bundle, which draws the item acti
   } finally {
     await s.close();
   }
-  assert.ok(html.indexOf(CLIENT) > html.indexOf('data-review-client'), 'the client comes after the bundle');
   // read marks are the server's, so nothing is kept in this browser
   assert.doesNotMatch(src('ui/review-store.mjs') + src('ui/ProgressWidget.jsx') + src('ui/ItemActions.jsx'), /localStorage\.setItem/);
   const page = loadPage(html, { fetch: async (url) => (new URL(url, 'http://127.0.0.1:1/').pathname === '/api/state' ? reply(state) : new Promise(() => {})) });
@@ -62,20 +60,21 @@ test('the served page has the client after the bundle, which draws the item acti
   assert.match(page.d.querySelector('.pw-pill-text').textContent, /^(\d+ left to decide|All decided)$/);
   assert.ok(page.d.documentElement.classList.contains('pw-on'), 'it hides the progress line');
   assert.deepEqual([...page.d.querySelectorAll('.ia-acts')].map((a) => a.getAttribute('data-target')), ['at:summary', 'on:doc', 'note:first', 'note:second']);
-  assert.equal(page.w.itemActions, undefined, 'nothing for plain scripts');
+  assert.deepEqual([...page.d.querySelectorAll('[data-rv]')].map((x) => x.getAttribute('data-rv')), ['note:first', 'note:second']);
+  for (const gone of ['itemActions', 'threadView', 'reviewServer', 'connectionState']) assert.equal(page.w[gone], undefined, gone);
 });
 
-test('the error page has the client but neither the item actions nor the progress widget', async () => {
+test('the error page has the bundle but none of the controls', async () => {
   const dir = copyFixture();
   writeFileSync(path.join(dir, 'doc', 'notes.txt'), 'not a note line\n');
   const html = await pageOf(dir);
   assert.match(html, /can't be rendered/);
-  assert.ok(html.includes(CLIENT));
+  assert.ok(html.includes('data-review-client'));
   const page = loadPage(html, { fetch: async () => new Promise(() => {}) });
   windows.push(page.w);
   await settle(50);
   assert.equal(page.d.querySelector('.pw'), null);
-  assert.equal(page.d.querySelector('.ia-acts, .ia-panel'), null);
+  assert.equal(page.d.querySelector('.ia-acts, .ia-panel, .rv'), null);
 });
 
 // ---- The progress widget, in jsdom, with the item actions' record of what is read ----
@@ -231,12 +230,6 @@ test('a note row jumps to its card; the filter button follows the page\'s open-o
   await settle(20);
   assert.ok(p.d.documentElement.classList.contains('rv-open-only'));
   assert.equal(filter.getAttribute('aria-pressed'), 'true');
-});
-
-test('an overrule with no comment yet opens the note\'s comment box', () => {
-  const rc = src('review-client.js');
-  assert.match(rc, /if \(v !== 'overrule' \|\| same \|\| \(answers\[id\] \|\| \{\}\)\.comment\) return;/);
-  assert.match(rc, /\[data-ia="comment"\], \[data-ia="view"\]\.ia-more/);
 });
 
 // that both bars set --conn-h when they show is checked in the page (live.test.mjs)

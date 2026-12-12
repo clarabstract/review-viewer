@@ -238,8 +238,6 @@ export const THREAD_CSS = [
 
 // Ask and Comment on each target, their marker, and the panel they open (ItemActions).
 export const ITEM_ACTIONS_CSS = [
-  // the pair review-client.js adds to every target; the note and requirement controls stay
-  '.rv-common { display: none !important; }',
   // line-height is left to the heading, so the buttons sit in the middle of a pinned bar
   '.ia-acts { font-family: var(--sans); font-size: 0.78rem; font-weight: 400; font-style: normal; white-space: nowrap; letter-spacing: normal; text-transform: none; }',
   '.ia-acts.ia-head { float: right; margin-left: 0.5rem; }',
@@ -307,4 +305,47 @@ export const ITEM_ACTIONS_CSS = [
   '}',
 ].join('\n');
 
-export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS].join('\n');
+// The note controls (NoteControls.jsx) and the buttons the bars share (.rv-btn).
+export const CONTROLS_CSS = [
+  '.rv { font-size: 0.88rem; }',
+  '.rv-note, .rv-req { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--rule); }',
+  '.rv-req-routine { margin: 0; padding: 0; border: 0; }',
+  '.rv-req-routine > .rv-missing:empty { display: none; }',
+  '.rv-reviewed { margin: 0.3rem 0; color: var(--muted); }',
+  '.rv-changed { margin: 0.3rem 0; font-weight: 600; }',
+  '.rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.3rem 0; }',
+  '.rv-btn { font: inherit; padding: 0.15rem 0.7rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); color: var(--fg); cursor: pointer; }',
+  '.rv-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
+  '.rv-btn:hover { border-color: var(--accent); }',
+  '.rv-small { padding: 0 0.4rem; font-size: 0.8rem; }',
+  '.rv-state { display: inline-block; min-width: 7em; color: var(--muted); }',
+  '.rv-status { color: var(--muted); }',
+  // its space is kept, so nothing moves when a box takes focus
+  '.rv-hint { color: var(--muted); font-size: 0.8rem; visibility: hidden; }',
+  '.rv-field:focus-within .rv-hint { visibility: visible; }',
+  '@media (hover: none), (pointer: coarse) { .rv-hint { display: none; } }',
+  '.rv-field { margin: 0.3rem 0; }',
+  '.rv-field label { display: block; color: var(--muted); }',
+  '.rv-text { font: inherit; width: 100%; max-width: 40rem; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 3px; padding: 0.3rem; }',
+  '.rv-more > summary { cursor: pointer; color: var(--accent); display: inline-block; }',
+  '.rv-more[open] { flex-basis: 100%; }',
+  '.rv-missing { margin: 0.2rem 0; }',
+  '.rv-fail { margin: 0.3rem 0; padding: 0.3rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.88rem; overflow-wrap: anywhere; }',
+  '.rv-btn:disabled, .ia-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
+  '.rv-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.6rem 0 0; padding: 0.4rem 0.6rem; border: 1px solid var(--accent); background: var(--accent-tint); }',
+  '.rv-progress-text { font-weight: 600; }',
+  '.rv-stale, .rv-problem { flex-basis: 100%; margin: 0; }',
+  'html.rv-open-only [data-rv-done] { display: none; }',
+  '.rv-check { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }',
+  '.rv-check input { width: 1.2rem; height: 1.2rem; margin: 0; }',
+  '.rv-missing li { overflow-wrap: anywhere; }',
+  // touch: every control at least 44px, text boxes at 16px so focusing one doesn't zoom the page
+  '@media (pointer: coarse), (max-width: 700px) {',
+  '  .rv-btn, .rv-more > summary, .rv-check, .rv-stale > summary { min-height: 44px; min-width: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }',
+  '  .rv-more > summary { padding: 0 0.8rem; border: 1px solid var(--rule); border-radius: 3px; }',
+  '  .rv-check { padding-right: 0.6rem; }',
+  '  .rv-text { font-size: 16px; padding: 0.5rem; max-width: 100%; }',
+  '}',
+].join('\n');
+
+export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');

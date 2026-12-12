@@ -160,19 +160,39 @@ test('a reload event asks for the state, and a version the server cannot read sa
 
 test('a save that fails keeps what was typed, in the box and in the tab\'s drafts, and offers Retry', async () => {
   const p = await open();
-  const box = p.d.querySelector('[data-rv="note:first"] [data-rv-comment]');
-  box.value = 'my long comment';
+  const acts = [...p.d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === 'note:first');
+  acts.querySelector('[data-ia="comment"]').click();
+  const box = p.d.querySelector('.ia-panel .ia-text');
+  Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(box, 'my long comment');
   box.dispatchEvent(new p.w.Event('input', { bubbles: true }));
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:first|comment'), 'my long comment', 'kept per tab under the key open tabs use');
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:first|comment'), 'my long comment', 'kept per tab under the key open tabs use');
   p.server.offline = true;
-  box.closest('.rv-field').querySelector('.rv-btn').click();
+  p.d.querySelector('.ia-panel .ia-submit').click();
   await settle();
-  const fail = p.d.querySelector('[data-rv="note:first"] > .rv-fail');
-  assert.equal(fail.querySelector('span').textContent, "Not saved: Can't reach the review server. What you entered is kept. ");
-  assert.ok(fail.querySelector('button'), 'Retry');
+  assert.equal(p.d.querySelector('.ia-panel .ia-status').textContent, "Not saved: Can't reach the review server. What you typed is kept.");
   assert.equal(box.value, 'my long comment');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:first|comment'), 'my long comment');
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:first|comment'), 'my long comment');
   assert.match(p.banner().textContent, /^Lost contact/, 'a network failure is a connection problem');
+});
+
+test('a verdict that fails goes back to what is saved, and says so on the note with Retry', async () => {
+  const p = await open();
+  const accept = () => p.d.querySelector('[data-rv="note:first"] [data-verdict="accept"]');
+  p.server.offline = true;
+  accept().click();
+  await settle();
+  assert.equal(accept().getAttribute('aria-pressed'), 'false', 'not taken');
+  const fail = p.d.querySelector('[data-rv="note:first"] > .rv-fail');
+  assert.equal(fail.getAttribute('role'), 'alert');
+  assert.equal(fail.querySelector('span').textContent, "Not saved: Can't reach the review server. What you entered is kept. ");
+  assert.equal(fail.querySelector('button').textContent, 'Retry');
+  assert.equal(accept().disabled, true, 'off while the server is out of reach');
+  assert.equal(fail.querySelector('button').disabled, false, 'but Retry is not');
+  p.server.offline = false;
+  fail.querySelector('button').click();
+  await settle();
+  assert.equal(p.d.querySelector('[data-rv="note:first"] > .rv-fail'), null);
+  assert.equal(accept().getAttribute('aria-pressed'), 'true');
 });
 
 test('a save sent from a stale page brings back the notice that was dismissed', async () => {

@@ -13,8 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The viewer's client scripts a served page inlines, by the name the server
-// knows them by (a path under src/): the browser bundle and the plain scripts.
-export const CLIENT_FILES = ['build/client.js', 'review-client.js'];
+// knows them by (a path under src/): the browser bundle, which draws every
+// control on the page.
+export const CLIENT_FILES = ['build/client.js'];
 
 const asPath = (p) => (p instanceof URL ? fileURLToPath(p) : String(p));
 

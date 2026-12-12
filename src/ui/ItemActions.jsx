@@ -668,7 +668,7 @@ export function ItemActions({ live, review }) {
           hosts.live.add(host);
           hosts.asides.set(n, host);
         }
-        const controls = n.querySelector(':scope > .rv-note, :scope > .rv-finding');
+        const controls = n.querySelector(':scope > [data-rv-host]');
         if (host.parentNode !== n || (controls && host.previousSibling !== controls)) n.insertBefore(host, controls ? controls.nextSibling : null);
         usedAsides.add(n);
         nextOuts.push({ host, target, key: keyOf(host) });

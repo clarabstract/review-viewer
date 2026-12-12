@@ -3,7 +3,7 @@
 // decide, and every question asked. On every page the server serves, never
 // in a static copy or on the error page.
 //
-// It takes over the progress line review-client.js puts under the page's
+// It takes over the progress line the note controls put under the page's
 // header (hidden while the widget is there, so the count shows once) and
 // keeps what that line carried: the open-only filter, waiting questions,
 // stale entries and problems. "To decide" counts the notes with no verdict

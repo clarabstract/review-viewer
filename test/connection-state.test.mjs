@@ -93,11 +93,13 @@ test('a failed save keeps its text and says why; only a success clears it', () =
   assert.deepEqual({ ...cs.saveReduce(s, { type: 'ok', clear: true }) }, { text: '', phase: 'saved', error: '' });
 });
 
-test('the served page carries the bundle (the store and the state machine) before the client; the pinned offsets and banner styles are there', async () => {
+test('the served page carries the bundle once, after the server\'s settings, and no other script; the pinned offsets and banner styles are there', async () => {
   const s = await startServer(folder(), { out: () => {}, log: () => {}, watchFiles: false });
   try {
     const html = await (await fetch(s.url)).text();
-    assert.ok(html.indexOf('connectionState') > 0 && html.indexOf('data-review-client') < html.indexOf("The review server's client script"));
+    assert.equal(html.split('<script data-review-client').length, 2);
+    assert.ok(html.indexOf('window.REVIEW_SERVER') < html.indexOf('data-review-client'));
+    assert.equal(html.slice(html.indexOf('data-review-client')).split('<script').length, 2, 'nothing runs after the bundle');
     assert.match(html, /\.rv-conn \{ position: fixed; z-index: 60; top: 0/);
   } finally {
     await s.close();
@@ -126,7 +128,7 @@ test('update notice: a plan or code change shows a notice and never decides to r
 });
 
 test('the served client has no automatic-reload path left', () => {
-  const client = readFileSync(scriptUrl('review-client.js'), 'utf8');
+  const client = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/review-store.mjs'].map((f) => readFileSync(scriptUrl(f), 'utf8')).join('\n');
   const store = readFileSync(scriptUrl('live/store.mjs'), 'utf8');
   for (const src of [client, store]) {
     for (const gone of ['review-auto-reload', 'autoReload', 'maybeReload', 'updateAction', 'setInterval(function () {\n        if (pendingUpdate']) assert.ok(!src.includes(gone), gone);
@@ -144,7 +146,7 @@ test('build: editing a client file or a server module changes it; the files unde
   const first = buildOf(start, readClient(dir));
   assert.match(first, /^[A-Za-z0-9_-]{16}$/);
   assert.equal(buildOf(start, readClient(dir)), first, 'stable');
-  for (const f of ['build/client.js', 'review-client.js']) {
+  for (const f of ['build/client.js']) {
     const before = buildOf(start, readClient(dir));
     appendFileSync(path.join(dir, f), '//changed');
     assert.notEqual(buildOf(start, readClient(dir)), before, f);
@@ -179,7 +181,7 @@ test('a client file edited while the server runs: the next page and the next sta
     };
     const one = await pair();
     assert.equal(one.page, one.state);
-    appendFileSync(path.join(copy, 'review-client.js'), '//edited while the server runs');
+    appendFileSync(path.join(copy, 'build', 'client.js'), '//edited while the server runs');
     const two = await pair();
     assert.notEqual(two.state, one.state, 'the edit changes the build');
     assert.equal(two.page, two.state, 'and the page served next carries that build');

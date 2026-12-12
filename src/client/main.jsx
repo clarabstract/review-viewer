@@ -7,12 +7,12 @@
 // synchronously, and the phone menu around it (src/ui/Menu.jsx), so the
 // scripts after it find both in place, and gives the page what the client
 // scripts ask of it (window.reviewPage, page.mjs). It creates the store that links
-// the page to the review server (src/live/store.mjs) and hands it to the
-// plain scripts (shims.mjs). Once the page is all there, and only on a page
-// the review server serves (window.REVIEW_SERVER), the store starts and the
-// banner and the out-of-date notice are drawn (src/ui/Banner.jsx), and on
-// any page but the error page the attention pills, the progress widget and
-// the reviewer settings, and the ask and comment actions.
+// the page to the review server (src/live/store.mjs). Once the page is all
+// there, and only on a page the review server serves (window.REVIEW_SERVER),
+// the store starts and the banner and the out-of-date notice are drawn
+// (src/ui/Banner.jsx), and on any page but the error page the attention
+// pills, the progress widget and the reviewer settings, the ask and comment
+// actions, and the note controls.
 
 import { useState } from 'react';
 import { Sidebar } from '../doc/Sidebar.jsx';
@@ -24,6 +24,7 @@ import { mountChanges } from '../ui/Changes.jsx';
 import { mountMenu } from '../ui/Menu.jsx';
 import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
 import { ItemActions } from '../ui/ItemActions.jsx';
+import { NoteControls } from '../ui/NoteControls.jsx';
 import { createReview } from '../ui/review-store.mjs';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
@@ -32,7 +33,6 @@ import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installPage } from './page.mjs';
-import { installShims } from './shims.mjs';
 
 installPage();
 
@@ -74,7 +74,6 @@ const live = createLive({
 });
 // unsaved text kept per tab under the keys open tabs already use
 const drafts = createDrafts('review-draft:');
-installShims(live, drafts);
 
 whenReady(() => {
   const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
@@ -83,7 +82,7 @@ whenReady(() => {
   mountChanges(mounts, { live, commits });
   if (!served) return;
   // what the review controls share: answers, questions and what has been read
-  const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts, onAdopt: (entry) => window.reviewServer.adopt(entry) });
+  const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts });
   live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;
@@ -99,4 +98,6 @@ whenReady(() => {
   mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} review={review} /></CommitsContext.Provider>, host);
   // Ask and Comment on every target, the panel they open, and the outcomes under notes
   mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions live={live} review={review} /></CommitsContext.Provider>, document.body);
+  // verdicts, answers, findings, cases and the progress line, in the page itself
+  mounts.add('controls', <NoteControls live={live} review={review} />, document.body);
 });

@@ -968,16 +968,16 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   return { url, port: actual, token, close, reviewDir };
 }
 
-// The client script goes into the served page only, never the static export.
+// The server's settings for the browser bundle go into the served page only,
+// never the static export: with them the bundle draws the review controls.
 // `words` ({ agent, work }) is what the page calls the agent that answers and
-// the thing under review; the client scripts say "planner" and "plan" without it.
+// the thing under review; the controls say "planner" and "plan" without it.
 // `bundle`: the page lacks the browser bundle (client-tag.mjs), so it goes
-// here, before the plain scripts; a ReviewDoc page has it already.
+// here; a ReviewDoc page has it already.
 function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null, bundle = true) {
-  const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
-  // the bundle draws the ask and comment actions and the progress widget only where there is something to act on, not on the error page
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}${script('review-client.js')}`;
+  // the bundle draws the controls only where there is something to act on, not on the error page
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}`;
 }
 
 function errorPage(message) {

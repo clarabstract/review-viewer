@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const CLIENT = ['review-client.js', 'ui/ItemActions.jsx', 'ui/ProgressWidget.jsx', 'ui/ThreadView.jsx', 'ui/Attention.jsx', 'ui/review-store.mjs'];
+const CLIENT = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/ProgressWidget.jsx', 'ui/ThreadView.jsx', 'ui/Attention.jsx', 'ui/review-store.mjs'];
 const read = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
 test('no selector in a client script names a renderer\'s class or its old attributes', () => {

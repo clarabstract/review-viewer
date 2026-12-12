@@ -4,14 +4,11 @@
 // outcomes under notes, and where the panel sits.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { clientBundleTag } from '../src/client-tag.mjs';
 import { ITEM_ACTIONS_CSS } from '../src/ui/css.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { settle } from './jsdom-page.mjs';
+import { closeReviewPages, ok, reviewPage } from './review-page.mjs';
 
-const windows = [];
-after(() => { for (const w of windows) w.close(); });
-const enc = new TextEncoder();
-const ok = (json) => ({ ok: true, status: 200, json: async () => json });
+after(closeReviewPages);
 
 const BODY = `
 <main>
@@ -35,53 +32,7 @@ const STATE = {
   stale: {},
 };
 
-// A stand-in server that keeps answers and questions as the real one does,
-// and a page on it. `opts.offline`: saves fail at the network.
-async function page({ state = STATE, body = BODY, before } = {}) {
-  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, stream: null };
-  const fetch = async (url, opts = {}) => {
-    const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/api/events') return { ok: true, status: 200, body: new ReadableStream({ start(c) { server.stream = c; } }) };
-    if (p === '/api/state') return ok(structuredClone(server.state));
-    if (opts.method !== 'POST') return new Promise(() => {});
-    const b = JSON.parse(opts.body);
-    server.posts.push([p, b]);
-    if (server.offline) throw new TypeError('Failed to fetch');
-    if (p === '/api/question') {
-      const q = { id: `q${server.state.questions.length + 1}`, ...b, asked: new Date().toISOString(), status: 'open' };
-      server.state.questions.push(q);
-      return ok({ question: q });
-    }
-    if (p === '/api/answer') {
-      server.state.answers = server.state.answers.filter((e) => JSON.stringify([e.note, e.on, e.at]) !== JSON.stringify([b.note, b.on, b.at])).concat([b]);
-      return ok({ entry: b });
-    }
-    if (p === '/api/seen') return ok({ seen: b.marks });
-    if (p === '/api/proposal') return server.proposal(b);
-    return ok({});
-  };
-  const { w, d, errors } = loadPage(`<!doctype html><body>${body}${clientBundleTag()}</body>`, {
-    fetch,
-    before(win) {
-      win.REVIEW_SERVER = { error: false, words: { agent: 'planner', work: 'plan' } };
-      if (before) before(win);
-    },
-  });
-  windows.push(w);
-  await settle(60);
-  const q = (sel) => d.querySelector(sel);
-  return {
-    w, d, errors, server, q,
-    acts: (target) => [...d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === target),
-    panel: () => q('.ia-panel'),
-    push: async (s = server.state) => { server.stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(s)}\n\n`)); await settle(40); },
-    type: (box, text) => {
-      Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, 'value').set.call(box, text);
-      box.dispatchEvent(new w.Event('input', { bubbles: true }));
-    },
-    key: (n, key, more = {}) => n.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })),
-  };
-}
+const page = (opts = {}) => reviewPage({ state: STATE, body: BODY, ...opts });
 
 test('every target the state has gets Ask and Comment in its head; copies and unknown targets get none', async () => {
   const p = await page();

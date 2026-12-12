@@ -1,14 +1,9 @@
-// Saving from the keyboard in the served page's text boxes. The two pure
-// functions (src/live/keys.mjs) are run; the plain script needs a page to
-// run, so its wiring is checked in the source (the item actions' panel is
-// run in item-actions.test.mjs).
+// Saving from the keyboard in the served page's text boxes: the two pure
+// functions (src/live/keys.mjs). The boxes that use them are run in a page
+// in note-controls.test.mjs and item-actions.test.mjs.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { isSendKey, keyHint } from '../src/live/keys.mjs';
-
-const read = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const client = read('review-client.js');
 
 const enter = (more = {}) => ({ key: 'Enter', keyCode: 13, ...more });
 
@@ -36,12 +31,4 @@ test('the hint names the key for the box and the platform', () => {
   assert.equal(keyHint(false, 'save', 'Win32'), 'Ctrl+Enter to save');
   assert.equal(keyHint(false, 'send', 'MacIntel'), 'Cmd+Enter to send');
   assert.equal(keyHint(true, 'save', 'Win32'), 'Enter to save');
-});
-
-test('the note controls use the shortcut, guard against a second send, and hide the hint on touch', () => {
-  assert.match(client, /if \(!isSendKey\(e, opts\.single\)\) return;\n      e\.preventDefault\(\);\n      send\(\);/);
-  assert.match(client, /if \(sending === text\) return;/);
-  assert.match(client, /@media \(hover: none\), \(pointer: coarse\) \{ \.rv-hint \{ display: none; \} \}/);
-  // nothing saves on losing focus, so the shortcut can't be followed by a second save
-  assert.doesNotMatch(client, /addEventListener\('(blur|change)', function \(\) \{ save\([^)]*(comment|answer|missing)/);
 });

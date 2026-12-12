@@ -1,7 +1,6 @@
 // A live page's link to its server: one store, created when the page's
-// bundle loads and started once the page is there. Plain JavaScript; React
-// reads it through hooks.jsx, plain scripts through whatever the page hands
-// them.
+// bundle loads and started once the page is there. Plain JavaScript, which
+// React reads through hooks.jsx.
 //
 // It takes the token from the page's URL once and sends it as a header
 // (`tokenHeader`) on every request after that. It feeds every API call and

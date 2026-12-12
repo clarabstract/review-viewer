@@ -48,10 +48,9 @@ test('a ReviewDoc page carries the bundle once, and no phone menu script; one wi
   assert.equal(count(renderDoc({ title: 'Empty', sections: [] })), 1);
 });
 
-test('served: the stub page and the error page get the bundle once, before the plain scripts; a ReviewDoc page keeps its one', async () => {
+test('served: the stub page and the error page get the bundle once; a ReviewDoc page keeps its one', async () => {
   const page = await served(folder(), stub);
   assert.equal(count(page), 1);
-  assert.ok(page.indexOf('data-review-client') < page.indexOf("The review server's client script"));
   assert.ok(page.indexOf('window.REVIEW_SERVER') < page.indexOf('data-review-client'));
   const broken = folder();
   writeFileSync(path.join(broken, 'doc', 'notes.txt'), 'not a note line\n');
