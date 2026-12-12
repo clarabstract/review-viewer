@@ -41,4 +41,22 @@ export const GIT_REFS_CSS = [
   '@media print { .git-ref { text-decoration: none; } .git-ref-pop { display: none; } }',
 ].join('\n');
 
-export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS].join('\n');
+// The reviewer settings dialog (ReviewerSettings).
+export const REVIEWER_SETTINGS_CSS = [
+  '.rv-rs { width: min(40rem, calc(100vw - 16px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid GrayText; border-radius: 6px; background: Canvas; color: CanvasText; }',
+  '.rv-rs::backdrop { background: rgba(0, 0, 0, 0.4); }',
+  '.rv-rs-head { display: flex; align-items: center; justify-content: space-between; padding: 0.4rem 0.4rem 0.4rem 1rem; border-bottom: 1px solid GrayText; position: sticky; top: 0; background: Canvas; }',
+  '.rv-rs-close { min-width: 44px; min-height: 44px; border: 0; background: none; color: inherit; font-size: 1.5rem; cursor: pointer; }',
+  '.rv-rs-body { padding: 0.2rem 1rem 1rem; font-size: 0.9rem; }',
+  '.rv-rs-body h3 { font-size: 0.95rem; margin: 0.9rem 0 0.3rem; }',
+  '.rv-rs-body p { margin: 0.25rem 0; }',
+  '.rv-rs-note, .rv-rs-status { opacity: 0.75; }',
+  '.rv-rs-warn { color: #b45309; }',
+  '.rv-rs-profile { width: 100%; box-sizing: border-box; font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }',
+  '.rv-rs-btn, .rv-rs-open { font: inherit; font-size: 0.85rem; padding: 0.15rem 0.7rem; cursor: pointer; }',
+  '.rv-rs-main { font-weight: 600; }',
+  '.rv-rs-name { font: inherit; }',
+  '.rv-rs-float { position: fixed; left: 8px; bottom: 8px; z-index: 4; }',
+].join('\n');
+
+export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS].join('\n');

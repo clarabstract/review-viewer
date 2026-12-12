@@ -19,6 +19,7 @@ import { ReviewBars } from '../ui/Banner.jsx';
 import { GitRefs } from '../ui/GitRefs.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
+import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installPage } from './page.mjs';
@@ -60,4 +61,16 @@ whenReady(() => {
   mounts.add('bars', <ReviewBars live={live} />, document.body);
   // commits named on the page show their message on hover or tap
   mounts.add('git-refs', <GitRefs commits={createCommits(live.get)} />, document.body);
+  // the reviewer settings: a button in the progress widget's foot (the widget is a plain script, so the button goes in a host of its own there), else one that floats
+  const foot = document.querySelector('.pw-foot');
+  let footHost = null;
+  if (foot) {
+    footHost = document.createElement('span');
+    footHost.setAttribute('data-rv-mount', '');
+    foot.appendChild(footHost);
+  }
+  const dialogHost = document.createElement('div');
+  dialogHost.setAttribute('data-rv-mount', '');
+  document.body.appendChild(dialogHost);
+  mounts.add('reviewer-settings', <ReviewerSettings live={live} foot={footHost} />, dialogHost);
 });
