@@ -95,4 +95,27 @@ export const CHANGES_CSS = [
   '}',
 ].join('\n');
 
-export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS].join('\n');
+// The level pills and their popup (Attention).
+export const ATTENTION_CSS = [
+  '.rv-att-pill { font: inherit; font-size: 0.75rem; line-height: 1.4; padding: 0 0.5em; margin-right: 0.5em; border-radius: 1em; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; opacity: 0.85; vertical-align: middle; }',
+  '.rv-att-pill[data-level="review"] { font-weight: 600; opacity: 1; }',
+  '.rv-att-pill[data-level="skip"] { opacity: 0.6; }',
+  '.rv-att-mark { border: 0; cursor: pointer; }',
+  '.rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }',
+  '.rv-att-pop p { margin: 0 0 0.4rem; }',
+  '.rv-att-route { display: inline-block; font-size: 0.75rem; padding: 0 0.4em; border: 1px solid GrayText; border-radius: 3px; }',
+  '.rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }',
+  '.rv-att-factors dt { font-weight: 600; }',
+  '.rv-att-factors dd { margin: 0; }',
+  '.rv-att-why, .rv-att-was, .rv-att-note, .rv-att-status { opacity: 0.75; }',
+  '.rv-att-quote { margin: 0.2rem 0 0; padding-left: 0.6rem; border-left: 2px solid GrayText; font-style: italic; }',
+  '.rv-att-find { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid GrayText; }',
+  '.rv-att-find-head { font-weight: 600; }',
+  '.rv-att-input { font: inherit; width: 100%; box-sizing: border-box; margin: 0.2rem 0; }',
+  'input.rv-att-input { width: auto; min-width: 12rem; }',
+  '.rv-att-btn { font: inherit; font-size: 0.8rem; padding: 0.1rem 0.6rem; cursor: pointer; }',
+  '.rv-att-main { font-weight: 600; }',
+  '.rv-att-reply p { margin: 0.2rem 0; }',
+].join('\n');
+
+export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS].join('\n');

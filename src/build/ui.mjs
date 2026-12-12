@@ -370,8 +370,449 @@ var CHANGES_CSS = [
   '  button.chg-tag::after { content: ""; position: absolute; inset: -0.7rem -0.35rem; }',
   "}"
 ].join("\n");
-var CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS].join("\n");
+var ATTENTION_CSS = [
+  ".rv-att-pill { font: inherit; font-size: 0.75rem; line-height: 1.4; padding: 0 0.5em; margin-right: 0.5em; border-radius: 1em; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; opacity: 0.85; vertical-align: middle; }",
+  '.rv-att-pill[data-level="review"] { font-weight: 600; opacity: 1; }',
+  '.rv-att-pill[data-level="skip"] { opacity: 0.6; }',
+  ".rv-att-mark { border: 0; cursor: pointer; }",
+  ".rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }",
+  ".rv-att-pop p { margin: 0 0 0.4rem; }",
+  ".rv-att-route { display: inline-block; font-size: 0.75rem; padding: 0 0.4em; border: 1px solid GrayText; border-radius: 3px; }",
+  ".rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }",
+  ".rv-att-factors dt { font-weight: 600; }",
+  ".rv-att-factors dd { margin: 0; }",
+  ".rv-att-why, .rv-att-was, .rv-att-note, .rv-att-status { opacity: 0.75; }",
+  ".rv-att-quote { margin: 0.2rem 0 0; padding-left: 0.6rem; border-left: 2px solid GrayText; font-style: italic; }",
+  ".rv-att-find { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid GrayText; }",
+  ".rv-att-find-head { font-weight: 600; }",
+  ".rv-att-input { font: inherit; width: 100%; box-sizing: border-box; margin: 0.2rem 0; }",
+  "input.rv-att-input { width: auto; min-width: 12rem; }",
+  ".rv-att-btn { font: inherit; font-size: 0.8rem; padding: 0.1rem 0.6rem; cursor: pointer; }",
+  ".rv-att-main { font-weight: 600; }",
+  ".rv-att-reply p { margin: 0.2rem 0; }"
+].join("\n");
+var CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS].join("\n");
+
+// src/ui/Attention.jsx
+import { Fragment as Fragment3, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useRef as useRef4, useState as useState5 } from "react";
+import { createPortal as createPortal2, flushSync as flushSync2 } from "react-dom";
+
+// src/ui/GitRefs.jsx
+import { createContext, useContext, useEffect as useEffect5, useLayoutEffect as useLayoutEffect3, useRef as useRef3, useState as useState4, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { createPortal, flushSync } from "react-dom";
+
+// src/ui/git-refs.mjs
+var BEFORE = "(?<![\\w/@#-]|(?<!\\.)\\.)";
+var AFTER = "(?![\\w/-])";
+var SOME = "(?:ORIG_)?HEAD(?:[~^]\\d*)+|ORIG_HEAD|v\\d+(?:\\.\\d+)+|[0-9a-f]{7,40}";
+var ANYWHERE = new RegExp(`${BEFORE}(?:${SOME})${AFTER}`, "g");
+var COMPARED = new RegExp(`${BEFORE}(?:${SOME}|HEAD)${AFTER}`, "g");
+var reOf = (compared) => compared ? COMPARED : ANYWHERE;
+function refsIn(text, compared = false) {
+  return (text.match(reOf(compared)) || []).filter((r) => !/^[0-9]+$/.test(r));
+}
+function segments(text, compared, commitOf) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(reOf(compared))) {
+    if (!commitOf(m[0])) continue;
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ ref: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+// src/ui/GitRefs.jsx
+import { jsx as jsx5, jsxs as jsxs3 } from "react/jsx-runtime";
+var CommitsContext = createContext(null);
+var NEVER = () => () => {
+};
+function useCommits(commits) {
+  useSyncExternalStore2(commits ? commits.subscribe : NEVER, commits ? commits.version : () => 0);
+  return commits;
+}
+function Refs({ text, compared = false, control = false }) {
+  const commits = useCommits(useContext(CommitsContext));
+  const refs = commits ? refsIn(text, compared).join(",") : "";
+  useEffect5(() => {
+    if (refs) commits.lookUp(refs.split(","));
+  }, [commits, refs]);
+  if (!commits || !refs) return text;
+  return segments(text, compared, commits.commitOf).map((p, i) => typeof p === "string" ? p : /* @__PURE__ */ jsx5("span", { className: "git-ref", "data-git-ref": p.ref, tabIndex: control ? void 0 : 0, children: p.ref }, i));
+}
+var OWNED = "[data-rv-root], [data-rv-mount], [data-island]";
+var SKIP = `script, style, textarea, input, select, svg, [contenteditable], ${OWNED}, .rv-conn, .rv-update, .toc-nav, .git-ref, .git-ref-pop`;
+
+// src/ui/Attention.jsx
+import { Fragment as Fragment4, jsx as jsx6, jsxs as jsxs4 } from "react/jsx-runtime";
+var LABEL = { review: "Review", maybe: "Maybe", skip: "Skip" };
+var FACTORS = [
+  { key: "decided", name: "Already decided", values: ["yes", "partly", "no"] },
+  { key: "uncertainty", name: "Agent uncertainty", values: ["high", "medium", "low"] },
+  { key: "impact", name: "Impact", values: ["high", "medium", "low"] },
+  { key: "leverage", name: "Reviewer leverage", values: ["high", "medium", "low"] }
+];
+var TARGET = "[data-accepts][data-target]";
+var skip = (node) => node.closest("[data-preview], template, [data-copy]");
+var targetsFor = (id) => [...document.querySelectorAll(TARGET)].filter((n) => n.getAttribute("data-target") === id && !skip(n));
+function headOf(node) {
+  if (node.hasAttribute("data-target-head")) return node;
+  return node.querySelector(":scope > [data-target-head]") || node;
+}
+function routeText(route) {
+  if (!route || route === "reviewer") return "Reviewer";
+  return route.indexOf("specialist:") === 0 ? `Specialist: ${route.slice(11)}` : route;
+}
+var levelText = (level) => LABEL[level] || level;
+function specialistText(ss) {
+  const name = `The ${ss.specialist ? `${ss.specialist} ` : ""}specialist`;
+  const on = ss.date ? ` (${ss.date})` : "";
+  return {
+    waiting: `${name} hasn’t reviewed this yet, or their review isn’t recorded.`,
+    "needs-approval": `${name} has reviewed this${on}. Their decision is waiting for your approval.`,
+    "cant-decide": `${name} reviewed this${on} but couldn’t decide, so it’s yours to decide.`,
+    decided: `${name} reviewed and decided this${on}. Nothing to approve.`,
+    agreed: `${name} reviewed this${on} and agrees with your decision.`
+  }[ss.state] || "";
+}
+var qTarget = (q) => q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`;
+function findQuestion(att, questions, id) {
+  const v = att && att.items[id];
+  const ids = [id];
+  if (v) {
+    for (const k of Object.keys(att.items)) if (att.items[k].ref === v.ref && ids.indexOf(k) < 0) ids.push(k);
+  }
+  let found = null;
+  for (const q of questions) if (q && q.kind === "find-decision" && ids.indexOf(qTarget(q)) >= 0) found = q;
+  return found;
+}
+function makeHost(tag = "span") {
+  const n = document.createElement(tag);
+  n.setAttribute("data-rv-mount", "");
+  return n;
+}
+function dressMark(m, items) {
+  const t = m.closest(TARGET);
+  if (!t || skip(m)) return;
+  m.style.display = items[t.getAttribute("data-target")] ? "none" : "";
+  if (m.tagName === "BUTTON") return;
+  const b = document.createElement("button");
+  b.setAttribute("type", "button");
+  b.setAttribute("aria-haspopup", "dialog");
+  b.setAttribute("aria-expanded", "false");
+  b.setAttribute("title", `Attention: ${m.textContent}. Click for why.`);
+  for (const a of m.attributes) b.setAttribute(a.name, a.value);
+  b.classList.add("rv-att-mark");
+  b.textContent = m.textContent;
+  m.parentNode.replaceChild(b, m);
+}
+function Pill({ level }) {
+  return /* @__PURE__ */ jsx6("button", { type: "button", className: "rv-att-pill", "aria-haspopup": "dialog", "data-level": level || "", title: `Attention: ${levelText(level)}. Click for why.`, children: levelText(level) || "?" });
+}
+function Factor({ f, id, v, editable, finding, act }) {
+  const [status, setStatus] = useState5("");
+  const corr = v.corrections || {};
+  const rated = v.factors[f.key] || {};
+  let now = corr[f.key] || rated.value;
+  if (f.key === "decided" && finding && !v.decision) now = "yes";
+  const value = editable ? /* @__PURE__ */ jsx6(
+    "select",
+    {
+      "aria-label": f.name,
+      defaultValue: now,
+      onChange: (e) => {
+        const x = e.target.value;
+        if (f.key === "decided" && x === "yes" && rated.value !== "yes" && !v.decision) act.startFinding(id, setStatus);
+        else act.correct(id, f.key, x, setStatus);
+      },
+      children: f.values.map((x) => /* @__PURE__ */ jsx6("option", { value: x, children: x + (x === rated.value && corr[f.key] ? " (rater)" : "") }, x))
+    }
+  ) : /* @__PURE__ */ jsx6("span", { className: "rv-att-value", children: now || "?" });
+  const d = v.decision;
+  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
+    /* @__PURE__ */ jsx6("dt", { children: f.name }),
+    /* @__PURE__ */ jsxs4("dd", { children: [
+      value,
+      corr[f.key] ? /* @__PURE__ */ jsx6("span", { className: "rv-att-was", children: ` corrected from ${rated.value}` }) : null,
+      /* @__PURE__ */ jsx6("span", { className: "rv-att-status", "aria-live": "polite", children: status }),
+      rated.why ? /* @__PURE__ */ jsx6("div", { className: "rv-att-why", children: /* @__PURE__ */ jsx6(Refs, { text: rated.why }) }) : null,
+      f.key === "decided" && d ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
+        /* @__PURE__ */ jsx6("div", { className: "rv-att-why", children: `You decided it${d.how === "typed" ? ", in your words here" : ""}${d.date ? `, ${d.date}` : ""}:` }),
+        /* @__PURE__ */ jsx6("blockquote", { className: "rv-att-quote", children: /* @__PURE__ */ jsx6(Refs, { text: d.quote }) })
+      ] }) : f.key === "decided" && rated.origin ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
+        /* @__PURE__ */ jsx6("div", { className: "rv-att-why", children: /* @__PURE__ */ jsx6(Refs, { text: `Origin: ${rated.origin}${rated.on ? `, on ${rated.on}` : ""}${rated.date ? `, ${rated.date}` : ""}` }) }),
+        rated.quote ? /* @__PURE__ */ jsx6("blockquote", { className: "rv-att-quote", children: /* @__PURE__ */ jsx6(Refs, { text: rated.quote }) }) : null
+      ] }) : null
+    ] })
+  ] });
+}
+function FindPanel({ id, q, act }) {
+  const [status, setStatus] = useState5("");
+  const hint = useRef4(null);
+  const typed = useRef4(null);
+  const p = q && q.proposalView;
+  const reply = (html) => /* @__PURE__ */ jsx6("div", { className: "rv-att-reply", dangerouslySetInnerHTML: { __html: html || "" } });
+  const statusEl = /* @__PURE__ */ jsx6("span", { className: "rv-att-status", "aria-live": "polite", children: status });
+  let found = null;
+  if (!q) {
+    found = /* @__PURE__ */ jsx6("p", { children: "Asking where you said it…" });
+  } else if (q.status !== "answered") {
+    found = /* @__PURE__ */ jsx6("p", { children: q.wakeFailed ? "Nobody could look for it: the answerer failed. Type the decision below instead." : q.answering ? "Looking for where you said it…" : "Asked where you said it; waiting for an answer." });
+  } else if (p && p.status === "open") {
+    return /* @__PURE__ */ jsxs4("section", { className: "rv-att-find", "aria-label": "Where you decided it", children: [
+      /* @__PURE__ */ jsx6("p", { className: "rv-att-find-head", children: "You say you already decided this." }),
+      q.replyHtml ? reply(q.replyHtml) : null,
+      /* @__PURE__ */ jsx6("p", { children: `Found what may be your words${p.fields.date ? `, from ${p.fields.date}` : ""}:` }),
+      /* @__PURE__ */ jsx6("blockquote", { className: "rv-att-quote", children: /* @__PURE__ */ jsx6(Refs, { text: p.fields.quote }) }),
+      /* @__PURE__ */ jsxs4("p", { children: [
+        /* @__PURE__ */ jsx6("button", { type: "button", className: "rv-att-btn rv-att-main", onClick: () => act.useQuote(id, q, "use", setStatus), children: "That’s it" }),
+        " ",
+        /* @__PURE__ */ jsx6("button", { type: "button", className: "rv-att-btn", onClick: () => act.useQuote(id, q, "dismiss", setStatus), children: "Not this" }),
+        statusEl
+      ] })
+    ] });
+  } else {
+    found = /* @__PURE__ */ jsxs4(Fragment4, { children: [
+      reply(q.replyHtml),
+      /* @__PURE__ */ jsxs4("p", { children: [
+        /* @__PURE__ */ jsx6("input", { ref: hint, type: "text", className: "rv-att-input", "aria-label": "Where you think you said it", placeholder: "Where you think you said it" }),
+        " ",
+        /* @__PURE__ */ jsx6("button", { type: "button", className: "rv-att-btn", onClick: () => {
+          const h = hint.current.value.trim();
+          if (h) act.find(id, h, setStatus);
+        }, children: "Look there" })
+      ] })
+    ] });
+  }
+  return /* @__PURE__ */ jsxs4("section", { className: "rv-att-find", "aria-label": "Where you decided it", children: [
+    /* @__PURE__ */ jsx6("p", { className: "rv-att-find-head", children: "You say you already decided this." }),
+    found,
+    /* @__PURE__ */ jsx6("textarea", { ref: typed, className: "rv-att-input", rows: 2, "aria-label": "The decision, in your words", placeholder: "Or type the decision, in your words" }),
+    /* @__PURE__ */ jsxs4("p", { children: [
+      /* @__PURE__ */ jsx6("button", { type: "button", className: "rv-att-btn", onClick: () => {
+        const t = typed.current.value.trim();
+        if (t) act.say(id, t, setStatus);
+      }, children: "Save as decided" }),
+      " ",
+      /* @__PURE__ */ jsx6("button", { type: "button", className: "rv-att-btn", onClick: () => act.neverMind(id, q), children: "Never mind: it wasn’t decided" }),
+      statusEl
+    ] })
+  ] });
+}
+function PopBody({ id, mark, att, questions, finding, putAside, act }) {
+  const v = att && att.items[id];
+  const why = mark ? `Marked ${mark} by whoever wrote it; the rater hasn’t rated it.` : "";
+  const markLine = mark ? /* @__PURE__ */ jsx6("p", { className: "rv-att-sr", children: v ? `${why} It is about ${id.slice(id.lastIndexOf(".") + 1).replace(/^on:/, "")}, rated below. Correcting a factor re-rates that.` : `${why} Nothing it is about has been rated, so there are no factors to show.` }) : null;
+  if (!v) return markLine;
+  const ss = v.specialistState;
+  const editable = att.canCorrect ? att.correctable || [] : [];
+  const fq = findQuestion(att, questions, id);
+  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
+    markLine,
+    /* @__PURE__ */ jsxs4("p", { className: "rv-att-head", children: [
+      /* @__PURE__ */ jsx6("strong", { children: levelText(v.level) }),
+      " ",
+      /* @__PURE__ */ jsx6("span", { className: "rv-att-route", children: ss && ss.state === "needs-approval" ? "Needs your approval" : routeText(v.route) }),
+      v.rated && v.rated.level !== v.level ? /* @__PURE__ */ jsx6("span", { className: "rv-att-was", children: ` rated ${levelText(v.rated.level)} before your corrections` }) : null
+    ] }),
+    ss ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
+      /* @__PURE__ */ jsx6("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: specialistText(ss) }),
+      ss.decision ? /* @__PURE__ */ jsx6("p", { className: "rv-att-sr", children: /* @__PURE__ */ jsx6(Refs, { text: `Their decision: ${ss.decision}` }) }) : null,
+      ss.why ? /* @__PURE__ */ jsx6("p", { className: "rv-att-sr rv-att-why", children: /* @__PURE__ */ jsx6(Refs, { text: ss.why }) }) : null
+    ] }) : null,
+    /* @__PURE__ */ jsx6("dl", { className: "rv-att-factors", children: FACTORS.map((f) => /* @__PURE__ */ jsx6(Fragment3, { children: /* @__PURE__ */ jsx6(Factor, { f, id, v, editable: editable.indexOf(f.key) >= 0, finding: finding[id], act }) }, f.key)) }),
+    !v.decision && (finding[id] || fq && !putAside[fq.id]) ? /* @__PURE__ */ jsx6(FindPanel, { id, q: fq, act }) : null,
+    !att.canCorrect ? /* @__PURE__ */ jsx6("p", { className: "rv-att-note", children: "Read-only: correcting a factor needs the attention-rater skill, which this server could not load." }) : null
+  ] });
+}
+function Attention({ live }) {
+  const state = useServerState(live);
+  const att = state && state.attention || null;
+  const questions = state && state.questions || [];
+  const items = att && att.items || {};
+  const [tick, setTick] = useState5(0);
+  const [pills, setPills] = useState5([]);
+  const [open, setOpenState] = useState5(null);
+  const [draws, setDraws] = useState5(0);
+  const openRef = useRef4(null);
+  const popRef = useRef4(null);
+  const finding = useRef4({});
+  const putAside = useRef4({});
+  const hosts = useRef4(/* @__PURE__ */ new Map());
+  const keys = useRef4(/* @__PURE__ */ new WeakMap());
+  const counter = useRef4(0);
+  const [popHost] = useState5(() => makeHost("div"));
+  const latest = useRef4(null);
+  latest.current = { att, items };
+  const setOpen = (o, sync) => {
+    openRef.current = o;
+    if (sync) flushSync2(() => {
+      setOpenState(o);
+      setDraws((n) => n + 1);
+    });
+    else {
+      setOpenState(o);
+      setDraws((n) => n + 1);
+    }
+  };
+  const redraw = () => setDraws((n) => n + 1);
+  function close(sync = true) {
+    const o = openRef.current;
+    if (o) o.pill.setAttribute("aria-expanded", "false");
+    if (o) setOpen(null, sync);
+  }
+  function toggle(id, pill, mark) {
+    if (openRef.current && openRef.current.pill === pill) return close();
+    close();
+    pill.setAttribute("aria-expanded", "true");
+    return setOpen({ id, pill, mark }, true);
+  }
+  useLayoutEffect4(() => {
+    const mine = new Set(hosts.current.values());
+    for (const p of document.querySelectorAll(".rv-att-pill")) {
+      const host = p.closest("[data-att-host]");
+      if (host && mine.has(host)) continue;
+      const t = p.closest(TARGET);
+      if (!t || !items[t.getAttribute("data-target")]) (host || p).remove();
+    }
+    const used = /* @__PURE__ */ new Set();
+    const next = [];
+    for (const id of Object.keys(items)) {
+      for (const node of targetsFor(id)) {
+        const page = items[id].page;
+        if (page) node.setAttribute("data-attention", page);
+        else node.removeAttribute("data-attention");
+        const head = headOf(node);
+        let host = hosts.current.get(head);
+        if (!host || host.parentNode !== head) {
+          for (const old of head.querySelectorAll(":scope > [data-att-host], :scope > .rv-att-pill")) old.remove();
+          host = makeHost();
+          host.setAttribute("data-att-host", "");
+          head.insertBefore(host, head.firstChild);
+          hosts.current.set(head, host);
+        }
+        if (used.has(host)) continue;
+        used.add(host);
+        if (!keys.current.has(host)) keys.current.set(host, `pill${counter.current += 1}`);
+        next.push({ host, level: items[id].level, key: keys.current.get(host) });
+      }
+    }
+    for (const [head, host] of hosts.current) {
+      if (!used.has(host)) {
+        host.remove();
+        hosts.current.delete(head);
+      }
+    }
+    for (const m of document.querySelectorAll("[data-level-mark]")) dressMark(m, items);
+    setPills(next);
+  }, [state, tick]);
+  const first = useRef4(true);
+  useLayoutEffect4(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const o = openRef.current;
+    if (!o) return;
+    if (items[o.id] || o.mark) redraw();
+    else close(false);
+  }, [state]);
+  useLayoutEffect4(() => {
+    if (!open || !popRef.current) return;
+    const pop = popRef.current;
+    const r = open.pill.getBoundingClientRect();
+    pop.style.top = `${window.scrollY + r.bottom + 6}px`;
+    pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8))}px`;
+  }, [open]);
+  useEffect6(() => {
+    document.body.appendChild(popHost);
+    const onPill = (e) => {
+      const b = e.target.closest && e.target.closest(".rv-att-pill, .rv-att-mark");
+      const t = b && b.closest(TARGET);
+      if (!t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (b.classList.contains("rv-att-mark")) toggle(t.getAttribute("data-about") || t.getAttribute("data-target"), b, b.textContent);
+      else toggle(t.getAttribute("data-target"), b);
+    };
+    const onClick = (e) => {
+      if (openRef.current && !(popRef.current && popRef.current.contains(e.target))) close();
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("click", onPill, true);
+    document.addEventListener("click", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", onPill, true);
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("keydown", onKey);
+      popHost.remove();
+    };
+  }, []);
+  const act = {
+    correct(id, factor, value, setStatus) {
+      setStatus(" Saving…");
+      live.api("POST", "/api/factors", { target: id, factor, value }).then((r) => {
+        const v = latest.current.att && latest.current.att.items[id];
+        if (v) {
+          v.level = r.attention.level;
+          v.page = r.attention.page;
+          v.route = r.attention.route;
+          v.step = r.attention.step;
+          v.corrections = r.entry && r.entry.factors || null;
+        }
+        setTick((n) => n + 1);
+        if (openRef.current && openRef.current.id === id) redraw();
+      }, (err) => setStatus(` Not saved: ${err.message}`));
+    },
+    find(id, hint, setStatus) {
+      if (setStatus) setStatus(" Asking…");
+      return live.api("POST", "/api/decided", { target: id, action: "find", text: hint || "" }).then(() => {
+        if (setStatus) setStatus("");
+      }, (err) => {
+        if (setStatus) setStatus(` Not asked: ${err.message}`);
+      });
+    },
+    startFinding(id, setStatus) {
+      finding.current[id] = true;
+      const { att: a } = latest.current;
+      if (!findQuestion(a, questions, id)) act.find(id, "", setStatus);
+      redraw();
+    },
+    say(id, text, setStatus) {
+      setStatus(" Saving…");
+      live.api("POST", "/api/decided", { target: id, action: "say", text }).then(() => {
+        delete finding.current[id];
+        setStatus("");
+      }, (err) => setStatus(` Not saved: ${err.message}`));
+    },
+    useQuote(id, q, action, setStatus) {
+      setStatus(action === "use" ? " Saving…" : "");
+      live.api("POST", "/api/proposal", { question: q.id, action, fp: q.proposalView.fp }).then(() => {
+        if (action === "use") delete finding.current[id];
+        setStatus("");
+      }, (err) => setStatus(` Not saved: ${err.message}`));
+    },
+    neverMind(id, q) {
+      delete finding.current[id];
+      if (q) putAside.current[q.id] = true;
+      redraw();
+    }
+  };
+  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
+    pills.map((p) => createPortal2(/* @__PURE__ */ jsx6(Pill, { level: p.level }), p.host, p.key)),
+    open ? createPortal2(
+      /* @__PURE__ */ jsx6("div", { className: "rv-att-pop", role: "dialog", "aria-label": "Why this level", ref: popRef, children: /* @__PURE__ */ jsx6(PopBody, { id: open.id, mark: open.mark, att, questions, finding: finding.current, putAside: putAside.current, act }, draws) }),
+      popHost
+    ) : null
+  ] });
+}
 export {
+  Attention,
   CSS,
   ReviewBars,
   Sidebar,

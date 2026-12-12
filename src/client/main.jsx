@@ -15,8 +15,9 @@ import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
 import { createLive } from '../live/store.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
+import { Attention } from '../ui/Attention.jsx';
 import { mountChanges } from '../ui/Changes.jsx';
-import { GitRefs } from '../ui/GitRefs.jsx';
+import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
@@ -65,6 +66,8 @@ whenReady(() => {
   mounts.add('bars', <ReviewBars live={live} />, document.body);
   // commits named on the page show their message on hover or tap
   mounts.add('git-refs', <GitRefs commits={commits} />, document.body);
+  // the attention pills on rated targets and the popup that says why
+  mounts.add('attention', <CommitsContext.Provider value={commits}><Attention live={live} /></CommitsContext.Provider>, document.body);
   // the reviewer settings: a button in the progress widget's foot (the widget is a plain script, so the button goes in a host of its own there), else one that floats
   const foot = document.querySelector('.pw-foot');
   let footHost = null;
