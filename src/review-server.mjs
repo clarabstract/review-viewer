@@ -39,7 +39,7 @@ import { addressOf, findTarget } from './review-address.mjs';
 import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker } from './review-wake.mjs';
 import { WatchError, removeServerFile, resolveToken, watchServer, writeServerFile } from './review-watch.mjs';
 import {
-  ANSWERS, FileError, QUESTIONS, actOnProposal, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
+  ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
 } from './review-files.mjs';
 import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
@@ -238,6 +238,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
     return answers;
   };
+  // what each reviewer has read (review/seen.yaml): kept here, so every device of theirs shows the same new badges
+  let seenAll = {};
+  try { seenAll = readSeen(reviewDir); } catch (e) { log(`seen.yaml: ${e.message}`); }
+  const seenName = () => {
+    try { return who().reviewer || NO_REVIEWER; } catch { return NO_REVIEWER; }
+  };
   // questions live on disk, because the reply command writes them too
   let lastQuestions = readQuestions(reviewDir);
   let questionsProblem = null;
@@ -395,6 +401,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       items: targets.items.map(({ on, type, dom }) => ({ on, type, dom })),
       walkthrough: targets.walkthrough.map(({ what, info, ...w }) => w),
       findings: (targets.findings ?? []).map(({ finding, name, dom, level }) => ({ finding, name, dom, level })),
+      reviewer: seenName() === NO_REVIEWER ? null : seenName(),
+      seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
       answers: answers.map((a) => {
         if (!a || typeof a !== 'object') return a;
         const out = typeof a.outcome === 'string' ? { ...a, outcomeHtml: markdown(a.outcome, richText) } : { ...a };
@@ -609,6 +617,33 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         await readBody(req);
         waker.heartbeat();
         return json(res, 200, { ok: true });
+      // What the reviewer has read: { marks: { <id>: <what was read> } }, added to
+      // the current reviewer's record, so every device they use shows the same
+      // new badges. Marks only accumulate; the answer is what is stored.
+      case 'POST /api/seen': {
+        writeCheck(req);
+        let data;
+        try {
+          data = JSON.parse(await readBody(req));
+        } catch (e) {
+          if (e instanceof HttpError) throw e;
+          throw new HttpError(400, 'The body is not JSON');
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
+        for (const k of Object.keys(data)) if (k !== 'marks') throw new HttpError(400, `Marking read has no field ${k}`);
+        try {
+          const marks = checkSeenMarks(data.marks);
+          const name = seenName();
+          seenAll = readSeen(reviewDir); // a second server on this folder may have written since
+          const mine = addSeen(reviewDir, name, marks);
+          seenAll = { ...seenAll, [name]: mine };
+          pushState();
+          return json(res, 200, { ok: true, seen: mine });
+        } catch (e) {
+          if (e instanceof FileError) throw new HttpError(400, `Not saved: ${e.message}`);
+          throw e;
+        }
+      }
       case 'POST /api/answer':
       case 'POST /api/question': {
         writeCheck(req);
@@ -726,6 +761,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
             addReviewer(r.root, data.reviewer);
             chosen = data.reviewer;
             writeSettings({ reviewer: data.reviewer }, settingsFile(reviewerEnv));
+            pushState(); // the pages show this reviewer's read marks now
           } else if (data.action === 'profile') {
             for (const k of Object.keys(data)) if (!['action', 'text', 'hash'].includes(k)) throw new HttpError(400, `Saving the profile has no field ${k}`);
             if (!r.root || !r.reviewer) throw new HttpError(409, 'No reviewer is set, so there is no profile to save');
@@ -833,7 +869,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         return json(res, 200, { ok: true, ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) });
       }
       default:
-        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/commits', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
+        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/seen', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/commits', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
     }
   }

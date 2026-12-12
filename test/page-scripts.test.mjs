@@ -44,12 +44,15 @@ test('the served page has the item actions and the progress widget after the cli
   // the question index: its tab, and item-actions' hooks it uses to open a thread and share "new"
   assert.match(html, /id: 'pw-tab-qs'/);
   assert.match(html, /window\.itemActions = \{ open: openThread, isNew: isNew, newOutcomes: newOutcomes, markAllSeen: markAllSeen \}/);
-  // "Mark all as read": shown only while something is new, and only with item-actions to do it
-  assert.match(html, /cls: 'pw-filter pw-allread', hidden: '', text: 'Mark all as read'/);
-  assert.match(html, /allRead\.hidden = !nFresh \|\| !\(window\.itemActions && window\.itemActions\.markAllSeen\);/);
-  // in the panel's foot, under either tab, and counting new outcomes as well as replies
-  assert.match(html, /cls: 'pw-foot' \}, \[allRead, filter, extra\]/);
+  // "Mark all as read": under the panel's "more" menu, shown only while something is new, and only with item-actions to do it
+  assert.match(html, /cls: 'pw-menuitem pw-allread', role: 'menuitem', text: 'Mark all as read'/);
+  assert.match(html, /more\.hidden = !canClear;/);
+  assert.match(html, /var canClear = Boolean\(nFresh && window\.itemActions && window\.itemActions\.markAllSeen\);/);
+  // the menu sits in the panel's head, beside close, and counting new outcomes as well as replies
+  assert.match(html, /cls: 'pw-head' \}, \[tabs, more, close, menu\]/);
   assert.match(html, /var nFresh = nNew \+ nOut;/);
+  // read marks are the server's, so nothing is kept in this browser
+  assert.doesNotMatch(src('item-actions.js') + src('progress-widget.js'), /localStorage\.setItem/);
   assert.match(html, /new CustomEvent\('itemactions:seen'\)/);
   // the pill says how many are left, not which one this is
   assert.ok(html.includes("open.length + ' left to decide' : 'All decided'"));

@@ -1,0 +1,294 @@
+// What the reviewer has read (the page's "new" badges) is kept by the server for
+// the reviewer, not by each browser: POST /api/seen, state.seen, and two
+// devices (jsdom windows running the real item-actions.js and progress-widget.js
+// against a real server) that agree.
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+import { parse } from 'yaml';
+import { reply, startServer } from '../src/review-server.mjs';
+import adapter from './stub-adapter.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const temps = [];
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+const src = (f) => readFileSync(path.join(HERE, '..', 'src', f), 'utf8');
+
+function copyFixture() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-seen-'));
+  temps.push(dir);
+  cpSync(path.join(HERE, 'fixture'), dir, { recursive: true });
+  mkdirSync(path.join(dir, 'review'), { recursive: true });
+  return dir;
+}
+async function serve(dir = copyFixture(), opts = {}) {
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: true, ...opts });
+  const base = `http://127.0.0.1:${s.port}`;
+  const api = async (method, p, body) => {
+    const r = await fetch(base + p, {
+      method,
+      headers: { 'X-Review-Token': s.token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  return { ...s, dir, base, api };
+}
+const seenFile = (dir) => parse(readFileSync(path.join(dir, 'review', 'seen.yaml'), 'utf8')).seen;
+// a reviewer: the reviewers folder and name the server is started with
+function reviewers(...names) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-reviewers-'));
+  temps.push(root);
+  for (const n of names) mkdirSync(path.join(root, n), { recursive: true });
+  return root;
+}
+const withReviewer = (name) => ({ reviewersRoot: reviewers(name), reviewer: name, reviewerEnv: { REVIEW_VIEWER_SETTINGS: path.join(os.tmpdir(), 'nope-settings.json') } });
+
+test('marks are kept per reviewer in review/seen.yaml, and the state carries them', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    assert.deepEqual((await s.api('GET', '/api/state')).body.seen, {});
+    const r = await s.api('POST', '/api/seen', { marks: { q1: '2026-12-11T01:00:00.000Z', 'o:on:doc': 'yes' } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.seen, { q1: '2026-12-11T01:00:00.000Z', 'o:on:doc': 'yes' });
+    // marks add up; the latest for an id wins
+    await s.api('POST', '/api/seen', { marks: { q2: 'yes', q1: '2026-12-11T02:00:00.000Z' } });
+    const state = (await s.api('GET', '/api/state')).body;
+    assert.equal(state.reviewer, 'clara');
+    assert.deepEqual(state.seen, { q1: '2026-12-11T02:00:00.000Z', 'o:on:doc': 'yes', q2: 'yes' });
+    assert.deepEqual(seenFile(s.dir), { clara: state.seen });
+  } finally {
+    await s.close();
+  }
+});
+
+test('another reviewer has their own marks, and marks survive a restart', async () => {
+  const dir = copyFixture();
+  let s = await serve(dir, withReviewer('clara'));
+  await s.api('POST', '/api/seen', { marks: { q1: 'yes' } });
+  await s.close();
+  s = await serve(dir, withReviewer('rook'));
+  try {
+    assert.deepEqual((await s.api('GET', '/api/state')).body.seen, {}, 'rook has read nothing');
+    await s.api('POST', '/api/seen', { marks: { q9: 'yes' } });
+  } finally {
+    await s.close();
+  }
+  s = await serve(dir, withReviewer('clara'));
+  try {
+    assert.deepEqual((await s.api('GET', '/api/state')).body.seen, { q1: 'yes' });
+    assert.deepEqual(seenFile(dir), { clara: { q1: 'yes' }, rook: { q9: 'yes' } });
+  } finally {
+    await s.close();
+  }
+});
+
+test('with no reviewer chosen the marks still keep, under one shared name', async () => {
+  const s = await serve(copyFixture(), { reviewerEnv: { REVIEW_VIEWER_SETTINGS: path.join(os.tmpdir(), 'nope-settings.json') } });
+  try {
+    await s.api('POST', '/api/seen', { marks: { q1: 'yes' } });
+    const state = (await s.api('GET', '/api/state')).body;
+    assert.equal(state.reviewer, null);
+    assert.deepEqual(state.seen, { q1: 'yes' });
+  } finally {
+    await s.close();
+  }
+});
+
+test('a bad mark is refused and nothing is written; a request without the token is refused', async () => {
+  const s = await serve();
+  try {
+    for (const body of [{}, { marks: [] }, { marks: { q1: 5 } }, { marks: { q1: '' } }, { marks: { 'bad key!': 'yes' } }, { marks: { q1: 'yes' }, extra: 1 }, [1]]) {
+      const r = await s.api('POST', '/api/seen', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+    }
+    assert.equal(existsSync(path.join(s.dir, 'review', 'seen.yaml')), false);
+    const bare = await fetch(s.base + '/api/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marks: { q1: 'yes' } }) });
+    assert.equal(bare.status, 403);
+    assert.equal((await s.api('GET', '/api/seen')).status, 405);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a file that is not read is never overwritten', async () => {
+  const dir = copyFixture();
+  writeFileSync(path.join(dir, 'review', 'seen.yaml'), 'seen: [1, 2\n');
+  const logs = [];
+  const s = await serve(dir, { log: (l) => logs.push(l) });
+  try {
+    const r = await s.api('POST', '/api/seen', { marks: { q1: 'yes' } });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /Cannot parse/);
+    assert.equal(readFileSync(path.join(dir, 'review', 'seen.yaml'), 'utf8'), 'seen: [1, 2\n');
+  } finally {
+    await s.close();
+  }
+});
+
+// ---- Two devices -----------------------------------------------------------
+
+const BODY = '<div data-target="on:doc" data-accepts="comment"><p data-target-head>The notes file</p></div>';
+const SCRIPTS = ['connection-state.js', 'thread-view.js', 'item-actions.js', 'progress-widget.js'];
+
+// A browser running the page's real scripts against the server s
+function device(s, { local = {} } = {}) {
+  const dom = new JSDOM(`<body>${BODY}</body>`, { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
+  const { window } = dom;
+  for (const [k, v] of Object.entries(local)) window.localStorage.setItem(k, JSON.stringify(v));
+  const listeners = [];
+  const calls = [];
+  let offline = false;
+  window.REVIEW_SERVER = { words: { agent: 'planner', work: 'notes' } };
+  window.reviewPage = { restoreScroll() {}, jumpTo() {} };
+  window.reviewServer = {
+    error: false,
+    api: async (method, p, body) => {
+      calls.push([method, p, body]);
+      if (offline) throw new Error('offline');
+      const r = await s.api(method, p, body);
+      if (r.status >= 300) throw Object.assign(new Error(r.body?.error || 'failed'), { status: r.status });
+      return r.body;
+    },
+    onState: (f) => listeners.push(f),
+    connection: () => ({ status: 'connected' }),
+    onConnection() {},
+    draft: { get() { return null; }, set() {}, clear() {} },
+    applyOffline() {}, isSendKey: () => false, keyHint: () => '',
+  };
+  for (const f of SCRIPTS) window.eval(src(f));
+  const d = {
+    window, calls,
+    setOffline: (v) => { offline = v; },
+    // the page asks for the state, as it does when the server pushes one
+    async sync() { const st = (await s.api('GET', '/api/state')).body; listeners.forEach((f) => f(st)); await new Promise((r) => setTimeout(r, 10)); },
+    fresh: () => window.document.querySelector('.pw-new'),
+    pillNew: () => { const n = window.document.querySelector('.pw-new'); return n && !n.hidden ? n.textContent : ''; },
+    mark: () => window.document.querySelector('.ia-mark'),
+    menuItem: () => window.document.querySelector('.pw-allread'),
+    more: () => window.document.querySelector('.pw-more'),
+    flush: () => new Promise((r) => setTimeout(r, 60)),
+  };
+  return d;
+}
+
+// a question on the notes file, answered, so its reply is new to whoever has not read it
+async function answered(s) {
+  const q = (await s.api('POST', '/api/question', { on: 'doc', text: 'Why?' })).body.question;
+  reply(s.dir, q.id, 'Because.', { adapter });
+  await new Promise((r) => setTimeout(r, 500)); // the server's file watcher picks the reply up
+  return q.id;
+}
+
+test('a reply is new on both devices; opening it on one clears it on the other', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    const id = await answered(s);
+    const pc = device(s);
+    const phone = device(s);
+    await pc.sync();
+    await phone.sync();
+    assert.equal(pc.pillNew(), '1 new');
+    assert.equal(phone.pillNew(), '1 new');
+    // the PC opens the thread
+    pc.window.document.querySelector('.ia-mark').click();
+    await pc.flush();
+    assert.deepEqual(seenFile(s.dir).clara[id] !== undefined, true, 'the server holds the mark');
+    assert.equal(pc.pillNew(), '');
+    // the phone hears of it with the next state
+    await phone.sync();
+    assert.equal(phone.pillNew(), '', 'cleared on the phone too');
+    assert.equal(phone.mark().classList.contains('ia-new'), false);
+  } finally {
+    await s.close();
+  }
+});
+
+test('"Mark all as read" is under the menu, shows how many, and clears every device', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    await answered(s);
+    const pc = device(s);
+    const phone = device(s);
+    await pc.sync();
+    await phone.sync();
+    assert.equal(pc.more().hidden, false);
+    assert.equal(pc.window.document.querySelector('.pw-menu').hidden, true, 'the menu starts closed');
+    pc.more().click();
+    assert.equal(pc.window.document.querySelector('.pw-menu').hidden, false);
+    assert.equal(pc.more().getAttribute('aria-expanded'), 'true');
+    assert.equal(pc.menuItem().textContent, 'Mark all as read (1)');
+    pc.menuItem().click();
+    await pc.flush();
+    assert.equal(pc.window.document.querySelector('.pw-menu').hidden, true, 'the menu closes');
+    assert.equal(pc.more().hidden, true, 'nothing to clear now');
+    await phone.sync();
+    assert.equal(phone.pillNew(), '');
+    assert.equal(phone.more().hidden, true);
+  } finally {
+    await s.close();
+  }
+});
+
+test('marks made while the server cannot be reached wait, and go when it can', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    const id = await answered(s);
+    const pc = device(s);
+    await pc.sync();
+    pc.setOffline(true);
+    pc.window.document.querySelector('.ia-mark').click();
+    await pc.flush();
+    assert.equal(pc.pillNew(), '', 'read here at once');
+    assert.equal(existsSync(path.join(s.dir, 'review', 'seen.yaml')), false, 'not on the server yet');
+    pc.setOffline(false);
+    await pc.sync(); // the next state tries again
+    await pc.flush();
+    assert.ok(seenFile(s.dir).clara[id]);
+  } finally {
+    await s.close();
+  }
+});
+
+test('what this browser kept before is handed to the server once, then dropped', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    const id = await answered(s);
+    const state = (await s.api('GET', '/api/state')).body;
+    const replied = state.questions.find((q) => q.id === id).replied;
+    const key = `review-ia-seen:${state.solution}`;
+    const phone = device(s, { local: { [key]: { [id]: replied, 'o:on:gone': 'yes' } } });
+    await phone.sync();
+    await phone.flush();
+    assert.equal(phone.pillNew(), '', 'it was read on this phone already');
+    assert.deepEqual(seenFile(s.dir).clara, { [id]: replied, 'o:on:gone': 'yes' });
+    assert.equal(phone.window.localStorage.getItem(key), null, 'the local record is gone');
+    // a second browser with no record of its own sees the same
+    const pc = device(s);
+    await pc.sync();
+    assert.equal(pc.pillNew(), '');
+  } finally {
+    await s.close();
+  }
+});
+
+test('an old local mark does not override what the server already has', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    const id = await answered(s);
+    const state = (await s.api('GET', '/api/state')).body;
+    const key = `review-ia-seen:${state.solution}`;
+    await s.api('POST', '/api/seen', { marks: { [id]: 'newer' } });
+    const pc = device(s, { local: { [key]: { [id]: 'older' } } });
+    await pc.sync();
+    await pc.flush();
+    assert.equal(seenFile(s.dir).clara[id], 'newer');
+    assert.equal(pc.window.localStorage.getItem(key), null);
+  } finally {
+    await s.close();
+  }
+});

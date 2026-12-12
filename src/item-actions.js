@@ -55,21 +55,48 @@
 
   // ---- What has been seen ----
   // A reply counts as new until the reader opens it: kept per question id
-  // (with the reply's time, so a later reply is new again).
-  function seenKey() { return 'review-ia-seen:' + ((state && state.solution) || ''); }
-  function loadSeen() {
-    try { return JSON.parse(localStorage.getItem(seenKey()) || '{}') || {}; } catch (e) { return {}; }
-  }
+  // (with the reply's time, so a later reply is new again). The server keeps
+  // the record for each reviewer (state.seen, saved with POST /api/seen), so
+  // every device of theirs agrees. Marks made while the server can't be
+  // reached wait in `pending` and go on the next try.
   var seen = {};
+  var pending = {};
+  var flushing = false;
+  // what this browser kept before the server did: handed over once, then dropped
+  function oldKey() { return 'review-ia-seen:' + ((state && state.solution) || ''); }
+  function oldMarks() {
+    try { return JSON.parse(localStorage.getItem(oldKey()) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function flushSeen() {
+    var marks = Object.assign({}, pending);
+    if (flushing || !Object.keys(marks).length) return;
+    flushing = true;
+    rs.api('POST', '/api/seen', { marks: marks }).then(function () {
+      flushing = false;
+      Object.keys(marks).forEach(function (k) { if (pending[k] === marks[k]) delete pending[k]; });
+      if (!Object.keys(pending).length) { try { localStorage.removeItem(oldKey()); } catch (e) {} } else flushSeen();
+    }, function () { flushing = false; }); // kept; tried again with the next mark, state or connection
+  }
+  function handOver(fromServer) {
+    var old = oldMarks();
+    var any = false;
+    Object.keys(old).forEach(function (k) {
+      if (typeof old[k] === 'string' && old[k] && fromServer[k] === undefined && pending[k] === undefined) { pending[k] = old[k]; seen[k] = old[k]; any = true; }
+    });
+    if (any) flushSeen();
+    else try { localStorage.removeItem(oldKey()); } catch (e) {}
+  }
   function isNew(q) { return Boolean(q && q.status === 'answered' && q.replyHtml) && seen[q.id] !== (q.replied || 'yes'); }
   // the planner's outcome on an answer is new the same way, kept under "o:" and the target
   function outcomeNew(id) { var a = answers[id]; return Boolean(a && a.outcomeHtml) && seen['o:' + id] !== (a.resolved || 'yes'); }
   function markSeen(qs, id) {
-    var changed = false;
-    qs.forEach(function (q) { if (isNew(q)) { seen[q.id] = q.replied || 'yes'; changed = true; } });
-    if (id && outcomeNew(id)) { seen['o:' + id] = answers[id].resolved || 'yes'; changed = true; }
-    if (!changed) return;
-    try { localStorage.setItem(seenKey(), JSON.stringify(seen)); } catch (e) {}
+    var marks = {};
+    qs.forEach(function (q) { if (isNew(q)) marks[q.id] = q.replied || 'yes'; });
+    if (id && outcomeNew(id)) marks['o:' + id] = answers[id].resolved || 'yes';
+    if (!Object.keys(marks).length) return;
+    Object.assign(seen, marks);
+    Object.assign(pending, marks);
+    flushSeen();
     refresh();
     // for the progress widget's question index
     try { document.dispatchEvent(new CustomEvent('itemactions:seen')); } catch (e) {}
@@ -233,9 +260,16 @@
   }
 
   var firstApply = true;
+  var state0 = null; // which reviewer's marks the last state held
   function apply(s) {
     state = s;
-    if (firstApply) seen = loadSeen();
+    // what the server has, plus what is still on its way to it; the first state also hands over the old per-browser record
+    var server = s.seen && typeof s.seen === 'object' ? s.seen : {};
+    var changedFor = state0 !== (s.reviewer || '');
+    state0 = s.reviewer || '';
+    if (changedFor) pending = {};
+    seen = Object.assign({}, server, pending);
+    if (firstApply) handOver(server); else if (Object.keys(pending).length) flushSeen();
     answers = {};
     (s.answers || []).forEach(function (e) { if (e && typeof e === 'object') answers[tid(e)] = e; });
     byTarget = {};
@@ -855,7 +889,7 @@
     closePanel(false);
   }, true);
   window.addEventListener('resize', function () { if (panel.open) place(); });
-  rs.onConnection(function () { rs.applyOffline(); propOffline(); });
+  rs.onConnection(function () { rs.applyOffline(); propOffline(); flushSeen(); });
 
   // ---- Looks ----
   var style = el('style');
@@ -956,7 +990,7 @@
     openPanel(target, mode || 'view', opener, false);
     return true;
   }
-  // Every reply and outcome at once, for the progress widget's "Mark all as read".
+  // Every reply and outcome at once, for the progress widget's "Mark all as read" (under its menu).
   function markAllSeen() {
     var qs = ((state && state.questions) || []).filter(function (q) { return q && typeof q === 'object'; });
     markSeen(qs, null);

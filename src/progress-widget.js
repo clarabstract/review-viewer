@@ -12,8 +12,10 @@
 // cases aren't marked reviewed. Other requirements' cases are never waited on.
 //
 // Questions: a reply is "new" until its thread is opened, by the same rule
-// and the same localStorage record as item-actions.js (window.itemActions),
-// which also opens an item's thread when a question row is chosen.
+// and the same record as item-actions.js (window.itemActions): kept by the
+// server for the reviewer, so every device agrees. item-actions.js also opens
+// an item's thread when a question row is chosen. "Mark all as read" sits
+// under the panel's "more" menu, since nothing has to be cleared per device.
 (function () {
   // what the page calls the agent and the thing under review (the adapter's `words`)
   var words = (function () { var w = ((typeof window !== 'undefined' && window.REVIEW_SERVER) || {}).words || {}; return { agent: w.agent || 'planner', work: w.work || 'plan' }; })();
@@ -51,18 +53,32 @@
   var paneNotes = el('div', { cls: 'pw-pane', role: 'tabpanel', id: 'pw-pane-notes', 'aria-labelledby': 'pw-tab-notes' }, [title, list, empty]);
   // the questions
   var qTitle = el('p', { cls: 'pw-title', id: 'pw-qtitle' });
-  // read marks live in this browser only, so another device shows its own count
-  var allRead = el('button', { type: 'button', cls: 'pw-filter pw-allread', hidden: '', text: 'Mark all as read' });
-  allRead.addEventListener('click', function () { if (window.itemActions && window.itemActions.markAllSeen) window.itemActions.markAllSeen(); });
+  // read marks are the server's, per reviewer, so one clear shows on every device
+  var allRead = el('button', { type: 'button', cls: 'pw-menuitem pw-allread', role: 'menuitem', text: 'Mark all as read' });
+  var menu = el('div', { cls: 'pw-menu', role: 'menu', 'aria-label': 'More', hidden: '' }, [allRead]);
+  var more = el('button', { type: 'button', cls: 'pw-more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'More', hidden: '', text: '⋯' });
+  function menuOpen() { return !menu.hidden; }
+  function setMenu(on, refocus) {
+    menu.hidden = !on;
+    more.setAttribute('aria-expanded', String(on));
+    if (on) allRead.focus({ preventScroll: true });
+    else if (refocus) more.focus({ preventScroll: true });
+  }
+  more.addEventListener('click', function () { setMenu(!menuOpen()); });
+  allRead.addEventListener('click', function () {
+    if (window.itemActions && window.itemActions.markAllSeen) window.itemActions.markAllSeen();
+    setMenu(false, true);
+  });
+  menu.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenu(false, true); } });
   var qList = el('ul', { cls: 'pw-list', 'aria-labelledby': 'pw-qtitle' });
   var qEmpty = el('p', { cls: 'pw-empty', text: 'No questions asked yet. Use Ask on any item.' });
   var paneQs = el('div', { cls: 'pw-pane', role: 'tabpanel', id: 'pw-pane-qs', 'aria-labelledby': 'pw-tab-qs', hidden: '' }, [qTitle, qList, qEmpty]);
   var filter = el('button', { type: 'button', cls: 'pw-filter', 'aria-pressed': 'false', text: 'Show only what’s open' });
   var extra = el('div', { cls: 'pw-extra' });
-  panel.appendChild(el('div', { cls: 'pw-head' }, [tabs, close]));
+  panel.appendChild(el('div', { cls: 'pw-head' }, [tabs, more, close, menu]));
   panel.appendChild(paneNotes);
   panel.appendChild(paneQs);
-  panel.appendChild(el('div', { cls: 'pw-foot' }, [allRead, filter, extra]));
+  panel.appendChild(el('div', { cls: 'pw-foot' }, [filter, extra]));
   var pillText = el('span', { cls: 'pw-pill-text' });
   var fresh = el('span', { cls: 'pw-new', hidden: '' });
   var flag = el('span', { cls: 'pw-flag', hidden: '' });
@@ -103,13 +119,10 @@
     return '';
   }
 
-  // the same rule and record as item-actions.js, used when it isn't there
-  function localSeen() {
-    try { return JSON.parse(localStorage.getItem('review-ia-seen:' + ((state && state.solution) || '')) || '{}') || {}; } catch (e) { return {}; }
-  }
+  // the same rule and record as item-actions.js (the server's, in state.seen), used when it isn't there
   function newChecker() {
     if (window.itemActions && window.itemActions.isNew) return window.itemActions.isNew;
-    var seen = localSeen();
+    var seen = (state && state.seen) || {};
     return function (q) { return Boolean(q && q.status === 'answered' && q.replyHtml) && seen[q.id] !== (q.replied || 'yes'); };
   }
 
@@ -257,7 +270,10 @@
     flag.textContent = notices ? '!' : '';
     fresh.hidden = !nFresh;
     fresh.textContent = nFresh ? nFresh + ' new' : '';
-    allRead.hidden = !nFresh || !(window.itemActions && window.itemActions.markAllSeen);
+    var canClear = Boolean(nFresh && window.itemActions && window.itemActions.markAllSeen);
+    more.hidden = !canClear;
+    if (!canClear && menuOpen()) setMenu(false);
+    allRead.textContent = 'Mark all as read (' + nFresh + ')';
     pill.setAttribute('aria-label', pillText.textContent +
       (nNew ? ', ' + plural(nNew, 'new reply', 'new replies') : '') +
       (nOut ? ', ' + plural(nOut, 'new outcome') : '') +
@@ -306,6 +322,7 @@
   }
   function closePanel(refocus) {
     if (!isOpen()) return;
+    setMenu(false);
     panel.hidden = true;
     pill.setAttribute('aria-expanded', 'false');
     root.classList.remove('pw-is-open');
@@ -318,6 +335,8 @@
   });
   // a click or tap anywhere else closes it
   document.addEventListener('pointerdown', function (e) { if (isOpen() && !root.contains(e.target)) closePanel(false); }, true);
+  // a tap elsewhere in the panel puts the menu away
+  panel.addEventListener('pointerdown', function (e) { if (menuOpen() && !e.target.closest('.pw-menu, .pw-more')) setMenu(false); }, true);
   // arrows move between rows
   panel.addEventListener('keydown', function (e) {
     var ul = e.target.closest && e.target.closest('.pw-list');
@@ -473,8 +492,14 @@
     '.pw-foot { padding: 8px 12px; border-top: 1px solid var(--rule); }',
     '.pw-filter { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }',
     '.pw-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
-    '.pw-allread { display: block; margin: 0 0 8px; }',
-    '.pw-allread[hidden] { display: none; }',
+    '.pw-head { position: relative; }',
+    '.pw-tabs { flex: 1; }',
+    '.pw-more { min-width: 44px; min-height: 44px; border: 0; background: none; font-size: 1.4rem; line-height: 1; }',
+    '.pw-more[hidden], .pw-menu[hidden] { display: none; }',
+    '.pw-more[aria-expanded="true"] { background: var(--surface); }',
+    '.pw-menu { position: absolute; z-index: 2; right: 4px; top: 45px; display: flex; flex-direction: column; min-width: 12rem; background: var(--surface); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }',
+    '.pw-menuitem { min-height: 44px; padding: 0 14px; border: 0; background: none; text-align: left; white-space: nowrap; }',
+    '.pw-menuitem:hover, .pw-menuitem:focus-visible { background: var(--accent-tint); }',
     '.pw-extra p { margin: 6px 0 0; }',
     '.pw-waiting { color: var(--muted); }',
     '.pw-stale { margin-top: 6px; }',

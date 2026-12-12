@@ -11,6 +11,7 @@ import { isObject } from './util.mjs';
 
 export const ANSWERS = 'answers.yaml';
 export const QUESTIONS = 'questions.yaml';
+export const SEEN = 'seen.yaml';
 export const VERDICTS = ['accept', 'overrule'];
 export const STATUSES = ['open', 'answered'];
 const MAX_TEXT = 8000;
@@ -56,6 +57,56 @@ function writeList(reviewDir, name, key, list) {
 
 export const writeAnswers = (reviewDir, entries) => writeList(reviewDir, ANSWERS, 'answers', entries);
 export const writeQuestions = (reviewDir, questions) => writeList(reviewDir, QUESTIONS, 'questions', questions);
+
+// ---- What each reviewer has read -------------------------------------------
+// review/seen.yaml: for each reviewer, which replies and outcomes they have
+// opened (the page's "new" badges), so every device of theirs agrees.
+//   seen:
+//     clara:
+//       q3: "2026-12-11T01:02:03.000Z"   # the reply's time the reviewer last read
+// Unlike answers.yaml it is not applied and deleted by the planner. Keys are
+// question ids or "o:<target>"; values are the time (or "yes") that was read.
+
+const MAX_SEEN = 5000;
+const SEEN_KEY = /^[\w.:@/-]{1,300}$/;
+export const NO_REVIEWER = '_';
+
+export function readSeen(reviewDir) {
+  const file = path.join(reviewDir, SEEN);
+  if (!existsSync(file)) return {};
+  let doc;
+  try {
+    doc = parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new FileError(`Cannot parse ${file}: ${String(e.message).split('\n')[0]}`);
+  }
+  if (doc === null || doc === undefined) return {};
+  if (!isObject(doc) || !(doc.seen === undefined || doc.seen === null || isObject(doc.seen))) throw new FileError(`${file} should be a mapping with a mapping under "seen"`);
+  return doc.seen ?? {};
+}
+
+// Checks the marks a page sends ({ id: what was read }) and returns them as stored.
+export function checkSeenMarks(raw) {
+  if (!isObject(raw)) throw new FileError('marks must be a mapping');
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!SEEN_KEY.test(k)) throw new FileError(`"${k.slice(0, 40)}" is not something that can be marked read`);
+    if (typeof v !== 'string' || !v || v.length > 64) throw new FileError(`the mark for ${k} must be short text`);
+    out[k] = v;
+  }
+  return out;
+}
+
+// Adds marks for one reviewer and writes the file; returns what is now stored.
+export function addSeen(reviewDir, reviewer, marks) {
+  const all = readSeen(reviewDir);
+  const mine = { ...(isObject(all[reviewer]) ? all[reviewer] : {}), ...marks };
+  if (Object.keys(mine).length > MAX_SEEN) throw new FileError(`more than ${MAX_SEEN} marks for one reviewer`);
+  const doc = new Document({ seen: { ...all, [reviewer]: mine } });
+  doc.commentBefore = ' Which replies and outcomes each reviewer has read, kept by the review server so\n every device shows the same "new" badges. Never check it in.';
+  atomicWrite(path.join(reviewDir, SEEN), doc.toString({ lineWidth: 70 }));
+  return mine;
+}
 
 // ---- Reading ---------------------------------------------------------------
 
