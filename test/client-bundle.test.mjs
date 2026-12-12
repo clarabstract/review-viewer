@@ -1,0 +1,89 @@
+// The browser bundle (src/build/client.js): inlined exactly once in every
+// page, ReviewDoc or not, served or not; within its size budget; and when
+// it runs, the contents sidebar is live and window.reviewPage is there.
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { docAdapter, renderDoc } from '../src/review-doc.mjs';
+import { startServer } from '../src/review-server.mjs';
+import { loadPage, settle } from './jsdom-page.mjs';
+import stub from './stub-adapter.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const temps = [];
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+function folder() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-bundle-'));
+  temps.push(dir);
+  cpSync(path.join(HERE, 'fixture'), dir, { recursive: true });
+  return dir;
+}
+const count = (html) => (html.match(/<script data-review-client>/g) || []).length;
+async function served(dir, adapter) {
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  try {
+    return await (await fetch(s.url)).text();
+  } finally {
+    await s.close();
+  }
+}
+
+const doc = {
+  title: 'Widgets',
+  sections: [
+    { key: 'choices', title: 'Choices', blocks: [{ block: 'items', items: [{ id: 'c:limit', kind: 'provisional', title: 'LIMIT', level: 'high', target: { note: 'LIMIT' } }] }] },
+    { key: 'exports', title: 'Exports', blocks: [{ block: 'items', items: [{ id: 'make', kind: 'export', title: 'make', code: true, level: 'low', target: { on: 'make' } }] }] },
+  ],
+};
+// the stub adapter's folder, drawn as a ReviewDoc
+const docStub = docAdapter({ ...stub, render: undefined, targets: undefined, doc: () => doc });
+
+test('a ReviewDoc page carries the bundle once, before the phone menu script; one without contents too', () => {
+  const html = renderDoc(doc);
+  assert.equal(count(html), 1);
+  assert.ok(html.indexOf('data-review-client') < html.indexOf('var menuBtn'), 'the menu finds the live sidebar');
+  assert.equal(count(renderDoc({ title: 'Empty', sections: [] })), 1);
+});
+
+test('served: the stub page and the error page get the bundle once, before the plain scripts; a ReviewDoc page keeps its one', async () => {
+  const page = await served(folder(), stub);
+  assert.equal(count(page), 1);
+  assert.ok(page.indexOf('data-review-client') < page.indexOf("The review server's client script"));
+  assert.ok(page.indexOf('window.REVIEW_SERVER') < page.indexOf('data-review-client'));
+  const broken = folder();
+  writeFileSync(path.join(broken, 'doc', 'notes.txt'), 'not a note line\n');
+  const error = await served(broken, stub);
+  assert.match(error, /can't be rendered/);
+  assert.equal(count(error), 1);
+  assert.equal(count(await served(folder(), docStub)), 1);
+});
+
+test('the bundle stays within its size budget', () => {
+  const size = readFileSync(path.join(HERE, '..', 'src', 'build', 'client.js')).length;
+  assert.ok(size < 420 * 1024, `${Math.round(size / 1024)} KB`);
+});
+
+test('run in a browser: the sidebar is live, React has one root, and window.reviewPage is there', async () => {
+  const { w, d, errors } = loadPage(renderDoc(doc));
+  await settle();
+  assert.deepEqual(errors, []);
+  assert.equal(d.querySelectorAll('[data-rv-root]').length, 1);
+  const ctl = d.querySelector('[data-island="sidebar"] .view-ctl');
+  assert.ok(ctl && !ctl.hidden, 'the detail control shows once live');
+  assert.equal(ctl.querySelector('[aria-checked="true"]').getAttribute('data-view'), 'default');
+  ctl.querySelector('[data-view="high"]').click();
+  await settle();
+  assert.equal(ctl.querySelector('[aria-checked="true"]').getAttribute('data-view'), 'high', 'and it answers');
+  for (const f of ['savePlace', 'restoreScroll', 'jumpTo']) assert.equal(typeof w.reviewPage[f], 'function', f);
+});
+
+test('a page with its own window.reviewPage keeps it', async () => {
+  const mine = () => 'mine';
+  const { w } = loadPage(`<!doctype html><body><script>window.reviewPage = { savePlace: ${mine} };</script><main></main>${renderDoc({ title: 'x', sections: [] }).match(/<script data-review-client>[\s\S]*?<\/script>/)[0]}</body>`);
+  await settle();
+  assert.equal(w.reviewPage.savePlace(), 'mine');
+  assert.equal(w.reviewPage.jumpTo, undefined);
+});

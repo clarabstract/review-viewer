@@ -1,6 +1,7 @@
-// Builds the React parts of the ReviewDoc page (src/doc/*.jsx) with esbuild:
-//   src/build/doc-page.mjs   the page's components, for the server (React stays an import)
-//   src/build/doc-client.js  the browser bundle, React included, inlined into the page
+// Builds the React parts of the pages with esbuild:
+//   src/build/doc-page.mjs   the ReviewDoc page's components (src/doc), for the server (React stays an import)
+//   src/build/client.js      the browser bundle (src/client/main.jsx), React included, inlined into every page once
+//   src/build/ui.mjs         the browser parts (src/ui/index.mjs) as a module, React an import, for tests
 // The built files are committed, because skills install this package from
 // git without building it. `node scripts/build.mjs --check` fails when they
 // are out of date with the sources.
@@ -11,14 +12,15 @@ import { build } from 'esbuild';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const out = (f) => path.join(ROOT, 'src', 'build', f);
-const BANNER = '// Built from src/doc by scripts/build.mjs (npm run build). Do not edit.';
+const BANNER = '// Built by scripts/build.mjs (npm run build). Do not edit.';
 
 export async function outputs() {
   const common = { bundle: true, write: false, jsx: 'automatic', charset: 'utf8', legalComments: 'none', logLevel: 'silent', banner: { js: BANNER } };
   const page = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'Page.jsx')], format: 'esm', platform: 'node', packages: 'external' });
+  const ui = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'ui', 'index.mjs')], format: 'esm', platform: 'browser', target: 'es2020', packages: 'external' });
   const client = await build({
     ...common,
-    entryPoints: [path.join(ROOT, 'src', 'doc', 'client.jsx')],
+    entryPoints: [path.join(ROOT, 'src', 'client', 'main.jsx')],
     format: 'iife',
     platform: 'browser',
     target: 'es2020',
@@ -26,7 +28,7 @@ export async function outputs() {
     define: { 'process.env.NODE_ENV': '"production"' },
   });
   // inlined in a <script> element: nothing in it may close the element
-  return { 'doc-page.mjs': page.outputFiles[0].text, 'doc-client.js': client.outputFiles[0].text.replace(/<\/script/gi, '<\\/script') };
+  return { 'doc-page.mjs': page.outputFiles[0].text, 'client.js': client.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'), 'ui.mjs': ui.outputFiles[0].text };
 }
 
 export async function stale() {

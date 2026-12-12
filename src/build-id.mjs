@@ -12,8 +12,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The viewer's client scripts a served page inlines, by the name the server knows them by.
-export const CLIENT_FILES = ['connection-state.js', 'thread-view.js', 'review-client.js', 'progress-widget.js', 'item-actions.js', 'attention.js', 'reviewer-settings.js', 'git-refs.js'];
+// The viewer's client scripts a served page inlines, by the name the server
+// knows them by (a path under src/): the browser bundle and the plain scripts.
+export const CLIENT_FILES = ['build/client.js', 'connection-state.js', 'thread-view.js', 'review-client.js', 'progress-widget.js', 'item-actions.js', 'attention.js', 'reviewer-settings.js', 'git-refs.js'];
 
 const asPath = (p) => (p instanceof URL ? fileURLToPath(p) : String(p));
 

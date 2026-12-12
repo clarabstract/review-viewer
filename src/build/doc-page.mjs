@@ -1,4 +1,4 @@
-// Built from src/doc by scripts/build.mjs (npm run build). Do not edit.
+// Built by scripts/build.mjs (npm run build). Do not edit.
 
 // src/doc/Prose.jsx
 import { jsx } from "react/jsx-runtime";

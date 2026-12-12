@@ -1,0 +1,34 @@
+// One React root for the whole page, on a hidden host of its own, and
+// portals from it into the elements the server drew. React never takes over
+// an element it didn't make: what it draws goes into a marker element whose
+// server-drawn content it replaces (the sidebar island), or into a host it
+// adds itself. Scanners that read the page's text skip [data-rv-root].
+//
+// add(key, element, node, { sync }) draws `element` into `node`; with sync
+// it is on the page when add returns (scripts after the bundle need it).
+
+import { createPortal, flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+
+export function createMounts(doc = document) {
+  const host = doc.createElement('div');
+  host.setAttribute('data-rv-root', '');
+  host.hidden = true;
+  doc.body.appendChild(host);
+  const root = createRoot(host);
+  const parts = new Map();
+  const draw = () => root.render(<>{[...parts].map(([key, [element, node]]) => createPortal(element, node, key))}</>);
+  return {
+    add(key, element, node, { sync = false } = {}) {
+      parts.set(key, [element, node]);
+      if (sync) flushSync(draw);
+      else draw();
+    },
+  };
+}
+
+// Runs `fn` once the page's markup is all there: now, if it already is.
+export function whenReady(fn, doc = document) {
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', fn, { once: true });
+  else fn();
+}

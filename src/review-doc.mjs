@@ -13,6 +13,7 @@ import { MENU_BAR, MENU_CSS, MENU_DIALOG, MENU_SCRIPT } from './menu.mjs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Page } from './build/doc-page.mjs';
+import { clientBundleTag } from './client-tag.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
 
@@ -190,22 +191,18 @@ export function docView(doc) {
 
 // The page: the document drawn with the React components in src/doc (built
 // into src/build), the phone menu around the contents, and the browser
-// bundle that brings the contents sidebar to life. `bodyEnd` goes before </body>.
+// bundle (client-tag.mjs) that brings the contents sidebar to life. `bodyEnd` goes before </body>.
 export function renderDoc(doc, { bodyEnd = '' } = {}) {
   const view = docView(doc);
   const body = renderToStaticMarkup(createElement(Page, { doc, view }));
-  const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script><script>${docClient()}</script>` : '';
+  const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.title)}</title>
 <style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
 </head><body>${view.nav ? MENU_BAR : ''}${body}${view.nav ? MENU_DIALOG : ''}
-${nav}${view.nav ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
+${nav}${clientBundleTag()}${view.nav ? `<script>${MENU_SCRIPT}</script>` : ''}${bodyEnd}</body></html>`;
 }
-
-// The browser bundle (src/build/doc-client.js), read once.
-let clientJs = null;
-const docClient = () => (clientJs ??= readFileSync(new URL('./build/doc-client.js', import.meta.url), 'utf8'));
 
 // ---- An adapter from a document -------------------------------------------
 

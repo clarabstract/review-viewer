@@ -44,6 +44,7 @@ import {
 } from './review-files.mjs';
 import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
+import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
@@ -108,7 +109,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const readClientNow = () => readClient(SCRIPTS_DIR, adapter.clientFiles);
   // the code that is running, as it was at start-up: the viewer's and the adapter's
   const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], adapter.codeFiles ?? []);
-  const clientTags = (errorMode, files) => clientTagsFor(errorMode, files, modules, adapter.words);
+  // the page's own markup says whether it brings the browser bundle (a ReviewDoc page does)
+  const clientTags = (errorMode, files, page) => clientTagsFor(errorMode, files, modules, adapter.words, !hasClientBundle(page));
   let token;
   try {
     if (serverFile) mkdirSync(reviewDir, { recursive: true });
@@ -569,9 +571,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         // ?changes=<source>: the same page with the comparison baked in
         const source = query.get('changes');
         const files = readClientNow();
-        if (!source) return html(res, 200, c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', files }) + clientTags(false, files)));
+        if (!source) return html(res, 200, c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', files }) + clientTags(false, files, c.html)));
         const { comparison, error } = await comparisonFor(source);
-        return html(res, 200, adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + clientTags(false, files) }));
+        return html(res, 200, adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + clientTags(false, files, c.html) }));
       }
       case 'GET /api/changes/sources':
         return json(res, 200, await listSources(dir, adapter.files, readerNow()));
@@ -969,11 +971,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 // The client script goes into the served page only, never the static export.
 // `words` ({ agent, work }) is what the page calls the agent that answers and
 // the thing under review; the client scripts say "planner" and "plan" without it.
-function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null) {
+// `bundle`: the page lacks the browser bundle (client-tag.mjs), so it goes
+// here, before the plain scripts; a ReviewDoc page has it already.
+function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null, bundle = true) {
   const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
   // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js') + script('git-refs.js')}`;
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}${script('connection-state.js')}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js') + script('attention.js') + script('reviewer-settings.js') + script('git-refs.js')}`;
 }
 
 function errorPage(message) {
