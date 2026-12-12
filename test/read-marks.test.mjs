@@ -1,6 +1,6 @@
 // What the reviewer has read (the page's "new" badges) is kept by the server for
 // the reviewer, not by each browser: POST /api/seen, state.seen, and two
-// devices (jsdom windows running the real item-actions.js and progress-widget.js
+// devices (jsdom windows running the real item-actions.js and the bundle's progress widget
 // against a real server) that agree.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,9 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { JSDOM } from 'jsdom';
-import { canSave } from '../src/live/connection.mjs';
-import { whyNot } from '../src/ui/words.mjs';
+import { clientBundleTag } from '../src/client-tag.mjs';
+import { loadPage, settle } from './jsdom-page.mjs';
 import { parse } from 'yaml';
 import { reply, startServer } from '../src/review-server.mjs';
 import adapter from './stub-adapter.mjs';
@@ -135,47 +134,57 @@ test('a file that is not read is never overwritten', async () => {
 // ---- Two devices -----------------------------------------------------------
 
 const BODY = '<div data-target="on:doc" data-accepts="comment"><p data-target-head>The notes file</p></div>';
-const SCRIPTS = ['thread-view.js', 'item-actions.js', 'progress-widget.js'];
+const SCRIPTS = ['thread-view.js', 'item-actions.js'];
+const enc = new TextEncoder();
+const windows = [];
+after(() => { for (const w of windows) w.close(); });
 
-// A browser running the page's real scripts against the server s
+// A browser running the page's real scripts (the bundle, with the progress
+// widget, and the plain scripts after it) against the server s; the event
+// stream is the test's, which sends the state when told to
 function device(s, { local = {} } = {}) {
-  const dom = new JSDOM(`<body>${BODY}</body>`, { runScripts: 'outside-only', url: 'http://127.0.0.1/' });
-  const { window } = dom;
-  for (const [k, v] of Object.entries(local)) window.localStorage.setItem(k, JSON.stringify(v));
-  const listeners = [];
   const calls = [];
   let offline = false;
-  window.REVIEW_SERVER = { words: { agent: 'planner', work: 'notes' } };
-  window.reviewPage = { restoreScroll() {}, jumpTo() {} };
-  // what the bundle hands the plain scripts as window.connectionState
-  window.connectionState = { canSave, whyNot };
-  window.reviewServer = {
-    error: false,
-    api: async (method, p, body) => {
+  let stream = null;
+  const fetch = async (url, opts = {}) => {
+    const p = new URL(url, 'http://127.0.0.1/').pathname;
+    const method = opts.method || 'GET';
+    if (p === '/api/events') return { ok: true, status: 200, body: new ReadableStream({ start(c) { stream = c; } }) };
+    const body = opts.body === undefined ? undefined : JSON.parse(opts.body);
+    if (method !== 'GET') {
       calls.push([method, p, body]);
-      if (offline) throw new Error('offline');
-      const r = await s.api(method, p, body);
-      if (r.status >= 300) throw Object.assign(new Error(r.body?.error || 'failed'), { status: r.status });
-      return r.body;
-    },
-    onState: (f) => listeners.push(f),
-    connection: () => ({ status: 'connected' }),
-    onConnection() {},
-    draft: { get() { return null; }, set() {}, clear() {} },
-    applyOffline() {}, isSendKey: () => false, keyHint: () => '',
+      if (offline) throw new TypeError('Failed to fetch');
+    }
+    const r = await s.api(method, p, body);
+    return { ok: r.status < 300, status: r.status, json: async () => r.body };
   };
-  for (const f of SCRIPTS) window.eval(src(f));
+  const cfg = JSON.stringify({ error: false, words: { agent: 'planner', work: 'notes' } });
+  const html = `<!doctype html><body>${BODY}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}${SCRIPTS.map((f) => `<script>${src(f)}</script>`).join('')}</body>`;
+  const { w: window } = loadPage(html, {
+    url: 'http://127.0.0.1/?token=tok',
+    fetch,
+    before(w) {
+      for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, JSON.stringify(v));
+      w.reviewPage = { restoreScroll() {}, jumpTo() {} };
+    },
+  });
+  windows.push(window);
   const d = {
     window, calls,
     setOffline: (v) => { offline = v; },
-    // the page asks for the state, as it does when the server pushes one
-    async sync() { const st = (await s.api('GET', '/api/state')).body; listeners.forEach((f) => f(st)); await new Promise((r) => setTimeout(r, 10)); },
+    // the server pushes its state, as it does when something changes
+    async sync() {
+      await settle(30);
+      const st = (await s.api('GET', '/api/state')).body;
+      stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(st)}\n\n`));
+      await settle(40);
+    },
     fresh: () => window.document.querySelector('.pw-new'),
     pillNew: () => { const n = window.document.querySelector('.pw-new'); return n && !n.hidden ? n.textContent : ''; },
     mark: () => window.document.querySelector('.ia-mark'),
     menuItem: () => window.document.querySelector('.pw-allread'),
     more: () => window.document.querySelector('.pw-more'),
-    flush: () => new Promise((r) => setTimeout(r, 60)),
+    flush: () => settle(60),
   };
   return d;
 }

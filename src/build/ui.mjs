@@ -182,10 +182,10 @@ function TopBars({ bars }) {
 
 // src/live/UpdateNotice.jsx
 import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
-function UpdateNotice({ text, actions }) {
+function UpdateNotice({ text, actions: actions2 }) {
   return /* @__PURE__ */ jsxs2(Fragment2, { children: [
     /* @__PURE__ */ jsx3("span", { className: "rv-update-msg", children: text }),
-    actions.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `rv-btn${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
+    actions2.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `rv-btn${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
   ] });
 }
 
@@ -391,7 +391,77 @@ var ATTENTION_CSS = [
   ".rv-att-main { font-weight: 600; }",
   ".rv-att-reply p { margin: 0.2rem 0; }"
 ].join("\n");
-var CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS].join("\n");
+var PROGRESS_CSS = [
+  "html.pw-on .rv-progress { display: none !important; }",
+  "html.pw-on body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }",
+  ".pw { position: fixed; z-index: 15; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); font-size: 0.9rem; pointer-events: none; transition: transform 0.15s ease, opacity 0.15s ease; }",
+  ".pw > * { pointer-events: auto; }",
+  ".pw[hidden], .pw-panel[hidden], .pw-flag[hidden], .pw-list[hidden], .pw-empty[hidden], .pw-pane[hidden], .pw-new[hidden] { display: none; }",
+  ".pw.pw-away { transform: translateY(calc(100% + 24px)); opacity: 0; visibility: hidden; pointer-events: none; }",
+  "html.viewer-open .pw { display: none; }",
+  ".pw button { font: inherit; color: var(--fg); cursor: pointer; }",
+  ".pw button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
+  ".pw-pill { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 44px; min-width: 44px; padding: 6px 14px; border: 1px solid var(--accent); border-radius: 22px; background: var(--surface); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); }",
+  ".pw-pill:hover { background: var(--accent-tint); }",
+  '.pw-pill[aria-expanded="true"] { background: var(--accent-tint); }',
+  ".pw-pill-row { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }",
+  ".pw-flag { display: inline-flex; align-items: center; justify-content: center; width: 1.2em; height: 1.2em; border-radius: 50%; background: var(--accent); color: var(--bg); font-size: 0.8em; }",
+  ".pw-bar { display: block; height: 3px; border-radius: 2px; background: var(--rule); overflow: hidden; }",
+  ".pw-fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s ease; }",
+  ".pw-panel { box-sizing: border-box; width: 26rem; max-width: 100%; max-height: min(70vh, 34rem); display: flex; flex-direction: column; background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); overflow: hidden; }",
+  ".pw-offline { padding: 0 6px; border-radius: 9px; border: 1px solid var(--accent); font-size: 0.75rem; font-weight: 700; color: var(--accent); }",
+  ".pw-offline[hidden] { display: none; }",
+  ".pw-new { padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }",
+  ".pw-head { display: flex; align-items: stretch; justify-content: space-between; gap: 8px; padding: 0 4px 0 4px; border-bottom: 1px solid var(--rule); background: var(--accent-tint); }",
+  ".pw-tabs { display: flex; gap: 2px; }",
+  ".pw-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 0; border-bottom: 3px solid transparent; background: none; font-weight: 600; color: var(--muted) !important; }",
+  '.pw-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--fg) !important; }',
+  ".pw-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }",
+  ".pw-pane { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }",
+  ".pw-title { margin: 0; padding: 8px 12px 4px; font-size: 0.82rem; color: var(--muted); }",
+  ".pw-qstate { font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.72rem; padding: 0 5px; border-radius: 2px; border: 1px solid var(--rule); color: var(--muted); }",
+  ".pw-st-new { background: var(--accent); border-color: var(--accent); color: var(--bg); }",
+  ".pw-st-waiting { border-color: var(--accent); color: var(--accent); }",
+  ".pw-close { min-width: 44px; min-height: 44px; border: 0; background: none; font-size: 1.4rem; line-height: 1; }",
+  ".pw-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1 1 auto; overscroll-behavior: contain; }",
+  ".pw-list li { margin: 0; }",
+  ".pw-item { display: block; width: 100%; min-height: 44px; box-sizing: border-box; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; }",
+  ".pw-list li:last-child .pw-item { border-bottom: 0; }",
+  ".pw-item:hover, .pw-item:focus-visible { background: var(--accent-tint); }",
+  ".pw-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 0.8rem; color: var(--muted); }",
+  ".pw-kind { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg); }",
+  ".pw-high { font-weight: 700; color: var(--accent); }",
+  ".pw-on { overflow-wrap: anywhere; }",
+  ".pw-answering { font-style: italic; }",
+  ".pw-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }",
+  ".pw-empty { margin: 0; padding: 12px; color: var(--muted); }",
+  ".pw-foot { padding: 8px 12px; border-top: 1px solid var(--rule); }",
+  ".pw-filter { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }",
+  '.pw-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
+  ".pw-head { position: relative; }",
+  ".pw-tabs { flex: 1; }",
+  ".pw-more { min-width: 44px; min-height: 44px; border: 0; background: none; font-size: 1.4rem; line-height: 1; }",
+  ".pw-more[hidden], .pw-menu[hidden] { display: none; }",
+  '.pw-more[aria-expanded="true"] { background: var(--surface); }',
+  ".pw-menu { position: absolute; z-index: 2; right: 4px; top: 45px; display: flex; flex-direction: column; min-width: 12rem; background: var(--surface); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }",
+  ".pw-menuitem { min-height: 44px; padding: 0 14px; border: 0; background: none; text-align: left; white-space: nowrap; }",
+  ".pw-menuitem:hover, .pw-menuitem:focus-visible { background: var(--accent-tint); }",
+  ".pw-extra p { margin: 6px 0 0; }",
+  ".pw-waiting { color: var(--muted); }",
+  ".pw-stale { margin-top: 6px; }",
+  ".pw-stale > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }",
+  ".pw-stale ul { margin: 0; padding-left: 1.2rem; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }",
+  ".pw-problem { overflow-wrap: anywhere; }",
+  "aside.note.pw-flash, article.req.pw-flash { animation: pw-flash 1.6s ease-out; }",
+  "aside.note:focus, article.req:focus { outline: 2px solid var(--accent); outline-offset: 2px; }",
+  "@keyframes pw-flash { from { box-shadow: 0 0 0 4px var(--accent); } to { box-shadow: 0 0 0 4px transparent; } }",
+  "@media (prefers-reduced-motion: reduce) { .pw, .pw-fill { transition: none; } aside.note.pw-flash, article.req.pw-flash { animation: none; } }",
+  "@media (max-width: 700px) {",
+  "  .pw { left: calc(12px + env(safe-area-inset-left, 0px)); }",
+  "  .pw-panel { width: 100%; max-height: min(65vh, 34rem); }",
+  "}"
+].join("\n");
+var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS].join("\n");
 
 // src/ui/Attention.jsx
 import { Fragment as Fragment3, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useRef as useRef4, useState as useState5 } from "react";
@@ -811,9 +881,464 @@ function Attention({ live }) {
     ) : null
   ] });
 }
+
+// src/ui/ProgressWidget.jsx
+import { useEffect as useEffect7, useLayoutEffect as useLayoutEffect5, useRef as useRef5, useState as useState6 } from "react";
+import { flushSync as flushSync3 } from "react-dom";
+import { jsx as jsx7, jsxs as jsxs5 } from "react/jsx-runtime";
+var KIND = { choice: "Choice", inferred: "Inferred", provisional: "Provisional", unresolved: "Unresolved", "left-out": "Left out" };
+var RANK = { high: 0, normal: 1, low: 2 };
+var STATE = { new: "New reply", waiting: "Waiting", answered: "Answered" };
+var tid = (e) => e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`;
+var plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+var settled = (a) => Boolean(a && (a.verdict || a.answer || a.outcome));
+var rank = (n) => Object.prototype.hasOwnProperty.call(RANK, n.level) ? RANK[n.level] : 1;
+function shortOn(on) {
+  if (on === "solution-spec") return "the whole plan";
+  return String(on || "").replace(/(?:solution-spec\.(?:components|connections|constraints|no-gos)\.|requirements\.|solution-spec\.)/g, "");
+}
+function actions() {
+  const ia = window.itemActions;
+  return {
+    isNew: ia && ia.isNew,
+    newOutcomes: ia && ia.newOutcomes,
+    markAllSeen: ia && ia.markAllSeen,
+    open: ia && ia.open
+  };
+}
+function answeringText(q, words) {
+  if (q.answering === "watcher") return `the ${words.agent} is answering`;
+  if (q.answering === "waking") return `waking the ${words.agent}`;
+  if (q.wakeFailed) return "couldn't be answered automatically; queued for the next session";
+  return "";
+}
+function caseItems(state) {
+  return (state.items || []).map((it) => {
+    const node = document.getElementById(it.dom);
+    if (!node || node.getAttribute("data-attention") !== "high" || !node.hasAttribute("data-cases")) return null;
+    const n = parseInt(node.getAttribute("data-cases"), 10) || 0;
+    return n > 0 ? { on: it.on, dom: it.dom, key: it.dom.replace(/^requirement-/, ""), n } : null;
+  }).filter(Boolean);
+}
+function labelsOf(state) {
+  const labels = {};
+  for (const n of state.notes || []) labels[`note:${n.note}`] = `${KIND[n.kind] || n.kind}: ${n.name || n.note}`;
+  for (const it of state.items || []) labels[`on:${it.on}`] = shortOn(it.on);
+  for (const f of state.findings || []) labels[`finding:${f.finding}`] = `finding: ${f.name || f.finding}`;
+  for (const w of state.walkthrough || []) labels[`at:${w.at}`] = w.block ? w.name : w.at === "summary" ? "the summary" : `section: ${w.name}`;
+  return labels;
+}
+function viewOf(state, ia, words) {
+  const labels = labelsOf(state);
+  const answers = {};
+  for (const e of state.answers || []) if (e && typeof e === "object") answers[tid(e)] = e;
+  const notes = state.notes || [];
+  const open = notes.map((n, i) => ({ n, i })).filter((x) => !settled(answers[`note:${x.n.note}`])).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
+  const cases = caseItems(state);
+  const unread = cases.filter((c) => {
+    const a = answers[`on:${c.on}`] || {};
+    c.again = Boolean(a.casesChanged);
+    return a.cases !== "reviewed" || c.again;
+  });
+  const first = open.filter((n) => n.level === "high");
+  const lists = (state.findings || []).length ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf("verdict") >= 0 && w.dom) : [];
+  const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
+  const rows = unapproved.concat(first, unread, open.slice(first.length));
+  const total = notes.length + cases.length + lists.length;
+  const highOpen = first.length + unread.length;
+  const seen = state.seen || {};
+  const isNew = ia.isNew || ((q) => Boolean(q && q.status === "answered" && q.replyHtml) && seen[q.id] !== (q.replied || "yes"));
+  const gone = {};
+  for (const s of (state.stale || {}).questions || []) gone[s.id] = true;
+  const qs = (state.questions || []).filter((q) => q && typeof q === "object" && q.id).map((q, i) => {
+    const st2 = isNew(q) ? "new" : q.status !== "answered" ? "waiting" : "answered";
+    return { q, i, st: st2, group: st2 === "new" ? 0 : st2 === "waiting" ? 1 : 2 };
+  });
+  qs.sort((a, b) => a.group - b.group || a.i - b.i);
+  const nNew = qs.filter((x) => x.st === "new").length;
+  const nOut = ia.newOutcomes ? ia.newOutcomes() : 0;
+  const nFresh = nNew + nOut;
+  const nWait = qs.filter((x) => x.st === "waiting").length;
+  for (const x of qs) {
+    x.target = tid(x.q);
+    x.on = labels[x.target] || (gone[x.q.id] ? `something no longer in the ${words.work}` : shortOn(x.target.replace(/^\w+:/, "")));
+    const text = String(x.q.text || "").replace(/\s+/g, " ").trim();
+    x.text = text.length > 140 ? `${text.slice(0, 137)}…` : text;
+  }
+  const st = state.stale || {};
+  const stale = (st.answers || []).length + (st.questions || []).length;
+  const problems = state.problems || [];
+  const pillText = rows.length ? `${rows.length} left to decide` : "All decided";
+  return {
+    rows,
+    findings: (state.findings || []).length,
+    pillText,
+    fill: `${total ? Math.round((total - rows.length) / total * 100) : 100}%`,
+    title: rows.length ? `${rows.length} still to decide${highOpen ? `, ${highOpen} to review` : ""}` : "Nothing left to decide",
+    qs,
+    nNew,
+    nFresh,
+    qTitle: qs.length ? [nWait ? `${nWait} waiting` : "", nNew ? plural(nNew, "new reply", "new replies") : "", `${qs.length - nWait - nNew} answered`].filter(Boolean).join(" · ") : "Questions",
+    stale: stale ? { n: stale, answers: st.answers || [], questions: st.questions || [] } : null,
+    problems,
+    // the pill's flag is for problems only: entries left behind by a plan revision are normal, and the fold lists them
+    notices: problems.length,
+    canClear: Boolean(nFresh && ia.markAllSeen),
+    pillLabel: pillText + (nNew ? `, ${plural(nNew, "new reply", "new replies")}` : "") + (nOut ? `, ${plural(nOut, "new outcome")}` : "") + (nWait ? `, ${plural(nWait, "question")} waiting` : "") + (problems.length ? `, ${plural(problems.length, "notice")}` : "")
+  };
+}
+function NoteRow({ n, findings, onPick }) {
+  if (n.approve) {
+    return /* @__PURE__ */ jsx7("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": `approve:${n.approve.at}`, "data-cases": n.approve.dom, onClick: onPick, children: [
+      /* @__PURE__ */ jsx7("span", { className: "pw-meta", children: /* @__PURE__ */ jsx7("span", { className: "pw-kind", children: "Findings" }) }),
+      /* @__PURE__ */ jsx7("span", { className: "pw-name", children: `Dismiss what isn’t a problem, then approve the list (${plural(findings, "finding")})` })
+    ] }) });
+  }
+  if (n.dom && n.key) {
+    return /* @__PURE__ */ jsx7("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": `cases:${n.key}`, "data-cases": n.dom, onClick: onPick, children: [
+      /* @__PURE__ */ jsx7("span", { className: "pw-meta", children: /* @__PURE__ */ jsx7("span", { className: "pw-high", children: "Review" }) }),
+      /* @__PURE__ */ jsx7("span", { className: "pw-name", children: `Read the ${plural(n.n, "case")} of ${n.key}${n.again ? " again: changed since reviewed" : ""}` })
+    ] }) });
+  }
+  return /* @__PURE__ */ jsx7("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": n.note, "data-key": n.note, onClick: onPick, children: [
+    /* @__PURE__ */ jsxs5("span", { className: "pw-meta", children: [
+      /* @__PURE__ */ jsx7("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
+      n.level === "high" ? /* @__PURE__ */ jsx7("span", { className: "pw-high", children: "Review" }) : null,
+      n.on ? /* @__PURE__ */ jsx7("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
+    ] }),
+    /* @__PURE__ */ jsx7("span", { className: "pw-name", children: /* @__PURE__ */ jsx7(Refs, { text: n.name || n.note, control: true }) })
+  ] }) });
+}
+var rowKey = (n) => n.approve ? `approve:${n.approve.at}` : n.dom && n.key ? `cases:${n.key}` : n.note;
+function ProgressWidget({ live, footRef }) {
+  const words = wordsOf(window.REVIEW_SERVER);
+  const conn = useConnection(live);
+  const [state, setState] = useState6(null);
+  const [, setSeenTick] = useState6(0);
+  const [open, setOpenState] = useState6(false);
+  const [tab, setTab] = useState6("notes");
+  const [menu, setMenuState] = useState6(false);
+  const [away, setAway] = useState6(false);
+  const [openOnly, setOpenOnly] = useState6(() => document.documentElement.classList.contains("rv-open-only"));
+  const root = useRef5(null);
+  const pill = useRef5(null);
+  const closeBtn = useRef5(null);
+  const more = useRef5(null);
+  const allRead = useRef5(null);
+  const tabNotes = useRef5(null);
+  const tabQs = useRef5(null);
+  const list = useRef5(null);
+  const qList = useRef5(null);
+  const openRef = useRef5(false);
+  const menuRef = useRef5(false);
+  const counts = useRef5({ fresh: 0 });
+  const focused = useRef5(null);
+  const latest = useRef5(null);
+  const ia = actions();
+  const view = state ? viewOf(state, ia, words) : null;
+  latest.current = { state, view };
+  if (view) counts.current = { fresh: view.nNew };
+  function setMenu(on, refocus) {
+    menuRef.current = on;
+    flushSync3(() => setMenuState(on));
+    if (on) allRead.current.focus({ preventScroll: true });
+    else if (refocus) more.current.focus({ preventScroll: true });
+  }
+  function selectTab(which, focus) {
+    flushSync3(() => setTab(which));
+    if (focus) (which === "qs" ? tabQs : tabNotes).current.focus({ preventScroll: true });
+  }
+  function openPanel() {
+    openRef.current = true;
+    let q2 = false;
+    flushSync3(() => {
+      if (counts.current.fresh) setTab("qs");
+      setOpenState(true);
+    });
+    q2 = tabQs.current.getAttribute("aria-selected") === "true";
+    const pane = root.current.querySelector(q2 ? "#pw-pane-qs" : "#pw-pane-notes");
+    const first = pane.querySelector(".pw-item") || (q2 ? tabQs : tabNotes).current;
+    first.focus({ preventScroll: true });
+  }
+  function closePanel(refocus) {
+    if (!openRef.current) return;
+    openRef.current = false;
+    menuRef.current = false;
+    flushSync3(() => {
+      setMenuState(false);
+      setOpenState(false);
+    });
+    if (refocus) pill.current.focus({ preventScroll: true });
+  }
+  const closeRef = useRef5(closePanel);
+  closeRef.current = closePanel;
+  useEffect7(() => {
+    let last = live.state();
+    const timers = [];
+    const take = (s) => timers.push(setTimeout(() => setState(s), 0));
+    if (last) take(last);
+    const off2 = live.subscribe(() => {
+      const s = live.state();
+      if (s && s !== last) {
+        last = s;
+        take(s);
+      }
+    });
+    const seen = () => setSeenTick((n) => n + 1);
+    document.addEventListener("itemactions:seen", seen);
+    const html = document.documentElement;
+    html.classList.add("pw-on");
+    const watch = new MutationObserver(() => setOpenOnly(html.classList.contains("rv-open-only")));
+    watch.observe(html, { attributes: true, attributeFilter: ["class"] });
+    return () => {
+      off2();
+      timers.forEach(clearTimeout);
+      document.removeEventListener("itemactions:seen", seen);
+      html.classList.remove("pw-on");
+      watch.disconnect();
+    };
+  }, [live]);
+  useLayoutEffect5(() => {
+    if (view && !view.canClear && menuRef.current) {
+      menuRef.current = false;
+      setMenuState(false);
+    }
+  });
+  useLayoutEffect5(() => {
+    const f = focused.current;
+    if (!f) return;
+    const ul = (f === "qs" ? qList : list).current;
+    const a = document.activeElement;
+    if (!ul || a && a !== document.body && a.isConnected) return;
+    focused.current = null;
+    (ul.querySelector(".pw-item") || closeBtn.current).focus({ preventScroll: true });
+  });
+  useEffect7(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape" && openRef.current) {
+        e.preventDefault();
+        closeRef.current(true);
+      }
+    };
+    const onDown = (e) => {
+      if (openRef.current && root.current && !root.current.contains(e.target)) closeRef.current(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown, true);
+    function typing() {
+      const a = document.activeElement;
+      if (!a || a.closest && a.closest(".ia-panel, .pw")) return false;
+      if (a.tagName === "TEXTAREA" || a.isContentEditable) return true;
+      return a.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(a.type);
+    }
+    let tallest = { width: 0, height: 0 };
+    function keyboardUp() {
+      const vv = window.visualViewport;
+      if (!vv) return false;
+      const w = window.innerWidth;
+      const h = vv.height * vv.scale;
+      if (w !== tallest.width) tallest = { width: w, height: 0 };
+      if (h > tallest.height) tallest.height = h;
+      return tallest.height - h > 120;
+    }
+    function placeAway() {
+      const up = keyboardUp();
+      const isAway = up && typing();
+      setAway(isAway);
+      if (isAway) closeRef.current(false);
+    }
+    const onOut = () => setTimeout(placeAway, 0);
+    document.addEventListener("focusin", placeAway);
+    document.addEventListener("focusout", onOut);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", placeAway);
+    placeAway();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("focusin", placeAway);
+      document.removeEventListener("focusout", onOut);
+      if (window.visualViewport) window.visualViewport.removeEventListener("resize", placeAway);
+    };
+  }, []);
+  function show(node, block, fold) {
+    if (!node.hasAttribute("tabindex")) node.setAttribute("tabindex", "-1");
+    window.reviewPage.jumpTo(node, block, fold);
+    node.focus({ preventScroll: true });
+    node.classList.remove("pw-flash");
+    void node.offsetWidth;
+    node.classList.add("pw-flash");
+  }
+  function cardFor(key) {
+    const all = document.querySelectorAll(`[data-accepts][data-target="${CSS.escape(`note:${key}`)}"]`);
+    const filtering = document.documentElement.classList.contains("rv-open-only");
+    for (const a of all) {
+      if (a.closest("template, [data-preview], [data-copy], [hidden]")) continue;
+      if (filtering && a.closest("[data-rv-done]")) continue;
+      return a;
+    }
+    return null;
+  }
+  function placeOf(target) {
+    const s = latest.current.state;
+    const i = target.indexOf(":");
+    const kind = target.slice(0, i);
+    const v2 = target.slice(i + 1);
+    if (kind === "note") return cardFor(v2);
+    const hit = kind === "on" ? (s.items || []).find((x) => x.on === v2) : (s.walkthrough || []).find((w) => w.at === v2);
+    if (!hit) return null;
+    return hit.dom ? document.getElementById(hit.dom) : hit.sel ? document.querySelector(hit.sel) : null;
+  }
+  const pickNote = (e) => {
+    const b = e.currentTarget;
+    const dom = b.getAttribute("data-cases");
+    if (dom) {
+      const req = document.getElementById(dom);
+      closePanel(false);
+      if (req) show(req, "start", req.querySelector(":scope > [data-cases-fold]"));
+      else pill.current.focus({ preventScroll: true });
+      return;
+    }
+    const card = cardFor(b.getAttribute("data-key"));
+    closePanel(false);
+    if (card) show(card);
+    else pill.current.focus({ preventScroll: true });
+  };
+  const pickQuestion = (target) => {
+    closePanel(false);
+    const { open: openThread } = actions();
+    if (openThread && openThread(target, null, pill.current)) return;
+    const node = placeOf(target);
+    if (node) show(node);
+    else pill.current.focus({ preventScroll: true });
+  };
+  const onPanelKey = (e) => {
+    const ul = e.target.closest && e.target.closest(".pw-list");
+    if (!ul) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step && e.key !== "Home" && e.key !== "End") return;
+    const items = [...ul.querySelectorAll(".pw-item")];
+    const i = items.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : Math.max(0, Math.min(items.length - 1, i + step));
+    items[next].focus();
+  };
+  const onTabsKey = (e) => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(e.key) < 0) return;
+    e.preventDefault();
+    const toQs = e.key === "End" || e.key !== "Home" && document.activeElement === tabNotes.current;
+    selectTab(toQs ? "qs" : "notes", true);
+  };
+  const track = (which) => ({
+    onFocus: (e) => {
+      if (e.target.classList.contains("pw-item")) focused.current = which;
+    },
+    onBlur: (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) focused.current = null;
+    }
+  });
+  const off = conn.status !== "connected";
+  const q = tab === "qs";
+  const v = view || { rows: [], qs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", pillLabel: "", fill: "0%", title: "", qTitle: "" };
+  const cls = ["pw", open ? "pw-is-open" : "", off ? "pw-offline-on" : "", away ? "pw-away" : ""].filter(Boolean).join(" ");
+  return /* @__PURE__ */ jsxs5("div", { className: cls, hidden: !view, ref: root, children: [
+    /* @__PURE__ */ jsxs5(
+      "div",
+      {
+        className: "pw-panel",
+        id: "pw-panel",
+        role: "dialog",
+        "aria-label": "Review progress",
+        hidden: !open,
+        onKeyDown: onPanelKey,
+        onPointerDownCapture: (e) => {
+          if (menuRef.current && !e.target.closest(".pw-menu, .pw-more")) setMenu(false);
+        },
+        children: [
+          /* @__PURE__ */ jsxs5("div", { className: "pw-head", children: [
+            /* @__PURE__ */ jsxs5("div", { className: "pw-tabs", role: "tablist", "aria-label": "Lists", onKeyDown: onTabsKey, children: [
+              /* @__PURE__ */ jsx7("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
+              /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
+                `Questions (${v.qs.length})`,
+                v.nNew ? /* @__PURE__ */ jsx7("span", { className: "pw-dot", "aria-label": plural(v.nNew, "new reply", "new replies") }) : null
+              ] })
+            ] }),
+            /* @__PURE__ */ jsx7("button", { type: "button", className: "pw-more", "aria-haspopup": "menu", "aria-expanded": menu ? "true" : "false", "aria-label": "More", hidden: !v.canClear, ref: more, onClick: () => setMenu(!menuRef.current), children: "⋯" }),
+            /* @__PURE__ */ jsx7("button", { type: "button", className: "pw-close", "aria-label": "Close", ref: closeBtn, onClick: () => closePanel(true), children: "×" }),
+            /* @__PURE__ */ jsx7("div", { className: "pw-menu", role: "menu", "aria-label": "More", hidden: !menu, onKeyDown: (e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setMenu(false, true);
+              }
+            }, children: /* @__PURE__ */ jsx7(
+              "button",
+              {
+                type: "button",
+                className: "pw-menuitem pw-allread",
+                role: "menuitem",
+                ref: allRead,
+                onClick: () => {
+                  const { markAllSeen } = actions();
+                  if (markAllSeen) markAllSeen();
+                  setMenu(false, true);
+                },
+                children: `Mark all as read (${v.nFresh})`
+              }
+            ) })
+          ] }),
+          /* @__PURE__ */ jsxs5("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
+            /* @__PURE__ */ jsx7("p", { className: "pw-title", id: "pw-title", children: v.title }),
+            /* @__PURE__ */ jsx7("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, ref: list, ...track("notes"), children: v.rows.map((n) => /* @__PURE__ */ jsx7(NoteRow, { n, findings: v.findings, onPick: pickNote }, rowKey(n))) }),
+            /* @__PURE__ */ jsx7("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Review are reviewed." })
+          ] }),
+          /* @__PURE__ */ jsxs5("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
+            /* @__PURE__ */ jsx7("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
+            /* @__PURE__ */ jsx7("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, ref: qList, ...track("qs"), children: v.qs.map((x) => /* @__PURE__ */ jsx7("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, onClick: () => pickQuestion(x.target), children: [
+              /* @__PURE__ */ jsxs5("span", { className: "pw-meta", children: [
+                /* @__PURE__ */ jsx7("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
+                /* @__PURE__ */ jsx7("span", { className: "pw-on", children: `on ${x.on}` }),
+                x.st === "waiting" && answeringText(x.q, words) ? /* @__PURE__ */ jsx7("span", { className: "pw-answering", children: answeringText(x.q, words) }) : null
+              ] }),
+              /* @__PURE__ */ jsx7("span", { className: "pw-name", children: /* @__PURE__ */ jsx7(Refs, { text: x.text, control: true }) })
+            ] }) }, x.q.id)) }),
+            /* @__PURE__ */ jsx7("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
+          ] }),
+          /* @__PURE__ */ jsxs5("div", { className: "pw-foot", children: [
+            /* @__PURE__ */ jsx7("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => document.documentElement.classList.toggle("rv-open-only"), children: "Show only what’s open" }),
+            /* @__PURE__ */ jsxs5("div", { className: "pw-extra", children: [
+              v.stale ? /* @__PURE__ */ jsxs5("details", { className: "pw-stale", children: [
+                /* @__PURE__ */ jsx7("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
+                /* @__PURE__ */ jsxs5("ul", { children: [
+                  v.stale.answers.map((s, i) => /* @__PURE__ */ jsx7("li", { children: /* @__PURE__ */ jsx7(Refs, { text: `Answer: ${s.reason}` }) }, `a${i}`)),
+                  v.stale.questions.map((s, i) => /* @__PURE__ */ jsx7("li", { children: /* @__PURE__ */ jsx7(Refs, { text: `Question ${s.id}: ${s.reason}` }) }, `q${i}`))
+                ] })
+              ] }) : null,
+              v.problems.map((p, i) => /* @__PURE__ */ jsx7("p", { className: "pw-problem", children: /* @__PURE__ */ jsx7(Refs, { text: p }) }, i))
+            ] }),
+            footRef ? /* @__PURE__ */ jsx7("span", { "data-rv-mount": "", ref: footRef }) : null
+          ] })
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-pill", "aria-expanded": open ? "true" : "false", "aria-controls": "pw-panel", "aria-label": v.pillLabel || void 0, ref: pill, onClick: () => {
+      if (openRef.current) closePanel(true);
+      else openPanel();
+    }, children: [
+      /* @__PURE__ */ jsxs5("span", { className: "pw-pill-row", children: [
+        /* @__PURE__ */ jsx7("span", { className: "pw-pill-text", children: v.pillText }),
+        /* @__PURE__ */ jsx7("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
+        /* @__PURE__ */ jsx7("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
+        /* @__PURE__ */ jsx7("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
+      ] }),
+      /* @__PURE__ */ jsx7("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx7("span", { className: "pw-fill", style: { width: v.fill } }) })
+    ] })
+  ] });
+}
 export {
   Attention,
-  CSS,
+  CSS2 as CSS,
+  ProgressWidget,
   ReviewBars,
   Sidebar,
   TopBars,

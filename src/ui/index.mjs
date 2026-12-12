@@ -6,3 +6,4 @@ export { TopBars } from '../live/TopBars.jsx';
 export { UpdateNotice } from '../live/UpdateNotice.jsx';
 export { CSS } from './css.mjs';
 export { Attention } from './Attention.jsx';
+export { ProgressWidget } from './ProgressWidget.jsx';

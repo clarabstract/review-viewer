@@ -1,5 +1,5 @@
-// The reviewer settings dialog, drawn by the browser bundle into the progress
-// widget's foot, against a stand-in server for GET/POST /api/reviewer.
+// The reviewer settings dialog, its button drawn by the browser bundle in the
+// progress widget's foot, against a stand-in server for GET/POST /api/reviewer.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { clientBundleTag } from '../src/client-tag.mjs';
@@ -22,7 +22,7 @@ const view = (extra = {}) => ({
 });
 const reply = (json, status = 200) => ({ ok: status < 300, status, json: async () => json });
 
-async function open({ foot = true, current = view(), error = false } = {}) {
+async function open({ current = view(), error = false } = {}) {
   const posted = [];
   let now = current;
   const fetch = async (url, opts = {}) => {
@@ -39,7 +39,7 @@ async function open({ foot = true, current = view(), error = false } = {}) {
     return reply(now);
   };
   const asked = [];
-  const page = loadPage(`<!doctype html><body>${foot ? '<div class="pw-foot"><button>Show only what’s open</button></div>' : ''}<main></main>${clientBundleTag()}</body>`, {
+  const page = loadPage(`<!doctype html><body><main></main>${clientBundleTag()}</body>`, {
     fetch,
     before(w) {
       w.REVIEW_SERVER = { error: false };
@@ -61,11 +61,14 @@ const type = async (w, n, value) => {
   await settle(20);
 };
 
-test('the button goes in the progress widget\'s foot, else floats, and the dialog shows who, the profile and the log', async () => {
+test('the button goes in the progress widget\'s foot, and the dialog shows who, the profile and the log', async () => {
   const p = await open();
   assert.deepEqual(p.errors, []);
-  const btn = p.d.querySelector('.pw-foot .rv-rs-open');
+  assert.equal(p.d.querySelectorAll('.rv-rs-open').length, 1);
+  const btn = p.d.querySelector('.pw .pw-foot .rv-rs-open');
   assert.equal(btn.textContent, 'Reviewer settings');
+  assert.equal(btn.previousElementSibling, null, 'in a host of its own, after the filter and the rest');
+  assert.ok(btn.parentElement.previousElementSibling.classList.contains('pw-extra'));
   assert.ok(!btn.classList.contains('rv-rs-float'));
   assert.equal(p.dialog().open, false);
   await click(btn);
@@ -78,11 +81,6 @@ test('the button goes in the progress widget\'s foot, else floats, and the dialo
   assert.equal(p.body().querySelector('select').value, 'clara');
   assert.equal(p.body().querySelector('textarea').value, 'Always mine: schemas');
   assert.equal(p.body().querySelector('.rv-rs-name').hidden, true);
-
-  const loose = await open({ foot: false });
-  const f = loose.d.querySelector('button.rv-rs-open');
-  assert.ok(f.classList.contains('rv-rs-float'));
-  assert.equal(loose.d.querySelector('.pw-foot'), null);
 });
 
 test('picking someone new saves the choice and draws the new reviewer; a name is needed first', async () => {
@@ -137,8 +135,9 @@ test('with no reviewers folder it says how to set one; the error page has no set
   assert.match(p.body().textContent, /None is set, so ratings can’t be made for anyone/);
   assert.match(p.body().textContent, /"reviewersRoot" in \/s\.json/);
   assert.match(p.body().textContent, /Nobody yet\./);
-  const page = loadPage(`<!doctype html><body><div class="pw-foot"></div>${clientBundleTag()}</body>`, { fetch: async () => reply({}), before: (w) => { w.REVIEW_SERVER = { error: true }; } });
+  const page = loadPage(`<!doctype html><body>${clientBundleTag()}</body>`, { fetch: async () => reply({}), before: (w) => { w.REVIEW_SERVER = { error: true }; } });
   windows.push(page.w);
   await settle(50);
   assert.equal(page.d.querySelector('.rv-rs-open'), null);
+  assert.equal(page.d.querySelector('.pw'), null, 'nor a progress widget');
 });

@@ -976,8 +976,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null, bundle = true) {
   const script = (name) => `<script>${files[name]}</script>\n`;
   const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
-  // the progress widget and the ask/comment actions are for the served page; the error page has nothing to count
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('progress-widget.js') + script('item-actions.js')}`;
+  // the ask/comment actions are for the served page; the error page has nothing to act on (the bundle draws the progress widget only where there is)
+  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}${script('thread-view.js')}${script('review-client.js')}${errorMode ? '' : script('item-actions.js')}`;
 }
 
 function errorPage(message) {

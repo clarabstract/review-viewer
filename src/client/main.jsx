@@ -10,8 +10,11 @@
 // the page to the review server (src/live/store.mjs) and hands it to the
 // plain scripts (shims.mjs). Once the page is all there, and only on a page
 // the review server serves (window.REVIEW_SERVER), the store starts and the
-// banner and the out-of-date notice are drawn (src/ui/Banner.jsx).
+// banner and the out-of-date notice are drawn (src/ui/Banner.jsx), and on
+// any page but the error page the attention pills, the progress widget and
+// the reviewer settings.
 
+import { useState } from 'react';
 import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
 import { createLive } from '../live/store.mjs';
@@ -22,6 +25,7 @@ import { mountMenu } from '../ui/Menu.jsx';
 import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
+import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
@@ -29,6 +33,17 @@ import { installPage } from './page.mjs';
 import { installShims } from './shims.mjs';
 
 installPage();
+
+// the widget draws its foot, then the settings button goes in it
+function ReviewTools({ live }) {
+  const [foot, setFoot] = useState(null);
+  return (
+    <>
+      <ProgressWidget live={live} footRef={setFoot} />
+      <ReviewerSettings live={live} foot={foot} />
+    </>
+  );
+}
 
 const style = document.createElement('style');
 style.textContent = CSS;
@@ -72,16 +87,9 @@ whenReady(() => {
   mounts.add('git-refs', <GitRefs commits={commits} />, document.body);
   // the attention pills on rated targets and the popup that says why
   mounts.add('attention', <CommitsContext.Provider value={commits}><Attention live={live} /></CommitsContext.Provider>, document.body);
-  // the reviewer settings: a button in the progress widget's foot (the widget is a plain script, so the button goes in a host of its own there), else one that floats
-  const foot = document.querySelector('.pw-foot');
-  let footHost = null;
-  if (foot) {
-    footHost = document.createElement('span');
-    footHost.setAttribute('data-rv-mount', '');
-    foot.appendChild(footHost);
-  }
-  const dialogHost = document.createElement('div');
-  dialogHost.setAttribute('data-rv-mount', '');
-  document.body.appendChild(dialogHost);
-  mounts.add('reviewer-settings', <ReviewerSettings live={live} foot={footHost} />, dialogHost);
+  // the progress widget, and the reviewer settings: a button in the widget's foot
+  const host = document.createElement('div');
+  host.setAttribute('data-rv-mount', '');
+  document.body.appendChild(host);
+  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} /></CommitsContext.Provider>, host);
 });
