@@ -1,7 +1,7 @@
 // A served page in jsdom, running the browser bundle against a stand-in
 // review server, for the tests of the controls it draws.
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
 export const closeReviewPages = () => { for (const w of windows.splice(0)) w.close(); };
@@ -12,6 +12,7 @@ export const ok = (json) => ({ ok: true, status: 200, json: async () => json });
 // and a page on it running the browser bundle. `server.offline`: saves fail
 // at the network; `server.proposal(body)`: the answer to a proposal click.
 export async function reviewPage({ state, body, before }) {
+  let ready = false;
   const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, stream: null };
   const fetch = async (url, opts = {}) => {
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
@@ -39,16 +40,22 @@ export async function reviewPage({ state, body, before }) {
     before(win) {
       win.REVIEW_SERVER = { error: false, words: { agent: 'planner', work: 'plan' } };
       if (before) before(win);
+      // the bundle puts the reader's place back once the first state is applied and drawn: the page is ready then
+      const rp = win.reviewPage || (win.reviewPage = { savePlace() {}, jumpTo() {} });
+      const restore = rp.restoreScroll;
+      rp.restoreScroll = (...a) => { ready = true; if (restore) return restore.apply(rp, a); };
     },
   });
   windows.push(w);
-  await settle(60);
+  await waitFor(() => ready, { message: 'the first state was never drawn' });
   const q = (sel) => d.querySelector(sel);
   return {
     w, d, errors, server, q,
     acts: (target) => [...d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === target),
     panel: () => q('.ia-panel'),
-    push: async (s = server.state) => { server.stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(s)}\n\n`)); await settle(40); },
+    waitFor: (f, message) => waitFor(f, { message }),
+    // `until`: what the page shows once it has the state; without it, a short wait
+    push: async (s = server.state, until) => { server.stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(s)}\n\n`)); if (until) await waitFor(until, { message: 'the pushed state never showed' }); else await settle(40); },
     type: (box, text) => {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, text);
       box.dispatchEvent(new w.Event('input', { bubbles: true }));

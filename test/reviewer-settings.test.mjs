@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
@@ -22,10 +22,28 @@ const view = (extra = {}) => ({
 });
 const reply = (json, status = 200) => ({ ok: status < 300, status, json: async () => json });
 
+// requests to /api/reviewer not yet answered; idle() waits for them and for the page to draw what came back
+let busy = 0;
+const idle = async () => {
+  await settle(0);
+  await waitFor(() => busy === 0, { message: 'a request was never answered' });
+  await settle(0);
+};
+
 async function open({ current = view(), error = false } = {}) {
   const posted = [];
   let now = current;
+  let ready = false; // the bundle puts the reader's place back once the first state is drawn
   const fetch = async (url, opts = {}) => {
+    const mine = String(url).includes('/api/reviewer');
+    if (mine) busy++;
+    try {
+      return await respond(url, opts);
+    } finally {
+      if (mine) busy--;
+    }
+  };
+  const respond = async (url, opts) => {
     assert.equal(opts.headers['X-Review-Token'], 'tok');
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
     if (p === '/api/events') return new Promise(() => {});
@@ -43,6 +61,7 @@ async function open({ current = view(), error = false } = {}) {
     fetch,
     before(w) {
       w.REVIEW_SERVER = { error: false };
+      w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } };
       // jsdom has no dialogs
       w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
       w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -51,14 +70,14 @@ async function open({ current = view(), error = false } = {}) {
     },
   });
   windows.push(page.w);
-  await settle(50);
+  await waitFor(() => ready, { message: 'the first state was never drawn' });
   return { ...page, posted, asked, dialog: () => page.d.querySelector('dialog.rv-rs'), body: () => page.d.querySelector('.rv-rs-body') };
 }
-const click = async (n) => { n.click(); await settle(50); };
+const click = async (n) => { n.click(); await idle(); };
 const type = async (w, n, value) => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(n), 'value').set.call(n, value);
   n.dispatchEvent(new w.Event(n.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
-  await settle(20);
+  await idle();
 };
 
 test('the button goes in the progress widget\'s foot, and the dialog shows who, the profile and the log', async () => {

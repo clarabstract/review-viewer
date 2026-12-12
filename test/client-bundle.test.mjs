@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { docAdapter, renderDoc } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import stub from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -67,14 +67,14 @@ test('the bundle stays within its size budget', () => {
 
 test('run in a browser: the sidebar is live, React has one root, and window.reviewPage is there', async () => {
   const { w, d, errors } = loadPage(renderDoc(doc));
-  await settle();
+  await waitFor(() => d.querySelector('[data-island="sidebar"] .view-ctl'), { message: 'the sidebar never went live' });
   assert.deepEqual(errors, []);
   assert.equal(d.querySelectorAll('[data-rv-root]').length, 1);
   const ctl = d.querySelector('[data-island="sidebar"] .view-ctl');
   assert.ok(ctl && !ctl.hidden, 'the detail control shows once live');
   assert.equal(ctl.querySelector('[aria-checked="true"]').getAttribute('data-view'), 'default');
   ctl.querySelector('[data-view="high"]').click();
-  await settle();
+  await waitFor(() => ctl.querySelector('[aria-checked="true"]').getAttribute('data-view') === 'high', { message: 'the detail never changed' });
   assert.equal(ctl.querySelector('[aria-checked="true"]').getAttribute('data-view'), 'high', 'and it answers');
   for (const f of ['savePlace', 'restoreScroll', 'jumpTo']) assert.equal(typeof w.reviewPage[f], 'function', f);
 });

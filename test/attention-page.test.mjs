@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
@@ -35,9 +35,10 @@ async function page(attention = { canCorrect: true, correctable: ['decided', 'im
     posts.push([opts.method, p, JSON.parse(opts.body)]);
     return answer(p, JSON.parse(opts.body));
   };
-  const { w: window, d: doc, errors } = loadPage(`<!doctype html><body>${BODY}${clientBundleTag()}</body>`, { fetch, before: (w) => { w.REVIEW_SERVER = { error: false }; } });
+  let ready = false; // the bundle puts the reader's place back once the first state is drawn
+  const { w: window, d: doc, errors } = loadPage(`<!doctype html><body>${BODY}${clientBundleTag()}</body>`, { fetch, before: (w) => { w.REVIEW_SERVER = { error: false }; w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } }; } });
   windows.push(window);
-  await settle(50);
+  await waitFor(() => ready, { message: 'the first state was never drawn' });
   assert.deepEqual(errors, []);
   return {
     doc, posts, window,
@@ -130,14 +131,16 @@ test('a saved correction re-rates the pill and the popup; a refused one says why
     const s = p.pop().querySelector(`select[aria-label="${label}"]`);
     s.value = value;
     s.dispatchEvent(new p.window.Event('change', { bubbles: true }));
-    await settle(30);
+    await until();
   };
+  let until = () => waitFor(() => pill.textContent === 'Skip', { message: 'the pill never changed' });
   await pick('Impact', 'low');
   assert.equal(pill.textContent, 'Skip');
   assert.equal(pill.getAttribute('data-level'), 'skip');
   assert.equal(p.at('on:parts.runner').getAttribute('data-attention'), 'low');
   assert.match(p.pop().textContent, /^Skip Reviewer rated Review before your corrections/);
   assert.match(p.pop().textContent, /low corrected from high/);
+  until = () => waitFor(() => p.pop().querySelectorAll('.rv-att-status')[3]?.textContent.startsWith(' Not saved'), { message: 'the refusal was never said' });
   await pick('Reviewer leverage', 'medium');
   assert.match(p.pop().querySelectorAll('.rv-att-status')[3].textContent, /^ Not saved: /);
 });
@@ -148,14 +151,14 @@ test('already decided set to yes asks where it was said, and Never mind puts the
   const s = p.pop().querySelector('select[aria-label="Already decided"]');
   s.value = 'yes';
   s.dispatchEvent(new p.window.Event('change', { bubbles: true }));
-  await settle(30);
+  await waitFor(() => p.pop().querySelector('.rv-att-find'), { message: 'the question was never asked' });
   assert.deepEqual(p.posts, [['POST', '/api/decided', { target: 'on:parts.runner', action: 'find', text: '' }]]);
   const find = p.pop().querySelector('.rv-att-find');
   assert.equal(find.getAttribute('aria-label'), 'Where you decided it');
   assert.match(find.textContent, /You say you already decided this\.Asking where you said it…/);
   assert.equal(p.pop().querySelector('select[aria-label="Already decided"]').value, 'yes');
   [...find.querySelectorAll('button')].find((b) => /Never mind/.test(b.textContent)).click();
-  await settle(30);
+  await waitFor(() => !p.pop().querySelector('.rv-att-find'), { message: 'the panel never went' });
   assert.equal(p.pop().querySelector('.rv-att-find'), null);
   assert.equal(p.pop().querySelector('select[aria-label="Already decided"]').value, 'no');
 });

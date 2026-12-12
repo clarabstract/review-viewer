@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from '../src/review-server.mjs';
 import { clientBundleTag } from '../src/client-tag.mjs';
 import { CSS } from '../src/ui/css.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +54,7 @@ test('the served page\'s bundle draws the item actions, the note controls and th
   assert.doesNotMatch(src('ui/review-store.mjs') + src('ui/ProgressWidget.jsx') + src('ui/ItemActions.jsx'), /localStorage\.setItem/);
   const page = loadPage(html, { fetch: async (url) => (new URL(url, 'http://127.0.0.1:1/').pathname === '/api/state' ? reply(state) : new Promise(() => {})) });
   windows.push(page.w);
-  for (let i = 0; i < 100 && !(page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden); i++) await settle(20);
+  await waitFor(() => page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
   const pw = page.d.querySelector('.pw');
   assert.ok(pw && !pw.hidden, 'the widget shows once the state is in');
   assert.match(page.d.querySelector('.pw-pill-text').textContent, /^(\d+ left to decide|All decided)$/);
@@ -108,7 +108,7 @@ async function widget({ state = STATE } = {}) {
     before(w) { w.REVIEW_SERVER = { error: false }; },
   });
   windows.push(page.w);
-  for (let i = 0; i < 100 && !(page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden); i++) await settle(20);
+  await waitFor(() => page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
   const q = (sel) => page.d.querySelector(sel);
   return { ...page, posts, q, key: (n, key) => n.dispatchEvent(new page.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
 }
@@ -174,7 +174,7 @@ test('"Mark all as read" is under the panel\'s menu only while something is new,
   assert.equal(p.q('.pw-panel').hidden, false, 'and leaves the panel open');
   more.click();
   p.q('.pw-allread').click();
-  await settle(20);
+  await waitFor(() => p.posts.length, { message: 'the marks were never sent' });
   assert.deepEqual(p.posts, [['/api/seen', { marks: { q1: 'r1' } }]], 'read on the server');
   assert.equal(p.q('.pw-menu').hidden, true);
   assert.equal(more.hidden, true, 'nothing to clear now');
@@ -210,7 +210,7 @@ test('a question row on something on the page opens its thread there', async () 
   assert.deepEqual(jumped, ['note:A'], 'to its actions');
   assert.equal(p.q('.ia-panel').hidden, false);
   assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'note Pick A');
-  await settle(20);
+  await waitFor(() => p.posts.length, { message: 'the mark was never sent' });
   assert.deepEqual(p.posts, [['/api/seen', { marks: { q1: 'r1' } }]], 'its reply is read now');
   assert.equal(p.q('.pw-new').hidden, true);
 });
@@ -227,7 +227,7 @@ test('a note row jumps to its card; the filter button follows the page\'s open-o
   const filter = p.q('.pw-filter');
   assert.equal(filter.getAttribute('aria-pressed'), 'false');
   filter.click();
-  await settle(20);
+  await waitFor(() => filter.getAttribute('aria-pressed') === 'true', { message: 'the filter never took' });
   assert.ok(p.d.documentElement.classList.contains('rv-open-only'));
   assert.equal(filter.getAttribute('aria-pressed'), 'true');
 });

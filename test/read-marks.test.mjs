@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import { parse } from 'yaml';
 import { reply, startServer } from '../src/review-server.mjs';
 import adapter from './stub-adapter.mjs';
@@ -144,9 +144,22 @@ function device(s, { local = {} } = {}) {
   const calls = [];
   let offline = false;
   let stream = null;
+  let ready = false; // the bundle puts the reader's place back once the first state is drawn
+  let busy = 0; // saves not yet answered
   const fetch = async (url, opts = {}) => {
     const p = new URL(url, 'http://127.0.0.1/').pathname;
     const method = opts.method || 'GET';
+    if (method === 'POST') {
+      busy++;
+      try {
+        return await answer(p, method, opts);
+      } finally {
+        busy--;
+      }
+    }
+    return answer(p, method, opts);
+  };
+  const answer = async (p, method, opts) => {
     if (p === '/api/events') return { ok: true, status: 200, body: new ReadableStream({ start(c) { stream = c; } }) };
     const body = opts.body === undefined ? undefined : JSON.parse(opts.body);
     if (method !== 'GET') {
@@ -163,7 +176,7 @@ function device(s, { local = {} } = {}) {
     fetch,
     before(w) {
       for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, JSON.stringify(v));
-      w.reviewPage = { restoreScroll() {}, jumpTo() {} };
+      w.reviewPage = { savePlace() {}, restoreScroll() { ready = true; }, jumpTo() {} };
     },
   });
   windows.push(window);
@@ -171,18 +184,25 @@ function device(s, { local = {} } = {}) {
     window, calls,
     setOffline: (v) => { offline = v; },
     // the server pushes its state, as it does when something changes
-    async sync() {
-      await settle(30);
+    // `until`: what the page shows once it has the state; without it, a short wait
+    async sync(until) {
+      await waitFor(() => ready, { message: 'the first state was never drawn' });
       const st = (await s.api('GET', '/api/state')).body;
       stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(st)}\n\n`));
-      await settle(40);
+      if (until) await waitFor(until, { message: 'the state never showed' });
+      else await settle(40);
     },
     fresh: () => window.document.querySelector('.pw-new'),
     pillNew: () => { const n = window.document.querySelector('.pw-new'); return n && !n.hidden ? n.textContent : ''; },
     mark: () => window.document.querySelector('.ia-mark'),
     menuItem: () => window.document.querySelector('.pw-allread'),
     more: () => window.document.querySelector('.pw-more'),
-    flush: () => settle(60),
+    // every save answered, and the page has drawn what came back
+    flush: async () => {
+      await settle(0);
+      await waitFor(() => busy === 0, { message: 'a save was never answered' });
+      await settle(0);
+    },
   };
   return d;
 }
@@ -201,8 +221,8 @@ test('a reply is new on both devices; opening it on one clears it on the other',
     const id = await answered(s);
     const pc = device(s);
     const phone = device(s);
-    await pc.sync();
-    await phone.sync();
+    await pc.sync(() => pc.pillNew() === '1 new');
+    await phone.sync(() => phone.pillNew() === '1 new');
     assert.equal(pc.pillNew(), '1 new');
     assert.equal(phone.pillNew(), '1 new');
     // the PC opens the thread
@@ -211,7 +231,7 @@ test('a reply is new on both devices; opening it on one clears it on the other',
     assert.deepEqual(seenFile(s.dir).clara[id] !== undefined, true, 'the server holds the mark');
     assert.equal(pc.pillNew(), '');
     // the phone hears of it with the next state
-    await phone.sync();
+    await phone.sync(() => phone.pillNew() === '');
     assert.equal(phone.pillNew(), '', 'cleared on the phone too');
     assert.equal(phone.mark().classList.contains('ia-new'), false);
   } finally {
@@ -225,8 +245,8 @@ test('"Mark all as read" is under the menu, shows how many, and clears every dev
     await answered(s);
     const pc = device(s);
     const phone = device(s);
-    await pc.sync();
-    await phone.sync();
+    await pc.sync(() => !pc.more().hidden);
+    await phone.sync(() => phone.pillNew() === '1 new');
     assert.equal(pc.more().hidden, false);
     assert.equal(pc.window.document.querySelector('.pw-menu').hidden, true, 'the menu starts closed');
     pc.more().click();
@@ -237,7 +257,7 @@ test('"Mark all as read" is under the menu, shows how many, and clears every dev
     await pc.flush();
     assert.equal(pc.window.document.querySelector('.pw-menu').hidden, true, 'the menu closes');
     assert.equal(pc.more().hidden, true, 'nothing to clear now');
-    await phone.sync();
+    await phone.sync(() => phone.pillNew() === '' && phone.more().hidden);
     assert.equal(phone.pillNew(), '');
     assert.equal(phone.more().hidden, true);
   } finally {

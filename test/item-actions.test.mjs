@@ -72,7 +72,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
   p.type(box, 'Why A?');
   assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|ask'), 'Why A?', 'kept per tab');
   panel.querySelector('.ia-submit').click();
-  await settle(30);
+  await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Question sent' && p.acts('note:A').querySelector('.ia-count')?.textContent === '1', 'the question was never shown as sent');
   assert.deepEqual(p.server.posts.filter(([u]) => u === '/api/question'), [['/api/question', { note: 'A', text: 'Why A?' }]]);
   assert.equal(panel.querySelector('.ia-form').hidden, true, 'back to the thread');
   assert.equal(panel.querySelector('.ia-done').textContent, 'Question sent');
@@ -100,7 +100,7 @@ test('Comment saves the whole entry, keeping its other fields; the marker counts
   assert.equal(panel.querySelector('.ia-key').textContent, 'Ctrl+Enter to save');
   p.type(panel.querySelector('.ia-text'), 'Say it plainly.');
   panel.querySelector('.ia-submit').click();
-  await settle(30);
+  await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Comment saved', 'the comment was never shown as saved');
   assert.deepEqual(p.server.posts.at(-1), ['/api/answer', { note: 'A', verdict: 'overrule', comment: 'Say it plainly.' }]);
   assert.equal(panel.querySelector('.ia-done').textContent, 'Comment saved');
   assert.equal(panel.querySelector('.th-comment .th-text').textContent, 'Say it plainly.');
@@ -111,7 +111,7 @@ test('Comment saves the whole entry, keeping its other fields; the marker counts
   assert.equal(panel.querySelector('.ia-text').value, 'Say it plainly.');
   p.type(panel.querySelector('.ia-text'), '');
   panel.querySelector('.ia-submit').click();
-  await settle(30);
+  await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Comment removed', 'the comment was never shown as removed');
   assert.deepEqual(p.server.posts.at(-1), ['/api/answer', { note: 'A', verdict: 'overrule' }]);
   assert.equal(panel.querySelector('.ia-done').textContent, 'Comment removed');
 });
@@ -123,7 +123,7 @@ test('a comment that fails keeps what was typed, in the box and the tab\'s draft
   p.type(panel.querySelector('.ia-text'), 'my long comment');
   p.server.offline = true;
   panel.querySelector('.ia-submit').click();
-  await settle(30);
+  await p.waitFor(() => panel.querySelector('.ia-status').textContent.startsWith('Not saved'), 'the failure was never said');
   assert.equal(panel.querySelector('.ia-status').textContent, "Not saved: Can't reach the review server. What you typed is kept.");
   assert.equal(panel.querySelector('.ia-text').value, 'my long comment');
   assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|comment'), 'my long comment');
@@ -150,7 +150,8 @@ test('the keyboard: Ctrl+Enter sends from the panel, plain Enter is a new line, 
   assert.equal(p.server.posts.length, 0);
   p.key(box, 'Enter', { ctrlKey: true });
   p.key(box, 'Enter', { metaKey: true });
-  await settle(30);
+  await p.waitFor(() => p.server.posts.some(([u]) => u === '/api/question'), 'the question was never sent');
+  await settle(10); // a second send, if there were one, would be on its way
   assert.equal(p.server.posts.filter(([u]) => u === '/api/question').length, 1);
   // the hint is for keyboards only
   assert.match(ITEM_ACTIONS_CSS, /@media \(hover: none\), \(pointer: coarse\) \{ \.ia-key \{ display: none; \} \}/);
@@ -165,7 +166,7 @@ test('a reply is new until its thread is opened; the marker says so, and opening
   assert.equal(mark.querySelector('.ia-new-tag').textContent, 'new');
   assert.equal(mark.getAttribute('aria-label'), 'Show 1 question, 1 new on note Pick A');
   mark.click();
-  await settle(30);
+  await p.waitFor(() => p.server.posts.some(([u]) => u === '/api/seen') && !mark.classList.contains('ia-new'), 'the reply was never marked read');
   const panel = p.panel();
   assert.equal(panel.getAttribute('aria-label'), 'What you said on note Pick A');
   assert.equal(panel.querySelector('.th-reply .th-body').innerHTML, '<p>Because <code>HEAD</code>.</p>');
@@ -186,7 +187,7 @@ test('an outcome under a note shows after its controls and counts as read once o
   assert.equal(block.querySelector('.th-body').innerHTML, '<p>Done.</p>');
   assert.equal(block.querySelector('.th-new'), null);
   // jsdom has no IntersectionObserver: read at once
-  await settle(30);
+  await p.waitFor(() => p.server.posts.some(([u]) => u === '/api/seen'), 'the outcome was never marked read');
   assert.deepEqual(p.server.posts.filter(([u]) => u === '/api/seen'), [['/api/seen', { marks: { 'o:note:A': 't1' } }]]);
   assert.equal(p.acts('note:A').querySelector('.ia-mark').getAttribute('aria-label'), 'Show the outcome on note Pick A');
 });
@@ -201,12 +202,12 @@ test('a proposed answer: Use records it on the server; a refusal is said as it i
   const panel = p.panel();
   assert.match(panel.querySelector('.th-prop-on').textContent, /^Would record on the note “Pick A”:$/);
   panel.querySelector('[data-prop="use"]').click();
-  await settle(30);
+  await p.waitFor(() => panel.querySelector('.th-prop-status')?.textContent.startsWith('Not recorded'), 'the refusal was never said');
   assert.deepEqual(p.server.posts.at(-1), ['/api/proposal', { question: 'q1', action: 'use', fp: 'f1' }]);
   assert.equal(panel.querySelector('.th-prop-status').textContent, 'Not recorded: it has changed since the page showed it.');
   answer = () => ok({ entry: { note: 'A', verdict: 'overrule', comment: 'A template is enough.', 'proposed-by': 'q1' }, question: { ...q, proposalView: { ...pv, status: 'used' } } });
   panel.querySelector('[data-prop="use"]').click();
-  await settle(30);
+  await p.waitFor(() => panel.querySelector('.th-prop-done'), 'the proposal was never shown as recorded');
   assert.match(panel.querySelector('.th-prop-done').textContent, /^Recorded\. Nothing else was changed\.$/);
   assert.equal(panel.querySelector('.th-comment .th-text').textContent, 'A template is enough.', 'the entry recorded shows at once');
   // Edit first on an open one: into the comment box, with what it means

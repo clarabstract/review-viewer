@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { CONTROLS_CSS } from '../src/ui/css.mjs';
-import { settle } from './jsdom-page.mjs';
 import { closeReviewPages, ok, reviewPage } from './review-page.mjs';
 
 after(closeReviewPages);
@@ -79,7 +78,7 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
   const state = () => wrap(p, 'note:A').querySelector('[data-rv-state]').textContent;
   assert.equal(state(), 'Not decided');
   btn('accept').click();
-  await settle(30);
+  await p.waitFor(() => state() === 'Accepted', 'the verdict never showed');
   assert.deepEqual(posts(p), [{ note: 'A', verdict: 'accept' }]);
   assert.equal(btn('accept').getAttribute('aria-pressed'), 'true');
   assert.equal(btn('overrule').getAttribute('aria-pressed'), 'false');
@@ -87,7 +86,7 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
   assert.ok(p.q('#note-a').hasAttribute('data-rv-done'));
   assert.match(p.q('.rv-progress-text').textContent, /^1 of 1 rated Review decided, 1 of 2 notes in all/);
   btn('accept').click();
-  await settle(30);
+  await p.waitFor(() => state() === 'Not decided', 'the verdict never went');
   assert.deepEqual(posts(p).at(-1), { note: 'A' });
   assert.equal(state(), 'Not decided');
   assert.equal(p.q('#note-a').hasAttribute('data-rv-done'), false);
@@ -96,7 +95,7 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
 test('an overrule with no comment yet opens the note\'s comment box; with one it does not', async () => {
   const p = await page({ before: shown });
   wrap(p, 'note:A').querySelector('[data-verdict="overrule"]').click();
-  await settle(30);
+  await p.waitFor(() => wrap(p, 'note:A').querySelector('[data-rv-state]').textContent === 'Overruled' && !p.panel().hidden, 'the overrule never showed');
   assert.deepEqual(posts(p), [{ note: 'A', verdict: 'overrule' }]);
   assert.equal(wrap(p, 'note:A').querySelector('[data-rv-state]').textContent, 'Overruled');
   const panel = p.panel();
@@ -105,7 +104,7 @@ test('an overrule with no comment yet opens the note\'s comment box; with one it
   assert.equal(p.d.activeElement, panel.querySelector('.ia-text'));
   const q = await page({ before: shown, state: { ...STATE, answers: [{ note: 'A', comment: 'Why not B.' }] } });
   wrap(q, 'note:A').querySelector('[data-verdict="overrule"]').click();
-  await settle(30);
+  await q.waitFor(() => wrap(q, 'note:A').querySelector('[data-rv-state]').textContent === 'Overruled', 'the overrule never showed');
   assert.deepEqual(posts(q), [{ note: 'A', comment: 'Why not B.', verdict: 'overrule' }]);
   assert.equal(q.panel().hidden, true);
 });
@@ -127,7 +126,7 @@ test('an answer: kept in the tab while typed, saved by Ctrl+Enter once, and not 
   assert.equal(posts(p).length, 0, 'plain Enter is a new line');
   p.key(box, 'Enter', { ctrlKey: true });
   p.key(box, 'Enter', { ctrlKey: true });
-  await settle(30);
+  await p.waitFor(() => field.querySelector('.rv-status').textContent === 'Saved', 'the answer was never saved');
   assert.deepEqual(posts(p), [{ note: 'Q', answer: 'The platform team' }], 'sent once');
   assert.equal(field.querySelector('.rv-status').textContent, 'Saved');
   assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), null);
@@ -144,7 +143,7 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   const own = wrap(p, 'on:req');
   const row = p.q('[data-cases-fold] [data-rv="on:req"]');
   own.querySelector('[data-rv-cases]').click();
-  await settle(30);
+  await p.waitFor(() => row.querySelector('[data-rv-cases]').checked, 'the tick never showed');
   assert.deepEqual(p.server.posts.at(-1), ['/api/answer', { on: 'req', cases: 'reviewed', seen: 'v1' }]);
   assert.equal(row.querySelector('[data-rv-cases]').checked, true, 'the card row shows it too');
   assert.equal(p.q('[data-case-state]').hidden, true);
@@ -157,13 +156,13 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   p.type(add, '  an empty file  ');
   assert.equal(p.w.sessionStorage.getItem('review-draft:/|on:req|missing'), '  an empty file  ');
   p.key(add, 'Enter');
-  await settle(30);
+  await p.waitFor(() => add.value === '' && row.querySelector('.rv-missing li .rv-btn'), 'the missing case never showed');
   assert.deepEqual(posts(p).at(-1), { on: 'req', cases: 'reviewed', missing: ['an empty file'] });
   assert.equal(add.value, '', 'the box empties for the next one');
   const rm = row.querySelector('.rv-missing li .rv-btn');
   assert.equal(rm.getAttribute('aria-label'), 'Remove missing case: an empty file');
   rm.click();
-  await settle(30);
+  await p.waitFor(() => own.querySelectorAll('.rv-missing li').length === 0, 'the missing case never went');
   assert.deepEqual(posts(p).at(-1), { on: 'req', cases: 'reviewed' });
   assert.equal(own.querySelectorAll('.rv-missing li').length, 0);
   // the cases changed since: the tick no longer counts, and the page says why
@@ -186,12 +185,12 @@ test('findings are agreed unless dismissed: Dismiss, and Approve list for the re
   assert.equal(text('finding:F1'), 'Agreed when you approve the list');
   assert.equal(text('at:findings'), 'Not approved yet');
   wrap(p, 'finding:F1').querySelector('[data-verdict="overrule"]').click();
-  await settle(30);
+  await p.waitFor(() => text('finding:F1') === 'Dismissed', 'the dismissal never showed');
   assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: 'overrule' });
   assert.equal(text('finding:F1'), 'Dismissed');
   assert.ok(p.q('#f1').hasAttribute('data-rv-done'));
   wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').click();
-  await settle(30);
+  await p.waitFor(() => text('finding:F2') === 'Agreed with the list', 'the approval never showed');
   assert.deepEqual(posts(p).at(-1), { at: 'findings', verdict: 'accept' });
   assert.equal(text('at:findings'), 'Approved: every finding not dismissed is agreed');
   assert.equal(text('finding:F2'), 'Agreed with the list');
@@ -208,7 +207,7 @@ test('a proposed answer used in the panel replaces what was typed in the answer 
   p.server.proposal = () => ok({ entry: { note: 'Q', answer: 'The data team', 'proposed-by': 'q1' }, question: { ...q, proposalView: { ...pv, status: 'used' } } });
   p.acts('note:Q').querySelector('.ia-mark').click();
   p.panel().querySelector('[data-prop="use"]').click();
-  await settle(30);
+  await p.waitFor(() => box.value === 'The data team', 'the proposed answer never replaced the text');
   assert.equal(box.value, 'The data team');
   assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), null);
 });
@@ -216,7 +215,7 @@ test('a proposed answer used in the panel replaces what was typed in the answer 
 test('while the server can\'t be reached the senders are off and say why; the boxes stay editable', async () => {
   const p = await page();
   await p.server.stream.error(new Error('dropped'));
-  await settle(60);
+  await p.waitFor(() => p.d.querySelector('.rv [data-verdict]')?.disabled, 'the page never noticed the connection was lost');
   const why = 'Not connected to the review server; nothing can be saved yet';
   for (const b of p.d.querySelectorAll('.rv [data-verdict], .rv [data-rv-cases], .rv-field .rv-btn')) {
     assert.equal(b.disabled, true);
@@ -226,7 +225,7 @@ test('while the server can\'t be reached the senders are off and say why; the bo
   assert.equal(box.disabled, false);
   p.type(box, 'still typing');
   p.key(box, 'Enter', { ctrlKey: true });
-  await settle(0);
+  await p.waitFor(() => box.closest('.rv-field').querySelector('.rv-status').textContent === why, 'the reason was never said');
   assert.equal(box.closest('.rv-field').querySelector('.rv-status').textContent, why);
   assert.equal(posts(p).length, 0);
   // the hint is for keyboards, and keeps its place

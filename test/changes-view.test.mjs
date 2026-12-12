@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { compareDocs } from '../src/doc-diff.mjs';
 import { changesTags, renderDoc } from '../src/review-doc.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
@@ -41,7 +41,12 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
   const html = renderDoc(now, { bodyEnd: changesTags(cfg) });
   const page = loadPage(html, { url: 'http://127.0.0.1:1/?token=tok', fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false }; } });
   windows.push(page.w);
-  await settle(300);
+  if (served) {
+    // the control lists its sources, and a commit it names has been looked up
+    await waitFor(() => calls.includes('/api/changes/sources') && page.d.querySelector('.chg-ctl'), { message: 'the control never got its sources' });
+    if (cfg.comparison || cfg.error) await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
+    if (cfg.source && cfg.comparison) await waitFor(() => (page.d.querySelector('#chg-source')?.title || '').includes('\n'), { message: 'the commit was never looked up' });
+  } else await settle(50); // a static copy calls nothing: there is nothing to wait for but the first draw
   return { ...page, calls, navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length };
 }
 const tagsOf = (n) => [...n.querySelectorAll('button.chg-tag')].map((b) => b.textContent);
@@ -67,14 +72,16 @@ test('Compare goes to the typed commit, and an empty box says what to type', asy
   assert.equal(ctl.querySelector('[aria-pressed]'), null, 'no Changed only without a comparison');
   const compare = [...ctl.querySelectorAll('button')].find((b) => b.textContent === 'Compare');
   compare.click();
-  await settle(30);
+  await waitFor(() => ctl.querySelector('.chg-note')?.textContent, { message: 'the hint never showed' });
   assert.equal(ctl.querySelector('.chg-note').textContent, 'Type a commit, a branch, or a range such as HEAD~3..HEAD.');
   assert.equal(p.navigations(), 0);
   const input = ctl.querySelector('input');
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, 'main');
   input.dispatchEvent(new p.w.Event('input', { bubbles: true }));
-  await settle(30);
+  await waitFor(() => input.value === 'main', { message: 'the box never took the text' });
+  await settle(0); // React's own flush of the typed text
   input.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  await waitFor(() => p.navigations() >= 1, { message: 'Enter never went' });
   assert.equal(p.navigations(), 1, 'Enter goes');
   assert.equal(p.d.querySelector('.chg-strip'), null, 'nothing to show without a comparison');
 });
@@ -104,7 +111,7 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   assert.equal(box().hidden, true);
   const [tag, verdict] = a.querySelectorAll('.chg-tag');
   tag.click();
-  await settle(30);
+  await waitFor(() => !box().hidden, { message: 'the box never opened' });
   assert.equal(box().hidden, false);
   assert.equal(tag.getAttribute('aria-expanded'), 'true');
   assert.deepEqual([...box().querySelectorAll('dt')].map((n) => n.textContent), ['For callers', 'Text']);
@@ -113,7 +120,7 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   assert.equal(box().querySelector('ins.chg-ins').textContent, 'many commands.');
   assert.equal(box().querySelector('del.chg-del').textContent, 'one command.');
   verdict.click();
-  await settle(30);
+  await waitFor(() => box().hidden, { message: 'the box never closed' });
   assert.equal(box().hidden, true, 'the verdict tag opens and closes it too');
 });
 
@@ -122,12 +129,12 @@ test('Changed only hides the rest and keeps itself in the address', async () => 
   const root = p.d.documentElement;
   const btn = p.d.querySelector('.chg-ctl [aria-pressed]');
   btn.click();
-  await settle(30);
+  await waitFor(() => root.classList.contains('chg-only'), { message: 'Changed only never took' });
   assert.ok(root.classList.contains('chg-only'));
   assert.equal(btn.getAttribute('aria-pressed'), 'true');
   assert.equal(p.w.location.search, '?token=tok&only=1');
   btn.click();
-  await settle(30);
+  await waitFor(() => !root.classList.contains('chg-only'), { message: 'Changed only never went' });
   assert.ok(!root.classList.contains('chg-only'));
   assert.equal(p.w.location.search, '?token=tok');
 });
@@ -136,7 +143,7 @@ test('a page opened with only=1 starts with the rest hidden', async () => {
   const html = renderDoc(now, { bodyEnd: changesTags({ mode: 'static', source: 'x', comparison }) });
   const page = loadPage(html, { url: 'http://127.0.0.1:1/?only=1' });
   windows.push(page.w);
-  await settle(50);
+  await waitFor(() => page.d.documentElement.classList.contains('chg-only'), { message: 'the page never started with the rest hidden' });
   assert.ok(page.d.documentElement.classList.contains('chg-only'));
 });
 

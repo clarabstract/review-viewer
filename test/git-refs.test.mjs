@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describeRefs } from '../src/diff-sources.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { loadPage, settle } from './jsdom-page.mjs';
+import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -83,9 +83,12 @@ async function page(body) {
     return reply({ commits: Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD', 'v1.2.3'].includes(r)).map((r) => [r, commit])) });
   };
   const html = `<!doctype html><body>${body}${clientBundleTag()}</body>`;
-  const { w, d, errors } = loadPage(html, { fetch, before: (win) => { win.REVIEW_SERVER = { error: false }; } });
+  let ready = false;
+  const { w, d, errors } = loadPage(html, { fetch, before: (win) => { win.REVIEW_SERVER = { error: false }; win.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } }; } });
   windows.push(w);
-  await settle(200);
+  await waitFor(() => ready, { message: 'the first state was never drawn' });
+  // what was asked of the server is marked in the page
+  if (asked.length) await waitFor(() => d.querySelector('.git-ref, option[title]'), { message: 'the commits were never marked' });
   assert.deepEqual(errors, []);
   return { w, d, asked, marked: () => [...d.querySelectorAll('.git-ref')].map((n) => n.textContent) };
 }
@@ -104,18 +107,18 @@ test('the page marks refs it can resolve, leaves the rest, and changes no text',
 test('text that arrives later is marked; hover, tap and Escape show and hide the commit', async () => {
   const { w, d, marked } = await page('<main></main>');
   d.querySelector('main').innerHTML = '<p>Done in a1b2c3d.</p>';
-  await settle(300);
+  await waitFor(() => marked().length === 1, { message: 'the commit was never marked' });
   assert.deepEqual(marked(), ['a1b2c3d']);
   const t = d.querySelector('.git-ref');
   const pop = () => d.querySelector('.git-ref-pop:not([hidden])');
   const point = (type, pointerType) => { const e = new w.Event(type, { bubbles: true }); e.pointerType = pointerType; t.dispatchEvent(e); };
   const tap = () => { point('pointerdown', 'touch'); t.focus(); t.click(); };
   point('pointerover', 'mouse');
-  await settle(200);
+  await waitFor(pop, { message: 'the commit never showed on hover' });
   assert.equal(pop().querySelector('.git-ref-subject').textContent, 'Say <b>one</b>', 'the message is text, not markup');
   assert.match(pop().querySelector('.git-ref-by').textContent, /^Ann · .*2026/);
   point('pointerout', 'mouse');
-  await settle(300);
+  await waitFor(() => pop() === null, { message: 'the commit never hid' });
   assert.equal(pop(), null);
   tap();
   assert.ok(pop(), 'a tap opens it');
