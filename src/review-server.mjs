@@ -65,6 +65,8 @@ const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a
 const SCRIPTS_DIR = new URL('.', import.meta.url);
 // where the page's own scripts go: filled in for each request, from the files as they are then
 const CLIENT_MARK = '<!--review-client-->';
+// stands for the bundle's text in the cached page of a ReviewDoc, swapped for the bundle as read for each request
+const BUNDLE_MARK = '/*review-client-bundle*/';
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
@@ -326,7 +328,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (!cache || cache.key !== key) {
       try {
         const { model, lines } = adapter.load(dir, st.status === 'holding' ? heldReader(dir) : undefined);
-        const html = adapter.render(model, { bodyEnd: CLIENT_MARK });
+        const html = adapter.render(model, { bodyEnd: CLIENT_MARK, bundle: BUNDLE_MARK });
         cache = { key, html, model, lines, targets: adapter.targets(model), version: createHash('sha256').update(html).digest('base64url').slice(0, 16) };
         if (st.status === 'holding') heldLines = lines;
       } catch (e) {
@@ -571,9 +573,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         // ?changes=<source>: the same page with the comparison baked in
         const source = query.get('changes');
         const files = readClientNow();
-        if (!source) return html(res, 200, c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', files }) + clientTags(false, files, c.html)));
+        const fresh = (page) => page.replace(BUNDLE_MARK, () => files[CLIENT_BUNDLE]);
+        if (!source) return html(res, 200, fresh(c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', files }) + clientTags(false, files, c.html))));
         const { comparison, error } = await comparisonFor(source);
-        return html(res, 200, adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + clientTags(false, files, c.html) }));
+        return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + clientTags(false, files, c.html), bundle: BUNDLE_MARK })));
       }
       case 'GET /api/changes/sources':
         return json(res, 200, await listSources(dir, adapter.files, readerNow()));

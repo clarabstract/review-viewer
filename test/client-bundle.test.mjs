@@ -94,3 +94,24 @@ test('build/ui.mjs draws the parts without a browser: the notice has its message
   const html = renderToStaticMarkup(createElement(UpdateNotice, { text: 'Newer.', actions: [{ label: 'Reload' }, { label: 'Other', className: 'x', hidden: true }] }));
   assert.equal(html, '<span class="rv-update-msg">Newer.</span><button type="button" class="rv-btn">Reload</button><button type="button" class="rv-btn x" hidden="">Other</button>');
 });
+
+test('served: a ReviewDoc page carries the bundle as read for that request, after the bundle changes', async () => {
+  const dir = folder();
+  const file = path.join(dir, 'client-copy.js');
+  writeFileSync(file, 'window.FIRST_BUNDLE = 1;');
+  const adapter = { ...docStub, clientFiles: { 'build/client.js': file } };
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  try {
+    const first = await (await fetch(s.url)).text();
+    assert.ok(first.includes('window.FIRST_BUNDLE = 1;'));
+    writeFileSync(file, 'window.SECOND_BUNDLE = 2;');
+    const second = await (await fetch(s.url)).text();
+    assert.ok(second.includes('window.SECOND_BUNDLE = 2;'));
+    assert.ok(!second.includes('FIRST_BUNDLE'));
+    assert.equal(count(second), 1);
+    const changes = await (await fetch(`${s.url}${s.url.includes('?') ? '&' : '?'}changes=none`)).text();
+    assert.ok(changes.includes('SECOND_BUNDLE') && !changes.includes('review-client-bundle'));
+  } finally {
+    await s.close();
+  }
+});

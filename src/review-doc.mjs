@@ -191,7 +191,8 @@ export function docView(doc) {
 // The page: the document drawn with the React components in src/doc (built
 // into src/build), the phone menu's bar, and the browser bundle
 // (client-tag.mjs) that brings the contents sidebar and the menu to life. `bodyEnd` goes before </body>.
-export function renderDoc(doc, { bodyEnd = '' } = {}) {
+// `bundle` is the text of the bundle to inline (the current file's, unless given).
+export function renderDoc(doc, { bodyEnd = '', bundle } = {}) {
   const view = docView(doc);
   const body = renderToStaticMarkup(createElement(Page, { doc, view }));
   const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script>` : '';
@@ -200,7 +201,7 @@ export function renderDoc(doc, { bodyEnd = '' } = {}) {
 <title>${esc(doc.title)}</title>
 <style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
 </head><body>${view.nav ? MENU_BAR : ''}${body}
-${nav}${clientBundleTag()}${bodyEnd}</body></html>`;
+${nav}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
 }
 
 // ---- An adapter from a document -------------------------------------------
