@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { MAX_BODY, startServer as start } from '../src/review-server.mjs';
+import { GRAPHQL_MAX_BODY, startServer as start } from '../src/review-server.mjs';
 import adapter from './stub-adapter.mjs';
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture');
@@ -55,6 +55,10 @@ function raw({ port, method = 'GET', path: p = '/', headers = {}, body }) {
   });
 }
 
+// the answer mutation as a request body
+const ANSWER = 'mutation($input: AnswerInput!) { answer(input: $input) { target } }';
+const answerBody = (input) => JSON.stringify({ query: ANSWER, variables: { input } });
+const askBody = (target, text) => JSON.stringify({ query: 'mutation($t: ID!, $x: String!) { ask(target: $t, text: $x) { id } }', variables: { t: target, x: text } });
 const answersFile = (s) => path.join(s.dir, 'review', 'answers.yaml');
 const questionsFile = (s) => path.join(s.dir, 'review', 'questions.yaml');
 const yamlOf = (f) => parse(readFileSync(f, 'utf8'));
@@ -88,7 +92,7 @@ test('security: --allow-host lets a Tailscale name through, and nothing else', a
     for (const host of ['evil.example', 'review.example.ts.net.evil.example', 'xreview.example.ts.net', 'review.example.ts.net:443:1', 'example.ts.net']) {
       assert.equal((await get(host)).status, 421, host);
     }
-    const post = (origin) => raw({ port: s.port, method: 'POST', path: '/api/answer', headers: { Host: 'review.example.ts.net', Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ note: 'first', verdict: 'accept' }) });
+    const post = (origin) => raw({ port: s.port, method: 'POST', path: '/graphql', headers: { Host: 'review.example.ts.net', Origin: origin, 'Content-Type': 'application/json' }, body: answerBody({ target: 'note:first', verdict: 'accept' }) });
     assert.equal((await post('https://review.example.ts.net')).status, 200);
     assert.equal((await post('http://review.example.ts.net')).status, 403, 'only https from tailscale serve');
     assert.equal((await post('https://evil.example')).status, 403);
@@ -103,8 +107,8 @@ test('security: the page and its API need no token; the agent-side routes need t
   try {
     assert.equal((await fetch(s.base + '/')).status, 200);
     assert.equal((await fetch(s.url)).status, 200);
-    assert.equal((await fetch(s.base + '/api/state')).status, 200);
-    assert.equal((await fetch(`${s.url}api/state`)).status, 200);
+    assert.equal((await fetch(s.base + '/api/state')).status, 404, 'the REST state is gone');
+    assert.equal((await fetch(`${s.url}graphql?query=%7Breview%7Bversion%7D%7D`)).status, 200);
     assert.equal((await fetch(s.base + '/nope')).status, 404);
     for (const p of ['/api/watch', '/api/watch/presence']) {
       assert.equal((await fetch(s.base + p)).status, 403, p);
@@ -121,16 +125,16 @@ test('security: the page and its API need no token; the agent-side routes need t
 test('security: a cross-origin POST writes nothing', async () => {
   const s = await serve();
   try {
-    const body = JSON.stringify({ note: 'first', verdict: 'overrule' });
+    const body = answerBody({ target: 'note:first', verdict: 'overrule' });
     for (const type of ['application/json', 'text/plain']) {
-      const r = await raw({ port: s.port, method: 'POST', path: '/api/answer', headers: { Host: `127.0.0.1:${s.port}`, Origin: 'http://evil.example', 'Content-Type': type, 'Content-Length': Buffer.byteLength(body) }, body });
+      const r = await raw({ port: s.port, method: 'POST', path: '/graphql', headers: { Host: `127.0.0.1:${s.port}`, Origin: 'http://evil.example', 'Content-Type': type, 'Content-Length': Buffer.byteLength(body) }, body });
       assert.equal(r.status, type === 'text/plain' ? 415 : 403, type);
     }
     // nor through fetch from another origin
-    const r = await s.api('POST', '/api/answer', { note: 'first', verdict: 'overrule' }, { Origin: 'http://evil.example' });
+    const r = await s.api('POST', '/graphql', { query: ANSWER, variables: { input: { target: 'note:first', verdict: 'overrule' } } }, { Origin: 'http://evil.example' });
     assert.equal(r.status, 403);
     // a same-origin one is fine
-    assert.equal((await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept' }, { Origin: `http://localhost:${s.port}` })).status, 200);
+    assert.equal((await s.api('POST', '/graphql', { query: ANSWER, variables: { input: { target: 'note:first', verdict: 'accept' } } }, { Origin: `http://localhost:${s.port}` })).status, 200);
     assert.deepEqual(yamlOf(answersFile(s)).answers, [{ note: 'first', verdict: 'accept' }]);
   } finally {
     await s.close();
@@ -141,15 +145,18 @@ test('security: a write must be JSON; no CORS headers anywhere; OPTIONS is not a
   const s = await serve();
   try {
     for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'application/jsonx']) {
-      const r = await s.api('POST', '/api/answer', JSON.stringify({ note: 'first', verdict: 'accept' }), { 'Content-Type': type });
+      const r = await s.api('POST', '/graphql', answerBody({ target: 'note:first', verdict: 'accept' }), { 'Content-Type': type });
       assert.equal(r.status, 415, type);
     }
-    assert.equal((await s.api('POST', '/api/answer', '{not json')).status, 400);
+    assert.equal((await s.api('POST', '/graphql', '{not json')).status, 400);
+    // a mutation over GET is refused, and writes nothing
+    const viaGet = await fetch(`${s.url}graphql?query=${encodeURIComponent('mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }')}`);
+    assert.equal(viaGet.status, 405);
     assert.ok(!existsSync(answersFile(s)));
-    const opt = await raw({ port: s.port, method: 'OPTIONS', path: '/api/answer', headers: { Host: `127.0.0.1:${s.port}`, Origin: 'http://evil.example', 'Access-Control-Request-Method': 'POST'} });
+    const opt = await raw({ port: s.port, method: 'OPTIONS', path: '/graphql', headers: { Host: `127.0.0.1:${s.port}`, Origin: 'http://evil.example', 'Access-Control-Request-Method': 'POST'} });
     assert.equal(opt.status, 405);
     const all = [opt, await raw({ port: s.port, path: '/', headers: { Host: `127.0.0.1:${s.port}`, Origin: 'http://evil.example' } })];
-    all.push(await raw({ port: s.port, path: '/api/state', headers: { Host: `127.0.0.1:${s.port}`} }));
+    all.push(await raw({ port: s.port, path: '/graphql?query=%7Breview%7Bversion%7D%7D', headers: { Host: `127.0.0.1:${s.port}`} }));
     for (const r of all) assert.deepEqual(Object.keys(r.headers).filter((h) => h.startsWith('access-control')), []);
     assert.match(all[1].headers['content-security-policy'], /frame-ancestors 'none'/);
     assert.equal(all[1].headers['referrer-policy'], 'no-referrer');
@@ -158,29 +165,30 @@ test('security: a write must be JSON; no CORS headers anywhere; OPTIONS is not a
   }
 });
 
-test('security: a body over 64 KB is refused, by its length or as it streams', async () => {
+test('security: a body over 1 MB is refused, by its length or as it streams', async () => {
   const s = await serve();
   try {
-    const big = JSON.stringify({ note: 'first', verdict: 'accept', comment: 'x'.repeat(MAX_BODY) });
-    const r1 = await s.api('POST', '/api/answer', big);
+    const big = answerBody({ target: 'note:first', verdict: 'accept', comment: 'x'.repeat(GRAPHQL_MAX_BODY) });
+    const r1 = await s.api('POST', '/graphql', big);
     assert.equal(r1.status, 413);
     // chunked, with no length up front
     const r2 = await new Promise((resolve) => {
-      const req = http.request({ host: '127.0.0.1', port: s.port, method: 'POST', path: '/api/question', headers: { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' } }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port: s.port, method: 'POST', path: '/graphql', headers: { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' } }, (res) => {
         res.resume();
         resolve(res.statusCode);
       });
       req.on('error', () => resolve('reset'));
-      const chunk = 'x'.repeat(16 * 1024);
-      for (let i = 0; i < 8; i++) req.write(chunk);
+      const chunk = 'x'.repeat(64 * 1024);
+      for (let i = 0; i < Math.ceil(GRAPHQL_MAX_BODY / chunk.length) + 1; i++) req.write(chunk);
       req.end();
     });
     assert.equal(r2, 413);
     assert.ok(!existsSync(answersFile(s)));
     assert.ok(!existsSync(questionsFile(s)));
     // just under the cap is fine
-    const ok = await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept', comment: 'y'.repeat(7000) });
+    const ok = await s.api('POST', '/graphql', answerBody({ target: 'note:first', verdict: 'accept', comment: 'y'.repeat(7000) }));
     assert.equal(ok.status, 200);
+    assert.equal(ok.body.errors, undefined);
   } finally {
     await s.close();
   }
@@ -189,7 +197,7 @@ test('security: a body over 64 KB is refused, by its length or as it streams', a
 test('security: nothing is served or written from a path in the request', async () => {
   const s = await serve();
   try {
-    await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept' });
+    await s.api('POST', '/graphql', answerBody({ target: 'note:first', verdict: 'accept' }));
     const host = { Host: `127.0.0.1:${s.port}`};
     for (const p of ['/../doc/notes.txt', '/%2e%2e/doc/notes.txt', '/api/../review/answers.yaml', '/review/answers.yaml', '/doc/notes.txt', '//api/state', '/api/state/../../doc', '/index.html', '/..%5c..%5cdoc%5cnotes.txt', `/../../../../Windows/win.ini`]) {
       const r = await raw({ port: s.port, path: p, headers: host });
@@ -198,11 +206,15 @@ test('security: nothing is served or written from a path in the request', async 
     }
     // a target that isn't a reference is refused, and only the two files are ever written
     for (const on of ['../../etc/passwd', '..\\..\\x', 'solution-spec.components.../x', 'C:/Windows/win.ini']) {
-      assert.equal((await s.api('POST', '/api/answer', { on, comment: 'x' })).status, 400, on);
-      assert.equal((await s.api('POST', '/api/question', { on, text: 'x' })).status, 400, on);
+      const a = await s.api('POST', '/graphql', answerBody({ target: `on:${on}`, comment: 'x' }));
+      assert.equal(a.body.errors[0].extensions.code, 'BAD_INPUT', on);
+      const q = await s.api('POST', '/graphql', askBody(`on:${on}`, 'x'));
+      assert.equal(q.body.errors[0].extensions.code, 'BAD_INPUT', on);
     }
-    assert.equal((await s.api('POST', '/api/answer', { at: '../answers', comment: 'x' })).status, 400);
-    assert.equal((await s.api('POST', '/api/answer', { note: '../../x', verdict: 'accept' })).status, 400);
+    for (const target of ['at:../answers', 'note:../../x']) {
+      const r = await s.api('POST', '/graphql', answerBody({ target, verdict: 'accept', comment: 'x' }));
+      assert.equal(r.body.errors[0].extensions.code, 'BAD_INPUT', target);
+    }
     assert.deepEqual(readdirSync(path.join(s.dir, 'review')).sort(), ['answers.yaml']);
   } finally {
     await s.close();

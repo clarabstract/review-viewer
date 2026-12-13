@@ -12,6 +12,7 @@ import { buildOf, modulesHash, readClient } from '../src/build-id.mjs';
 import * as live from '../src/live/connection.mjs';
 import * as words from '../src/ui/words.mjs';
 import { startServer as viewerStart } from '../src/review-server.mjs';
+import { query } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -160,7 +161,7 @@ test('build: editing a client file or a server module changes it; the files unde
 test('state reports the build next to the version, and the page carries the same build', async () => {
   const s = await startServer(folder(), { out: () => {}, log: () => {}, watchFiles: false });
   try {
-    const st = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
+    const st = (await query(s, '{ review { build version } }')).data.review;
     assert.match(st.build, /^[A-Za-z0-9_-]{16}$/);
     assert.ok(st.version);
     assert.ok((await (await fetch(s.url)).text()).includes(`"build":"${st.build}"`));
@@ -178,7 +179,7 @@ test('a client file edited while the server runs: the next page and the next sta
   try {
     const pair = async () => {
       const html = await (await fetch(s.url)).text();
-      const st = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
+      const st = (await query(s, '{ review { build version } }')).data.review;
       return { page: html.match(/"build":"([^"]+)"/)[1], state: st.build, html };
     };
     const one = await pair();

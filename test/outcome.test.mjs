@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import { parse } from 'yaml';
 import { outcome as viewerOutcome, startServer as viewerStart } from '../src/review-server.mjs';
+import { query, subscribe } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -86,46 +87,35 @@ test('outcome command: refuses a bad target, a missing address and empty text; r
 test('round trip: the command writes, a running server pushes it, and a save from the page keeps it', async () => {
   const dir = copyFixture();
   const s = await startServer(dir, { out: () => {}, log: () => {}, watchFiles: true });
-  const api = (method, p, body) => fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  const ANSWER = 'mutation($i: AnswerInput!) { answer(input: $i) { target verdict comment outcome outcomeHtml resolved } }';
+  const save = (i) => query(s, ANSWER, { i });
+  const sub = subscribe(s, 'subscription { events { __typename ... on StateChanged { review { answers { target verdict comment outcome outcomeHtml resolved } } } } }');
   try {
-    assert.equal((await api('POST', '/api/answer', { note: 'first', verdict: 'overrule', comment: 'Say it plainly.' })).status, 200);
+    const first = await save({ target: 'note:first', verdict: 'overrule', comment: 'Say it plainly.' });
+    assert.equal(first.errors, null);
     // the page listens for state on the event stream
-    const ctl = new AbortController();
-    const res = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: {}, signal: ctl.signal });
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    const pushed = (async () => {
-      let buf = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) throw new Error('stream ended');
-        buf += dec.decode(value, { stream: true });
-        const m = /event: state\ndata: (.*)\n\n/.exec(buf);
-        if (m) {
-          const st = JSON.parse(m[1]);
-          const e = st.answers.find((x) => x.note === 'first');
-          if (e?.outcome) return st;
-          buf = buf.slice(m.index + m[0].length);
-        }
-      }
-    })();
+    const pushed = sub.next((v) => v.data?.events?.review?.answers?.some((x) => x.target === 'note:first' && x.outcome));
     execFileSync(process.execPath, [SERVER, 'outcome', dir, '--note', 'first', '--text', 'Reworded it; see `notes.txt`.'], { stdio: 'pipe' });
-    const st = await Promise.race([pushed, new Promise((_, j) => setTimeout(() => j(new Error('no state pushed')), 5000))]);
-    ctl.abort();
-    const e = st.answers.find((x) => x.note === 'first');
+    const st = (await pushed).data.events.review;
+    const e = st.answers.find((x) => x.target === 'note:first');
     assert.match(e.outcomeHtml, /<p>Reworded it; see <code>notes\.txt<\/code>/);
-    // the page sends the whole entry back, outcomeHtml and all, and can't set an outcome of its own
-    const back = { ...e, comment: 'Say it plainly, really.', outcome: 'forged', resolved: '2000-01-01T00:00:00.000Z' };
-    assert.equal((await api('POST', '/api/answer', back)).status, 200);
+    // a save from the page keeps the outcome; the input has no way to set one (the schema refuses the field)
+    const forged = await save({ target: 'note:first', comment: 'x', outcome: 'forged', resolved: '2000-01-01T00:00:00.000Z' });
+    assert.ok(forged.errors);
+    assert.equal(answersOf(dir).find((x) => x.note === 'first').comment, 'Say it plainly.');
+    const r = await save({ target: 'note:first', verdict: 'overrule', comment: 'Say it plainly, really.' });
+    assert.equal(r.errors, null);
+    assert.equal(r.data.answer.outcome, e.outcome);
     const saved = answersOf(dir).find((x) => x.note === 'first');
     assert.equal(saved.comment, 'Say it plainly, really.');
     assert.equal(saved.outcome, e.outcome);
     assert.equal(saved.resolved, e.resolved);
     assert.equal(saved.outcomeHtml, undefined);
     // emptying the comment and verdict keeps the entry while it has an outcome
-    assert.equal((await api('POST', '/api/answer', { note: 'first' })).status, 200);
+    assert.equal((await save({ target: 'note:first' })).errors, null);
     assert.deepEqual(Object.keys(answersOf(dir).find((x) => x.note === 'first')), ['note', 'outcome', 'resolved']);
   } finally {
+    sub.close();
     await s.close();
   }
 });

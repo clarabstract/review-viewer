@@ -12,6 +12,7 @@ import { calibrate, reply, startServer } from '../src/review-server.mjs';
 import { RATINGS } from './fake-rater.mjs';
 import { resolveReviewer } from '../src/reviewer.mjs';
 import { proposalView, readQuestions } from '../src/review-files.mjs';
+import { query, subscribe } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -31,13 +32,17 @@ function folder() {
   return dir;
 }
 
+const RATING = 'target level page route step rated { level route } factors corrections decision { quote date how question } specialistState { state specialist decision why date }';
+const ATTENTION = `{ review { attention { canCorrect correctable items { ${RATING} } } } }`;
+const itemsOf = (r) => Object.fromEntries(r.data.review.attention.items.map((i) => [i.target, i]));
+const code = (r) => r.errors?.[0]?.extensions?.code;
+
 async function serve(dir) {
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
-  const api = async (method, p, body) => {
-    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { ...s, api };
+  const attention = async () => (await query(s, ATTENTION)).data.review.attention;
+  const setFactor = (target, factor, value) => query(s, `mutation($target: ID!, $factor: String!, $value: String!) { setFactor(target: $target, factor: $factor, value: $value) { answer { target } rating { level route step page } } }`, { target, factor, value });
+  const answer = (input) => query(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input });
+  return { ...s, attention, setFactor, answer };
 }
 const answersOf = (dir) => parse(readFileSync(path.join(dir, 'review', 'answers.yaml'), 'utf8')).answers;
 
@@ -47,15 +52,15 @@ test('ratings are read and mapped to the page\'s levels; unrated and off-page it
   assert.equal(readRatings(temp()), null);
   const s = await serve(dir);
   try {
-    const { body } = await s.api('GET', '/api/state');
-    assert.deepEqual(Object.keys(body.attention.items), ['on:doc']);
-    const v = body.attention.items['on:doc'];
+    const att = await s.attention();
+    assert.deepEqual(att.items.map((i) => i.target), ['on:doc']);
+    const v = att.items[0];
     assert.equal(v.level, 'review');
     assert.equal(v.page, 'high');
     assert.equal(v.route, 'reviewer');
     assert.equal(v.specialistState.state, 'cant-decide');
     assert.equal(v.specialistState.why, 'Policy question');
-    assert.equal(body.attention.canCorrect, true);
+    assert.equal(att.canCorrect, true);
     const page = await fetch(s.url).then((r) => r.text());
     assert.match(page, /<script>[^]*rv-att-pill/);
   } finally {
@@ -67,25 +72,22 @@ test('a factor correction is saved as net factors and re-rated; invalid ones are
   const dir = folder();
   const s = await serve(dir);
   try {
-    let r = await s.api('POST', '/api/factors', { target: 'on:doc', factor: 'impact', value: 'medium' });
-    assert.equal(r.status, 200);
-    assert.deepEqual(r.body.attention, { level: 'maybe', route: 'reviewer', step: 4, page: 'normal' });
+    let r = await s.setFactor('on:doc', 'impact', 'medium');
+    assert.equal(r.errors, null);
+    assert.deepEqual(r.data.setFactor.rating, { level: 'maybe', route: 'reviewer', step: 4, page: 'normal' });
     assert.deepEqual(answersOf(dir), [{ on: 'doc', factors: { impact: 'medium' } }]);
     // a comment saved from the page keeps the factors
-    assert.equal((await s.api('POST', '/api/answer', { on: 'doc', comment: 'hm' })).status, 200);
+    assert.equal((await s.answer({ target: 'on:doc', comment: 'hm' })).errors, null);
     assert.deepEqual(answersOf(dir), [{ on: 'doc', comment: 'hm', factors: { impact: 'medium' } }]);
-    const st = (await s.api('GET', '/api/state')).body;
-    assert.equal(st.attention.items['on:doc'].level, 'maybe');
-    assert.deepEqual(st.attention.items['on:doc'].corrections, { impact: 'medium' });
-    for (const bad of [
-      { target: 'on:doc', factor: 'uncertainty', value: 'low' },
-      { target: 'on:doc', factor: 'impact', value: 'huge' },
-      { target: 'on:gone', factor: 'impact', value: 'low' },
-      { target: 'on:doc', factor: 'impact', value: 'low', extra: 1 },
-    ]) assert.equal((await s.api('POST', '/api/factors', bad)).status, 400, JSON.stringify(bad));
+    const st = itemsOf(await query(s, ATTENTION));
+    assert.equal(st['on:doc'].level, 'maybe');
+    assert.deepEqual(st['on:doc'].corrections, { impact: 'medium' });
+    for (const [t, f, v] of [['on:doc', 'uncertainty', 'low'], ['on:doc', 'impact', 'huge'], ['on:gone', 'impact', 'low']]) {
+      assert.equal(code(await s.setFactor(t, f, v)), 'BAD_INPUT', `${t} ${f} ${v}`);
+    }
     // back to the rater's value: the correction goes
-    r = await s.api('POST', '/api/factors', { target: 'on:doc', factor: 'impact', value: 'high' });
-    assert.equal(r.body.attention.level, 'review');
+    r = await s.setFactor('on:doc', 'impact', 'high');
+    assert.equal(r.data.setFactor.rating.level, 'review');
     assert.deepEqual(answersOf(dir), [{ on: 'doc', comment: 'hm' }]);
   } finally {
     await s.close();
@@ -155,24 +157,15 @@ test('a provenance record changed while the page is open reaches it; a broken on
   writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(r));
   const file = path.join(dir, 'review', 'provenance.yaml');
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {} });
-  const ctl = new AbortController();
+  const sub = subscribe(s, `subscription { events { __typename ... on StateChanged { review { attention { items { target specialistState { state } } } } } } }`);
   try {
-    const res = await fetch(`${s.url}api/events`, { signal: ctl.signal });
-    assert.equal(res.status, 200);
-    const reader = res.body.getReader();
-    const seen = async (what) => {
-      for (let text = ''; !text.includes(what);) {
-        const { value, done } = await reader.read();
-        assert.ok(!done, `the stream ended before ${what}`);
-        text += Buffer.from(value).toString('utf8');
-      }
-    };
+    const seen = (what) => sub.next((v) => v.data?.events?.review?.attention?.items?.some((i) => i.specialistState?.state === what));
     writeFileSync(file, 'doc:\n  origin: own\n  specialist-review:\n    specialist: security\n    outcome: needs-approval\n');
-    await seen('"state":"needs-approval"');
+    await seen('needs-approval');
     writeFileSync(file, 'doc: [');
-    await seen('"state":"waiting"');
+    await seen('waiting');
   } finally {
-    ctl.abort();
+    sub.close();
     await s.close();
   }
 });
@@ -196,12 +189,12 @@ test('already decided: a find-decision question, its quote confirmed, writes tol
   writeFileSync(path.join(dir, 'review', 'provenance.yaml'), '# kept\nother:\n  origin: own\ndoc:\n  origin: own\n  specialist-review:\n    specialist: security\n    outcome: cant-decide\n');
   const s = await serve(dir);
   try {
-    let r = await s.api('POST', '/api/decided', { target: 'on:doc', action: 'find' });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const qid = r.body.question.id;
-    assert.equal(r.body.question.kind, 'find-decision');
+    let r = await query(s, 'mutation { findDecision(target: "on:doc") { on question { id kind } } }');
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
+    const qid = r.data.findDecision.question.id;
+    assert.equal(r.data.findDecision.question.kind, 'find-decision');
     // nothing is recorded yet
-    assert.equal((await s.api('GET', '/api/state')).body.attention.items['on:doc'].level, 'review');
+    assert.equal(itemsOf(await query(s, ATTENTION))['on:doc'].level, 'review');
     // a quote is refused on a plain question, and a verdict on a find-decision one
     assert.throws(() => reply(dir, qid, 'Found it.', { adapter, proposal: { verdict: 'accept' } }), /quote and a date/);
     reply(dir, qid, 'You said it in the planning chat on 2 Dec.', { adapter, proposal: { quote: 'no double booking', date: '2026-12-02' } });
@@ -209,16 +202,16 @@ test('already decided: a find-decision question, its quote confirmed, writes tol
     const q = { proposalView: proposalView(adapter.targets(adapter.load(dir).model), [], readQuestions(path.join(dir, 'review')).find((x) => x.id === qid)) };
     assert.equal(q.proposalView.kind, 'decision');
     assert.equal(q.proposalView.status, 'open');
-    r = await s.api('POST', '/api/proposal', { question: qid, action: 'use', fp: q.proposalView.fp });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await query(s, 'mutation($question: ID!, $fp: String!) { actOnProposal(question: $question, action: use, fp: $fp) { question { id } } }', { question: qid, fp: q.proposalView.fp });
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
     const prov = readFileSync(path.join(dir, 'review', 'provenance.yaml'), 'utf8');
     assert.match(prov, /# kept/);
     assert.deepEqual(parse(prov).doc, { origin: 'told', quote: 'no double booking', date: '2026-12-02' });
     assert.deepEqual(parse(prov).other, { origin: 'own' });
     assert.deepEqual(answersOf(dir), [{ on: 'doc', factors: { decided: 'yes' }, decision: { quote: 'no double booking', date: '2026-12-02', how: 'found', question: qid } }]);
-    const st = (await s.api('GET', '/api/state')).body;
-    assert.equal(st.attention.items['on:doc'].level, 'skip');
-    assert.equal(st.attention.items['on:doc'].decision.quote, 'no double booking');
+    const st = itemsOf(await query(s, ATTENTION));
+    assert.equal(st['on:doc'].level, 'skip');
+    assert.equal(st['on:doc'].decision.quote, 'no double booking');
     assert.equal(proposalView(adapter.targets(adapter.load(dir).model), [], readQuestions(path.join(dir, 'review')).find((x) => x.id === qid)).status, 'used');
   } finally {
     await s.close();
@@ -229,22 +222,21 @@ test('already decided: the reviewer can type the decision; bad input is refused'
   const dir = folder();
   const s = await serve(dir);
   try {
-    for (const bad of [
-      { target: 'on:doc', action: 'say' },
-      { target: 'on:doc', action: 'say', text: 'one\n\ntwo' },
-      { target: 'on:doc', action: 'say', text: 'x'.repeat(401) },
-      { target: 'on:gone', action: 'say', text: 'ok' },
-      { target: 'on:doc', action: 'guess' },
-      { target: 'on:doc', action: 'find', extra: 1 },
-    ]) assert.equal((await s.api('POST', '/api/decided', bad)).status, 400, JSON.stringify(bad));
-    const r = await s.api('POST', '/api/decided', { target: 'on:doc', action: 'say', text: 'Only the owner edits it' });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const say = (target, text) => query(s, 'mutation($target: ID!, $text: String!) { sayDecision(target: $target, text: $text) { answer { target } rating { level } } }', { target, text });
+    for (const [t, text] of [['on:doc', ''], ['on:doc', 'one\n\ntwo'], ['on:doc', 'x'.repeat(401)], ['on:gone', 'ok']]) {
+      assert.equal(code(await say(t, text)), 'BAD_INPUT', `${t} ${text.slice(0, 10)}`);
+    }
+    // a missing text, an unknown action and extra fields are the schema's to refuse
+    assert.ok((await query(s, 'mutation { sayDecision(target: "on:doc") { answer { target } } }')).errors);
+    const r = await say('on:doc', 'Only the owner edits it');
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
+    assert.equal(r.data.sayDecision.rating.level, 'skip');
     const prov = parse(readFileSync(path.join(dir, 'review', 'provenance.yaml'), 'utf8'));
     assert.equal(prov.doc.origin, 'told');
     assert.equal(prov.doc.quote, 'Only the owner edits it');
     assert.match(prov.doc.date, /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(answersOf(dir)[0].decision.how, 'typed');
-    assert.equal((await s.api('GET', '/api/state')).body.attention.items['on:doc'].level, 'skip');
+    assert.equal(itemsOf(await query(s, ATTENTION))['on:doc'].level, 'skip');
   } finally {
     await s.close();
   }
@@ -259,35 +251,32 @@ test('reviewer settings: who the review is for, picked on the page and saved for
   const settings = path.join(temp(), 'cfg', 'settings.json');
   const env = { REVIEW_VIEWER_SETTINGS: settings };
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false, reviewersRoot: root, reviewerEnv: env });
-  const api = async (method, p, body) => {
-    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
+  const SETTINGS = 'root rootFrom reviewer reviewerFrom reviewers profile { text hash } log';
+  const choose = (name) => query(s, `mutation($name: String!) { chooseReviewer(name: $name) { ${SETTINGS} } }`, { name });
+  const save = (text, hash) => query(s, `mutation($text: String!, $hash: String!) { saveProfile(text: $text, hash: $hash) { ${SETTINGS} } }`, { text, hash });
   try {
-    let v = (await api('GET', '/api/reviewer')).body;
+    let v = (await query(s, `{ reviewerSettings { ${SETTINGS} } }`)).data.reviewerSettings;
     assert.equal(v.root, path.resolve(root));
     assert.equal(v.rootFrom, 'flag');
     assert.equal(v.reviewer, 'stub-reviewer'); // the ratings file's, until one is picked
     assert.equal(v.reviewerFrom, 'ratings');
     assert.deepEqual(v.reviewers, ['ana']);
-    v = (await api('POST', '/api/reviewer', { action: 'choose', reviewer: 'ana' })).body;
+    v = (await choose('ana')).data.chooseReviewer;
     assert.equal(v.reviewer, 'ana');
     assert.equal(v.profile.text, '# Ana\n');
     assert.equal(v.log.total, 2);
     assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), { reviewer: 'ana' });
-    let r = await api('POST', '/api/reviewer', { action: 'profile', text: '# Ana\n\n- React UI\n', hash: v.profile.hash });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
+    let r = await save('# Ana\n\n- React UI\n', v.profile.hash);
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
     assert.equal(readFileSync(path.join(root, 'ana', 'profile.md'), 'utf8'), '# Ana\n\n- React UI\n');
     // saved over a newer profile: refused
-    r = await api('POST', '/api/reviewer', { action: 'profile', text: 'old', hash: v.profile.hash });
-    assert.equal(r.status, 409);
+    r = await save('old', v.profile.hash);
+    assert.equal(code(r), 'CONFLICT');
     // a new reviewer gets a profile to fill in
-    v = (await api('POST', '/api/reviewer', { action: 'choose', reviewer: 'bo' })).body;
+    v = (await choose('bo')).data.chooseReviewer;
     assert.deepEqual(v.reviewers, ['ana', 'bo']);
     assert.match(v.profile.text, /Reviewer profile: bo/);
-    for (const bad of [{ action: 'choose', reviewer: '../x' }, { action: 'choose', reviewer: 'Bo' }, { action: 'other' }, { action: 'choose', reviewer: 'x', extra: 1 }]) {
-      assert.equal((await api('POST', '/api/reviewer', bad)).status, 400, JSON.stringify(bad));
-    }
+    for (const bad of ['../x', 'Bo']) assert.equal(code(await choose(bad)), 'BAD_INPUT', bad);
   } finally {
     await s.close();
   }

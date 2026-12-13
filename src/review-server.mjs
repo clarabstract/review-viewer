@@ -742,7 +742,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 
   // ---- Events ----
   // What the pages are told, published once on `pubsub` for every listener:
-  // the GraphQL `events` subscription and the older GET /api/events stream.
+  // the GraphQL `events` subscription.
   //   { kind: 'state', review }       the review changed; review is state()
   //   { kind: 'files', unreadable }   the files the page is drawn from changed,
   //                                   or can't be read now (unreadable says why)
@@ -775,19 +775,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     await stop;
     eventTarget.removeEventListener(EVENTS, on);
   }, new SlidingBuffer(EVENT_BACKLOG));
-  // GET /api/events: the same events, as the page before GraphQL had them
-  const streams = new Map(); // response -> its listener
-  const restEvent = ({ kind, review }) => (kind === 'state' ? `event: state\ndata: ${JSON.stringify(review)}\n\n` : kind === 'files' ? 'event: reload\ndata: {}\n\n' : ': keep-alive\n\n');
-  const listenRest = (res) => {
-    const on = (e) => res.write(restEvent(e.detail));
-    eventTarget.addEventListener(EVENTS, on);
-    streams.set(res, on);
-  };
-  const unlistenRest = (res) => {
-    const on = streams.get(res);
-    if (on) eventTarget.removeEventListener(EVENTS, on);
-    streams.delete(res);
-  };
   const heartbeat = setInterval(() => {
     publish({ kind: 'heartbeat', at: new Date().toISOString() });
     for (const res of watchStreams) res.write(': keep-alive\n\n');
@@ -894,15 +881,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       req.on('error', reject);
     });
-
-  const readJson = async (req) => {
-    const body = await readBody(req);
-    try {
-      return JSON.parse(body);
-    } catch {
-      throw new HttpError(400, 'The body is not JSON');
-    }
-  };
 
   const writeCheck = (req) => {
     const type = String(req.headers['content-type'] ?? '');
@@ -1013,19 +991,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       }
       case 'GET /api/changes/sources':
         return json(res, 200, await queries.changeSources());
-      case 'GET /api/commits':
-        return json(res, 200, { commits: await queries.commits((query.get('refs') ?? '').split(',').filter(Boolean)) });
-      case 'GET /api/changes':
-        return json(res, 200, await queries.changes(query.get('source') ?? ''));
-      case 'GET /api/state':
-        return json(res, 200, queries.state());
-      case 'GET /api/events': {
-        res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
-        res.write(': connected\n\n');
-        listenRest(res);
-        req.on('close', () => unlistenRest(res));
-        return;
-      }
       // `review-server.mjs watch`: the open questions now, then each new one
       case 'GET /api/watch': {
         res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
@@ -1048,53 +1013,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         await readBody(req);
         commands.heartbeat();
         return json(res, 200, { ok: true });
-      case 'POST /api/seen':
-        writeCheck(req);
-        return json(res, 200, { ok: true, seen: commands.markSeen(await readJson(req)) });
-      case 'POST /api/answer':
-        writeCheck(req);
-        return json(res, 200, { ok: true, entry: commands.answer(await readJson(req)) });
-      case 'POST /api/question':
-        writeCheck(req);
-        return json(res, 200, { ok: true, question: commands.ask(await readJson(req)) });
-      case 'POST /api/factors':
-        writeCheck(req);
-        return json(res, 200, { ok: true, ...commands.setFactor(await readJson(req)) });
-      case 'GET /api/reviewer':
-        return json(res, 200, queries.reviewerSettings());
-      // Reviewer settings: { action: choose, reviewer } picks (or adds) who
-      // the review is for; { action: profile, text, hash } saves their profile.
-      case 'POST /api/reviewer': {
-        writeCheck(req);
-        const data = await readJson(req);
-        if (!isMapping(data)) throw badInput('The body must be a mapping');
-        if (data.action === 'choose') {
-          for (const k of Object.keys(data)) if (!['action', 'reviewer'].includes(k)) throw badInput(`Choosing a reviewer has no field ${k}`);
-          return json(res, 200, commands.chooseReviewer(data.reviewer));
-        }
-        if (data.action === 'profile') {
-          for (const k of Object.keys(data)) if (!['action', 'text', 'hash'].includes(k)) throw badInput(`Saving the profile has no field ${k}`);
-          return json(res, 200, commands.saveProfile(data.text, data.hash));
-        }
-        throw badInput('action must be choose or profile');
-      }
-      // "Already decided" set to yes in the attention popup: { target, action, text? }.
-      //   find  asks the skill's answerer where the reviewer decided it
-      //   say   records the decision in the reviewer's own words (`text`)
-      case 'POST /api/decided': {
-        writeCheck(req);
-        const data = mappingOf(await readJson(req), ['target', 'action', 'text'], 'A decision action');
-        if (typeof data.target !== 'string') throw badInput('target must be text');
-        if (data.text !== undefined && typeof data.text !== 'string') throw badInput('text must be text');
-        if (data.action === 'say') return json(res, 200, { ok: true, entry: commands.sayDecision(data.target, data.text) });
-        if (data.action !== 'find') throw badInput('action must be find or say');
-        return json(res, 200, { ok: true, ...commands.findDecision(data.target, data.text) });
-      }
-      case 'POST /api/proposal':
-        writeCheck(req);
-        return json(res, 200, { ok: true, ...commands.actOnProposal(await readJson(req)) });
       default:
-        if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/seen', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/commits', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
+        if (['/', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
     }
   }
@@ -1179,10 +1099,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       clearInterval(heartbeat);
       for (const t of Object.values(timers)) clearTimeout(t);
       for (const w of watchers) w.close();
-      for (const res of [...streams.keys()]) {
-        unlistenRest(res);
-        res.end();
-      }
       for (const stop of graphqlStreams) stop();
       graphqlStreams.clear();
       if (shared) {

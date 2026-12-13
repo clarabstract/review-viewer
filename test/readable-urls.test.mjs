@@ -70,12 +70,12 @@ test('urls: a server of its own serves the folder at /<name>/ and at /, with no 
       assert.equal(r.status, 200, p);
       assert.match(r.body, /<html/i);
     }
-    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/api/state' })).status, 200);
+    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 200);
     const noSlash = await raw({ port: s.port, path: '/pg-tenant-guard?changes=x' });
     assert.equal(noSlash.status, 302);
     assert.equal(noSlash.headers.location, '/pg-tenant-guard/?changes=x');
     // a write needs no token either: JSON, from this origin or none
-    const w = await fetch(`${s.url}api/answer`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${s.port}` }, body: JSON.stringify({ note: 'first', verdict: 'accept' }) });
+    const w = await fetch(`${s.url}graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${s.port}` }, body: JSON.stringify({ query: 'mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }' }) });
     assert.equal(w.status, 200);
     const g = await query(s, '{ review { answers { target verdict } } }');
     assert.equal(g.status, 200);
@@ -95,7 +95,7 @@ test('urls: --name overrides the folder\'s own name, and must be a path segment 
   const s = await startServer(folder(), { name: 'tenants' });
   try {
     assert.equal(s.url, `http://127.0.0.1:${s.port}/tenants/`);
-    assert.equal((await raw({ port: s.port, path: '/tenants/api/state' })).status, 200);
+    assert.equal((await raw({ port: s.port, path: '/tenants/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 200);
   } finally {
     await s.close();
   }
@@ -113,9 +113,9 @@ test('urls: the server refuses to start with an --allow-host that isn\'t a Tails
   }
   const s = await startServer(folder(), { allowHosts: ['my-pc.example.ts.net'], bind: 'localhost' });
   try {
-    const r = await raw({ port: s.port, path: '/pg-tenant-guard/api/state', headers: { Host: 'my-pc.example.ts.net' } });
+    const r = await raw({ port: s.port, path: '/pg-tenant-guard/graphql?query=%7Breview%7Bversion%7D%7D', headers: { Host: 'my-pc.example.ts.net' } });
     assert.equal(r.status, 200);
-    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/api/state', headers: { Host: 'evil.example' } })).status, 421);
+    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/graphql?query=%7Breview%7Bversion%7D%7D', headers: { Host: 'evil.example' } })).status, 421);
   } finally {
     await s.close();
   }
@@ -125,10 +125,9 @@ test('urls: without a token, a cross-origin write, a non-JSON POST and a mutatio
   const dir = folder();
   const s = await startServer(dir);
   try {
-    const body = JSON.stringify({ note: 'first', verdict: 'accept' });
     const mutation = JSON.stringify({ query: 'mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }' });
-    for (const p of ['/pg-tenant-guard/api/answer', '/pg-tenant-guard/graphql']) {
-      const b = p.endsWith('graphql') ? mutation : body;
+    for (const p of ['/pg-tenant-guard/graphql']) {
+      const b = mutation;
       for (const origin of ['http://evil.example', 'null', 'https://my-pc.example.ts.net']) {
         assert.equal((await raw({ port: s.port, method: 'POST', path: p, headers: { Origin: origin, 'Content-Type': 'application/json' }, body: b })).status, 403, `${p} ${origin}`);
       }
@@ -138,7 +137,6 @@ test('urls: without a token, a cross-origin write, a non-JSON POST and a mutatio
     }
     const m = encodeURIComponent('mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }');
     assert.equal((await raw({ port: s.port, path: `/pg-tenant-guard/graphql?query=${m}`, headers: { Accept: 'application/json' } })).status, 405);
-    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/api/answer' })).status, 405, 'a REST write over GET');
     assert.equal(existsSync(path.join(dir, 'review', 'answers.yaml')), false);
   } finally {
     await s.close();
@@ -177,10 +175,10 @@ test('urls: the shared server lists its folders at /, serves each at /<name>/, a
     assert.match(index.body, /href="\/pg-tenant-guard\/"/);
     assert.match(index.body, /href="\/framework-plan\/"/);
     // each folder by its path, and only its own
-    await fetch(`${sa.url}api/answer`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: 'first', verdict: 'accept' }) });
+    await fetch(`${sa.url}graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }' }) });
     assert.deepEqual((await query(sa, '{ review { answers { target } } }')).data.review.answers, [{ target: 'note:first' }]);
     assert.deepEqual((await query(sb, '{ review { answers { target } } }')).data.review.answers, []);
-    assert.equal((await raw({ port: hub.port, path: '/api/state' })).status, 404, 'the root has no folder API');
+    assert.equal((await raw({ port: hub.port, path: '/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 404, 'the root has no folder API');
     assert.equal((await raw({ port: hub.port, path: '/graphql', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"query":"{ review { version } }"}' })).status, 404);
     assert.equal((await raw({ port: hub.port, path: '/nope/' })).status, 404);
     const noSlash = await raw({ port: hub.port, path: '/framework-plan' });
@@ -210,7 +208,7 @@ test('urls: two folders with the same name on the shared server: the second is r
     const sb = await startServer(second, { host: hub.api, name: 'plan-two' });
     try {
       assert.equal(sb.url, `http://127.0.0.1:${hub.port}/plan-two/`);
-      assert.equal((await raw({ port: hub.port, path: '/plan-two/api/state' })).status, 200);
+      assert.equal((await raw({ port: hub.port, path: '/plan-two/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 200);
     } finally {
       await sb.close();
     }
@@ -276,7 +274,7 @@ test('urls: a folder\'s page works at /<name>/ on the shared server, the bundle\
     try {
       await waitFor(() => asked.includes('/pg-tenant-guard/graphql') && w.document.querySelector('[data-rv]'), { timeout: 10000, message: `asked ${asked}` });
       assert.ok(asked.every((p) => p.startsWith('/pg-tenant-guard/')), asked.join(', '));
-      const state = await fetch(`${s.url}api/state`);
+      const state = await fetch(`${s.url}graphql?query=%7Breview%7Bversion%7D%7D`);
       assert.equal(state.status, 200);
     } finally {
       w.close();

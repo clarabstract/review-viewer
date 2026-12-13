@@ -68,8 +68,7 @@ async function open({ current = view(), error = false } = {}) {
   });
   const fetch = async (url, opts = {}) => {
     if (!isGraphql(url)) {
-      assert.equal(new URL(url, 'http://127.0.0.1:1/').pathname, '/api/state', 'the progress widget still reads the state');
-      return { ok: true, status: 200, json: async () => ({ version: 'v1' }) };
+      assert.fail(`the page fetched ${url}: everything it reads goes through GraphQL`);
     }
     busy++;
     try {

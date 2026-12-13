@@ -9,6 +9,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { markRevised, markRevising, reply, startServer } from '../src/review-server.mjs';
+import { query } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -29,19 +30,13 @@ async function serve(dir = copyFixture()) {
   const log = [];
   const s = await startServer(dir, { adapter, out: (l) => out.push(l), log: (l) => log.push(l), watchFiles: false });
   const base = `http://127.0.0.1:${s.port}`;
-  const api = async (method, p, body) => {
-    const r = await fetch(base + p, {
-      method,
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { ...s, dir, out, log, base, api };
+  return { ...s, dir, out, log, base };
 }
 
 const yamlIn = (dir, name) => parse(readFileSync(path.join(dir, 'review', name), 'utf8'));
 const quiet = () => {};
+const answer = (s, input) => query(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input });
+const ok = async (p) => { const r = await p; assert.equal(r.errors, null, JSON.stringify(r.errors)); return r; };
 
 test('the page is the adapter\'s, with the viewer\'s scripts before </body>, at the folder\'s path', async () => {
   const s = await serve();
@@ -51,10 +46,10 @@ test('the page is the adapter\'s, with the viewer\'s scripts before </body>, at 
     assert.match(html, /<div data-target="note:first" data-accepts="verdict comment" data-attention="normal">/);
     assert.match(html, /<script>[\s\S]*<\/script>[\s\S]*<\/body>/, 'the client is inlined');
     assert.equal((await fetch(s.base + '/')).status, 200, 'and at / on a server of its own');
-    const state = await s.api('GET', '/api/state');
+    const state = await query(s, '{ review { notes { note } walkthrough } }');
     assert.equal(state.status, 200);
-    assert.deepEqual(state.body.notes.map((n) => n.note), ['first', 'second']);
-    assert.deepEqual(state.body.walkthrough.map((w) => w.at), ['summary']);
+    assert.deepEqual(state.data.review.notes.map((n) => n.note), ['first', 'second']);
+    assert.deepEqual(state.data.review.walkthrough.map((w) => w.at), ['summary']);
   } finally {
     await s.close();
   }
@@ -63,14 +58,14 @@ test('the page is the adapter\'s, with the viewer\'s scripts before </body>, at 
 test('answers: what a target accepts is what it can hold; the rest is refused', async () => {
   const s = await serve();
   try {
-    assert.equal((await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept' })).status, 200);
-    assert.equal((await s.api('POST', '/api/answer', { on: 'doc', comment: 'Tidy.' })).status, 200);
-    assert.equal((await s.api('POST', '/api/answer', { at: 'summary', comment: 'Short.' })).status, 200);
-    const bad = await s.api('POST', '/api/answer', { on: 'doc', verdict: 'accept' });
-    assert.equal(bad.status, 400);
-    assert.match(bad.body.error, /verdict is not something an answer on a file/);
-    assert.equal((await s.api('POST', '/api/answer', { note: 'nope', verdict: 'accept' })).status, 400);
-    assert.equal((await s.api('POST', '/api/answer', { on: 'elsewhere', comment: 'x' })).status, 400);
+    await ok(answer(s, { target: 'note:first', verdict: 'accept' }));
+    await ok(answer(s, { target: 'on:doc', comment: 'Tidy.' }));
+    await ok(answer(s, { target: 'at:summary', comment: 'Short.' }));
+    const bad = await answer(s, { target: 'on:doc', verdict: 'accept' });
+    assert.equal(bad.errors[0].extensions.code, 'BAD_INPUT');
+    assert.match(bad.errors[0].message, /verdict is not something an answer on a file/);
+    assert.equal((await answer(s, { target: 'note:nope', verdict: 'accept' })).errors[0].extensions.code, 'BAD_INPUT');
+    assert.equal((await answer(s, { target: 'on:elsewhere', comment: 'x' })).errors[0].extensions.code, 'BAD_INPUT');
     const entries = yamlIn(s.dir, 'answers.yaml').answers;
     assert.deepEqual(entries.map((e) => e.note ?? e.on ?? e.at), ['first', 'doc', 'summary']);
   } finally {
@@ -81,7 +76,7 @@ test('answers: what a target accepts is what it can hold; the rest is refused', 
 test('questions: one QUESTION line each, answered with reply()', async () => {
   const s = await serve();
   try {
-    assert.equal((await s.api('POST', '/api/question', { note: 'second', text: 'Why?' })).status, 200);
+    await ok(query(s, 'mutation { ask(target: "note:second", text: "Why?") { id } }'));
     const q = JSON.parse(s.out.at(-1).replace(/^QUESTION /, ''));
     assert.deepEqual(q, { id: 'q1', note: 'second', kind: 'choice', name: 'The second note.', text: 'Why?' });
     reply(s.dir, 'q1', 'Because.', { adapter });

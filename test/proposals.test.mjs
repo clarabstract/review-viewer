@@ -16,6 +16,7 @@ import { ThreadView } from '../src/build/ui.mjs';
 import { actOnProposal, carryProposedBy, checkProposal, normalizeAnswer, proposalView } from '../src/review-files.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { proposalFlags, takeProposal } from '../src/wake-claude-code.mjs';
+import { query } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -151,20 +152,21 @@ test('the proposed-by marker: kept while the values are the proposal\'s, dropped
 
 async function serve(dir) {
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {} });
-  const api = async (method, p, body, headers = {}) => {
-    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  // the state once the server has noticed what the reply command wrote
+  const REVIEW = '{ review { questions { id target status reply proposalDropped proposalView { fp status replace elsewhere fields { answer verdict comment } } } answers { target verdict comment answer proposedBy } } }';
+  const review = async () => (await query(s, REVIEW)).data.review;
+  const ask = (target, text) => query(s, 'mutation($target: ID!, $text: String!) { ask(target: $target, text: $text) { id } }', { target, text });
+  const answer = (input) => query(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target proposedBy } }', { input });
+  const act = (v) => query(s, 'mutation($question: ID!, $action: ProposalAction!, $fp: String!) { actOnProposal(question: $question, action: $action, fp: $fp) { question { id proposalView { status } } answer { target proposedBy } } }', v);
+  // the review once the server has noticed what the reply command wrote
   const stateWhen = async (ok) => {
     for (let i = 0; i < 100; i++) {
-      const st = (await api('GET', '/api/state')).body;
+      const st = await review();
       if (ok(st)) return st;
       await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error('the server never saw the change');
   };
-  return { ...s, api, stateWhen };
+  return { ...s, review, ask, answer, act, stateWhen };
 }
 const replyCmd = (dir, ...args) => spawnSync(process.execPath, [CLI, 'reply', dir, ...args], { encoding: 'utf8' });
 const questionsOf = (dir) => parse(readFileSync(path.join(dir, 'review', 'questions.yaml'), 'utf8')).questions;
@@ -174,7 +176,7 @@ test('reply --propose-*: stored beside the reply; an invalid one is refused, or 
   const dir = copyFixture();
   const s = await serve(dir);
   try {
-    assert.equal((await s.api('POST', '/api/question', { note: UNRESOLVED, text: 'Set that as the answer so I don\'t have to.' })).status, 200);
+    assert.equal((await s.ask(`note:${UNRESOLVED}`, 'Set that as the answer so I don\'t have to.')).errors, null);
     let r = replyCmd(dir, 'q1', '--text', 'Done.', '--propose-answer', 'The platform team.');
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /with a proposed answer on note owner/);
@@ -194,8 +196,8 @@ test('reply --propose-*: stored beside the reply; an invalid one is refused, or 
     assert.equal(q.proposal, undefined, 'the earlier proposal goes with the earlier reply');
     assert.match(q['proposal-dropped'], /there is no note "nope"/);
     const st = (await s.stateWhen((x) => x.questions[0]?.reply === 'Again.')).questions[0];
-    assert.equal(st.proposalView, undefined);
-    assert.match(st['proposal-dropped'], /nope/);
+    assert.equal(st.proposalView, null);
+    assert.match(st.proposalDropped, /nope/);
 
     replyCmd(dir, 'q1', '--text', 'Plain.');
     assert.equal(questionsOf(dir)[0]['proposal-dropped'], undefined, 'a plain reply drops both');
@@ -204,34 +206,34 @@ test('reply --propose-*: stored beside the reply; an invalid one is refused, or 
   }
 });
 
-test('POST /api/proposal: same-origin JSON only, checked, records the stored proposal; a later change drops the marker', async () => {
+test('actOnProposal: checked, records the stored proposal; a later change drops the marker', async () => {
   const dir = copyFixture();
   const s = await serve(dir);
   try {
-    await s.api('POST', '/api/question', { note: CHOICE, text: 'Overrule it for me.' });
+    await s.ask(`note:${CHOICE}`, 'Overrule it for me.');
     assert.equal(replyCmd(dir, 'q1', '--text', 'Proposed.', '--propose-verdict', 'overrule', '--propose-comment', 'A template is enough.').status, 0);
     const view = (await s.stateWhen((x) => x.questions[0]?.proposalView)).questions[0].proposalView;
     assert.equal(view.status, 'open');
-    assert.equal((await s.api('GET', '/api/state')).body.questions[0].proposal, undefined, 'the stored form is not sent to the page');
-
-    const notJson = await fetch(`http://127.0.0.1:${s.port}/api/proposal`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ question: 'q1', action: 'use', fp: view.fp }) });
-    assert.equal(notJson.status, 415);
-    assert.equal((await s.api('GET', '/api/proposal')).status, 405);
-    assert.equal((await s.api('POST', '/api/proposal', { question: 'q1', action: 'use', fp: view.fp }, { Origin: 'http://evil.example' })).status, 403);
-    assert.equal((await s.api('POST', '/api/proposal', { question: 'q1', action: 'use', fp: view.fp, verdict: 'accept' })).status, 400, 'no values from the page');
-    assert.equal((await s.api('POST', '/api/proposal', { question: '../x', action: 'use', fp: view.fp })).status, 400);
-    assert.equal((await s.api('POST', '/api/proposal', { question: 'q1', action: 'record', fp: view.fp })).status, 400);
-    assert.equal((await s.api('POST', '/api/proposal', { question: 'q1', action: 'use', fp: 'stale' })).status, 409);
+    // (the stored form isn't in the schema, so it can't be sent to the page; the transport defences are in graphql.test.mjs)
+    const bad = async (v, code) => assert.equal((await s.act(v)).errors[0].extensions.code, code, JSON.stringify(v));
+    await bad({ question: '../x', action: 'use', fp: view.fp }, 'BAD_INPUT');
+    await bad({ question: 'q1', action: 'use', fp: 'stale' }, 'CONFLICT');
+    // no values from the page: the mutation has no field for them, and an action outside the enum is refused
+    assert.ok((await query(s, 'mutation { actOnProposal(question: "q1", action: use, fp: "x", verdict: "accept") { question { id } } }')).errors);
+    assert.ok((await s.act({ question: 'q1', action: 'record', fp: view.fp })).errors);
     assert.equal(answersOf(dir).length, 0);
 
-    const used = await s.api('POST', '/api/proposal', { question: 'q1', action: 'use', fp: view.fp });
-    assert.equal(used.status, 200, JSON.stringify(used.body));
+    const used = await s.act({ question: 'q1', action: 'use', fp: view.fp });
+    assert.equal(used.errors, null, JSON.stringify(used.errors));
     assert.deepEqual(answersOf(dir), [{ note: CHOICE, verdict: 'overrule', comment: 'A template is enough.', 'proposed-by': 'q1' }]);
-    assert.equal(used.body.question.proposalView.status, 'used');
+    assert.equal(used.data.actOnProposal.question.proposalView.status, 'used');
+    assert.equal(used.data.actOnProposal.answer.proposedBy, 'q1');
 
-    await s.api('POST', '/api/answer', { note: CHOICE, verdict: 'overrule', comment: 'A template is enough.', 'proposed-by': 'q1' });
+    // the marker is never taken from the page: the input has no field for it
+    assert.ok((await s.answer({ target: `note:${CHOICE}`, verdict: 'accept', proposedBy: 'q9' })).errors);
+    await s.answer({ target: `note:${CHOICE}`, verdict: 'overrule', comment: 'A template is enough.' });
     assert.equal(answersOf(dir)[0]['proposed-by'], 'q1', 'saved back unchanged: the marker stays');
-    await s.api('POST', '/api/answer', { note: CHOICE, verdict: 'accept', comment: 'A template is enough.', 'proposed-by': 'q1' });
+    await s.answer({ target: `note:${CHOICE}`, verdict: 'accept', comment: 'A template is enough.' });
     assert.equal(answersOf(dir)[0]['proposed-by'], undefined, 'the reviewer changed it: the marker goes');
     assert.equal((await s.stateWhen((x) => x.questions[0].proposalView.status !== 'used')).questions[0].proposalView.status, 'changed');
   } finally {

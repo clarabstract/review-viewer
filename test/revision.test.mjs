@@ -3,7 +3,6 @@
 // solution planner's tests, against the stub adapter.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -12,6 +11,7 @@ import { parse } from 'yaml';
 import { markRevised as viewerRevised, markRevising as viewerRevising, outcome as viewerOutcome, reply as viewerReply, startServer } from '../src/review-server.mjs';
 import { MARK, SNAPSHOT, endRevision, revisionNote, revisionStatus, startRevision } from '../src/review-revision.mjs';
 import { turnMessage } from '../src/warm-claude-code.mjs';
+import { query, subscribe } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture');
@@ -31,49 +31,39 @@ function copyFixture() {
 async function serve(dir = copyFixture(), opts = {}) {
   const log = [];
   const s = await startServer(dir, { adapter, out: () => {}, log: (l) => log.push(l), revisionPollMs: 50, ...opts });
-  const base = `http://127.0.0.1:${s.port}`;
-  const api = async (method, p, body) => {
-    const r = await fetch(base + p, {
-      method,
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
   const page = async () => (await fetch(s.url)).text();
-  return { ...s, dir, log, api, page };
+  return { ...s, dir, log, page };
 }
 
-// Collects server-sent events until `until` matches one.
+const REVIEW = `{ review {
+  version
+  revision { status started reason newChecks }
+  notes { note }
+  answers { target note outcomeHtml }
+  stale { answers { entry reason } questions { id reason } }
+} }`;
+const state = async (s) => {
+  const r = await query(s, REVIEW);
+  assert.equal(r.errors, null, JSON.stringify(r.errors));
+  return r.data.review;
+};
+const answer = (s, input) => query(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input });
+const ask = (s, target, text) => query(s, 'mutation($target: ID!, $text: String!) { ask(target: $target, text: $text) { id } }', { target, text });
+
+// The events subscription: `opened` once the first event has come; `done`
+// resolves with the first event that `until` matches, as { event, data }
+// ('state' with the review, 'reload' for FilesChanged).
 function events(s, until, ms = 4000) {
-  let ready;
-  const opened = new Promise((r) => { ready = r; });
-  const done = new Promise((resolve, reject) => {
-    const seen = [];
-    const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/events', headers: {} }, (res) => {
-      ready();
-      let buf = '';
-      res.on('data', (c) => {
-        buf += c;
-        let i;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const chunk = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          const ev = /^event: (.*)$/m.exec(chunk)?.[1];
-          if (!ev) continue;
-          const data = /^data: (.*)$/m.exec(chunk)?.[1];
-          seen.push({ event: ev, data: data ? JSON.parse(data) : null });
-          if (until(seen.at(-1))) {
-            clearTimeout(timer);
-            req.destroy();
-            resolve(seen);
-          }
-        }
-      });
-    });
-    req.on('error', () => {});
-    const timer = setTimeout(() => { req.destroy(); reject(new Error(`timed out; saw ${JSON.stringify(seen.map((e) => e.event))}`)); }, ms);
-  });
+  const sub = subscribe(s, 'subscription { events { __typename ... on StateChanged { review { version revision { status reason newChecks } } } ... on FilesChanged { unreadable } } }');
+  const opened = (async () => {
+    const stop = Date.now() + ms;
+    while (!sub.received.length && Date.now() < stop) await new Promise((r) => setTimeout(r, 10));
+  })();
+  const shaped = (v) => {
+    const e = v.data?.events;
+    return e?.__typename === 'StateChanged' ? { event: 'state', data: e.review } : { event: 'reload', data: e };
+  };
+  const done = sub.next((v) => until(shaped(v)), ms).then(shaped).finally(() => sub.close());
   return { opened, done };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -85,7 +75,7 @@ const hasNote = (st, key) => st.notes.some((n) => n.note === key);
 test('hold: the page and its state stay at the version from before the revision, with the banner', async () => {
   const s = await serve();
   try {
-    const before = (await s.api('GET', '/api/state')).body;
+    const before = await state(s);
     assert.equal(before.revision, null);
     const { opened, done } = events(s, (e) => e.event === 'state' && e.data.revision?.status === 'holding');
     await opened;
@@ -93,7 +83,7 @@ test('hold: the page and its state stay at the version from before the revision,
     await done; // the open page learns of it without a reload
     edit(s.dir, 'The second note.', 'A half-edited note.');
     await wait(400);
-    const held = (await s.api('GET', '/api/state')).body;
+    const held = await state(s);
     assert.equal(held.version, before.version);
     assert.equal(held.revision.status, 'holding');
     const html = await s.page();
@@ -113,16 +103,16 @@ test('save during hold: checked against the held version, so a target the files 
     startRevision(s.dir, adapter);
     edit(s.dir, 'second:', 'second-renamed:');
     await wait(300);
-    const a = await s.api('POST', '/api/answer', { note: 'second', verdict: 'overrule', comment: 'keep it' });
-    assert.equal(a.status, 200, JSON.stringify(a.body));
-    assert.equal((await s.api('POST', '/api/question', { note: 'second', text: 'Still needed?' })).status, 200);
-    assert.equal((await s.api('POST', '/api/answer', { note: 'second-renamed', verdict: 'accept' })).status, 400, 'only in the half-edited files');
-    assert.deepEqual((await s.api('GET', '/api/state')).body.stale.answers, []);
+    const a = await answer(s, { target: 'note:second', verdict: 'overrule', comment: 'keep it' });
+    assert.equal(a.errors, null, JSON.stringify(a.errors));
+    assert.equal((await ask(s, 'note:second', 'Still needed?')).errors, null);
+    assert.equal((await answer(s, { target: 'note:second-renamed', verdict: 'accept' })).errors[0].extensions.code, 'BAD_INPUT', 'only in the half-edited files');
+    assert.deepEqual((await state(s)).stale.answers, []);
     // outcomes written meanwhile show up at once
     viewerOutcome(s.dir, { note: 'second' }, 'Kept, as you asked.', { adapter });
     await wait(400);
-    const st = (await s.api('GET', '/api/state')).body;
-    assert.match(st.answers.find((x) => x.note === 'second').outcomeHtml, /Kept, as you asked/);
+    const st = await state(s);
+    assert.match(st.answers.find((x) => x.target === 'note:second').outcomeHtml, /Kept, as you asked/);
   } finally {
     await s.close();
   }
@@ -131,13 +121,13 @@ test('save during hold: checked against the held version, so a target the files 
 test('restart during hold: a new server, and a page loaded then, still show the held version', async () => {
   const dir = copyFixture();
   const s1 = await serve(dir);
-  const v0 = (await s1.api('GET', '/api/state')).body.version;
+  const v0 = (await state(s1)).version;
   startRevision(dir, adapter);
   edit(dir, 'The second note.', 'A half-edited note.');
   await s1.close();
   const s2 = await serve(dir);
   try {
-    const st = (await s2.api('GET', '/api/state')).body;
+    const st = await state(s2);
     assert.equal(st.version, v0);
     assert.equal(st.revision.status, 'holding');
     assert.doesNotMatch(await s2.page(), /half-edited/);
@@ -150,11 +140,11 @@ test('restart during hold: a new server, and a page loaded then, still show the 
 test('added and removed targets during hold show only once it ends; the end sends the usual reload', async () => {
   const s = await serve();
   try {
-    const v0 = (await s.api('GET', '/api/state')).body.version;
+    const v0 = (await state(s)).version;
     startRevision(s.dir, adapter);
     writeFileSync(notes(s.dir), 'first: The first note, about the shape of things.\nthird: A new note.\n');
     await wait(300);
-    const held = (await s.api('GET', '/api/state')).body;
+    const held = await state(s);
     assert.ok(hasNote(held, 'second'));
     assert.ok(!hasNote(held, 'third'));
     assert.doesNotMatch(await s.page(), /A new note/);
@@ -163,7 +153,7 @@ test('added and removed targets during hold show only once it ends; the end send
     await opened;
     assert.equal(markRevised(s.dir, { err: () => {} }), 0);
     await done;
-    const now = (await s.api('GET', '/api/state')).body;
+    const now = await state(s);
     assert.notEqual(now.version, v0);
     assert.ok(!hasNote(now, 'second'));
     assert.ok(hasNote(now, 'third'));
@@ -182,11 +172,11 @@ test('end with new check results: the state lists only the ones the held version
   const s = await serve(dir);
   try {
     startRevision(dir, adapter);
-    await s.api('GET', '/api/state');
+    await state(s);
     edit(dir, 'The second note.', 'TODO the second note.');
     endRevision(dir);
     await wait(400);
-    const st = (await s.api('GET', '/api/state')).body;
+    const st = await state(s);
     assert.equal(st.revision.status, 'finished');
     assert.deepEqual(st.revision.newChecks, ['second still says TODO']);
   } finally {
@@ -200,14 +190,14 @@ test('broken files at end: the state says why the files can\'t be read, and revi
     startRevision(s.dir, adapter);
     writeFileSync(notes(s.dir), 'not a note line\n');
     await wait(300);
-    assert.equal((await s.api('GET', '/api/state')).status, 200, 'still held');
+    assert.equal((await query(s, REVIEW)).errors, null, 'still held');
     const lines = [];
     assert.equal(markRevised(s.dir, { err: (l) => lines.push(l) }), 1);
     assert.ok(lines.some((l) => /can't be read/.test(l)), lines.join('\n'));
     await wait(300);
-    const r = await s.api('GET', '/api/state');
-    assert.equal(r.status, 503);
-    assert.match(r.body.error, /can't be read/);
+    const r = await query(s, REVIEW);
+    assert.equal(r.errors[0].extensions.code, 'UNAVAILABLE');
+    assert.match(r.errors[0].message, /can't be read/);
   } finally {
     await s.close();
   }
@@ -219,18 +209,18 @@ test('expiry: a forgotten mark stops holding; the page says the revision did not
     startRevision(s.dir, adapter, { minutes: 0.02 }); // 1.2 seconds
     edit(s.dir, 'The second note.', 'A half-edited note.');
     await wait(300);
-    assert.equal((await s.api('GET', '/api/state')).body.revision.status, 'holding');
+    assert.equal((await state(s)).revision.status, 'holding');
     const { opened, done } = events(s, (e) => e.event === 'reload', 5000);
     await opened;
     await done;
-    const st = (await s.api('GET', '/api/state')).body;
+    const st = await state(s);
     assert.equal(st.revision.status, 'unfinished');
     assert.match(st.revision.reason, /nothing renewed it/);
     assert.match(await s.page(), /half-edited/);
     // revising again after expiry takes a new copy, of the files as they are now
     startRevision(s.dir, adapter);
     await wait(300);
-    assert.equal((await s.api('GET', '/api/state')).body.revision.status, 'holding');
+    assert.equal((await state(s)).revision.status, 'holding');
     assert.match(await s.page(), /half-edited/);
   } finally {
     await s.close();

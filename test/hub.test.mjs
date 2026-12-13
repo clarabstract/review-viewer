@@ -11,6 +11,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compatible, joinHub, readHub } from '../src/review-hub.mjs';
+import { query } from './gql.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixture');
@@ -75,6 +76,11 @@ function run(dir, hub, extra = [], env = {}) {
 const serverFile = (dir) => JSON.parse(readFileSync(path.join(dir, 'review', 'server.json'), 'utf8'));
 // a path under a folder's own (its server.json's url, http://127.0.0.1:<port>/<name>/)
 const get = (s, p) => fetch(new URL(p.replace(/^\//, ''), s.url));
+// the folder's review over GraphQL: the HTTP status, and the solution it answers with
+const review = async (s) => {
+  const r = await query(s, '{ review { solution } }');
+  return { status: r.status, solution: r.data?.review?.solution };
+};
 const exited = (child) => new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)));
 
 test('compatible: the same major, or before 1.0 the same minor', () => {
@@ -108,8 +114,7 @@ test('two folders on one port: each at its own path, both listed on the shared p
   for (const s of [sa, sb]) {
     const page = await fetch(s.url);
     assert.equal(page.status, 200);
-    const state = await (await get(s, '/api/state')).json();
-    assert.ok(state.solution, 'its own state');
+    assert.ok((await review(s)).solution, 'its own review');
   }
   const h = readHub(hub);
   assert.equal(h.port, sa.port);
@@ -117,14 +122,14 @@ test('two folders on one port: each at its own path, both listed on the shared p
   const list = await (await fetch(`http://127.0.0.1:${h.port}/`)).text();
   assert.ok(list.includes(a.replace(/&/g, '&amp;')) && list.includes(b.replace(/&/g, '&amp;')), 'both folders listed');
   assert.ok(list.includes(`href="/${path.basename(a).toLowerCase()}/"`), 'by their paths');
-  assert.equal((await fetch(`http://127.0.0.1:${h.port}/api/state`)).status, 404, 'the root is not a folder');
+  assert.equal((await query({ url: `http://127.0.0.1:${h.port}/` }, '{ review { solution } }')).status, 404, 'the root is not a folder');
 
   // B stopping takes its folder off, and leaves A
   rb.child.stdin.end();
   await exited(rb.child);
-  assert.equal((await get(sb, '/api/state')).status, 404);
+  assert.equal((await review(sb)).status, 404);
   assert.equal(existsSync(path.join(b, 'review', 'server.json')), false);
-  assert.equal((await get(sa, '/api/state')).status, 200);
+  assert.equal((await review(sa)).status, 200);
   ra.child.stdin.end();
   await exited(ra.child);
   assert.equal(existsSync(hub), false, 'the hub file goes with the shared server');
@@ -146,7 +151,7 @@ test('the shared server stopping: a registered folder takes over on the same por
   assert.equal(now.port, before.port, 'the same port, so open pages reconnect');
   assert.equal(now.url, before.url);
   assert.equal(now.pid, rb.child.pid);
-  assert.equal((await get(now, '/api/state')).status, 200);
+  assert.equal((await review(now)).status, 200);
   rb.child.stdin.end();
   await exited(rb.child);
 });

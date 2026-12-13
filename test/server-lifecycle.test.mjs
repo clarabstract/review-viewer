@@ -5,13 +5,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { startServer } from '../src/review-server.mjs';
+import { query, subscribe } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -32,50 +32,38 @@ async function serve(dir = copyFixture(), opts = {}) {
   const out = [];
   const log = [];
   const s = await startServer(dir, { adapter, out: (l) => out.push(l), log: (l) => log.push(l), watchFiles: false, ...opts });
-  const base = `http://127.0.0.1:${s.port}`;
-  const api = async (method, p, body) => {
-    const r = await fetch(base + p, {
-      method,
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { ...s, dir, out, log, base, api };
+  return { ...s, dir, out, log };
 }
 
-// Collects server-sent events until `until` matches one or the time runs out.
+const REVIEW = '{ review { version answers { target note on at verdict comment } stale { answers { entry reason } } } }';
+const state = async (s) => {
+  const r = await query(s, REVIEW);
+  assert.equal(r.errors, null, JSON.stringify(r.errors));
+  return r.data.review;
+};
+const answer = (s, input) => query(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input });
+// the answers as the file holds them: { note|on|at, verdict, comment }, without nulls
+const entries = (r) => r.answers.map((a) => Object.fromEntries(['note', 'on', 'at', 'verdict', 'comment'].filter((k) => a[k] != null).map((k) => [k, a[k]])));
+
+// The events subscription until `until` matches one or the time runs out;
+// resolves with every event seen, as { event: 'state' | 'reload', data }
+// ('reload' is FilesChanged).
 function events(s, until, ms = 4000) {
-  return new Promise((resolve, reject) => {
-    const seen = [];
-    const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/events', headers: {} }, (res) => {
-      let buf = '';
-      res.on('data', (c) => {
-        buf += c;
-        let i;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const chunk = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          const ev = /^event: (.*)$/m.exec(chunk)?.[1];
-          if (!ev) continue;
-          const data = /^data: (.*)$/m.exec(chunk)?.[1];
-          const e = { event: ev, data: data ? JSON.parse(data) : null };
-          seen.push(e);
-          if (until(e)) {
-            clearTimeout(timer);
-            req.destroy();
-            resolve(seen);
-          }
-        }
-      });
-    });
-    req.on('error', () => {});
-    const timer = setTimeout(() => {
-      req.destroy();
-      reject(new Error(`timed out; saw ${JSON.stringify(seen.map((e) => e.event))}`));
-    }, ms);
-    events.ready = new Promise((r) => req.on('response', r));
-  });
+  const sub = subscribe(s, 'subscription { events { __typename ... on StateChanged { review { version answers { note verdict } } } ... on FilesChanged { unreadable } } }');
+  events.ready = (async () => { while (!sub.received.length) await new Promise((r) => setTimeout(r, 10)); })();
+  const shaped = (v) => {
+    const e = v.data?.events;
+    return e?.__typename === 'StateChanged' ? { event: 'state', data: { ...e.review, answers: e.review.answers.map((a) => Object.fromEntries(Object.entries(a).filter(([, x]) => x != null))) } }
+      : e?.__typename === 'FilesChanged' ? { event: 'reload', data: e } : { event: 'heartbeat', data: e };
+  };
+  const seen = [];
+  return sub
+    .next((v) => {
+      seen.push(shaped(v));
+      return until(seen.at(-1));
+    }, ms)
+    .then(() => seen)
+    .finally(() => sub.close());
 }
 const connected = async () => {
   await events.ready;
@@ -90,23 +78,23 @@ test('answers: every kind of target round-trips through the file and survives a 
   const dir = copyFixture();
   let s = await serve(dir);
   try {
-    const ok = async (body) => {
-      const r = await s.api('POST', '/api/answer', body);
-      assert.equal(r.status, 200, JSON.stringify(r.body));
+    const ok = async (input) => {
+      const r = await answer(s, input);
+      assert.equal(r.errors, null, JSON.stringify(r.errors));
     };
-    await ok({ note: 'first', verdict: 'overrule', comment: '  Say it plainly.  ' });
-    await ok({ note: 'second', verdict: 'accept' });
-    await ok({ on: 'doc', comment: 'Fine.' });
-    await ok({ at: 'summary', comment: 'Too long.' });
+    await ok({ target: 'note:first', verdict: 'overrule', comment: '  Say it plainly.  ' });
+    await ok({ target: 'note:second', verdict: 'accept' });
+    await ok({ target: 'on:doc', comment: 'Fine.' });
+    await ok({ target: 'at:summary', comment: 'Too long.' });
     // the same target again replaces the entry; an empty one removes it
-    await ok({ note: 'first', verdict: 'accept' });
-    await ok({ at: 'summary', comment: '' });
+    await ok({ target: 'note:first', verdict: 'accept' });
+    await ok({ target: 'at:summary', comment: '' });
     const expected = [{ note: 'first', verdict: 'accept' }, { note: 'second', verdict: 'accept' }, { on: 'doc', comment: 'Fine.' }];
     assert.deepEqual(yamlOf(answersFile(dir)).answers, expected);
-    assert.deepEqual((await s.api('GET', '/api/state')).body.answers, expected);
+    assert.deepEqual(entries(await state(s)), expected);
     await s.close();
     s = await serve(dir);
-    assert.deepEqual((await s.api('GET', '/api/state')).body.answers, expected, 'loaded on start');
+    assert.deepEqual(entries(await state(s)), expected, 'loaded on start');
   } finally {
     await s.close();
   }
@@ -117,17 +105,17 @@ test('answers: entries for things that no longer exist are kept and reported', a
   writeFileSync(answersFile(dir), 'answers:\n  - note: gone-note\n    verdict: accept\n  - on: doc\n    verdict: accept\n');
   const s = await serve(dir);
   try {
-    const st = (await s.api('GET', '/api/state')).body;
+    const st = await state(s);
     assert.equal(st.stale.answers.length, 2);
     assert.match(st.stale.answers[0].reason, /there is no note "gone-note"/);
     assert.match(st.stale.answers[1].reason, /verdict is not something an answer on a file can hold/);
     assert.ok(s.log.some((l) => /answers\.yaml: kept an entry .*gone-note/.test(l)));
-    await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept' });
+    await answer(s, { target: 'note:first', verdict: 'accept' });
     const kept = yamlOf(answersFile(dir)).answers;
     assert.equal(kept.length, 3);
     assert.deepEqual(kept[0], { note: 'gone-note', verdict: 'accept' });
     // a new valid answer on the same target replaces the misfit
-    await s.api('POST', '/api/answer', { on: 'doc', comment: 'ok' });
+    await answer(s, { target: 'on:doc', comment: 'ok' });
     assert.deepEqual(yamlOf(answersFile(dir)).answers[1], { on: 'doc', comment: 'ok' });
   } finally {
     await s.close();
@@ -175,9 +163,10 @@ test('reload: a load error shows an error page that also reloads, and fixing it 
     const page = await r.text();
     assert.match(page, /not (&quot;|")key: text(&quot;|")/);
     assert.match(page, /window\.REVIEW_SERVER = \{"error":true\}/);
-    assert.equal((await s.api('GET', '/api/state')).status, 503);
-    assert.equal((await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept' })).status, 503);
-    got = events(s, (e) => e.event === 'reload');
+    assert.equal((await query(s, REVIEW)).errors[0].extensions.code, 'UNAVAILABLE');
+    assert.equal((await answer(s, { target: 'note:first', verdict: 'accept' })).errors[0].extensions.code, 'UNAVAILABLE');
+    // the stream starts with FilesChanged while the files can't be read; the fix is the one that says they can
+    got = events(s, (e) => e.event === 'reload' && e.data.unreadable == null);
     await connected();
     writeFileSync(f, good);
     await got;
@@ -192,17 +181,17 @@ test('state events: an answer from one browser reaches another; the version move
   try {
     const got = events(s, (e) => e.event === 'state' && e.data.answers.length === 1);
     await connected();
-    await s.api('POST', '/api/answer', { note: 'first', verdict: 'accept' });
+    await answer(s, { target: 'note:first', verdict: 'accept' });
     const st = (await got).at(-1).data;
     assert.deepEqual(st.answers, [{ note: 'first', verdict: 'accept' }]);
     assert.match(st.version, /^[\w-]{16}$/);
-    assert.equal((await s.api('GET', '/api/state')).body.version, st.version, 'an answer does not change it');
+    assert.equal((await state(s)).version, st.version, 'an answer does not change it');
     const f = notesFile(s.dir);
     const got2 = events(s, (e) => e.event === 'reload');
     await connected();
     writeFileSync(f, readFileSync(f, 'utf8').replace('The second note.', 'The second note, reworded.'));
     await got2;
-    assert.notEqual((await s.api('GET', '/api/state')).body.version, st.version);
+    assert.notEqual((await state(s)).version, st.version);
   } finally {
     await s.close();
   }
@@ -242,8 +231,8 @@ test('as a process: prints the URL, then a QUESTION line, and stops when stdin c
     assert.equal(p.lines[0], first, 'the URL is the first line');
     const url = new URL(first.slice('SERVING '.length));
     assert.match(url.pathname, /^\/[a-z0-9-]+\/$/, 'the folder by its path');
-    const r = await fetch(new URL('api/question', url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: 'doc', text: 'Why?' }) });
-    assert.equal(r.status, 200);
+    const r = await query({ url: url.href }, 'mutation { ask(target: "on:doc", text: "Why?") { id } }');
+    assert.equal(r.errors, null);
     const q = await p.line(/^QUESTION /);
     assert.equal(JSON.parse(q.slice(9)).text, 'Why?');
     assert.deepEqual(p.lines.filter((l) => l).map((l) => l.split(' ')[0]), ['SERVING', 'QUESTION'], 'nothing else on stdout');

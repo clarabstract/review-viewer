@@ -63,19 +63,16 @@ const REVIEW = `{ review {
   problems
 } }`;
 
-test('graphql: the review query has what GET /api/state has', async () => {
+test('graphql: the review query has the notes, items, walkthrough and an empty reviewer', async () => {
   const s = await serve();
   try {
     const r = await query(s, REVIEW);
     assert.equal(r.status, 200);
     assert.equal(r.errors, null);
-    const state = await (await fetch(`http://127.0.0.1:${s.port}/api/state`, { headers: {} })).json();
     const { review } = r.data;
-    assert.equal(review.version, state.version);
-    assert.equal(review.build, state.build);
-    assert.deepEqual(review.notes, state.notes);
-    assert.deepEqual(review.items, state.items);
-    assert.deepEqual(review.walkthrough, state.walkthrough);
+    assert.deepEqual(review.notes.map((n) => n.note), ['first', 'second']);
+    assert.deepEqual(review.walkthrough.map((w) => w.at), ['summary']);
+    assert.ok(review.version && review.build);
     assert.deepEqual(review.reviewer, { id: '_', name: null, seen: [] });
     assert.deepEqual(review.answers, []);
     assert.deepEqual(review.stale, { answers: [], questions: [] });
@@ -84,7 +81,7 @@ test('graphql: the review query has what GET /api/state has', async () => {
   }
 });
 
-test('graphql: answer writes answers.yaml as POST /api/answer does, and the review shows it', async () => {
+test('graphql: answer writes answers.yaml, and the review shows it', async () => {
   const s = await serve();
   try {
     const r = await query(s, `mutation($input: AnswerInput!) { answer(input: $input) { target note verdict comment } }`, { input: { target: 'note:first', verdict: 'accept', comment: 'Fine' } });
@@ -425,50 +422,30 @@ const EVENTS = `subscription { events {
 } }`;
 const kind = (k) => (v) => v.data?.events?.__typename === k;
 
-test('graphql events: the review as it is first, then each change, while GET /api/events gets the same change', async () => {
+test('graphql events: the review as it is first, then each change', async () => {
   const s = await serve();
   const sub = subscribe(s, EVENTS);
-  const rest = new AbortController();
   try {
     const first = await sub.next();
     assert.equal(first.data.events.__typename, 'StateChanged');
     assert.deepEqual(first.data.events.review.answers, []);
-    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: {}, signal: rest.signal });
-    const reader = r.body.getReader();
-    let text = '';
-    const restSaw = (async () => {
-      while (!/event: state\ndata: .*note:first|event: state\ndata: .*"note":"first"/.test(text)) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        text += Buffer.from(value).toString('utf8');
-      }
-      return text;
-    })();
-    await new Promise((resolve) => setTimeout(resolve, 50)); // the REST stream is listening
     await query(s, `mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }`);
     const changed = await sub.next(kind('StateChanged'));
     assert.deepEqual(changed.data.events.review.answers, [{ target: 'note:first', verdict: 'accept' }]);
-    assert.match(await restSaw, /event: state\ndata: \{.*"verdict":"accept"/);
     await query(s, `mutation { ask(target: "note:second", text: "Why?") { id } }`);
     assert.deepEqual((await sub.next(kind('StateChanged'))).data.events.review.questions, [{ id: 'q1' }]);
   } finally {
-    rest.abort();
     sub.close();
     await s.close();
   }
 });
 
-test('graphql events: a heartbeat comes on time, and the REST stream gets it as a comment', async () => {
+test('graphql events: a heartbeat comes on time', async () => {
   const s = await serve({ heartbeatMs: 100 });
   const sub = subscribe(s, EVENTS);
   try {
     const beat = await sub.next(kind('Heartbeat'), 3000);
     assert.match(beat.data.events.at, /^\d{4}-\d{2}-\d{2}T/);
-    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: {} });
-    const reader = r.body.getReader();
-    let text = '';
-    while (!text.includes(': keep-alive')) text += Buffer.from((await reader.read()).value).toString('utf8');
-    await reader.cancel();
   } finally {
     sub.close();
     await s.close();
