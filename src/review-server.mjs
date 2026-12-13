@@ -160,9 +160,10 @@ export function writeOrDrop(res, text) {
 }
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, headers = {}) {
     super(message);
     this.status = status;
+    this.headers = headers;
   }
 }
 
@@ -947,21 +948,17 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   };
 
   // The GraphQL API (review-graphql.mjs), reached only past the host check.
-  // A POST is a write as far as the checks go (JSON, and no
-  // other origin), whatever operation it carries; a GET can't carry a
-  // mutation (Yoga refuses one). The body is read here, within its limit,
+  // Only POST: the page sends nothing else. A POST is a write as far as the
+  // checks go (JSON, and no other origin), whatever operation it carries. The body is read here, within its limit,
   // and every answer, a subscription's stream too, gets the security headers
   // and none of Yoga's own CORS ones.
   const graphql = createGraphql({ log, maxBodySize: GRAPHQL_MAX_BODY });
   const review = { queries, commands, views, events };
   const graphqlStreams = new Set(); // how to end each subscription stream, when the server closes
   async function serveGraphql(req, res) {
-    if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
-    let body;
-    if (req.method === 'POST') {
-      writeCheck(req);
-      body = await readBody(req, GRAPHQL_MAX_BODY);
-    }
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed', { Allow: 'POST' });
+    writeCheck(req);
+    const body = await readBody(req, GRAPHQL_MAX_BODY);
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
     const aborted = new AbortController();
@@ -1078,7 +1075,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       const status = e instanceof HttpError ? e.status : e instanceof CommandError ? STATUS_OF[e.code] : 500;
       if (status === 500) log(`Request failed: ${e.stack ?? e}`);
       if (res.headersSent) return res.end();
-      res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...(status === 413 ? { Connection: 'close' } : {}) });
+      res.writeHead(status, { ...SECURITY_HEADERS, ...(e instanceof HttpError ? e.headers : {}), 'Content-Type': 'application/json; charset=utf-8', ...(status === 413 ? { Connection: 'close' } : {}) });
       res.end(JSON.stringify({ error: status === 500 ? 'Internal error' : e.message }));
       // An oversize body is discarded, not kept, so the client can read the
       // answer; past 1 MB the connection is dropped instead.

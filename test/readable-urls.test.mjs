@@ -49,6 +49,8 @@ function raw({ port, method = 'GET', path: p = '/', headers = {}, body }) {
     req.end();
   });
 }
+// a query POSTed to the GraphQL endpoint at `path`
+const rawQuery = ({ headers = {}, ...rest }) => raw({ ...rest, method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: '{"query":"{ review { version } }"}' });
 const OLD = 'old-stable-token-aaaaaaaaaaaaaaaaaaaa';
 
 test('folderName: the folder\'s own name as a path segment', () => {
@@ -70,7 +72,7 @@ test('urls: a server of its own serves the folder at /<name>/ and at /, with no 
       assert.equal(r.status, 200, p);
       assert.match(r.body, /<html/i);
     }
-    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 200);
+    assert.equal((await rawQuery({ port: s.port, path: '/pg-tenant-guard/graphql' })).status, 200);
     const noSlash = await raw({ port: s.port, path: '/pg-tenant-guard?changes=x' });
     assert.equal(noSlash.status, 302);
     assert.equal(noSlash.headers.location, '/pg-tenant-guard/?changes=x');
@@ -95,7 +97,7 @@ test('urls: --name overrides the folder\'s own name, and must be a path segment 
   const s = await startServer(folder(), { name: 'tenants' });
   try {
     assert.equal(s.url, `http://127.0.0.1:${s.port}/tenants/`);
-    assert.equal((await raw({ port: s.port, path: '/tenants/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 200);
+    assert.equal((await rawQuery({ port: s.port, path: '/tenants/graphql' })).status, 200);
   } finally {
     await s.close();
   }
@@ -113,15 +115,15 @@ test('urls: the server refuses to start with an --allow-host that isn\'t a Tails
   }
   const s = await startServer(folder(), { allowHosts: ['my-pc.example.ts.net'], bind: 'localhost' });
   try {
-    const r = await raw({ port: s.port, path: '/pg-tenant-guard/graphql?query=%7Breview%7Bversion%7D%7D', headers: { Host: 'my-pc.example.ts.net' } });
+    const r = await rawQuery({ port: s.port, path: '/pg-tenant-guard/graphql', headers: { Host: 'my-pc.example.ts.net' } });
     assert.equal(r.status, 200);
-    assert.equal((await raw({ port: s.port, path: '/pg-tenant-guard/graphql?query=%7Breview%7Bversion%7D%7D', headers: { Host: 'evil.example' } })).status, 421);
+    assert.equal((await rawQuery({ port: s.port, path: '/pg-tenant-guard/graphql', headers: { Host: 'evil.example' } })).status, 421);
   } finally {
     await s.close();
   }
 });
 
-test('urls: without a token, a cross-origin write, a non-JSON POST and a mutation over GET are all refused', async () => {
+test('urls: without a token, a cross-origin write, a non-JSON POST and GET are all refused', async () => {
   const dir = folder();
   const s = await startServer(dir);
   try {
@@ -208,7 +210,7 @@ test('urls: two folders with the same name on the shared server: the second is r
     const sb = await startServer(second, { host: hub.api, name: 'plan-two' });
     try {
       assert.equal(sb.url, `http://127.0.0.1:${hub.port}/plan-two/`);
-      assert.equal((await raw({ port: hub.port, path: '/plan-two/graphql?query=%7Breview%7Bversion%7D%7D' })).status, 200);
+      assert.equal((await rawQuery({ port: hub.port, path: '/plan-two/graphql' })).status, 200);
     } finally {
       await sb.close();
     }
@@ -274,7 +276,7 @@ test('urls: a folder\'s page works at /<name>/ on the shared server, the bundle\
     try {
       await waitFor(() => asked.includes('/pg-tenant-guard/graphql') && w.document.querySelector('[data-rv]'), { timeout: 10000, message: `asked ${asked}` });
       assert.ok(asked.every((p) => p.startsWith('/pg-tenant-guard/')), asked.join(', '));
-      const state = await fetch(`${s.url}graphql?query=%7Breview%7Bversion%7D%7D`);
+      const state = await fetch(`${s.url}graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"query":"{ review { version } }"}' });
       assert.equal(state.status, 200);
     } finally {
       w.close();

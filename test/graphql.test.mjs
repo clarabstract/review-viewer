@@ -305,17 +305,18 @@ test('graphql security: no CORS headers, a preflight is refused, and a POST from
   }
 });
 
-test('graphql security: a mutation over GET is refused and writes nothing', async () => {
+test('graphql security: GET is refused, a query as much as a mutation, and writes nothing', async () => {
   const s = await serve();
   try {
     const m = encodeURIComponent('mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }');
     const r = await raw({ port: s.port, path: `/graphql?query=${m}`, headers: { Accept: 'application/json' } });
     assert.equal(r.status, 405);
+    assert.equal(r.headers.allow, 'POST');
     assert.equal(existsSync(path.join(s.dir, 'review', 'answers.yaml')), false);
-    // a query over GET is fine
+    // the page only POSTs, so a query over GET is refused too
     const q = await raw({ port: s.port, path: `/graphql?query=${encodeURIComponent('{ review { version } }')}`, headers: { Accept: 'application/json' } });
-    assert.equal(q.status, 200);
-    assert.ok(JSON.parse(q.body).data.review.version);
+    assert.equal(q.status, 405);
+    assert.equal((await raw({ port: s.port, path: '/graphql', headers: { Accept: 'text/event-stream' } })).status, 405, 'nor an event stream');
   } finally {
     await s.close();
   }
@@ -485,13 +486,14 @@ test('graphql events: the server closing ends the subscription', async () => {
   sub.close();
 });
 
-test('graphql security: the event stream needs a same-origin POST, and carries the security headers', async () => {
+test('graphql security: the event stream needs a same-origin, JSON POST (never a GET), and carries the security headers', async () => {
   const s = await serve();
   try {
     const body = JSON.stringify({ query: EVENTS });
     const sse = { Accept: 'text/event-stream', 'Content-Type': 'application/json' };
     assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...sse, Origin: 'https://evil.example' }, body })).status, 403);
     assert.equal((await raw({ port: s.port, method: 'POST', headers: { Accept: 'text/event-stream', 'Content-Type': 'text/plain' }, body })).status, 415);
+    assert.equal((await raw({ port: s.port, path: `/graphql?query=${encodeURIComponent(EVENTS)}`, headers: { Accept: 'text/event-stream' } })).status, 405);
     // a stream that is let in: the headers, before any event
     const headers = await new Promise((resolve, reject) => {
       const req = http.request({ host: '127.0.0.1', port: s.port, method: 'POST', path: '/graphql', headers: { ...sse} }, (res) => {

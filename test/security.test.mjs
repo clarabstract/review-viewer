@@ -114,7 +114,7 @@ test('security: the page and its API need no token; the agent-side routes need t
     assert.equal((await fetch(s.base + '/')).status, 200);
     assert.equal((await fetch(s.url)).status, 200);
     assert.equal((await fetch(s.base + '/api/state')).status, 404, 'the REST state is gone');
-    assert.equal((await fetch(`${s.url}graphql?query=%7Breview%7Bversion%7D%7D`)).status, 200);
+    assert.equal((await fetch(`${s.url}graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"query":"{ review { version } }"}' })).status, 200);
     assert.equal((await fetch(s.base + '/nope')).status, 404);
     for (const p of ['/api/watch', '/api/watch/presence']) {
       assert.equal((await fetch(s.base + p)).status, 403, p);

@@ -28,7 +28,7 @@ It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. Wh
 
 ## The GraphQL API
 
-The page reads and saves through GraphQL, and so can anything else on this machine. Each folder has its own endpoint, `/<name>/graphql` (`/graphql` on a server of the folder's own, which also serves it under `/<name>/`). Queries and mutations are `POST`s of `application/json`; a `GET` carries queries only (a mutation over `GET` is 405). There is no token. What protects it is in the README's [No token](../README.md#no-token-what-protects-the-server) section: the host and origin checks, JSON only, CORS off, and a server that listens on this machine only. Never forward the port, and never point Tailscale Funnel at it. GraphiQL, the landing page, batching and multipart uploads are off; a body over 1 MB is refused (413).
+The page reads and saves through GraphQL, and so can anything else on this machine. Each folder has its own endpoint, `/<name>/graphql` (`/graphql` on a server of the folder's own, which also serves it under `/<name>/`). Every operation, a subscription's event stream included, is a `POST` of `application/json`; any other method is 405. There is no token. What protects it is in the README's [No token](../README.md#no-token-what-protects-the-server) section: the host and origin checks, JSON only, CORS off, and a server that listens on this machine only. Never forward the port, and never point Tailscale Funnel at it. GraphiQL, the landing page, batching and multipart uploads are off; a body over 1 MB is refused (413).
 
 The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 
