@@ -346,7 +346,17 @@ function Items({ block, view, inCopy }) {
 function Diagram({ drawn, caption, links }) {
   return (
     <figure className="doc-diagram">
-      {drawn.legend && <ul className="legend" aria-label="Legend" dangerouslySetInnerHTML={html(drawn.legend)} />}
+      {drawn.key != null ? (
+        // open in the markup (no script, wide screens); the browser bundle folds it below 700px
+        drawn.legend && (
+          <details className="legend-key" open>
+            <summary>{drawn.key}</summary>
+            <ul className="legend" aria-label="Legend" dangerouslySetInnerHTML={html(drawn.legend)} />
+          </details>
+        )
+      ) : (
+        drawn.legend && <ul className="legend" aria-label="Legend" dangerouslySetInnerHTML={html(drawn.legend)} />
+      )}
       <div className="diagram" dangerouslySetInnerHTML={html(drawn.svg)} />
       {caption && (
         <figcaption>

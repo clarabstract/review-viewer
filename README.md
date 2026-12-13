@@ -108,6 +108,13 @@ Items with more structure:
 - An items block with `group: 'level'` draws its items in three groups, as a page with attention levels wants them: the high ones, and any with a line to check, on show; the normal ones in a fold (`details[data-fold="normal"]`, open; "N more <noun>" after high ones, and a quiet fold whose summary only shows in the Review only view when nothing else is beside them); the low ones in a closed fold "N <noun> rated Skip" (`data-fold="low"`). `noun` is `[one, many]` or a plural (default `items`). The detail control closes the normal folds for Review only and opens the low ones for Everything; items in the groups don't fold away on their own (no "show").
 - Any block: `label` puts a small heading over it; `folded` puts it in a closed fold with that summary (such as "2 notes").
 
+Diagrams:
+
+- A map cell with a `shape` (`build`, `modify`, `reuse`, `external`) is a box for an item on the page: `{ id, shape, ref?, kind?, title?, level?, peek?, notes?: { count, href? } }`, named by its id, linking to the element of the item `ref` (else `id`) names, drawn at that item's level (`level` overrides: high is outlined heavily with a "!" flag, low faded), its title (`title`) on hover, `kind` and the shape under its name, and a note badge when `notes.count` (linking to `notes.href`, previewing `<block id>-notes-<cell id>`). Cells without a shape are plain boxes, as before. `diagram.highlight`: the ids in focus, everything else dimmed. `diagram.peek`: boxes preview their items (`data-peek`, the item's element id; a cell's own `peek` wins). `diagram.layout`: a layout already made with `layoutGrid` (`map-layout.mjs`), used instead of laying out `layers` and `conns` here (the cells still say what the boxes are). `diagram.label`: the SVG's accessible name.
+- `diagram.legend`: labels for the encodings, `{ arrows, both, frames, build, modify, reuse, external, outside, states, high, low, notes, dim, key? }`. The key lists, in that order, each encoding the diagram uses that has a label, in a fold whose summary is `key` (default "Key"): open in the markup, and closed by the browser bundle below 700px. Without it, a map has no key and a states diagram keeps its own.
+- `{ kind: 'flow', steps: [{ from, to, label }], peek?, label? }`: a sequence diagram (`renderFlow`), each end `{ ref }` (an item, linked to its element and previewed with `peek`, or its own `peek`) or `{ name }`.
+- `renderMap` and `renderFlow` take `ctx.href(key)` for a box's link (else `#component-<key>`).
+
 More blocks, and the page's chrome:
 
 - `{ block: 'fields', fields: [{ label, value }] }`: a list of labelled values; a value is prose, a list of values, or a mapping (drawn as a list of `name: value`); a field whose value is `undefined` is left out.

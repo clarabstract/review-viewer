@@ -445,7 +445,13 @@ function Items2({ block, view, inCopy }) {
 }
 function Diagram({ drawn, caption, links }) {
   return /* @__PURE__ */ jsxs3("figure", { className: "doc-diagram", children: [
-    drawn.legend && /* @__PURE__ */ jsx4("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: html(drawn.legend) }),
+    drawn.key != null ? (
+      // open in the markup (no script, wide screens); the browser bundle folds it below 700px
+      drawn.legend && /* @__PURE__ */ jsxs3("details", { className: "legend-key", open: true, children: [
+        /* @__PURE__ */ jsx4("summary", { children: drawn.key }),
+        /* @__PURE__ */ jsx4("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: html(drawn.legend) })
+      ] })
+    ) : drawn.legend && /* @__PURE__ */ jsx4("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: html(drawn.legend) }),
     /* @__PURE__ */ jsx4("div", { className: "diagram", dangerouslySetInnerHTML: html(drawn.svg) }),
     caption && /* @__PURE__ */ jsx4("figcaption", { children: /* @__PURE__ */ jsx4(Prose, { text: caption, links }) })
   ] });

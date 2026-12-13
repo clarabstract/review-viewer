@@ -32,7 +32,8 @@ function boxShape(b, action, states) {
   return r(b.x, b.y, b.w, b.h, 3, 'shape shape-reuse');
 }
 
-// ctx: {id, componentsByKey, highlight[], noteCount(key), peek(key)}
+// ctx: {id, componentsByKey, highlight[], noteCount(key), noteHref?(key),
+// peek(key), level?(key), href?(key) (else #component-<key>), label?, states?}
 export function renderMap(layout, ctx) {
   const hl = new Set(ctx.highlight ?? []);
   const dimmed = (...ids) => hl.size > 0 && ids.every((k) => !hl.has(k));
@@ -76,7 +77,7 @@ export function renderMap(layout, ctx) {
     const peek = ctx.peek ? ctx.peek(b.key) : '';
     const lvl = ctx.level ? ctx.level(b.key) : 'normal';
     parts.push(
-      `<a href="#component-${esc(b.key)}" class="box${lvl === 'normal' ? '' : ` lvl-${lvl}`}${dimmed(b.key) ? ' dim' : ''}"${peek}><title>${esc(b.key)}${c.purpose ? ': ' + esc(c.purpose) : ''}</title>` +
+      `<a href="${ctx.href ? esc(ctx.href(b.key)) : `#component-${esc(b.key)}`}" class="box${lvl === 'normal' ? '' : ` lvl-${lvl}`}${dimmed(b.key) ? ' dim' : ''}"${peek}><title>${esc(b.key)}${c.purpose ? ': ' + esc(c.purpose) : ''}</title>` +
         boxShape(b, action) +
         `${nameText('box-key', b.y + 23)}${sub}` +
         `<text class="box-kind" x="${cxm}" y="${fmt(b.y + b.h - 10)}" text-anchor="middle">${esc([c.kind, action].filter(Boolean).join(' · '))}</text></a>`,
@@ -186,6 +187,7 @@ function splitInTwo(s, isName) {
   return best ? best.lines : [s];
 }
 
+// ctx: {label?, peek?(key), href?(key) (else #component-<key>)}
 export function renderFlow(steps, ctx) {
   if (!steps.length) return '<p class="empty">This flow has no steps.</p>';
   const lay = layoutFlow(steps);
@@ -199,7 +201,7 @@ export function renderFlow(steps, ctx) {
     out.push(`<line class="lifeline" x1="${fmt(x)}" y1="${fmt(8 + lay.headH)}" x2="${fmt(x)}" y2="${fmt(lay.height - 8)}"/>`);
     const text = lines.map((l, k) => (k ? `<tspan x="${fmt(x)}" dy="${HEAD_LINE}">${esc(l)}</tspan>` : esc(l))).join('');
     const inner = `<rect class="${p.component ? 'shape shape-head' : 'shape shape-plain'}" x="${fmt(x - w / 2)}" y="${fmt(y0)}" width="${fmt(w)}" height="${fmt(h)}" rx="${p.component ? 4 : 16}"/><text class="${p.component ? 'box-key' : 'plain-name'}" x="${fmt(x)}" y="${fmt(y0 + 21)}" text-anchor="middle">${text}</text>`;
-    out.push(p.component ? `<a href="#component-${esc(p.component)}" class="box"${ctx.peek ? ctx.peek(p.component) : ''}><title>${esc(p.component)}</title>${inner}</a>` : `<g>${inner}</g>`);
+    out.push(p.component ? `<a href="${ctx.href ? esc(ctx.href(p.component)) : `#component-${esc(p.component)}`}" class="box"${ctx.peek ? ctx.peek(p.component) : ''}><title>${esc(p.component)}</title>${inner}</a>` : `<g>${inner}</g>`);
   });
   steps.forEach((s, n) => {
     const y = lay.ys[n];
