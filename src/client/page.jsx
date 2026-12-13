@@ -2,8 +2,8 @@
 // reader: the reader's place kept across a reload and jumps as history
 // entries (ReaderPlace.jsx), the offer to go back to where the reader was
 // (ReturnOffer.jsx), diagrams full-screen on a narrow screen and the hints
-// above them (DiagramViewer.jsx), and a folded item that opens on a click on
-// its head.
+// above them (DiagramViewer.jsx), previews of what links name (Peek.jsx),
+// and a folded item that opens on a click on its head.
 //
 // A page that brings its own window.reviewPage (the planner's classic page,
 // defined before the bundle runs) keeps it, and none of this is added:
@@ -12,6 +12,7 @@
 
 import { DiagramHints, DiagramViewer } from './DiagramViewer.jsx';
 import { PAGE_CSS } from './page-css.mjs';
+import { Peek } from './Peek.jsx';
 import { ReaderPlace } from './ReaderPlace.jsx';
 import { ReturnOffer } from './ReturnOffer.jsx';
 
@@ -43,6 +44,7 @@ export function mountPage(mounts, page) {
       <ReturnOffer />
       <DiagramViewer page={page} />
       <DiagramHints />
+      <Peek page={page} />
     </>,
     document.body,
     { sync: true },

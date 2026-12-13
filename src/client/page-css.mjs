@@ -25,4 +25,9 @@ export const PAGE_CSS = [
   '.rv-viewer-bar button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); border-radius: 4px; }',
   '.rv-viewer-pane { flex: 1; overflow: auto; padding: 0.5rem; -webkit-overflow-scrolling: touch; }',
   '.rv-viewer-pane svg { display: block; max-width: none; color: var(--fg); font-family: var(--sans); }',
+  // the preview popover
+  '.rv-peek { position: absolute; z-index: 30; max-width: min(30rem, calc(100vw - 16px)); max-height: min(26rem, calc(100vh - 16px)); overflow: auto; background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.4rem 0.7rem; font-size: 0.92rem; }',
+  '.rv-peek[hidden] { display: none; }',
+  '.rv-peek > .doc-item, .rv-peek > .doc-section { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }',
+  '.rv-peek p { max-width: 62ch; }',
 ].join('\n');
