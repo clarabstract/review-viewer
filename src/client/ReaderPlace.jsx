@@ -15,7 +15,7 @@
 // closeViewer, when there are such.
 
 import { useLayoutEffect } from 'react';
-import { closedAround, detailsKeys, hashId, here, keysOf, openTarget, scrollToPlace, setFolds, setOpen, stableId, unfoldItems } from './place.mjs';
+import { closedAround, decoded, detailsKeys, hashId, here, keysOf, openTarget, scrollToPlace, setFolds, setOpen, stableId, unfoldItems } from './place.mjs';
 
 export function ReaderPlace({ page }) {
   useLayoutEffect(() => {
@@ -153,7 +153,7 @@ export function ReaderPlace({ page }) {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       const a = e.target.closest && e.target.closest('a[href^="#"]');
       if (!a || a.getAttribute('target')) return;
-      const id = decodeURIComponent(a.getAttribute('href').slice(1));
+      const id = decoded(a.getAttribute('href').slice(1));
       const el = id && document.getElementById(id);
       if (!el) return;
       e.preventDefault();

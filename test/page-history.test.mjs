@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { renderDoc } from '../src/review-doc.mjs';
 import { closeDocPages, docPage } from './doc-browser.mjs';
-import { waitFor } from './jsdom-page.mjs';
+import { settle, waitFor } from './jsdom-page.mjs';
 
 after(closeDocPages);
 
@@ -86,4 +86,15 @@ test('the detail view sets the folds afresh: Back after a view change leaves the
   await back(p);
   await new Promise((r) => { setTimeout(r, 30); });
   assert.equal(low.open, true);
+});
+
+test('a link whose address is not valid percent-encoding is left to the browser, with no error', async () => {
+  const p = await docPage(renderDoc(doc));
+  const a = p.d.createElement('a');
+  a.href = '#%E0%A4%A';
+  a.textContent = 'broken';
+  p.q('#part-a').append(a);
+  a.click();
+  await settle();
+  assert.deepEqual(p.errors.map(String), []);
 });
