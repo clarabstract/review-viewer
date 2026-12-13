@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describeRefs } from '../src/diff-sources.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { clientBundleTag } from '../src/client-tag.mjs';
+import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
@@ -71,10 +72,11 @@ async function page(body) {
   const asked = [];
   const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say <b>one</b>', body: 'Why: abcdef1', author: 'Ann', date: '2026-12-01T10:00:00Z' };
   const reply = (json) => ({ ok: true, status: 200, json: async () => json });
+  const gql = standInGraphql(() => ({ version: 'v1' }));
   const fetch = async (url, opts) => {
     assert.equal(opts?.headers?.['X-Review-Token'], undefined, 'no token');
     const u = new URL(url, 'http://127.0.0.1:1/');
-    if (u.pathname === '/api/events') return new Promise(() => {}); // a stream that says nothing
+    if (u.pathname === '/graphql') return gql.answer(opts);
     if (u.pathname === '/api/state') return reply({ version: 'v1' });
     assert.equal(u.pathname, '/api/commits');
     const refs = u.searchParams.get('refs').split(',');

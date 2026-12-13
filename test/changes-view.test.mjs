@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { compareDocs } from '../src/doc-diff.mjs';
 import { changesTags, renderDoc } from '../src/review-doc.mjs';
+import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
@@ -28,11 +29,12 @@ const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say one', body: '', a
 
 async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~1', label: 'Last commit (HEAD~1 → working tree)', detail: 'since the last commit' }], custom: true } } = {}) {
   const calls = [];
+  const gql = standInGraphql(() => ({ version: 'v1' }));
   const fetch = async (url, opts = {}) => {
     const u = new URL(url, 'http://127.0.0.1:1/');
     calls.push(u.pathname);
     assert.equal(opts.headers?.['X-Review-Token'], undefined, 'no token');
-    if (u.pathname === '/api/events') return new Promise(() => {});
+    if (u.pathname === '/graphql') return gql.answer(opts);
     if (u.pathname === '/api/state') return reply({ version: 'v1' });
     if (u.pathname === '/api/changes/sources') return reply(sources);
     if (u.pathname === '/api/commits') return reply({ commits: Object.fromEntries(u.searchParams.get('refs').split(',').filter((r) => ['HEAD', 'HEAD~1', 'a1b2c3d'].includes(r)).map((r) => [r, commit])) });

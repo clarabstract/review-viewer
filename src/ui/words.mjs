@@ -11,10 +11,10 @@ export const wordsOf = (cfg) => {
   return { agent: w.agent || 'planner', work: w.work || 'plan' };
 };
 
-export const EXPIRED = 'This link no longer works: the review server now uses a new one';
+export const EXPIRED = "This page's address no longer works; the review server was probably restarted elsewhere";
 export const UNREACHABLE = "Can't reach the review server";
 
-// for the store: the errors a request ends with, and the notice's detail when the new version can't be read
+// the errors a request ends with, and the notice's detail when the new version can't be read
 export const STORE_TEXT = { expired: EXPIRED, unreachable: UNREACHABLE, unreadable: (reason) => `The new version can't be shown. ${reason}` };
 
 export const WHY_NOT = { expired: EXPIRED, offline: 'Not connected to the review server; nothing can be saved yet' };
@@ -22,7 +22,7 @@ export const whyNot = (s) => whyNotWith(s, WHY_NOT);
 
 const connectionText = (words) => ({
   reconnected: 'Reconnected',
-  expired: `${EXPIRED}. Ask the ${words.agent} for it.`,
+  expired: `${EXPIRED}. Ask the ${words.agent} for the new address.`,
   error: 'The review server reports an error. Nothing you enter is being saved. Retrying…',
   lost: 'Lost contact with the review server. Nothing you enter is being saved. Reconnecting…',
   since: (ago) => ` (lost ${ago} ago)`,

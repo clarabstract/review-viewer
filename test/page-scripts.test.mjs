@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from '../src/review-server.mjs';
 import { clientBundleTag } from '../src/client-tag.mjs';
 import { CSS } from '../src/ui/css.mjs';
+import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
@@ -52,7 +53,14 @@ test('the served page\'s bundle draws the item actions, the note controls and th
   }
   // read marks are the server's, so nothing is kept in this browser
   assert.doesNotMatch(src('ui/review-store.mjs') + src('ui/ProgressWidget.jsx') + src('ui/ItemActions.jsx'), /localStorage\.setItem/);
-  const page = loadPage(html, { fetch: async (url) => (new URL(url, 'http://127.0.0.1:1/').pathname === '/api/state' ? reply(state) : new Promise(() => {})) });
+  const gql = standInGraphql(() => state);
+  const page = loadPage(html, {
+    fetch: async (url, opts) => {
+      const p = new URL(url, 'http://127.0.0.1:1/').pathname;
+      if (isGraphql(url)) return gql.answer(opts);
+      return p.endsWith('/api/state') ? reply(state) : new Promise(() => {});
+    },
+  });
   windows.push(page.w);
   await waitFor(() => page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
   const pw = page.d.querySelector('.pw');
@@ -98,9 +106,11 @@ const OUTCOMES = [{ note: 'B', verdict: 'accept', outcome: 'x', outcomeHtml: '<p
 
 async function widget({ state = STATE } = {}) {
   const posts = [];
+  const gql = standInGraphql(() => state);
   const page = loadPage(`<!doctype html><body><div class="layout"><aside data-target="note:A" data-accepts="verdict comment" id="note-a"><p data-target-head>A</p></aside></div>${clientBundleTag()}</body>`, {
     fetch: async (url, opts = {}) => {
       const p = new URL(url, 'http://127.0.0.1:1/').pathname;
+      if (p === '/graphql') return gql.answer(opts);
       if (p === '/api/state') return reply(structuredClone(state));
       if (opts.method === 'POST') { posts.push([p, JSON.parse(opts.body)]); return reply({}); }
       return new Promise(() => {});

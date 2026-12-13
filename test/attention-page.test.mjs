@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { clientBundleTag } from '../src/client-tag.mjs';
+import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
@@ -21,16 +22,15 @@ const BODY = `
 <aside data-target="note:about-other" data-accepts="verdict" data-about="on:parts.other"><p data-target-head>Choice ${mark}</p></aside>
 <aside data-target="note:on-nothing" data-accepts="verdict"><p data-target-head>Choice ${mark}</p></aside>
 <div data-preview id="preview"></div>`;
-const enc = new TextEncoder();
 const reply = (json) => ({ ok: true, status: 200, json: async () => json });
 
 async function page(attention = { canCorrect: true, correctable: ['decided', 'impact', 'leverage'], items: { 'on:parts.runner': ITEM } }, answer = () => new Promise(() => {})) {
   const posts = [];
-  let stream;
   const state = () => ({ version: 'v1', attention: structuredClone(attention), questions: [] });
+  const gql = standInGraphql(state);
   const fetch = async (url, opts = {}) => {
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/api/events') return { ok: true, status: 200, body: new ReadableStream({ start(c) { stream = c; } }) };
+    if (p === '/graphql') return gql.answer(opts);
     if (p === '/api/state') return reply(state());
     posts.push([opts.method, p, JSON.parse(opts.body)]);
     return answer(p, JSON.parse(opts.body));
@@ -42,7 +42,7 @@ async function page(attention = { canCorrect: true, correctable: ['decided', 'im
   assert.deepEqual(errors, []);
   return {
     doc, posts, window,
-    again: async () => { stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(state())}\n\n`)); await settle(30); },
+    again: async () => { gql.push(); await settle(30); },
     at: (id) => doc.querySelector(`[data-target="${id}"]`),
     pop: () => doc.querySelector('.rv-att-pop'),
   };

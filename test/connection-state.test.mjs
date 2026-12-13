@@ -63,7 +63,7 @@ test('connection: 403 and 421 are final: expired, an alert, no recovery', () => 
     const s = run([[{ type: 'fail', status }, 1000]]);
     assert.equal(s.status, 'expired');
     assert.equal(cs.banner(s, 2000).role, 'alert');
-    assert.match(cs.banner(s, 2000).text, /^This link no longer works: the review server now uses a new one\. Ask the planner for it\.$/);
+    assert.match(cs.banner(s, 2000).text, /^This page's address no longer works; the review server was probably restarted elsewhere\. Ask the planner for the new address\.$/);
     assert.equal(cs.canSave(s), false);
     assert.equal(cs.reduce(s, { type: 'ok' }, 3000), s, 'an ok does not undo it');
     assert.equal(cs.reduce(s, { type: 'drop' }, 3000), s);
@@ -132,11 +132,13 @@ test('update notice: a plan or code change shows a notice and never decides to r
 test('the served client has no automatic-reload path left', () => {
   const client = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/review-store.mjs'].map((f) => readFileSync(scriptUrl(f), 'utf8')).join('\n');
   const store = readFileSync(scriptUrl('live/store.mjs'), 'utf8');
-  for (const src of [client, store]) {
+  const root = readFileSync(scriptUrl('ui/LiveRoot.jsx'), 'utf8');
+  for (const src of [client, store, root]) {
     for (const gone of ['review-auto-reload', 'autoReload', 'maybeReload', 'updateAction', 'setInterval(function () {\n        if (pendingUpdate']) assert.ok(!src.includes(gone), gone);
   }
-  // location.reload is called only from the store's reload(), which only the notice's buttons and the error page call
-  assert.equal((store.match(/location\.reload\(/g) || []).length, 1);
+  // location.reload is called only from LiveRoot's reload(), which only the notice's buttons and the error page call
+  assert.equal((root.match(/location\.reload\(/g) || []).length, 1);
+  assert.equal((store.match(/location\.reload\(/g) || []).length, 0);
   assert.equal((client.match(/location\.reload\(/g) || []).length, 0);
   assert.match(readFileSync(scriptUrl('ui/Banner.jsx'), 'utf8'), /'Reload and show changes'/);
 });

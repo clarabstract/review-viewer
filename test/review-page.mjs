@@ -1,11 +1,12 @@
 // A served page in jsdom, running the browser bundle against a stand-in
-// review server, for the tests of the controls it draws.
+// review server, for the tests of the controls it draws. Its GraphQL
+// endpoint is stand-in-graphql.mjs over its state: push() sends the review.
 import { clientBundleTag } from '../src/client-tag.mjs';
+import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
 export const closeReviewPages = () => { for (const w of windows.splice(0)) w.close(); };
-const enc = new TextEncoder();
 export const ok = (json) => ({ ok: true, status: 200, json: async () => json });
 
 // A stand-in server that keeps answers and questions as the real one does,
@@ -13,10 +14,13 @@ export const ok = (json) => ({ ok: true, status: 200, json: async () => json });
 // at the network; `server.proposal(body)`: the answer to a proposal click.
 export async function reviewPage({ state, body, before }) {
   let ready = false;
-  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, stream: null };
+  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null };
+  const gql = standInGraphql(() => server.state);
+  // the newest event stream's controller: stream.error(e) drops it
+  Object.defineProperty(server, 'stream', { get: () => gql.stream });
   const fetch = async (url, opts = {}) => {
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/api/events') return { ok: true, status: 200, body: new ReadableStream({ start(c) { server.stream = c; } }) };
+    if (p === '/graphql') return gql.answer(opts);
     if (p === '/api/state') return ok(structuredClone(server.state));
     if (opts.method !== 'POST') return new Promise(() => {});
     const b = JSON.parse(opts.body);
@@ -55,7 +59,7 @@ export async function reviewPage({ state, body, before }) {
     panel: () => q('.ia-panel'),
     waitFor: (f, message) => waitFor(f, { message }),
     // `until`: what the page shows once it has the state; without it, a short wait
-    push: async (s = server.state, until) => { server.stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(s)}\n\n`)); if (until) await waitFor(until, { message: 'the pushed state never showed' }); else await settle(40); },
+    push: async (s = server.state, until) => { server.state = structuredClone(s); gql.push(); if (until) await waitFor(until, { message: 'the pushed state never showed' }); else await settle(40); },
     type: (box, text) => {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, text);
       box.dispatchEvent(new w.Event('input', { bubbles: true }));

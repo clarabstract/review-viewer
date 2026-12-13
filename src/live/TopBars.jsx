@@ -10,7 +10,7 @@
 // A bar that has shown
 // once stays in the page, hidden, so a live region keeps its place.
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 function fit(nodes, rootClass, vars) {
   const root = document.documentElement;
@@ -24,9 +24,12 @@ function fit(nodes, rootClass, vars) {
 }
 
 export function TopBars({ bars, rootClass, vars }) {
+  // the bars that have shown, which stay in the page
+  const [shown, setShown] = useState(() => new Set());
+  const adding = bars.filter((b) => b.show && !shown.has(b.key));
+  if (adding.length) setShown(new Set([...shown, ...adding.map((b) => b.key)]));
+  // handles, not state: the bars' DOM nodes, the observer, and the refit with the latest bars
   const nodes = useRef([]);
-  const shown = useRef(new Set());
-  for (const b of bars) if (b.show) shown.current.add(b.key);
   const refit = () => fit(bars.map((_, i) => nodes.current[i]), rootClass, vars);
   const latest = useRef(refit);
   latest.current = refit;
@@ -40,7 +43,7 @@ export function TopBars({ bars, rootClass, vars }) {
     return () => { sizes.current.disconnect(); sizes.current = null; };
   }, []);
   return bars.map((b, i) =>
-    shown.current.has(b.key) ? (
+    shown.has(b.key) || b.show ? (
       <div key={b.key} ref={(n) => { nodes.current[i] = n; if (n && sizes.current) sizes.current.observe(n); }} className={b.className} role={b.role} hidden={!b.show}>
         {b.children}
       </div>

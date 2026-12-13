@@ -6,13 +6,16 @@
 // component (the server drew it once, for a page without scripts),
 // synchronously, and the phone menu around it (src/ui/Menu.jsx), so the
 // scripts after it find both in place, and gives the page what the client
-// scripts ask of it and the reader's place (window.reviewPage, page.jsx). It creates the store that links
-// the page to the review server (src/live/store.mjs). Once the page is all
-// there, and only on a page the review server serves (window.REVIEW_SERVER),
-// the store starts and the banner and the out-of-date notice are drawn
-// (src/ui/Banner.jsx), and on any page but the error page the attention
-// pills, the progress widget and the reviewer settings, the ask and comment
-// actions, and the note controls.
+// scripts ask of it and the reader's place (window.reviewPage, page.jsx). Once
+// the page is all there, and only on a page the review server serves
+// (window.REVIEW_SERVER), it makes the Apollo Client for the folder's GraphQL
+// API (apollo.mjs) and draws, inside its provider, the page's LiveRoot
+// (src/ui/LiveRoot.jsx: the events subscription, the connection and the
+// out-of-date notice), and under it, on any page but the error page, the
+// banner and the notice (src/ui/Banner.jsx), the attention pills, the
+// progress widget and the reviewer settings, the ask and comment actions, and
+// the note controls. Those but the banner still read and save through the
+// REST store (src/live/store.mjs), which LiveRoot refreshes on every change.
 
 import { ApolloProvider } from '@apollo/client/react';
 import { useState } from 'react';
@@ -20,6 +23,7 @@ import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
 import { createLive } from '../live/store.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
+import { LiveRoot } from '../ui/LiveRoot.jsx';
 import { Attention } from '../ui/Attention.jsx';
 import { mountChanges } from '../ui/Changes.jsx';
 import { mountMenu } from '../ui/Menu.jsx';
@@ -68,13 +72,7 @@ if (island && data) {
 // the phone menu around the contents, unless the page's own menu script has it
 mountMenu(mounts);
 
-const live = createLive({
-  paths: { events: 'api/events', state: 'api/state' },
-  config: () => window.REVIEW_SERVER,
-  text: STORE_TEXT,
-  contentDetail: (s) => revisionDetail(s.revision, wordsOf(window.REVIEW_SERVER)),
-  beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
-});
+const live = createLive({ paths: { state: 'api/state' }, text: STORE_TEXT });
 // unsaved text kept per tab under the keys open tabs already use
 const drafts = createDrafts('review-draft:');
 
@@ -91,9 +89,17 @@ whenReady(() => {
   // what changed, when the page carries a ReviewDoc's comparison (static copies too)
   mountChanges(mounts, { live, commits });
   if (!served) return;
-  // the page's link to the folder's GraphQL API, around every part that needs the server
+  // the page's link to the folder's GraphQL API and its live connection, around every part that needs the server
   const apollo = createApollo();
-  mounts.serve((children) => <ApolloProvider client={apollo.client}>{children}</ApolloProvider>);
+  const liveProps = {
+    status: apollo.status,
+    live,
+    config: () => window.REVIEW_SERVER,
+    text: STORE_TEXT,
+    contentDetail: (r) => revisionDetail(r.revision, wordsOf(window.REVIEW_SERVER)),
+    beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
+  };
+  mounts.serve((children) => <ApolloProvider client={apollo.client}><LiveRoot {...liveProps}>{children}</LiveRoot></ApolloProvider>);
   // what the review controls share: answers, questions and what has been read
   const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts });
   // the reader's place from before a reload goes back once, after the first state is applied and drawn
@@ -104,10 +110,9 @@ whenReady(() => {
     placed = true;
     setTimeout(() => { if (window.reviewPage && window.reviewPage.restoreScroll) window.reviewPage.restoreScroll(); });
   });
-  live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;
-  mounts.add('bars', <ReviewBars live={live} />, document.body, { served: true });
+  mounts.add('bars', <ReviewBars />, document.body, { served: true });
   // commits named on the page show their message on hover or tap
   mounts.add('git-refs', <GitRefs commits={commits} />, document.body, { served: true });
   // the attention pills on rated targets and the popup that says why

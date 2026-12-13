@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { clientBundleTag } from '../src/client-tag.mjs';
+import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
@@ -34,6 +35,7 @@ async function open({ current = view(), error = false } = {}) {
   const posted = [];
   let now = current;
   let ready = false; // the bundle puts the reader's place back once the first state is drawn
+  const gql = standInGraphql(() => ({ version: 'v1' }));
   const fetch = async (url, opts = {}) => {
     const mine = String(url).includes('/api/reviewer');
     if (mine) busy++;
@@ -46,7 +48,7 @@ async function open({ current = view(), error = false } = {}) {
   const respond = async (url, opts) => {
     assert.equal(opts.headers?.['X-Review-Token'], undefined);
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/api/events') return new Promise(() => {});
+    if (p === '/graphql') return gql.answer(opts);
     if (p === '/api/state') return reply({ version: 'v1' });
     assert.equal(p, '/api/reviewer');
     if ((opts.method || 'GET') === 'GET') return reply(now);

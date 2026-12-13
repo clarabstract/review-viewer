@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { clientBundleTag } from '../src/client-tag.mjs';
+import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import { parse } from 'yaml';
 import { reply, startServer } from '../src/review-server.mjs';
@@ -133,7 +134,6 @@ test('a file that is not read is never overwritten', async () => {
 // ---- Two devices -----------------------------------------------------------
 
 const BODY = '<div data-target="on:doc" data-accepts="comment"><p data-target-head>The notes file</p></div>';
-const enc = new TextEncoder();
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
 
@@ -143,7 +143,8 @@ after(() => { for (const w of windows) w.close(); });
 function device(s, { local = {}, body = BODY } = {}) {
   const calls = [];
   let offline = false;
-  let stream = null;
+  let latest = null; // the state the stand-in's event stream sends: the server's, when first asked and at each sync
+  const gql = standInGraphql(() => latest);
   let ready = false; // the bundle puts the reader's place back once the first state is drawn
   let busy = 0; // saves not yet answered
   const fetch = async (url, opts = {}) => {
@@ -160,7 +161,10 @@ function device(s, { local = {}, body = BODY } = {}) {
     return answer(p, method, opts);
   };
   const answer = async (p, method, opts) => {
-    if (p === '/api/events') return { ok: true, status: 200, body: new ReadableStream({ start(c) { stream = c; } }) };
+    if (p === '/graphql') {
+      if (!latest) latest = (await s.api('GET', '/api/state')).body;
+      return gql.answer(opts);
+    }
     const body = opts.body === undefined ? undefined : JSON.parse(opts.body);
     if (method !== 'GET') {
       calls.push([method, p, body]);
@@ -187,8 +191,8 @@ function device(s, { local = {}, body = BODY } = {}) {
     // `until`: what the page shows once it has the state; without it, a short wait
     async sync(until) {
       await waitFor(() => ready, { message: 'the first state was never drawn' });
-      const st = (await s.api('GET', '/api/state')).body;
-      stream.enqueue(enc.encode(`event: state\ndata: ${JSON.stringify(st)}\n\n`));
+      latest = (await s.api('GET', '/api/state')).body;
+      gql.push();
       if (until) await waitFor(until, { message: 'the state never showed' });
       else await settle(40);
     },

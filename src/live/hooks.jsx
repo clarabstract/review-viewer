@@ -1,13 +1,12 @@
-// React's view of the store (store.mjs): each hook re-renders its component
-// when what it reads changes.
+// React's view of what is left of the REST store (store.mjs), for the parts
+// not moved to Apollo yet, and the connection as the page's LiveRoot has it.
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useLive } from './live-context.mjs';
 
-const use = (live, read) => useSyncExternalStore(live.subscribe, () => read(live));
-
-export const useConnection = (live) => use(live, (l) => l.connection());
-export const useNotice = (live) => use(live, (l) => l.notice());
-export const useServerState = (live) => use(live, (l) => l.state());
-export const useUnreadable = (live) => use(live, (l) => l.unreadable());
+// The connection (connection.mjs's state). `live` is no longer read; the parts still pass it.
+export const useConnection = (_live) => useLive().connection;
+// The server's state as the REST store last read it.
+export const useServerState = (live) => useSyncExternalStore(live.subscribe, () => live.state());
 
 // The time now, again every `ms` while `on`: for text that says how long ago.
 export function useNow(on, ms = 1000) {
