@@ -9,6 +9,10 @@
 
 import { InlineProse, Prose } from './Prose.jsx';
 import { Sidebar } from './Sidebar.jsx';
+import { Gherkin, countCases } from './Gherkin.jsx';
+
+// how many cases an item has: cases.count, else those in its body
+const casesCount = (c) => c.count ?? (c.body && !c.body.error ? countCases(c.body.items) : 0);
 
 const html = (h) => ({ __html: h });
 
@@ -48,14 +52,15 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // The fold that holds an item's cases (item.cases): its summary says how
 // many, and, when `unreviewed`, a marker the review UI keeps up to date
-// (data-case-state). A copy's fold links to the item's own entry instead.
+// (data-case-state); in it, `text` (prose) and the cases themselves
+// (`body`, drawn by Gherkin.jsx). A copy's fold links to the item's own entry instead.
 function Cases({ entry, view }) {
   const { item, dom, copy } = entry;
   const c = item.cases;
   return (
     <details className="doc-cases" data-cases-fold="" open={Boolean(c.open) && !copy}>
       <summary>
-        {c.summary != null ? <InlineProse text={c.summary} links={view.links} /> : plural(c.count ?? 0, 'case')}
+        {c.summary != null ? <InlineProse text={c.summary} links={view.links} /> : c.body?.error ? 'cases unavailable' : plural(casesCount(c), 'case')}
         {c.unreviewed && (
           <span className="doc-case-state" data-case-state="">
             {' · unreviewed'}
@@ -68,7 +73,10 @@ function Cases({ entry, view }) {
             <a href={`#${dom}`}>{item.title}</a>
           </p>
         ) : (
-          c.text && <Prose text={c.text} links={view.links} />
+          <>
+            {c.text && <Prose text={c.text} links={view.links} />}
+            {c.body && <Gherkin body={c.body} />}
+          </>
         )}
       </div>
     </details>
@@ -88,7 +96,7 @@ function Item({ entry, view }) {
       data-accepts={target ? accepts.join(' ') : undefined}
       data-attention={target ? level : undefined}
       data-about={item.about != null ? `on:${item.about}` : undefined}
-      data-cases={item.cases ? String(item.cases.count ?? 0) : undefined}
+      data-cases={item.cases ? String(casesCount(item.cases)) : undefined}
     >
       <div className="doc-head" data-target-head="flex">
         <h4>{copy ? <a className="ref" href={`#${dom}`}>{title}</a> : title}</h4>

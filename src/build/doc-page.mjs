@@ -168,37 +168,117 @@ function Sidebar({ nav, live = false }) {
   ] });
 }
 
-// src/doc/Page.jsx
-import { Fragment as Fragment3, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
-var html = (h) => ({ __html: h });
+// src/doc/Gherkin.jsx
+import { Fragment as Fragment3 } from "react";
+import { Fragment as Fragment4, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
+var countCases = (items) => (items ?? []).reduce((n, it) => n + (it.kind === "rule" ? countCases(it.items) : 1), 0);
+var Paragraphs = ({ text }) => paragraphsOf(text).map((p, i) => /* @__PURE__ */ jsx3("p", { children: p.replace(/\s*\n\s*/g, " ") }, i));
 function Tags({ tags }) {
-  return (tags ?? []).map((tag, i) => /* @__PURE__ */ jsx3("span", { className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, children: tag.text }, i));
+  if (!(tags ?? []).length) return null;
+  return /* @__PURE__ */ jsx3("p", { className: "gk-tags", children: tags.map((t, i) => /* @__PURE__ */ jsxs2(Fragment3, { children: [
+    i > 0 && " ",
+    /* @__PURE__ */ jsx3("code", { children: t })
+  ] }, i)) });
+}
+function Steps({ steps }) {
+  return /* @__PURE__ */ jsx3("ol", { className: "gk-steps", children: (steps ?? []).map((s, i) => /* @__PURE__ */ jsxs2("li", { children: [
+    /* @__PURE__ */ jsx3("span", { className: "gk-kw", children: s.keyword }),
+    " ",
+    s.text,
+    s.table && /* @__PURE__ */ jsx3("table", { className: "gk-table", children: /* @__PURE__ */ jsx3("tbody", { children: s.table.map((r, j) => /* @__PURE__ */ jsx3("tr", { children: r.map((c, k) => /* @__PURE__ */ jsx3("td", { children: c }, k)) }, j)) }) }),
+    s.docString !== void 0 && /* @__PURE__ */ jsx3("pre", { children: s.docString })
+  ] }, i)) });
+}
+function Background({ steps }) {
+  return /* @__PURE__ */ jsxs2("div", { className: "gk-background", children: [
+    /* @__PURE__ */ jsx3("h6", { children: "Background" }),
+    /* @__PURE__ */ jsx3(Steps, { steps })
+  ] });
+}
+function Examples({ ex }) {
+  const about = (ex.tags ?? []).length > 0 || Boolean(ex.description);
+  return /* @__PURE__ */ jsxs2(Fragment4, { children: [
+    about && /* @__PURE__ */ jsxs2("div", { className: "gk-examples-about", children: [
+      /* @__PURE__ */ jsx3(Tags, { tags: ex.tags }),
+      ex.description && /* @__PURE__ */ jsx3(Paragraphs, { text: ex.description })
+    ] }),
+    /* @__PURE__ */ jsxs2("table", { className: "gk-table gk-examples", children: [
+      /* @__PURE__ */ jsx3("caption", { children: ex.name ? `Examples: ${ex.name}` : "Examples" }),
+      /* @__PURE__ */ jsx3("thead", { children: /* @__PURE__ */ jsx3("tr", { children: (ex.header ?? []).map((h, i) => /* @__PURE__ */ jsx3("th", { children: h }, i)) }) }),
+      /* @__PURE__ */ jsx3("tbody", { children: (ex.rows ?? []).map((r, i) => /* @__PURE__ */ jsx3("tr", { children: r.map((v, j) => /* @__PURE__ */ jsx3("td", { children: v }, j)) }, i)) })
+    ] })
+  ] });
+}
+function Case({ c, n }) {
+  return /* @__PURE__ */ jsxs2("section", { className: "gk-case", children: [
+    /* @__PURE__ */ jsx3("h5", { children: c.name ? `${c.keyword}: ${c.name}` : `${c.keyword} ${n}` }),
+    /* @__PURE__ */ jsx3(Tags, { tags: c.tags }),
+    c.description && /* @__PURE__ */ jsx3(Paragraphs, { text: c.description }),
+    /* @__PURE__ */ jsx3(Steps, { steps: c.steps }),
+    (c.examples ?? []).map((ex, i) => /* @__PURE__ */ jsx3(Examples, { ex }, i))
+  ] });
+}
+function numbered(items, counter = { n: 0 }) {
+  return (items ?? []).map((it) => it.kind === "rule" ? { rule: it, items: numbered(it.items, counter) } : { c: it, n: ++counter.n });
+}
+function Items({ list }) {
+  return list.map(
+    (x, i) => x.rule ? /* @__PURE__ */ jsxs2("section", { className: "gk-rule", children: [
+      /* @__PURE__ */ jsx3("h5", { children: x.rule.name ? `Rule: ${x.rule.name}` : "Rule" }),
+      /* @__PURE__ */ jsx3(Tags, { tags: x.rule.tags }),
+      x.rule.description && /* @__PURE__ */ jsx3(Paragraphs, { text: x.rule.description }),
+      x.rule.background && /* @__PURE__ */ jsx3(Background, { steps: x.rule.background }),
+      /* @__PURE__ */ jsx3(Items, { list: x.items })
+    ] }, i) : /* @__PURE__ */ jsx3(Case, { c: x.c, n: x.n }, i)
+  );
+}
+function Gherkin({ body }) {
+  if (body.error) return /* @__PURE__ */ jsxs2("p", { className: "gk-error", children: [
+    "This file could not be parsed: ",
+    body.error
+  ] });
+  return /* @__PURE__ */ jsxs2("div", { className: "gk", children: [
+    /* @__PURE__ */ jsx3(Tags, { tags: body.tags }),
+    body.background && /* @__PURE__ */ jsx3(Background, { steps: body.background }),
+    /* @__PURE__ */ jsx3(Items, { list: numbered(body.items) })
+  ] });
+}
+
+// src/doc/Page.jsx
+import { Fragment as Fragment5, jsx as jsx4, jsxs as jsxs3 } from "react/jsx-runtime";
+var casesCount = (c) => c.count ?? (c.body && !c.body.error ? countCases(c.body.items) : 0);
+var html = (h) => ({ __html: h });
+function Tags2({ tags }) {
+  return (tags ?? []).map((tag, i) => /* @__PURE__ */ jsx4("span", { className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, children: tag.text }, i));
 }
 function Fields({ fields, links }) {
   if (!(fields ?? []).length) return null;
-  return /* @__PURE__ */ jsx3("dl", { className: "doc-fields", children: fields.map((f, i) => [
-    /* @__PURE__ */ jsx3("dt", { children: f.label }, `t${i}`),
-    /* @__PURE__ */ jsx3("dd", { children: Array.isArray(f.value) ? /* @__PURE__ */ jsx3("ul", { children: f.value.map((v, j) => /* @__PURE__ */ jsx3("li", { children: /* @__PURE__ */ jsx3(InlineProse, { text: v, links }) }, j)) }) : /* @__PURE__ */ jsx3(InlineProse, { text: f.value, links }) }, `d${i}`)
+  return /* @__PURE__ */ jsx4("dl", { className: "doc-fields", children: fields.map((f, i) => [
+    /* @__PURE__ */ jsx4("dt", { children: f.label }, `t${i}`),
+    /* @__PURE__ */ jsx4("dd", { children: Array.isArray(f.value) ? /* @__PURE__ */ jsx4("ul", { children: f.value.map((v, j) => /* @__PURE__ */ jsx4("li", { children: /* @__PURE__ */ jsx4(InlineProse, { text: v, links }) }, j)) }) : /* @__PURE__ */ jsx4(InlineProse, { text: f.value, links }) }, `d${i}`)
   ]) });
 }
 var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function Cases({ entry, view }) {
   const { item, dom, copy } = entry;
   const c = item.cases;
-  return /* @__PURE__ */ jsxs2("details", { className: "doc-cases", "data-cases-fold": "", open: Boolean(c.open) && !copy, children: [
-    /* @__PURE__ */ jsxs2("summary", { children: [
-      c.summary != null ? /* @__PURE__ */ jsx3(InlineProse, { text: c.summary, links: view.links }) : plural(c.count ?? 0, "case"),
-      c.unreviewed && /* @__PURE__ */ jsx3("span", { className: "doc-case-state", "data-case-state": "", children: " · unreviewed" })
+  return /* @__PURE__ */ jsxs3("details", { className: "doc-cases", "data-cases-fold": "", open: Boolean(c.open) && !copy, children: [
+    /* @__PURE__ */ jsxs3("summary", { children: [
+      c.summary != null ? /* @__PURE__ */ jsx4(InlineProse, { text: c.summary, links: view.links }) : c.body?.error ? "cases unavailable" : plural(casesCount(c), "case"),
+      c.unreviewed && /* @__PURE__ */ jsx4("span", { className: "doc-case-state", "data-case-state": "", children: " · unreviewed" })
     ] }),
-    /* @__PURE__ */ jsx3("div", { className: "doc-cases-body", children: copy ? /* @__PURE__ */ jsx3("p", { children: /* @__PURE__ */ jsx3("a", { href: `#${dom}`, children: item.title }) }) : c.text && /* @__PURE__ */ jsx3(Prose, { text: c.text, links: view.links }) })
+    /* @__PURE__ */ jsx4("div", { className: "doc-cases-body", children: copy ? /* @__PURE__ */ jsx4("p", { children: /* @__PURE__ */ jsx4("a", { href: `#${dom}`, children: item.title }) }) : /* @__PURE__ */ jsxs3(Fragment5, { children: [
+      c.text && /* @__PURE__ */ jsx4(Prose, { text: c.text, links: view.links }),
+      c.body && /* @__PURE__ */ jsx4(Gherkin, { body: c.body })
+    ] }) })
   ] });
 }
 function Item({ entry, view }) {
   const { item, dom, target, accepts, code, copy, compact } = entry;
   const Tag = target && (target.startsWith("note:") || target.startsWith("finding:")) ? "aside" : "article";
   const level = item.level && item.level !== "normal" ? item.level : void 0;
-  const title = item.code ? /* @__PURE__ */ jsx3("code", { children: item.title }) : item.title;
-  return /* @__PURE__ */ jsxs2(
+  const title = item.code ? /* @__PURE__ */ jsx4("code", { children: item.title }) : item.title;
+  return /* @__PURE__ */ jsxs3(
     Tag,
     {
       className: `doc-item doc-${entry.kindSlug}${copy ? " doc-occurrence" : ""}`,
@@ -207,99 +287,99 @@ function Item({ entry, view }) {
       "data-accepts": target ? accepts.join(" ") : void 0,
       "data-attention": target ? level : void 0,
       "data-about": item.about != null ? `on:${item.about}` : void 0,
-      "data-cases": item.cases ? String(item.cases.count ?? 0) : void 0,
+      "data-cases": item.cases ? String(casesCount(item.cases)) : void 0,
       children: [
-        /* @__PURE__ */ jsxs2("div", { className: "doc-head", "data-target-head": "flex", children: [
-          /* @__PURE__ */ jsx3("h4", { children: copy ? /* @__PURE__ */ jsx3("a", { className: "ref", href: `#${dom}`, children: title }) : title }),
-          /* @__PURE__ */ jsx3(Tags, { tags: item.tags }),
-          item.levelMark && /* @__PURE__ */ jsx3("span", { className: "doc-level-mark", "data-level-mark": "", children: item.levelMark }),
-          item.where && /* @__PURE__ */ jsx3("span", { className: "doc-where", children: item.where }),
-          view.hasLevels && /* @__PURE__ */ jsx3("button", { type: "button", className: "doc-show", children: "show" })
+        /* @__PURE__ */ jsxs3("div", { className: "doc-head", "data-target-head": "flex", children: [
+          /* @__PURE__ */ jsx4("h4", { children: copy ? /* @__PURE__ */ jsx4("a", { className: "ref", href: `#${dom}`, children: title }) : title }),
+          /* @__PURE__ */ jsx4(Tags2, { tags: item.tags }),
+          item.levelMark && /* @__PURE__ */ jsx4("span", { className: "doc-level-mark", "data-level-mark": "", children: item.levelMark }),
+          item.where && /* @__PURE__ */ jsx4("span", { className: "doc-where", children: item.where }),
+          view.hasLevels && /* @__PURE__ */ jsx4("button", { type: "button", className: "doc-show", children: "show" })
         ] }),
-        !compact && item.body && /* @__PURE__ */ jsx3(Prose, { text: item.body, links: view.links }),
-        !compact && /* @__PURE__ */ jsx3(Fields, { fields: item.fields, links: view.links }),
-        item.cases && /* @__PURE__ */ jsx3(Cases, { entry, view }),
-        !compact && code && /* @__PURE__ */ jsxs2("details", { className: "doc-code", open: Boolean(item.codeOpen), children: [
-          /* @__PURE__ */ jsx3("summary", { children: item.codeLabel ?? "Declaration" }),
-          /* @__PURE__ */ jsx3("pre", { className: "wrap", children: /* @__PURE__ */ jsx3("code", { dangerouslySetInnerHTML: html(code) }) })
+        !compact && item.body && /* @__PURE__ */ jsx4(Prose, { text: item.body, links: view.links }),
+        !compact && /* @__PURE__ */ jsx4(Fields, { fields: item.fields, links: view.links }),
+        item.cases && /* @__PURE__ */ jsx4(Cases, { entry, view }),
+        !compact && code && /* @__PURE__ */ jsxs3("details", { className: "doc-code", open: Boolean(item.codeOpen), children: [
+          /* @__PURE__ */ jsx4("summary", { children: item.codeLabel ?? "Declaration" }),
+          /* @__PURE__ */ jsx4("pre", { className: "wrap", children: /* @__PURE__ */ jsx4("code", { dangerouslySetInnerHTML: html(code) }) })
         ] })
       ]
     }
   );
 }
-function Items({ entries, fold, view }) {
+function Items2({ entries, fold, view }) {
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
-  const list = (es) => /* @__PURE__ */ jsx3("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx3(Item, { entry: e, view }, e.copy ? `copy${i}` : e.dom)) });
-  return /* @__PURE__ */ jsxs2(Fragment3, { children: [
+  const list = (es) => /* @__PURE__ */ jsx4("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx4(Item, { entry: e, view }, e.copy ? `copy${i}` : e.dom)) });
+  return /* @__PURE__ */ jsxs3(Fragment5, { children: [
     list(open),
-    folded.length > 0 && /* @__PURE__ */ jsxs2("details", { className: "doc-fold", children: [
-      /* @__PURE__ */ jsx3("summary", { children: fold.label ?? `${folded.length} more` }),
+    folded.length > 0 && /* @__PURE__ */ jsxs3("details", { className: "doc-fold", children: [
+      /* @__PURE__ */ jsx4("summary", { children: fold.label ?? `${folded.length} more` }),
       list(folded)
     ] })
   ] });
 }
 function Diagram({ drawn, caption, links }) {
-  return /* @__PURE__ */ jsxs2("figure", { className: "doc-diagram", children: [
-    drawn.legend && /* @__PURE__ */ jsx3("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: html(drawn.legend) }),
-    /* @__PURE__ */ jsx3("div", { className: "diagram", dangerouslySetInnerHTML: html(drawn.svg) }),
-    caption && /* @__PURE__ */ jsx3("figcaption", { children: /* @__PURE__ */ jsx3(Prose, { text: caption, links }) })
+  return /* @__PURE__ */ jsxs3("figure", { className: "doc-diagram", children: [
+    drawn.legend && /* @__PURE__ */ jsx4("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: html(drawn.legend) }),
+    /* @__PURE__ */ jsx4("div", { className: "diagram", dangerouslySetInnerHTML: html(drawn.svg) }),
+    caption && /* @__PURE__ */ jsx4("figcaption", { children: /* @__PURE__ */ jsx4(Prose, { text: caption, links }) })
   ] });
 }
 function FactValue({ value, links }) {
   if (Array.isArray(value))
-    return /* @__PURE__ */ jsx3("ul", { children: value.map((v, i) => /* @__PURE__ */ jsx3("li", { children: /* @__PURE__ */ jsx3(FactValue, { value: v, links }) }, i)) });
+    return /* @__PURE__ */ jsx4("ul", { children: value.map((v, i) => /* @__PURE__ */ jsx4("li", { children: /* @__PURE__ */ jsx4(FactValue, { value: v, links }) }, i)) });
   if (value !== null && typeof value === "object")
-    return /* @__PURE__ */ jsx3("ul", { children: Object.entries(value).map(([k, v]) => /* @__PURE__ */ jsxs2("li", { children: [
-      /* @__PURE__ */ jsxs2("strong", { children: [
+    return /* @__PURE__ */ jsx4("ul", { children: Object.entries(value).map(([k, v]) => /* @__PURE__ */ jsxs3("li", { children: [
+      /* @__PURE__ */ jsxs3("strong", { children: [
         k,
         ":"
       ] }),
       " ",
-      /* @__PURE__ */ jsx3(FactValue, { value: v, links })
+      /* @__PURE__ */ jsx4(FactValue, { value: v, links })
     ] }, k)) });
-  return /* @__PURE__ */ jsx3(Prose, { text: value, links });
+  return /* @__PURE__ */ jsx4(Prose, { text: value, links });
 }
 function FactsBlock({ block, links }) {
   const fields = (block.fields ?? []).filter((f) => f.value !== void 0);
   if (!fields.length) return null;
-  return /* @__PURE__ */ jsx3("dl", { className: "doc-facts", children: fields.map((f, i) => [
-    /* @__PURE__ */ jsx3("dt", { children: f.label }, `t${i}`),
-    /* @__PURE__ */ jsx3("dd", { children: /* @__PURE__ */ jsx3(FactValue, { value: f.value, links }) }, `d${i}`)
+  return /* @__PURE__ */ jsx4("dl", { className: "doc-facts", children: fields.map((f, i) => [
+    /* @__PURE__ */ jsx4("dt", { children: f.label }, `t${i}`),
+    /* @__PURE__ */ jsx4("dd", { children: /* @__PURE__ */ jsx4(FactValue, { value: f.value, links }) }, `d${i}`)
   ]) });
 }
 function ListRow({ row, links }) {
-  return /* @__PURE__ */ jsxs2("li", { children: [
-    row.tag != null && /* @__PURE__ */ jsxs2(Fragment3, { children: [
-      /* @__PURE__ */ jsx3("span", { className: `doc-tag${row.tone ? ` doc-tag-${row.tone}` : ""}`, children: row.tag }),
+  return /* @__PURE__ */ jsxs3("li", { children: [
+    row.tag != null && /* @__PURE__ */ jsxs3(Fragment5, { children: [
+      /* @__PURE__ */ jsx4("span", { className: `doc-tag${row.tone ? ` doc-tag-${row.tone}` : ""}`, children: row.tag }),
       " "
     ] }),
-    /* @__PURE__ */ jsx3(InlineProse, { text: row.text, links }),
-    row.why && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+    /* @__PURE__ */ jsx4(InlineProse, { text: row.text, links }),
+    row.why && /* @__PURE__ */ jsxs3(Fragment5, { children: [
       " ",
-      /* @__PURE__ */ jsx3("span", { className: "doc-why", children: /* @__PURE__ */ jsx3(InlineProse, { text: row.why, links }) })
+      /* @__PURE__ */ jsx4("span", { className: "doc-why", children: /* @__PURE__ */ jsx4(InlineProse, { text: row.why, links }) })
     ] }),
-    (row.lines ?? []).length > 0 && /* @__PURE__ */ jsx3("ul", { className: "doc-sublines", children: row.lines.map((l, i) => /* @__PURE__ */ jsx3(ListRow, { row: l, links }, i)) })
+    (row.lines ?? []).length > 0 && /* @__PURE__ */ jsx4("ul", { className: "doc-sublines", children: row.lines.map((l, i) => /* @__PURE__ */ jsx4(ListRow, { row: l, links }, i)) })
   ] });
 }
 function ListBlock({ block, links }) {
-  const rows = /* @__PURE__ */ jsx3("ul", { children: (block.rows ?? []).map((r, i) => /* @__PURE__ */ jsx3(ListRow, { row: r, links }, i)) });
-  const count = block.count != null && /* @__PURE__ */ jsx3("span", { className: "doc-list-count", children: String(block.count) });
+  const rows = /* @__PURE__ */ jsx4("ul", { children: (block.rows ?? []).map((r, i) => /* @__PURE__ */ jsx4(ListRow, { row: r, links }, i)) });
+  const count = block.count != null && /* @__PURE__ */ jsx4("span", { className: "doc-list-count", children: String(block.count) });
   if (block.callout)
-    return /* @__PURE__ */ jsxs2("section", { className: "doc-callout", "aria-label": block.title ?? void 0, children: [
-      block.title != null && /* @__PURE__ */ jsxs2("p", { className: "doc-callout-title", children: [
+    return /* @__PURE__ */ jsxs3("section", { className: "doc-callout", "aria-label": block.title ?? void 0, children: [
+      block.title != null && /* @__PURE__ */ jsxs3("p", { className: "doc-callout-title", children: [
         block.title,
-        count && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+        count && /* @__PURE__ */ jsxs3(Fragment5, { children: [
           " ",
           count
         ] })
       ] }),
       rows
     ] });
-  return /* @__PURE__ */ jsxs2("div", { className: "doc-list", children: [
-    block.title != null && /* @__PURE__ */ jsxs2("h3", { children: [
+  return /* @__PURE__ */ jsxs3("div", { className: "doc-list", children: [
+    block.title != null && /* @__PURE__ */ jsxs3("h3", { children: [
       block.title,
-      count && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+      count && /* @__PURE__ */ jsxs3(Fragment5, { children: [
         " ",
         count
       ] })
@@ -308,21 +388,21 @@ function ListBlock({ block, links }) {
   ] });
 }
 function StepsBlock({ block, links }) {
-  return /* @__PURE__ */ jsx3("ol", { className: "doc-steps", children: (block.steps ?? []).map((st, i) => /* @__PURE__ */ jsxs2("li", { children: [
-    /* @__PURE__ */ jsx3("h4", { children: st.title }),
-    st.text && /* @__PURE__ */ jsx3(Prose, { text: st.text, links }),
-    st.line && /* @__PURE__ */ jsx3("p", { className: "doc-step-line", children: /* @__PURE__ */ jsx3(InlineProse, { text: st.line, links }) })
+  return /* @__PURE__ */ jsx4("ol", { className: "doc-steps", children: (block.steps ?? []).map((st, i) => /* @__PURE__ */ jsxs3("li", { children: [
+    /* @__PURE__ */ jsx4("h4", { children: st.title }),
+    st.text && /* @__PURE__ */ jsx4(Prose, { text: st.text, links }),
+    st.line && /* @__PURE__ */ jsx4("p", { className: "doc-step-line", children: /* @__PURE__ */ jsx4(InlineProse, { text: st.line, links }) })
   ] }, i)) });
 }
-var Caption = ({ block, links }) => block.caption ? /* @__PURE__ */ jsx3("p", { className: "doc-caption", children: /* @__PURE__ */ jsx3(InlineProse, { text: block.caption, links }) }) : null;
+var Caption = ({ block, links }) => block.caption ? /* @__PURE__ */ jsx4("p", { className: "doc-caption", children: /* @__PURE__ */ jsx4(InlineProse, { text: block.caption, links }) }) : null;
 function Block({ block, view }) {
   if (!block.own)
-    return /* @__PURE__ */ jsxs2(Fragment3, { children: [
-      /* @__PURE__ */ jsx3(BlockBody, { block, view }),
-      /* @__PURE__ */ jsx3(Caption, { block, links: view.links })
+    return /* @__PURE__ */ jsxs3(Fragment5, { children: [
+      /* @__PURE__ */ jsx4(BlockBody, { block, view }),
+      /* @__PURE__ */ jsx4(Caption, { block, links: view.links })
     ] });
   const { dom, at } = block.own;
-  return /* @__PURE__ */ jsxs2(
+  return /* @__PURE__ */ jsxs3(
     "div",
     {
       className: `doc-block doc-block-${block.block}`,
@@ -331,32 +411,32 @@ function Block({ block, view }) {
       "data-accepts": at != null ? (block.accepts ?? ["comment"]).join(" ") : void 0,
       "data-target-head": at != null ? "row" : void 0,
       children: [
-        /* @__PURE__ */ jsx3(BlockBody, { block, view }),
-        /* @__PURE__ */ jsx3(Caption, { block, links: view.links })
+        /* @__PURE__ */ jsx4(BlockBody, { block, view }),
+        /* @__PURE__ */ jsx4(Caption, { block, links: view.links })
       ]
     }
   );
 }
 function BlockBody({ block, view }) {
-  if (block.block === "prose") return /* @__PURE__ */ jsx3(Prose, { text: block.text, links: view.links });
+  if (block.block === "prose") return /* @__PURE__ */ jsx4(Prose, { text: block.text, links: view.links });
   if (block.block === "code")
-    return /* @__PURE__ */ jsx3("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx3("code", { dangerouslySetInnerHTML: html(block.html) }) });
-  if (block.block === "diagram") return /* @__PURE__ */ jsx3(Diagram, { drawn: block.drawn, caption: block.diagram.caption, links: view.links });
-  if (block.block === "items") return /* @__PURE__ */ jsx3(Items, { entries: block.entries, fold: block.fold, view });
-  if (block.block === "fields") return /* @__PURE__ */ jsx3(FactsBlock, { block, links: view.links });
-  if (block.block === "list") return /* @__PURE__ */ jsx3(ListBlock, { block, links: view.links });
-  if (block.block === "steps") return /* @__PURE__ */ jsx3(StepsBlock, { block, links: view.links });
+    return /* @__PURE__ */ jsx4("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx4("code", { dangerouslySetInnerHTML: html(block.html) }) });
+  if (block.block === "diagram") return /* @__PURE__ */ jsx4(Diagram, { drawn: block.drawn, caption: block.diagram.caption, links: view.links });
+  if (block.block === "items") return /* @__PURE__ */ jsx4(Items2, { entries: block.entries, fold: block.fold, view });
+  if (block.block === "fields") return /* @__PURE__ */ jsx4(FactsBlock, { block, links: view.links });
+  if (block.block === "list") return /* @__PURE__ */ jsx4(ListBlock, { block, links: view.links });
+  if (block.block === "steps") return /* @__PURE__ */ jsx4(StepsBlock, { block, links: view.links });
   return null;
 }
 function Section2({ s, view }) {
-  const body = /* @__PURE__ */ jsxs2(Fragment3, { children: [
-    s.section.text && /* @__PURE__ */ jsx3(Prose, { text: s.section.text, links: view.links }),
-    s.blocks.map((b, i) => /* @__PURE__ */ jsx3(Block, { block: b, view }, i))
+  const body = /* @__PURE__ */ jsxs3(Fragment5, { children: [
+    s.section.text && /* @__PURE__ */ jsx4(Prose, { text: s.section.text, links: view.links }),
+    s.blocks.map((b, i) => /* @__PURE__ */ jsx4(Block, { block: b, view }, i))
   ] });
-  return /* @__PURE__ */ jsxs2("section", { className: "doc-section", id: s.dom, "data-target": s.at != null ? `at:${s.at}` : void 0, "data-accepts": s.at != null ? (s.section.accepts ?? ["comment"]).join(" ") : void 0, children: [
-    /* @__PURE__ */ jsxs2("h2", { "data-target-head": s.at != null ? "" : void 0, children: [
-      s.num != null && /* @__PURE__ */ jsxs2(Fragment3, { children: [
-        /* @__PURE__ */ jsxs2("span", { className: "num", children: [
+  return /* @__PURE__ */ jsxs3("section", { className: "doc-section", id: s.dom, "data-target": s.at != null ? `at:${s.at}` : void 0, "data-accepts": s.at != null ? (s.section.accepts ?? ["comment"]).join(" ") : void 0, children: [
+    /* @__PURE__ */ jsxs3("h2", { "data-target-head": s.at != null ? "" : void 0, children: [
+      s.num != null && /* @__PURE__ */ jsxs3(Fragment5, { children: [
+        /* @__PURE__ */ jsxs3("span", { className: "num", children: [
           s.num,
           "."
         ] }),
@@ -364,50 +444,50 @@ function Section2({ s, view }) {
       ] }),
       s.section.title
     ] }),
-    s.section.fold ? /* @__PURE__ */ jsxs2("details", { className: "doc-section-fold", children: [
-      /* @__PURE__ */ jsx3("summary", { children: s.section.fold }),
+    s.section.fold ? /* @__PURE__ */ jsxs3("details", { className: "doc-section-fold", children: [
+      /* @__PURE__ */ jsx4("summary", { children: s.section.fold }),
       body
     ] }) : body
   ] });
 }
 function Page({ doc, view }) {
-  return /* @__PURE__ */ jsxs2("div", { className: "page", children: [
-    /* @__PURE__ */ jsxs2("header", { className: "top", id: "top", children: [
-      doc.kicker && /* @__PURE__ */ jsx3("p", { className: "kicker", children: doc.kicker }),
-      /* @__PURE__ */ jsxs2("h1", { children: [
-        doc.titleCode ? /* @__PURE__ */ jsx3("code", { children: doc.title }) : doc.title,
-        doc.status && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+  return /* @__PURE__ */ jsxs3("div", { className: "page", children: [
+    /* @__PURE__ */ jsxs3("header", { className: "top", id: "top", children: [
+      doc.kicker && /* @__PURE__ */ jsx4("p", { className: "kicker", children: doc.kicker }),
+      /* @__PURE__ */ jsxs3("h1", { children: [
+        doc.titleCode ? /* @__PURE__ */ jsx4("code", { children: doc.title }) : doc.title,
+        doc.status && /* @__PURE__ */ jsxs3(Fragment5, { children: [
           " ",
-          /* @__PURE__ */ jsx3("span", { className: `doc-status${doc.status.draft ? " doc-status-draft" : ""}`, children: doc.status.text })
+          /* @__PURE__ */ jsx4("span", { className: `doc-status${doc.status.draft ? " doc-status-draft" : ""}`, children: doc.status.text })
         ] })
       ] }),
-      (doc.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs2("p", { className: "doc-line", children: [
-        l.label != null && /* @__PURE__ */ jsx3("strong", { children: l.label }),
+      (doc.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs3("p", { className: "doc-line", children: [
+        l.label != null && /* @__PURE__ */ jsx4("strong", { children: l.label }),
         l.label != null && l.text ? " " : null,
-        l.text != null && /* @__PURE__ */ jsx3(InlineProse, { text: l.text, links: view.links })
+        l.text != null && /* @__PURE__ */ jsx4(InlineProse, { text: l.text, links: view.links })
       ] }, i)),
-      doc.summary && /* @__PURE__ */ jsx3(
+      doc.summary && /* @__PURE__ */ jsx4(
         "div",
         {
           className: "summary",
           "data-target": doc.summaryTarget != null ? `at:${doc.summaryTarget}` : void 0,
           "data-accepts": doc.summaryTarget != null ? "comment" : void 0,
           "data-target-head": doc.summaryTarget != null ? "" : void 0,
-          children: /* @__PURE__ */ jsx3(Prose, { text: doc.summary, links: view.links })
+          children: /* @__PURE__ */ jsx4(Prose, { text: doc.summary, links: view.links })
         }
       ),
-      view.topBlocks.map((b, i) => /* @__PURE__ */ jsx3(Block, { block: b, view }, i)),
-      /* @__PURE__ */ jsxs2("p", { className: "counts", "data-progress-after": "", children: [
+      view.topBlocks.map((b, i) => /* @__PURE__ */ jsx4(Block, { block: b, view }, i)),
+      /* @__PURE__ */ jsxs3("p", { className: "counts", "data-progress-after": "", children: [
         doc.counts ?? null,
-        doc.countsLink && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+        doc.countsLink && /* @__PURE__ */ jsxs3(Fragment5, { children: [
           doc.counts ? " · " : null,
-          /* @__PURE__ */ jsx3("a", { href: `#${doc.countsLink.dom}`, children: doc.countsLink.text })
+          /* @__PURE__ */ jsx4("a", { href: `#${doc.countsLink.dom}`, children: doc.countsLink.text })
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsxs2("div", { className: "layout", children: [
-      view.nav && /* @__PURE__ */ jsx3("nav", { className: "toc-nav", "aria-label": "Contents", children: /* @__PURE__ */ jsx3("div", { className: "toc-island", "data-island": "sidebar", children: /* @__PURE__ */ jsx3(Sidebar, { nav: view.nav }) }) }),
-      /* @__PURE__ */ jsx3("main", { children: view.sections.map((s) => /* @__PURE__ */ jsx3(Section2, { s, view }, s.dom)) })
+    /* @__PURE__ */ jsxs3("div", { className: "layout", children: [
+      view.nav && /* @__PURE__ */ jsx4("nav", { className: "toc-nav", "aria-label": "Contents", children: /* @__PURE__ */ jsx4("div", { className: "toc-island", "data-island": "sidebar", children: /* @__PURE__ */ jsx4(Sidebar, { nav: view.nav }) }) }),
+      /* @__PURE__ */ jsx4("main", { children: view.sections.map((s) => /* @__PURE__ */ jsx4(Section2, { s, view }, s.dom)) })
     ] })
   ] });
 }

@@ -439,6 +439,21 @@ h1 code { font-size: 0.85em; }
 .doc-steps > li::before { content: counter(step); position: absolute; left: -0.9rem; top: 0; background: var(--bg); color: var(--accent); font-weight: 700; width: 1.6rem; text-align: center; }
 .doc-steps h4 { margin: 0; }
 .doc-step-line a { margin-right: 0.6rem; }
+.gk-case, .gk-rule { border-left: 2px solid var(--rule); padding: 0.1rem 0 0.1rem 0.8rem; margin: 0.6rem 0; }
+.gk-rule { border-left-color: var(--accent); }
+.gk-rule .gk-case { margin-left: 0; }
+.gk h5 { font-size: 0.95rem; margin: 0 0 0.3rem; }
+.gk h6 { font-size: 0.85rem; margin: 0.4rem 0 0.2rem; color: var(--muted); }
+.gk-tags code { color: var(--muted); }
+ol.gk-steps { list-style: none; padding-left: 0; margin: 0.2rem 0; }
+ol.gk-steps li { margin: 0.1rem 0; }
+.gk-kw { font-weight: 600; margin-right: 0.15rem; }
+table.gk-table { border-collapse: collapse; margin: 0.4rem 0 0.4rem 1rem; font-size: 0.9rem; display: block; overflow-x: auto; max-width: 100%; }
+table.gk-table th, table.gk-table td { border: 1px solid var(--rule); padding: 0.2rem 0.6rem; text-align: left; vertical-align: top; }
+table.gk-table th { background: var(--accent-tint); }
+table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted); padding-bottom: 0.2rem; }
+@media (max-width: 560px) { table.gk-table { margin-left: 0; } }
+.gk-error { color: var(--muted); font-style: italic; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;
