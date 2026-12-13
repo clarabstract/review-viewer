@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { docAdapter, docTargets, renderDoc } from '../src/review-doc.mjs';
+import { markdown } from '../src/markdown.mjs';
 
 const doc = {
   title: 'Widgets',
@@ -79,4 +80,36 @@ test('detail control renders only when items carry levels', () => {
 test('the built React files are up to date with src/doc', async () => {
   const { stale } = await import('../scripts/build.mjs');
   assert.deepEqual(await stale(), [], 'run npm run build');
+});
+
+// ---- inline code that names an item ---------------------------------------
+
+const named = {
+  title: 'Guard',
+  sections: [{
+    key: 'api', title: 'API',
+    blocks: [{ block: 'items', items: [
+      { id: 'WallCheck', kind: 'export', title: 'WallCheck', code: true, refs: ['login_is_superuser', 'WallCheck'], target: { on: 'WallCheck' } },
+      { id: 'login_is_superuser', kind: 'export', title: 'x', body: 'own id' },
+      { id: 'finding:f1', kind: 'finding', title: 'f1', body: 'Compare `login_is_superuser` with `WallCheck`, not `Nothing`, and {WallCheck}.\n\nSee `make` in a block.' },
+    ] }],
+  }],
+};
+
+test('code in prose that is exactly an item\'s id or ref links to the item; other code stays plain', () => {
+  const html = renderDoc(named);
+  const body = /Compare[^]*?<\/p>/.exec(html)[0];
+  // an id wins over another item's ref
+  assert.match(body, /<a class="ref" href="#export-login-is-superuser"><code>login_is_superuser<\/code><\/a>/);
+  assert.match(body, /<a class="ref" href="#export-wallcheck"><code>WallCheck<\/code><\/a>, not <code>Nothing<\/code>/);
+  // {WallCheck} still shows the item's title, and is a single link
+  assert.equal((body.match(/<a /g) || []).length, 3);
+});
+
+test('a member name in a reply links to the item holding it; fenced code and unknown names stay plain', () => {
+  const rich = docAdapter({ doc: () => named, load: () => ({ model: {} }), files: {}, words: {} }).richText({});
+  const html = markdown('Is `login_is_superuser` one of `Other`?\n\n```\n`WallCheck`\n```', rich);
+  assert.match(html, /<a class="ref" href="#export-login-is-superuser"><code>login_is_superuser<\/code><\/a>/);
+  assert.match(html, /<code>Other<\/code>/);
+  assert.doesNotMatch(html, /<a[^>]*><code>WallCheck/);
 });

@@ -20,13 +20,20 @@ import { compareDocSources } from './doc-diff.mjs';
 
 // The restricted prose a document's text is written in: paragraphs split by a
 // blank line, `code` in backticks, and {references} to items on the page,
-// which link to them. A reference to nothing on the page shows as code.
+// which link to them. A reference to nothing on the page shows as code, and
+// so does code that names nothing there; code that is exactly the name of an
+// item (its id, or one of its `refs`) links to it, as {name} would.
 export function prose(text, links = new Map()) {
   const inline = (s) =>
     s
       .split(/(`[^`]*`|\{[^{}\s]+\})/)
       .map((part) => {
-        if (/^`[^`]*`$/.test(part)) return `<code>${esc(part.slice(1, -1))}</code>`;
+        if (/^`[^`]*`$/.test(part)) {
+          // code that is exactly the name of an item on the page links to it
+          const name = part.slice(1, -1);
+          const to = links.get(name);
+          return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(name)}</code></a>` : `<code>${esc(name)}</code>`;
+        }
         const ref = /^\{([^{}\s]+)\}$/.exec(part);
         if (ref) {
           const to = links.get(ref[1]);
@@ -44,6 +51,16 @@ export function prose(text, links = new Map()) {
 }
 
 const inlineProse = (text, links) => prose(text, links).replace(/^<p>|<\/p>$/g, '').replace(/<\/p><p>/g, ' ');
+
+// What {references} and `code` in prose link to: each item by its id, then by
+// its `refs` (names the item answers to, such as the members of a type),
+// where an id wins over a ref and the first item over a later one.
+export function linkMap(entries) {
+  const links = new Map();
+  for (const { item, dom } of entries) if (!links.has(item.id)) links.set(item.id, { dom, label: item.title });
+  for (const { item, dom } of entries) for (const name of item.refs ?? []) if (!links.has(name)) links.set(name, { dom, label: item.title });
+  return links;
+}
 
 // ---- Targets -------------------------------------------------------------
 
@@ -268,10 +285,7 @@ export function docView(doc) {
   const byId = new Map();
   for (const e of entries) if (!byId.has(e.item.id)) byId.set(e.item.id, e);
   // {references} in prose link to the items they name
-  const links = new Map();
-  for (const { item, dom } of entries) {
-    for (const name of [item.id, ...(item.refs ?? [])]) if (!links.has(name)) links.set(name, { dom, label: item.title });
-  }
+  const links = linkMap(entries);
   const levelOf = (k) => byId.get(k)?.item.level ?? null;
   // a block ready to draw: an items block's entries, code highlighted, a diagram drawn
   let n = 0;
@@ -368,8 +382,14 @@ export function docAdapter(base) {
     title: (model) => docOf(model).title,
     targets: (model) => docTargets(docOf(model)),
     richText: (model) => {
-      const links = new Map(itemsOf(docOf(model)).map(({ item, dom }) => [item.id, { dom, label: item.title }]));
-      return (s) => inlineProse(s, links);
+      const links = linkMap(itemsOf(docOf(model)));
+      const rich = (s) => inlineProse(s, links);
+      // code in a reply that names an item links to it
+      rich.code = (name) => {
+        const to = links.get(name);
+        return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(name)}</code></a>` : null;
+      };
+      return rich;
     },
     isLoadError: (e) => e instanceof NoCompareError || (base.isLoadError ? base.isLoadError(e) : false),
   };

@@ -5,7 +5,8 @@
 // -/* and 1. lists with one level of nesting, and [text](http(s) url) links.
 // The plain text between them goes through `richText`, the adapter's, which
 // escapes it and may link its {references} (never inside code); by default it
-// is only escaped.
+// is only escaped. `rich.code(text)`, if it has one, may return a link for a
+// code span (inline code only, never a fenced block), or null to leave it.
 //
 // splitReplyMeta takes the parenthesised first and last paragraphs of a reply
 // ("(Forked from the planning session.)", "(Answered by sonnet.)") apart from
@@ -22,7 +23,7 @@ function inline(rich, s, depth = 0) {
   for (const t of s.matchAll(TOKEN)) {
     out += rich(s.slice(last, t.index));
     last = t.index + t[0].length;
-    if (t[1] !== undefined) out += `<code>${esc(t[1])}</code>`;
+    if (t[1] !== undefined) out += rich.code?.(t[1]) ?? `<code>${esc(t[1])}</code>`;
     else if (t[2] !== undefined) {
       out += SAFE_URL.test(t[3])
         ? `<a href="${esc(t[3])}" target="_blank" rel="noopener noreferrer">${esc(t[2])}</a>`

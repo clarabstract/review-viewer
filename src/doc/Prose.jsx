@@ -1,6 +1,8 @@
 // The restricted prose a ReviewDoc's text is written in: paragraphs split by a
 // blank line, `code` in backticks, and {references} to items on the page,
-// which link to them. A reference to nothing on the page shows as code.
+// which link to them. A reference to nothing on the page shows as code, and
+// so does code that names nothing there; code that is exactly the name of an
+// item (its id, or one of its `refs`) links to it.
 // `links` maps a reference to { dom, label }.
 
 const PARTS = /(`[^`]*`|\{[^{}\s]+\})/;
@@ -10,7 +12,17 @@ export function Inline({ text, links }) {
     .replace(/\s*\n\s*/g, ' ')
     .split(PARTS)
     .map((part, i) => {
-      if (/^`[^`]*`$/.test(part)) return <code key={i}>{part.slice(1, -1)}</code>;
+      if (/^`[^`]*`$/.test(part)) {
+        const name = part.slice(1, -1);
+        const to = links?.get(name);
+        return to ? (
+          <a key={i} className="ref" href={`#${to.dom}`}>
+            <code>{name}</code>
+          </a>
+        ) : (
+          <code key={i}>{name}</code>
+        );
+      }
       const ref = /^\{([^{}\s]+)\}$/.exec(part);
       if (ref) {
         const to = links?.get(ref[1]);

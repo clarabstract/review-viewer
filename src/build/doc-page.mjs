@@ -5,7 +5,11 @@ import { jsx } from "react/jsx-runtime";
 var PARTS = /(`[^`]*`|\{[^{}\s]+\})/;
 function Inline({ text, links }) {
   return String(text ?? "").replace(/\s*\n\s*/g, " ").split(PARTS).map((part, i) => {
-    if (/^`[^`]*`$/.test(part)) return /* @__PURE__ */ jsx("code", { children: part.slice(1, -1) }, i);
+    if (/^`[^`]*`$/.test(part)) {
+      const name = part.slice(1, -1);
+      const to = links?.get(name);
+      return to ? /* @__PURE__ */ jsx("a", { className: "ref", href: `#${to.dom}`, children: /* @__PURE__ */ jsx("code", { children: name }) }, i) : /* @__PURE__ */ jsx("code", { children: name }, i);
+    }
     const ref = /^\{([^{}\s]+)\}$/.exec(part);
     if (ref) {
       const to = links?.get(ref[1]);
