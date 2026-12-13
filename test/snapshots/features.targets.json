@@ -1,0 +1,86 @@
+{
+ "notes": [
+  {
+   "note": "c",
+   "kind": "note",
+   "level": "normal",
+   "on": "a",
+   "name": "c",
+   "dom": "note-c",
+   "accepts": [
+    "verdict"
+   ],
+   "what": "a note",
+   "info": {
+    "kind": "note"
+   },
+   "wording": [
+    "c",
+    "See {bee}."
+   ]
+  }
+ ],
+ "items": [
+  {
+   "on": "a",
+   "type": "export",
+   "name": "a()",
+   "dom": "export-a",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an item",
+   "label": "export a()",
+   "info": {}
+  }
+ ],
+ "walkthrough": [
+  {
+   "at": "one",
+   "name": "One",
+   "dom": "section-one",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "two",
+   "name": "Two",
+   "dom": "section-two",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "empty",
+   "name": "Empty",
+   "dom": "section-empty",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  }
+ ],
+ "findings": [
+  {
+   "finding": "b",
+   "name": "b",
+   "dom": "finding-b",
+   "level": "low",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a finding",
+   "info": {
+    "kind": "finding"
+   }
+  }
+ ]
+}

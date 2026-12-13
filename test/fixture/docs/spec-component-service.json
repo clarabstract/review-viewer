@@ -1,0 +1,1034 @@
+{
+ "title": "room-booking-service",
+ "kicker": "Service contract",
+ "summary": "7 operations over 2 entities, with 2 state changes, serving 11 requirements from `room-booking`. 3 choices were made here without a requirement saying so: tick them first.",
+ "counts": "spec/schema.graphql",
+ "sections": [
+  {
+   "key": "choices",
+   "title": "Choices to tick",
+   "count": 3,
+   "text": "The spec agent made these choices itself, or built them on something you said: values, rules and behaviour that no requirement states. Accept keeps one. Overrule sends it back, with a comment saying what instead.",
+   "blocks": [
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "choice:scalars.room-code",
+       "kind": "provisional",
+       "what": "a provisional choice",
+       "title": "scalars.room-code",
+       "code": true,
+       "tags": [
+        {
+         "text": "chosen here",
+         "tone": "warn"
+        }
+       ],
+       "body": "{scalars.room-code}: A room's code as facilities label it: the floor number and the room number on that floor, separated by a dot.",
+       "fields": [],
+       "target": {
+        "note": "scalars.room-code",
+        "of": "scalars.room-code"
+       }
+      },
+      {
+       "id": "choice:schema.Query.bookings",
+       "kind": "provisional",
+       "what": "a provisional choice",
+       "title": "schema.Query.bookings",
+       "code": true,
+       "tags": [
+        {
+         "text": "chosen here",
+         "tone": "warn"
+        }
+       ],
+       "body": "{schema.Query.bookings}: Lists a room's bookings for one day with their statuses: all of\nthem, or only those in the status asked for.",
+       "fields": [],
+       "target": {
+        "note": "schema.Query.bookings",
+        "of": "schema.Query.bookings"
+       }
+      },
+      {
+       "id": "choice:schema.Mutation.confirmBooking",
+       "kind": "provisional",
+       "what": "a provisional choice",
+       "title": "schema.Mutation.confirmBooking",
+       "code": true,
+       "tags": [
+        {
+         "text": "built on what you said",
+         "tone": "warn"
+        }
+       ],
+       "body": "{schema.Mutation.confirmBooking}: Confirms a held booking, turning the hold into a firm booking.",
+       "fields": [],
+       "target": {
+        "note": "schema.Mutation.confirmBooking",
+        "of": "schema.Mutation.confirmBooking"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "operations",
+   "title": "Operations",
+   "count": 7,
+   "text": "Keeps bookings of the office's meeting rooms. It does not send invitations, decide who may use a room or charge for rooms.",
+   "blocks": [
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "schema.Query.freeRooms",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "freeRooms",
+       "code": true,
+       "tags": [
+        {
+         "text": "query"
+        }
+       ],
+       "where": "schema.graphql:63",
+       "body": "Finds the rooms free for a slot: those with no held or confirmed\nbooking overlapping it.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`start: DateTime!`, `end: DateTime!`, `first: Int`, `after: Cursor`"
+        },
+        {
+         "label": "Returns",
+         "value": "`RoomPage!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`STAFF`, `FACILITIES`"
+        },
+        {
+         "label": "Applies",
+         "value": [
+          "{entities.room.definitions.free}"
+         ]
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.view.free-rooms}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Query.freeRooms"
+       }
+      },
+      {
+       "id": "schema.Query.bookings",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "bookings",
+       "code": true,
+       "tags": [
+        {
+         "text": "query"
+        },
+        {
+         "text": "chosen here",
+         "tone": "warn"
+        }
+       ],
+       "where": "schema.graphql:79",
+       "body": "Lists a room's bookings for one day with their statuses: all of\nthem, or only those in the status asked for.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`room: RoomCode!`, `day: Date!`, `status: BookingStatus`, `first: Int`, `after: Cursor`"
+        },
+        {
+         "label": "Returns",
+         "value": "`BookingPage!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`STAFF`, `FACILITIES`"
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.view.day-plan}",
+          "{room-booking:requirements.integrations.hold-then-plan}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Query.bookings"
+       }
+      },
+      {
+       "id": "schema.Mutation.addRoom",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "addRoom",
+       "code": true,
+       "tags": [
+        {
+         "text": "command"
+        }
+       ],
+       "where": "schema.graphql:100",
+       "body": "Adds a room to the list. Its code must be one no other room has.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`input: AddRoomInput!`"
+        },
+        {
+         "label": "Returns",
+         "value": "`AddRoomPayload!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`FACILITIES`"
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.rooms.manage}",
+          "{room-booking:requirements.rooms.unique-code}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Mutation.addRoom"
+       }
+      },
+      {
+       "id": "schema.Mutation.removeRoom",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "removeRoom",
+       "code": true,
+       "tags": [
+        {
+         "text": "command"
+        },
+        {
+         "text": "destructive",
+         "tone": "warn"
+        }
+       ],
+       "where": "schema.graphql:115",
+       "body": "Removes a room and the bookings it had. Refused while a held or\nconfirmed booking of it hasn't started.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`code: RoomCode!`"
+        },
+        {
+         "label": "Returns",
+         "value": "`RemoveRoomPayload!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`FACILITIES`"
+        },
+        {
+         "label": "Checks",
+         "value": [
+          "{entities.room.rules.no-open-bookings-when-removed}"
+         ]
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.rooms.manage}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Mutation.removeRoom"
+       }
+      },
+      {
+       "id": "schema.Mutation.holdRoom",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "holdRoom",
+       "code": true,
+       "tags": [
+        {
+         "text": "command"
+        }
+       ],
+       "where": "schema.graphql:128",
+       "body": "Holds a room for a slot. The hold shows in that day's plan until\nit is cancelled.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`room: RoomCode!`, `start: DateTime!`, `end: DateTime!`"
+        },
+        {
+         "label": "Returns",
+         "value": "`HoldRoomPayload!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`STAFF`"
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.book.no-overlap}",
+          "{room-booking:requirements.book.valid-slot}",
+          "{room-booking:requirements.integrations.hold-then-plan}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Mutation.holdRoom"
+       }
+      },
+      {
+       "id": "schema.Mutation.confirmBooking",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "confirmBooking",
+       "code": true,
+       "tags": [
+        {
+         "text": "command"
+        },
+        {
+         "text": "built on what you said",
+         "tone": "warn"
+        }
+       ],
+       "where": "schema.graphql:152",
+       "body": "Confirms a held booking, turning the hold into a firm booking.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`id: ID!`"
+        },
+        {
+         "label": "Returns",
+         "value": "`ConfirmBookingPayload!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`STAFF`"
+        },
+        {
+         "label": "Performs",
+         "value": [
+          "{entities.booking.lifecycles.status}: `confirm`"
+         ]
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.book.confirm}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Mutation.confirmBooking"
+       }
+      },
+      {
+       "id": "schema.Mutation.cancelBooking",
+       "kind": "operation",
+       "what": "an operation",
+       "title": "cancelBooking",
+       "code": true,
+       "tags": [
+        {
+         "text": "command"
+        },
+        {
+         "text": "destructive",
+         "tone": "warn"
+        }
+       ],
+       "where": "schema.graphql:165",
+       "body": "Cancels a held or confirmed booking before it starts. The slot is\nfree again.",
+       "fields": [
+        {
+         "label": "Takes",
+         "value": "`id: ID!`"
+        },
+        {
+         "label": "Returns",
+         "value": "`CancelBookingPayload!`"
+        },
+        {
+         "label": "Roles",
+         "value": "`STAFF`"
+        },
+        {
+         "label": "Performs",
+         "value": [
+          "{entities.booking.lifecycles.status}: `cancel`"
+         ]
+        },
+        {
+         "label": "Checks",
+         "value": [
+          "{entities.booking.rules.not-started}"
+         ]
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.cancel.until-start}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "schema.Mutation.cancelBooking"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "entities.booking",
+   "title": "Entity: booking",
+   "blocks": [
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "entities.booking",
+       "kind": "entity",
+       "what": "an entity",
+       "title": "booking",
+       "code": true,
+       "tags": [],
+       "where": "entities/booking.yaml",
+       "body": "A room held for one span of time by a member of staff. A booking is made as a hold and confirmed later; until it starts, it can be cancelled.",
+       "fields": [
+        {
+         "label": "Same when",
+         "value": "Two bookings are the same when they are of the same room and start at the same moment: room 3.14 at 10:00 on 7 Nov is one booking, however many times it is asked for."
+        },
+        {
+         "label": "Belongs to",
+         "value": "{entities.room}"
+        },
+        {
+         "label": "Properties",
+         "value": [
+          "`room`: `room`, required",
+          "`start`: `date-time`, required, never changes",
+          "`end`: `date-time`, required, never changes",
+          "`holder`: `short-text`, set by system",
+          "`status`: `lifecycle status`"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.booking"
+       },
+       "refs": [
+        "booking"
+       ]
+      }
+     ]
+    },
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "entities.booking.lifecycles.status",
+       "kind": "lifecycle",
+       "what": "a lifecycle",
+       "title": "booking.status",
+       "code": true,
+       "tags": [],
+       "body": "The status of a booking, drawn below.",
+       "fields": [
+        {
+         "label": "Changes",
+         "value": [
+          "`confirm`: `held` to `confirmed`",
+          "`cancel`: `held` or `confirmed` to `cancelled`"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.booking.lifecycles.status"
+       }
+      }
+     ]
+    },
+    {
+     "block": "diagram",
+     "diagram": {
+      "kind": "states",
+      "label": "booking status: state diagram",
+      "layers": [
+       [
+        {
+         "id": "state:held",
+         "name": "held"
+        }
+       ],
+       [
+        {
+         "id": "state:confirmed",
+         "name": "confirmed"
+        }
+       ],
+       [
+        {
+         "id": "state:cancelled",
+         "name": "cancelled"
+        }
+       ]
+      ],
+      "conns": [
+       {
+        "key": "t1",
+        "from": "state:held",
+        "to": "state:confirmed",
+        "label": "confirm"
+       },
+       {
+        "key": "t2",
+        "from": "state:held",
+        "to": "state:cancelled",
+        "label": "cancel"
+       },
+       {
+        "key": "t3",
+        "from": "state:confirmed",
+        "to": "state:cancelled",
+        "label": "cancel"
+       }
+      ],
+      "subtitles": {
+       "state:held": "made, not yet confirmed; the slot is taken",
+       "state:confirmed": "the holder has confirmed they will use the room",
+       "state:cancelled": "given up before it started; the slot is free"
+      },
+      "caption": "A record starts `held`. `cancelled` is final. `confirm` by {schema.Mutation.confirmBooking} (STAFF); `cancel` by {schema.Mutation.cancelBooking} (STAFF)."
+     }
+    },
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "entities.booking.rules.no-overlap",
+       "kind": "rule",
+       "what": "a rule",
+       "title": "no-overlap",
+       "code": true,
+       "tags": [
+        {
+         "text": "across records"
+        }
+       ],
+       "body": "No two held or confirmed bookings of the same {properties.room} overlap in time, even when made at the same moment.",
+       "fields": [
+        {
+         "label": "Holds",
+         "value": "room 3.14, 10:00 to 11:00 and 11:00 to 12:00"
+        },
+        {
+         "label": "Breaks",
+         "value": "room 3.14, 10:00 to 11:00 and 10:30 to 11:30"
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.book.no-overlap}",
+          "{room-booking:requirements.integrations.hold-then-plan}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.booking.rules.no-overlap"
+       },
+       "refs": [
+        "rules.no-overlap"
+       ]
+      },
+      {
+       "id": "entities.booking.rules.valid-slot",
+       "kind": "rule",
+       "what": "a rule",
+       "title": "valid-slot",
+       "code": true,
+       "tags": [],
+       "body": "A booking's {properties.end} is after its {properties.start}, and the two are at most a day apart.",
+       "fields": [
+        {
+         "label": "Holds",
+         "value": "10:00 to 11:00"
+        },
+        {
+         "label": "Breaks",
+         "value": "11:00 to 10:00; 10:00 on Monday to 11:00 on Tuesday"
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.book.valid-slot}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.booking.rules.valid-slot"
+       },
+       "refs": [
+        "rules.valid-slot"
+       ]
+      },
+      {
+       "id": "entities.booking.rules.not-started",
+       "kind": "rule",
+       "what": "a rule",
+       "title": "not-started",
+       "code": true,
+       "tags": [],
+       "body": "A booking can change only before its {properties.start}.",
+       "fields": [
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.cancel.until-start}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.booking.rules.not-started"
+       },
+       "refs": [
+        "rules.not-started"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "entities.room",
+   "title": "Entity: room",
+   "blocks": [
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "entities.room",
+       "kind": "entity",
+       "what": "an entity",
+       "title": "room",
+       "code": true,
+       "tags": [],
+       "where": "entities/room.yaml",
+       "body": "A meeting room in the office that staff can book. Facilities keep the list: they add a room when it opens and remove it when it goes out of use.",
+       "fields": [
+        {
+         "label": "Same when",
+         "value": "Two rooms are the same when they have the same {properties.code}: there is one room 3.14, whatever it is called."
+        },
+        {
+         "label": "Properties",
+         "value": [
+          "`code`: `scalars.room-code`, required, never changes",
+          "`name`: `short-text`, required",
+          "`kind`: `one-of`, required",
+          "`capacity`: `whole-number`",
+          "`contact`: `contact-formats:scalars.email`"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.room"
+       },
+       "refs": [
+        "room"
+       ]
+      }
+     ]
+    },
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "entities.room.rules.no-open-bookings-when-removed",
+       "kind": "rule",
+       "what": "a rule",
+       "title": "no-open-bookings-when-removed",
+       "code": true,
+       "tags": [],
+       "body": "A room is removed only while no {entities.booking} of it is held or confirmed with a {entities.booking.properties.start} still ahead.",
+       "fields": [
+        {
+         "label": "Holds",
+         "value": "a room whose bookings have all started or been cancelled"
+        },
+        {
+         "label": "Breaks",
+         "value": "a room with a hold for tomorrow"
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.rooms.manage}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.room.rules.no-open-bookings-when-removed"
+       },
+       "refs": [
+        "rules.no-open-bookings-when-removed"
+       ]
+      },
+      {
+       "id": "entities.room.definitions.free",
+       "kind": "definition",
+       "what": "a definition",
+       "title": "free",
+       "code": true,
+       "tags": [
+        {
+         "text": "condition"
+        }
+       ],
+       "body": "No held or confirmed {entities.booking} of the room overlaps the interval asked about.",
+       "fields": [
+        {
+         "label": "Examples",
+         "value": "Booked 10:00 to 11:00: free for 11:00 to 12:00, not free for 10:30 to 11:30."
+        },
+        {
+         "label": "Serves",
+         "value": [
+          "{room-booking:requirements.view.free-rooms}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "entities.room.definitions.free"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "values",
+   "title": "Scalars and value types",
+   "count": 1,
+   "blocks": [
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "scalars.room-code",
+       "kind": "scalar",
+       "what": "a scalar",
+       "title": "room-code",
+       "code": true,
+       "tags": [
+        {
+         "text": "scalar"
+        },
+        {
+         "text": "chosen here",
+         "tone": "warn"
+        }
+       ],
+       "where": "scalars/room-code.yaml",
+       "body": "A room's code as facilities label it: the floor number and the room number on that floor, separated by a dot.",
+       "fields": [
+        {
+         "label": "Base",
+         "value": "`short-text`"
+        },
+        {
+         "label": "Rules",
+         "value": [
+          "`floor-dot-room`: A code is a floor number, a dot and a room number."
+         ]
+        }
+       ],
+       "target": {
+        "on": "scalars.room-code"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "requirements",
+   "title": "Requirements",
+   "count": 11,
+   "text": "11 of 11 requirements are served.",
+   "blocks": [
+    {
+     "block": "items",
+     "items": [
+      {
+       "id": "room-booking:requirements.access.two-roles",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "access.two-roles",
+       "code": true,
+       "tags": [],
+       "body": "Only facilities staff may add or remove rooms; any staff may hold, confirm, cancel and view.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema} (the schema as a whole)"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.access.two-roles"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.book.confirm",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "book.confirm",
+       "code": true,
+       "tags": [],
+       "body": "A held booking can be confirmed; a confirmed or cancelled one can't be.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Mutation.confirmBooking}",
+          "{entities.booking.lifecycles.status} (its shape)",
+          "{entities.booking.lifecycles.status} (`confirm`)"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.book.confirm"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.book.no-overlap",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "book.no-overlap",
+       "code": true,
+       "tags": [],
+       "body": "No two held or confirmed bookings of the same room overlap in time, even when made at the same moment.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Mutation.holdRoom}",
+          "{entities.booking.rules.no-overlap}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.book.no-overlap"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.book.valid-slot",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "book.valid-slot",
+       "code": true,
+       "tags": [],
+       "body": "A booking ends after it starts and lasts at most a day.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Mutation.holdRoom}",
+          "{entities.booking.rules.valid-slot}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.book.valid-slot"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.cancel.until-start",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "cancel.until-start",
+       "code": true,
+       "tags": [],
+       "body": "A held or confirmed booking can be cancelled until it starts; after that nothing can change it.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Mutation.cancelBooking}",
+          "{entities.booking.lifecycles.status} (`cancel`)",
+          "{entities.booking.rules.not-started}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.cancel.until-start"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.integrations.hold-then-plan",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "integrations.hold-then-plan",
+       "code": true,
+       "tags": [],
+       "body": "A room held in chat shows in that day's plan until it is cancelled.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Query.bookings}",
+          "{schema.Mutation.holdRoom}",
+          "{entities.booking.rules.no-overlap}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.integrations.hold-then-plan"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.rooms.code-format",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "rooms.code-format",
+       "code": true,
+       "tags": [],
+       "body": "A room code is its floor and room number separated by a dot.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{scalars.room-code}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.rooms.code-format"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.rooms.manage",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "rooms.manage",
+       "code": true,
+       "tags": [],
+       "body": "Facilities staff can add a room, and remove one only while it has no booking that hasn't started.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Mutation.addRoom}",
+          "{schema.Mutation.removeRoom}",
+          "{entities.room.rules.no-open-bookings-when-removed}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.rooms.manage"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.rooms.unique-code",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "rooms.unique-code",
+       "code": true,
+       "tags": [],
+       "body": "Each room has a code no other room shares.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Mutation.addRoom}",
+          "{entities.room} (identity)"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.rooms.unique-code"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.view.day-plan",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "view.day-plan",
+       "code": true,
+       "tags": [],
+       "body": "Staff can see a room's bookings for a day with their statuses.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Query.bookings}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.view.day-plan"
+       },
+       "open": false
+      },
+      {
+       "id": "room-booking:requirements.view.free-rooms",
+       "kind": "requirement",
+       "what": "a requirement",
+       "title": "view.free-rooms",
+       "code": true,
+       "tags": [],
+       "body": "Staff can find the rooms free for a given slot.",
+       "fields": [
+        {
+         "label": "Served by",
+         "value": [
+          "{schema.Query.freeRooms}",
+          "{entities.room.definitions.free}"
+         ]
+        }
+       ],
+       "target": {
+        "on": "room-booking:requirements.view.free-rooms"
+       },
+       "open": false
+      }
+     ],
+     "fold": {
+      "after": 0,
+      "label": "All 11 requirements, each served"
+     }
+    }
+   ]
+  }
+ ],
+ "aliases": {}
+}

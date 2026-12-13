@@ -1,0 +1,11 @@
+{
+ "title": "Widgets",
+ "summary": "Uses {make}.",
+ "sections": [
+  { "key": "choices", "title": "Choices", "blocks": [{ "block": "items", "items": [{ "id": "c:limit", "kind": "provisional", "title": "LIMIT", "target": { "note": "LIMIT" } }] }] },
+  { "key": "exports", "title": "Exports", "blocks": [
+   { "block": "items", "items": [{ "id": "make", "kind": "export", "title": "make", "code": true, "target": { "on": "make" } }] },
+   { "block": "diagram", "diagram": { "kind": "states", "layers": [[{ "id": "s:a", "name": "a" }], [{ "id": "s:b", "name": "b" }]], "conns": [{ "key": "t1", "from": "s:a", "to": "s:b", "label": "go" }], "caption": "by {make}" } }
+  ] }
+ ]
+}

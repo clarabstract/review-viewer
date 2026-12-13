@@ -1,0 +1,25 @@
+{
+ "title": "Every feature",
+ "kicker": "Kicker",
+ "summary": "First paragraph with `code` and {a}.\n\nSecond paragraph, {missing}.",
+ "counts": "3 items",
+ "sections": [
+  { "key": "one", "title": "One", "count": 3, "text": "Section text.", "accepts": ["verdict", "comment"], "blocks": [
+   { "block": "items", "fold": { "after": 1, "label": "1 more item" }, "items": [
+    { "id": "a", "kind": "export", "title": "a()", "code": true, "level": "high", "where": "src/a.ts:3",
+      "tags": [{ "text": "plain" }, { "text": "warn", "tone": "warn" }, { "text": "accent", "tone": "accent" }],
+      "body": "Body of {a}.\n\nMore.", "fields": [{ "label": "One", "value": "a `value`" }, { "label": "List", "value": ["x", "{b}"] }],
+      "codeText": "function a() {\n  return 1;\n}", "codeLanguage": "typescript", "codeLabel": "Source", "codeOpen": true, "target": { "on": "a" } },
+    { "id": "b", "kind": "finding", "title": "b", "level": "low", "refs": ["bee"], "target": { "finding": "b" } },
+    { "id": "c", "kind": "note", "title": "c", "level": "normal", "accepts": ["verdict"], "what": "a note", "body": "See {bee}.", "target": { "note": "c", "of": "a" } },
+    { "id": "d", "kind": "plain", "title": "untargeted" }
+   ] }
+  ] },
+  { "key": "two", "title": "Two", "fold": "Open the second section", "blocks": [
+   { "block": "prose", "text": "Some prose." },
+   { "block": "code", "text": "{ \"a\": 1 }", "language": "json" },
+   { "block": "diagram", "diagram": { "kind": "map", "layers": [[{ "id": "x", "name": "X" }, null, { "id": "y", "name": "Y" }]], "conns": [{ "key": "k", "from": "x", "to": "y", "label": "calls" }], "subtitles": { "x": "the x" }, "caption": "A map." } }
+  ] },
+  { "key": "empty", "title": "Empty", "blocks": [] }
+ ]
+}

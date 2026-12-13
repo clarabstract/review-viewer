@@ -1,0 +1,479 @@
+{
+ "notes": [
+  {
+   "note": "scalars.room-code",
+   "kind": "provisional",
+   "level": "normal",
+   "on": "scalars.room-code",
+   "name": "scalars.room-code",
+   "dom": "provisional-choice-scalars-room-code",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a provisional choice",
+   "info": {
+    "kind": "provisional"
+   },
+   "wording": [
+    "scalars.room-code",
+    "{scalars.room-code}: A room's code as facilities label it: the floor number and the room number on that floor, separated by a dot."
+   ]
+  },
+  {
+   "note": "schema.Query.bookings",
+   "kind": "provisional",
+   "level": "normal",
+   "on": "schema.Query.bookings",
+   "name": "schema.Query.bookings",
+   "dom": "provisional-choice-schema-query-bookings",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a provisional choice",
+   "info": {
+    "kind": "provisional"
+   },
+   "wording": [
+    "schema.Query.bookings",
+    "{schema.Query.bookings}: Lists a room's bookings for one day with their statuses: all of\nthem, or only those in the status asked for."
+   ]
+  },
+  {
+   "note": "schema.Mutation.confirmBooking",
+   "kind": "provisional",
+   "level": "low",
+   "on": "schema.Mutation.confirmBooking",
+   "name": "schema.Mutation.confirmBooking",
+   "dom": "provisional-choice-schema-mutation-confirmbooking",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a provisional choice",
+   "info": {
+    "kind": "provisional"
+   },
+   "wording": [
+    "schema.Mutation.confirmBooking",
+    "{schema.Mutation.confirmBooking}: Confirms a held booking, turning the hold into a firm booking."
+   ]
+  }
+ ],
+ "items": [
+  {
+   "on": "schema.Query.freeRooms",
+   "type": "operation",
+   "name": "freeRooms",
+   "dom": "operation-schema-query-freerooms",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation freeRooms",
+   "info": {}
+  },
+  {
+   "on": "schema.Query.bookings",
+   "type": "operation",
+   "name": "bookings",
+   "dom": "operation-schema-query-bookings",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation bookings",
+   "info": {}
+  },
+  {
+   "on": "schema.Mutation.addRoom",
+   "type": "operation",
+   "name": "addRoom",
+   "dom": "operation-schema-mutation-addroom",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation addRoom",
+   "info": {}
+  },
+  {
+   "on": "schema.Mutation.removeRoom",
+   "type": "operation",
+   "name": "removeRoom",
+   "dom": "operation-schema-mutation-removeroom",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation removeRoom",
+   "info": {}
+  },
+  {
+   "on": "schema.Mutation.holdRoom",
+   "type": "operation",
+   "name": "holdRoom",
+   "dom": "operation-schema-mutation-holdroom",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation holdRoom",
+   "info": {}
+  },
+  {
+   "on": "schema.Mutation.confirmBooking",
+   "type": "operation",
+   "name": "confirmBooking",
+   "dom": "operation-schema-mutation-confirmbooking",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation confirmBooking",
+   "info": {}
+  },
+  {
+   "on": "schema.Mutation.cancelBooking",
+   "type": "operation",
+   "name": "cancelBooking",
+   "dom": "operation-schema-mutation-cancelbooking",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an operation",
+   "label": "operation cancelBooking",
+   "info": {}
+  },
+  {
+   "on": "entities.booking",
+   "type": "entity",
+   "name": "booking",
+   "dom": "entity-entities-booking",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an entity",
+   "label": "entity booking",
+   "info": {}
+  },
+  {
+   "on": "entities.booking.lifecycles.status",
+   "type": "lifecycle",
+   "name": "booking.status",
+   "dom": "lifecycle-entities-booking-lifecycles-status",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a lifecycle",
+   "label": "lifecycle booking.status",
+   "info": {}
+  },
+  {
+   "on": "entities.booking.rules.no-overlap",
+   "type": "rule",
+   "name": "no-overlap",
+   "dom": "rule-entities-booking-rules-no-overlap",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a rule",
+   "label": "rule no-overlap",
+   "info": {}
+  },
+  {
+   "on": "entities.booking.rules.valid-slot",
+   "type": "rule",
+   "name": "valid-slot",
+   "dom": "rule-entities-booking-rules-valid-slot",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a rule",
+   "label": "rule valid-slot",
+   "info": {}
+  },
+  {
+   "on": "entities.booking.rules.not-started",
+   "type": "rule",
+   "name": "not-started",
+   "dom": "rule-entities-booking-rules-not-started",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a rule",
+   "label": "rule not-started",
+   "info": {}
+  },
+  {
+   "on": "entities.room",
+   "type": "entity",
+   "name": "room",
+   "dom": "entity-entities-room",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an entity",
+   "label": "entity room",
+   "info": {}
+  },
+  {
+   "on": "entities.room.rules.no-open-bookings-when-removed",
+   "type": "rule",
+   "name": "no-open-bookings-when-removed",
+   "dom": "rule-entities-room-rules-no-open-bookings-when-removed",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a rule",
+   "label": "rule no-open-bookings-when-removed",
+   "info": {}
+  },
+  {
+   "on": "entities.room.definitions.free",
+   "type": "definition",
+   "name": "free",
+   "dom": "definition-entities-room-definitions-free",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a definition",
+   "label": "definition free",
+   "info": {}
+  },
+  {
+   "on": "scalars.room-code",
+   "type": "scalar",
+   "name": "room-code",
+   "dom": "scalar-scalars-room-code",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a scalar",
+   "label": "scalar room-code",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.access.two-roles",
+   "type": "requirement",
+   "name": "access.two-roles",
+   "dom": "requirement-room-booking-requirements-access-two-roles",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement access.two-roles",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.book.confirm",
+   "type": "requirement",
+   "name": "book.confirm",
+   "dom": "requirement-room-booking-requirements-book-confirm",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement book.confirm",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.book.no-overlap",
+   "type": "requirement",
+   "name": "book.no-overlap",
+   "dom": "requirement-room-booking-requirements-book-no-overlap",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement book.no-overlap",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.book.valid-slot",
+   "type": "requirement",
+   "name": "book.valid-slot",
+   "dom": "requirement-room-booking-requirements-book-valid-slot",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement book.valid-slot",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.cancel.until-start",
+   "type": "requirement",
+   "name": "cancel.until-start",
+   "dom": "requirement-room-booking-requirements-cancel-until-start",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement cancel.until-start",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.integrations.hold-then-plan",
+   "type": "requirement",
+   "name": "integrations.hold-then-plan",
+   "dom": "requirement-room-booking-requirements-integrations-hold-then-plan",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement integrations.hold-then-plan",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.rooms.code-format",
+   "type": "requirement",
+   "name": "rooms.code-format",
+   "dom": "requirement-room-booking-requirements-rooms-code-format",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement rooms.code-format",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.rooms.manage",
+   "type": "requirement",
+   "name": "rooms.manage",
+   "dom": "requirement-room-booking-requirements-rooms-manage",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement rooms.manage",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.rooms.unique-code",
+   "type": "requirement",
+   "name": "rooms.unique-code",
+   "dom": "requirement-room-booking-requirements-rooms-unique-code",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement rooms.unique-code",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.view.day-plan",
+   "type": "requirement",
+   "name": "view.day-plan",
+   "dom": "requirement-room-booking-requirements-view-day-plan",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement view.day-plan",
+   "info": {}
+  },
+  {
+   "on": "room-booking:requirements.view.free-rooms",
+   "type": "requirement",
+   "name": "view.free-rooms",
+   "dom": "requirement-room-booking-requirements-view-free-rooms",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a requirement",
+   "label": "requirement view.free-rooms",
+   "info": {}
+  }
+ ],
+ "walkthrough": [
+  {
+   "at": "findings",
+   "name": "Findings",
+   "dom": "section-findings",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "choices",
+   "name": "Choices to tick",
+   "dom": "section-choices",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "operations",
+   "name": "Operations",
+   "dom": "section-operations",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "entities.booking",
+   "name": "Entity: booking",
+   "dom": "section-entities-booking",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "entities.room",
+   "name": "Entity: room",
+   "dom": "section-entities-room",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "values",
+   "name": "Scalars and value types",
+   "dom": "section-values",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "requirements",
+   "name": "Requirements",
+   "dom": "section-requirements",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  }
+ ],
+ "findings": [
+  {
+   "finding": "confirm-cancelled",
+   "name": "confirm-cancelled",
+   "dom": "finding-finding-confirm-cancelled",
+   "level": "normal",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a finding",
+   "info": {
+    "kind": "finding"
+   }
+  }
+ ]
+}

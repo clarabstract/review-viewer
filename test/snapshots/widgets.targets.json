@@ -1,0 +1,61 @@
+{
+ "notes": [
+  {
+   "note": "LIMIT",
+   "kind": "provisional",
+   "level": "normal",
+   "on": null,
+   "name": "LIMIT",
+   "dom": "provisional-c-limit",
+   "accepts": [
+    "verdict",
+    "comment"
+   ],
+   "what": "a choice",
+   "info": {
+    "kind": "provisional"
+   },
+   "wording": [
+    "LIMIT",
+    ""
+   ]
+  }
+ ],
+ "items": [
+  {
+   "on": "make",
+   "type": "export",
+   "name": "make",
+   "dom": "export-make",
+   "accepts": [
+    "comment"
+   ],
+   "what": "an item",
+   "label": "export make",
+   "info": {}
+  }
+ ],
+ "walkthrough": [
+  {
+   "at": "choices",
+   "name": "Choices",
+   "dom": "section-choices",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  },
+  {
+   "at": "exports",
+   "name": "Exports",
+   "dom": "section-exports",
+   "accepts": [
+    "comment"
+   ],
+   "what": "a section of the page",
+   "info": {}
+  }
+ ],
+ "findings": []
+}
