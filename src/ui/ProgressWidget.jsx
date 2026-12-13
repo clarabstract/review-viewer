@@ -12,18 +12,18 @@
 // are never waited on.
 //
 // Questions: a reply is "new" until its thread is opened, by the same rule
-// and the same record as the item actions (the review store,
-// review-store.mjs): kept by the server for the reviewer, so every device
-// agrees. The item actions also open an item's thread when a question row is
+// and the same record as the item actions (review-index.mjs, over the
+// review in the Apollo cache): kept by the server for the reviewer, so every
+// device agrees. The item actions also open an item's thread when a question row is
 // chosen. "Mark all as read" sits under the panel's "more" menu, since
 // nothing has to be cleared per device.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { useConnection } from '../live/hooks.jsx';
+import { useLive } from '../live/live-context.mjs';
 import { Refs } from './GitRefs.jsx';
-import { useReview } from './review-hooks.mjs';
-import { wordsOf } from './words.mjs';
+import { allMarks } from './review-index.mjs';
+import { useReviewShared } from './ReviewShared.jsx';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
 const RANK = { high: 0, normal: 1, low: 2 };
@@ -66,11 +66,11 @@ function labelsOf(state) {
   return labels;
 }
 
-// Everything the widget shows, from the state and what has been read (the review store).
-function viewOf(state, review, words) {
+// Everything the widget shows, from the review and what has been read (review-index.mjs).
+function viewOf(state, index, words) {
   const labels = labelsOf(state);
   const answers = {};
-  for (const e of state.answers || []) if (e && typeof e === 'object') answers[tid(e)] = e;
+  for (const e of state.answers || []) if (e && typeof e === 'object') answers[e.target || tid(e)] = e;
 
   // notes to decide
   const notes = state.notes || [];
@@ -92,7 +92,7 @@ function viewOf(state, review, words) {
   const highOpen = first.length + unread.length;
 
   // questions: waiting or with an unread reply first, then the rest, each in the order asked
-  const { isNew } = review;
+  const { isNew } = index;
   const gone = {};
   for (const s of (state.stale || {}).questions || []) gone[s.id] = true;
   const qs = (state.questions || []).filter((q) => q && typeof q === 'object' && q.id).map((q, i) => {
@@ -102,11 +102,11 @@ function viewOf(state, review, words) {
   qs.sort((a, b) => a.group - b.group || a.i - b.i);
   const nNew = qs.filter((x) => x.st === 'new').length;
   // what the page marks new: replies, and outcomes on comments and notes (in no list here)
-  const nOut = review.newOutcomes();
+  const nOut = index.newOutcomes();
   const nFresh = nNew + nOut;
   const nWait = qs.filter((x) => x.st === 'waiting').length;
   for (const x of qs) {
-    x.target = tid(x.q);
+    x.target = x.q.target || tid(x.q);
     x.on = labels[x.target] || (gone[x.q.id] ? `something no longer in the ${words.work}` : shortOn(x.target.replace(/^\w+:/, '')));
     const text = String(x.q.text || '').replace(/\s+/g, ' ').trim();
     x.text = text.length > 140 ? `${text.slice(0, 137)}…` : text;
@@ -177,16 +177,18 @@ function NoteRow({ n, findings, onPick }) {
 const rowKey = (n) => (n.approve ? `approve:${n.approve.at}` : n.dom && n.key ? `cases:${n.key}` : n.note);
 
 // `footRef` is given the element at the end of the panel's foot, for a button of the page's own there.
-export function ProgressWidget({ live, review, footRef }) {
-  const words = wordsOf(window.REVIEW_SERVER);
-  const conn = useConnection(live);
-  useReview(review);
-  const state = review.state();
-  const [open, setOpenState] = useState(false);
+export function ProgressWidget({ footRef }) {
+  const shared = useReviewShared();
+  const { index } = shared;
+  const words = index ? index.words : null;
+  const conn = useLive().connection;
+  const state = index ? index.review : null;
+  const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('notes');
-  const [menu, setMenuState] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [away, setAway] = useState(false);
   const [openOnly, setOpenOnly] = useState(() => document.documentElement.classList.contains('rv-open-only'));
+  const [focused, setFocused] = useState(null); // the list a row had focus in, to keep it there across a redraw
   const root = useRef(null);
   const pill = useRef(null);
   const closeBtn = useRef(null);
@@ -196,19 +198,11 @@ export function ProgressWidget({ live, review, footRef }) {
   const tabQs = useRef(null);
   const list = useRef(null);
   const qList = useRef(null);
-  const openRef = useRef(false);
-  const menuRef = useRef(false);
-  const counts = useRef({ fresh: 0 });
-  const focused = useRef(null); // the list a row had focus in, to keep it there across a redraw
-  const latest = useRef(null);
 
-  const view = state ? viewOf(state, review, words) : null;
-  latest.current = { state, view };
-  if (view) counts.current = { fresh: view.nNew };
+  const view = state ? viewOf(state, index, words) : null;
 
-  function setMenu(on, refocus) {
-    menuRef.current = on;
-    flushSync(() => setMenuState(on));
+  function showMenu(on, refocus) {
+    flushSync(() => setMenu(on));
     if (on) allRead.current.focus({ preventScroll: true });
     else if (refocus) more.current.focus({ preventScroll: true });
   }
@@ -218,26 +212,20 @@ export function ProgressWidget({ live, review, footRef }) {
   }
   function openPanel() {
     // an unread reply is what the reader most likely came for
-    openRef.current = true;
-    let q = false;
     flushSync(() => {
-      if (counts.current.fresh) setTab('qs');
-      setOpenState(true);
+      if (view && view.nNew) setTab('qs');
+      setOpen(true);
     });
-    q = tabQs.current.getAttribute('aria-selected') === 'true';
+    const q = tabQs.current.getAttribute('aria-selected') === 'true';
     const pane = root.current.querySelector(q ? '#pw-pane-qs' : '#pw-pane-notes');
     const first = pane.querySelector('.pw-item') || (q ? tabQs : tabNotes).current;
     first.focus({ preventScroll: true });
   }
   function closePanel(refocus) {
-    if (!openRef.current) return;
-    openRef.current = false;
-    menuRef.current = false;
-    flushSync(() => { setMenuState(false); setOpenState(false); });
+    if (root.current.querySelector('.pw-panel').hidden) return;
+    flushSync(() => { setMenu(false); setOpen(false); });
     if (refocus) pill.current.focus({ preventScroll: true });
   }
-  const closeRef = useRef(closePanel);
-  closeRef.current = closePanel;
 
   useEffect(() => {
     const html = document.documentElement;
@@ -251,27 +239,28 @@ export function ProgressWidget({ live, review, footRef }) {
   }, []);
 
   // nothing to clear: the menu goes
-  useLayoutEffect(() => {
-    if (view && !view.canClear && menuRef.current) { menuRef.current = false; setMenuState(false); }
-  });
+  if (view && !view.canClear && menu) setMenu(false);
 
   // a row that had focus keeps it across a redraw, or it goes to its list's first row (or close)
   useLayoutEffect(() => {
-    const f = focused.current;
-    if (!f) return;
-    const ul = (f === 'qs' ? qList : list).current;
+    if (!focused) return;
+    const ul = (focused === 'qs' ? qList : list).current;
     const a = document.activeElement;
     if (!ul || (a && a !== document.body && a.isConnected)) return;
-    focused.current = null;
+    setFocused(null);
     (ul.querySelector('.pw-item') || closeBtn.current).focus({ preventScroll: true });
   });
 
+  const onKey = useEffectEvent((e) => {
+    if (e.key === 'Escape' && open) { e.preventDefault(); closePanel(true); }
+  });
+  // a click or tap anywhere else closes it
+  const onDown = useEffectEvent((e) => { if (open && root.current && !root.current.contains(e.target)) closePanel(false); });
+  const onAway = useEffectEvent((isAway) => {
+    setAway(isAway);
+    if (isAway && open) closePanel(false);
+  });
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape' && openRef.current) { e.preventDefault(); closeRef.current(true); }
-    };
-    // a click or tap anywhere else closes it
-    const onDown = (e) => { if (openRef.current && root.current && !root.current.contains(e.target)) closeRef.current(false); };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown, true);
 
@@ -303,16 +292,16 @@ export function ProgressWidget({ live, review, footRef }) {
     }
     function placeAway() {
       const up = keyboardUp(); // always, so the tallest height stays current
-      const isAway = up && typing();
-      setAway(isAway);
-      if (isAway) closeRef.current(false);
+      onAway(up && typing());
     }
-    const onOut = () => setTimeout(placeAway, 0);
+    let soon = 0;
+    const onOut = () => { clearTimeout(soon); soon = setTimeout(placeAway, 0); };
     document.addEventListener('focusin', placeAway);
     document.addEventListener('focusout', onOut);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', placeAway);
     placeAway();
     return () => {
+      clearTimeout(soon);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('focusin', placeAway);
@@ -342,7 +331,7 @@ export function ProgressWidget({ live, review, footRef }) {
   }
   // where a target is on the page, when the item actions can't open its thread
   function placeOf(target) {
-    const s = latest.current.state;
+    const s = state;
     const i = target.indexOf(':');
     const kind = target.slice(0, i);
     const v = target.slice(i + 1);
@@ -369,7 +358,7 @@ export function ProgressWidget({ live, review, footRef }) {
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
-    if (review.open(target, null, pill.current)) return;
+    if (shared.openThread(target, null, pill.current)) return;
     const node = placeOf(target);
     if (node) show(node); else pill.current.focus({ preventScroll: true });
   };
@@ -394,8 +383,8 @@ export function ProgressWidget({ live, review, footRef }) {
     selectTab(toQs ? 'qs' : 'notes', true);
   };
   const track = (which) => ({
-    onFocus: (e) => { if (e.target.classList.contains('pw-item')) focused.current = which; },
-    onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) focused.current = null; },
+    onFocus: (e) => { if (e.target.classList.contains('pw-item')) setFocused(which); },
+    onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null); },
   });
 
   // a small indicator while the server can't be reached
@@ -413,7 +402,7 @@ export function ProgressWidget({ live, review, footRef }) {
         hidden={!open}
         onKeyDown={onPanelKey}
         // a tap elsewhere in the panel puts the menu away
-        onPointerDownCapture={(e) => { if (menuRef.current && !e.target.closest('.pw-menu, .pw-more')) setMenu(false); }}
+        onPointerDownCapture={(e) => { if (menu && !e.target.closest('.pw-menu, .pw-more')) showMenu(false); }}
       >
         <div className="pw-head">
           <div className="pw-tabs" role="tablist" aria-label="Lists" onKeyDown={onTabsKey}>
@@ -425,9 +414,9 @@ export function ProgressWidget({ live, review, footRef }) {
               {v.nNew ? <span className="pw-dot" aria-label={plural(v.nNew, 'new reply', 'new replies')} /> : null}
             </button>
           </div>
-          <button type="button" className="pw-more" aria-haspopup="menu" aria-expanded={menu ? 'true' : 'false'} aria-label="More" hidden={!v.canClear} ref={more} onClick={() => setMenu(!menuRef.current)}>⋯</button>
+          <button type="button" className="pw-more" aria-haspopup="menu" aria-expanded={menu ? 'true' : 'false'} aria-label="More" hidden={!v.canClear} ref={more} onClick={() => showMenu(!menu)}>⋯</button>
           <button type="button" className="pw-close" aria-label="Close" ref={closeBtn} onClick={() => closePanel(true)}>×</button>
-          <div className="pw-menu" role="menu" aria-label="More" hidden={!menu} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenu(false, true); } }}>
+          <div className="pw-menu" role="menu" aria-label="More" hidden={!menu} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showMenu(false, true); } }}>
             {/* read marks are the server's, per reviewer, so one clear shows on every device */}
             <button
               type="button"
@@ -435,8 +424,9 @@ export function ProgressWidget({ live, review, footRef }) {
               role="menuitem"
               ref={allRead}
               onClick={() => {
-                review.markAllSeen();
-                setMenu(false, true);
+                // every reply and outcome read, and an open thread panel lets go of the "new" it holds
+                shared.markAllRead(allMarks(index));
+                showMenu(false, true);
               }}
             >
               {`Mark all as read (${v.nFresh})`}
@@ -488,7 +478,7 @@ export function ProgressWidget({ live, review, footRef }) {
           {footRef ? <span data-rv-mount="" ref={footRef} /> : null}
         </div>
       </div>
-      <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={pill} onClick={() => { if (openRef.current) closePanel(true); else openPanel(); }}>
+      <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={pill} onClick={() => { if (open) closePanel(true); else openPanel(); }}>
         <span className="pw-pill-row">
           <span className="pw-pill-text">{v.pillText}</span>
           <span className="pw-new" hidden={!v.nFresh}>{v.nFresh ? `${v.nFresh} new` : ''}</span>

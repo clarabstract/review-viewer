@@ -6,9 +6,9 @@
 // changes".
 
 import { useQuery } from '@apollo/client/react';
+import { useEffect, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
 import { CHANGE_SOURCES } from '../client/documents.mjs';
-import { useNow } from '../live/hooks.jsx';
 import { useLive } from '../live/live-context.mjs';
 import { TopBars as LiveBars } from '../live/TopBars.jsx';
 import { UpdateNotice as LiveNotice } from '../live/UpdateNotice.jsx';
@@ -18,6 +18,18 @@ import { bannerWith, noticeText, wordsOf } from './words.mjs';
 // The review page's names for what the generic pieces in src/live take.
 export const TopBars = (props) => <LiveBars rootClass="rv-conn-on" vars={{ first: '--banner-h', total: '--conn-h' }} {...props} />;
 export const UpdateNotice = (props) => <LiveNotice messageClass="rv-update-msg" buttonClass="rv-btn" {...props} />;
+
+// The time now, again every `ms` while `on`: for text that says how long ago.
+function useNow(on, ms = 1000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return undefined;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [on, ms]);
+  return on ? now : Date.now();
+}
 
 // The default comparison's id, asked for once the notice says the work changed; null until known or when there is none.
 function useChangesSource(notice) {

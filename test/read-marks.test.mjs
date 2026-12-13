@@ -8,8 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { clientBundleTag } from '../src/client-tag.mjs';
-import { standInGraphql } from './stand-in-graphql.mjs';
+import { faultyFetch } from './fault-fetch.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import { parse } from 'yaml';
 import { reply, startServer } from '../src/review-server.mjs';
@@ -133,79 +132,57 @@ test('a file that is not read is never overwritten', async () => {
 
 // ---- Two devices -----------------------------------------------------------
 
-const BODY = '<div data-target="on:doc" data-accepts="comment"><p data-target-head>The notes file</p></div>';
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
 
-// A browser running the page's real bundle (the item actions and the progress
-// widget) against the server s; the event
-// stream is the test's, which sends the state when told to
-function device(s, { local = {}, body = BODY } = {}) {
-  const calls = [];
-  let offline = false;
-  let latest = null; // the state the stand-in's event stream sends: the server's, when first asked and at each sync
-  const gql = standInGraphql(() => latest);
-  let ready = false; // the bundle puts the reader's place back once the first state is drawn
+// A browser running the page the server serves, at its URL, with its real
+// bundle (the item actions and the progress widget) and its requests going
+// to the server through a fault injector (fault-fetch.mjs).
+function device(s, { local = {} } = {}) {
+  const f = faultyFetch();
   let busy = 0; // saves not yet answered
   const fetch = async (url, opts = {}) => {
-    const p = new URL(url, 'http://127.0.0.1/').pathname;
-    const method = opts.method || 'GET';
-    if (method === 'POST') {
-      busy++;
-      try {
-        return await answer(p, method, opts);
-      } finally {
-        busy--;
-      }
+    if ((opts.method || 'GET') !== 'POST' || /event-stream/.test(new Headers(opts.headers || {}).get('accept') || '')) return f.fetch(url, opts);
+    busy++;
+    try {
+      return await f.fetch(url, opts);
+    } finally {
+      busy--;
     }
-    return answer(p, method, opts);
   };
-  const answer = async (p, method, opts) => {
-    if (p === '/graphql') {
-      if (!latest) latest = (await s.api('GET', '/api/state')).body;
-      return gql.answer(opts);
-    }
-    const body = opts.body === undefined ? undefined : JSON.parse(opts.body);
-    if (method !== 'GET') {
-      calls.push([method, p, body]);
-      if (offline) throw new TypeError('Failed to fetch');
-    }
-    const r = await s.api(method, p, body);
-    return { ok: r.status < 300, status: r.status, json: async () => r.body };
-  };
-  const cfg = JSON.stringify({ error: false, words: { agent: 'planner', work: 'notes' } });
-  const html = `<!doctype html><body>${body}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}</body>`;
-  const { w: window } = loadPage(html, {
-    url: 'http://127.0.0.1/',
-    fetch,
-    before(w) {
-      for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, JSON.stringify(v));
-      w.reviewPage = { savePlace() {}, restoreScroll() { ready = true; }, jumpTo() {} };
-    },
-  });
-  windows.push(window);
+  const doc = () => window.document;
+  let window;
+  const ready = (async () => {
+    const html = await (await globalThis.fetch(s.url)).text();
+    ({ w: window } = loadPage(html, {
+      url: s.url,
+      fetch,
+      before(w) {
+        for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, JSON.stringify(v));
+      },
+    }));
+    windows.push(window);
+    await waitFor(() => doc().querySelector('.pw') && !doc().querySelector('.pw').hidden && doc().querySelector('.ia-acts'), { message: 'the page never drew its review' });
+  })();
   const d = {
-    window, calls,
-    setOffline: (v) => { offline = v; },
-    // the server pushes its state, as it does when something changes
-    // `until`: what the page shows once it has the state; without it, a short wait
+    get window() { return window; },
+    f,
+    setOffline: (v) => { f.offline = v; },
+    // the page as the server's pushes leave it: `until` is what it shows then
     async sync(until) {
-      await waitFor(() => ready, { message: 'the first state was never drawn' });
-      latest = (await s.api('GET', '/api/state')).body;
-      gql.push();
-      if (until) await waitFor(until, { message: 'the state never showed' });
+      await ready;
+      if (until) await waitFor(until, { timeout: 5000, message: 'the state never showed' });
       else await settle(40);
     },
-    fresh: () => window.document.querySelector('.pw-new'),
-    pillNew: () => { const n = window.document.querySelector('.pw-new'); return n && !n.hidden ? n.textContent : ''; },
-    mark: () => window.document.querySelector('.ia-mark'),
-    menuItem: () => window.document.querySelector('.pw-allread'),
-    more: () => window.document.querySelector('.pw-more'),
+    pillNew: () => { const n = doc().querySelector('.pw-new'); return n && !n.hidden ? n.textContent : ''; },
+    mark: () => doc().querySelector('[data-target="on:doc"] .ia-mark'),
+    menuItem: () => doc().querySelector('.pw-allread'),
+    more: () => doc().querySelector('.pw-more'),
     // every save answered, and the page has drawn what came back
     flush: async () => {
       await settle(0);
-      await waitFor(() => busy === 0, { message: 'a save was never answered' });
-      await settle(0);
+      await waitFor(() => busy === 0, { timeout: 5000, message: 'a save was never answered' });
+      await settle(20);
     },
   };
   return d;
@@ -230,7 +207,7 @@ test('a reply is new on both devices; opening it on one clears it on the other',
     assert.equal(pc.pillNew(), '1 new');
     assert.equal(phone.pillNew(), '1 new');
     // the PC opens the thread
-    pc.window.document.querySelector('.ia-mark').click();
+    pc.mark().click();
     await pc.flush();
     assert.deepEqual(seenFile(s.dir).clara[id] !== undefined, true, 'the server holds the mark');
     assert.equal(pc.pillNew(), '');
@@ -276,10 +253,10 @@ test('"Mark all as read" also clears the "new" an open thread panel holds on to'
     const q2 = (await s.api('POST', '/api/question', { at: 'summary', text: 'And this?' })).body.question;
     reply(s.dir, q2.id, 'That too.', { adapter });
     await new Promise((r) => setTimeout(r, 500));
-    const pc = device(s, { body: `${BODY}<div data-target="at:summary" data-accepts="comment"><p data-target-head>Summary</p></div>` });
+    const pc = device(s);
     await pc.sync(() => pc.pillNew() === '2 new');
     // open the file's thread: its reply is read, but shows as new while the panel shows it
-    pc.window.document.querySelector('[data-target="on:doc"] .ia-mark').click();
+    pc.mark().click();
     await pc.flush();
     const panel = () => pc.window.document.querySelector('.ia-panel');
     await waitFor(() => !panel().hidden && panel().querySelector('.th-new'), { message: 'the panel never showed the reply as new' });
@@ -301,14 +278,16 @@ test('marks made while the server cannot be reached wait, and go when it can', a
     const id = await answered(s);
     const pc = device(s);
     await pc.sync();
+    await pc.sync(() => pc.pillNew() === '1 new');
     pc.setOffline(true);
-    pc.window.document.querySelector('.ia-mark').click();
-    await pc.flush();
+    pc.mark().click();
+    await waitFor(() => pc.f.count('POST', new URL('graphql', s.url).pathname, 'MarkSeen'), { message: 'the mark was never tried' });
+    await pc.sync(() => pc.pillNew() === '');
     assert.equal(pc.pillNew(), '', 'read here at once');
     assert.equal(existsSync(path.join(s.dir, 'review', 'seen.yaml')), false, 'not on the server yet');
     pc.setOffline(false);
-    await pc.sync(); // the next state tries again
-    await pc.flush();
+    // the client tries it again
+    await waitFor(() => existsSync(path.join(s.dir, 'review', 'seen.yaml')) && seenFile(s.dir).clara?.[id], { timeout: 8000, message: 'the mark never reached the server' });
     assert.ok(seenFile(s.dir).clara[id]);
   } finally {
     await s.close();

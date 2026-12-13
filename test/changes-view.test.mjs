@@ -43,7 +43,6 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
     const u = new URL(url, 'http://127.0.0.1:1/');
     calls.push(isGraphql(url) ? JSON.parse(opts.body).operationName : u.pathname);
     if (isGraphql(url)) return gql.answer(opts);
-    if (u.pathname === '/api/state') return reply({ version: 'v1' });
     throw new Error(`unexpected ${u.pathname}`);
   };
   const html = renderDoc(now, { bodyEnd: changesTags(cfg) });

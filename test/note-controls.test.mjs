@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { CONTROLS_CSS } from '../src/ui/css.mjs';
-import { closeReviewPages, ok, reviewPage } from './review-page.mjs';
+import { closeReviewPages, reviewPage } from './review-page.mjs';
 
 after(closeReviewPages);
 
@@ -42,7 +42,7 @@ const STATE = {
 const shown = (w) => Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return this.closest('[hidden]') ? null : this.parentElement; } });
 const page = (opts = {}) => reviewPage({ state: STATE, body: BODY, ...opts });
 const wrap = (p, id) => p.q(`[data-rv="${id}"]`);
-const posts = (p) => p.server.posts.filter(([u]) => u === '/api/answer').map(([, b]) => b);
+const posts = (p) => p.server.posts.filter(([u]) => u === 'answer').map(([, b]) => b);
 
 test('each target the state has gets its controls at its end, Approve list under its heading; copies and previews get none', async () => {
   const p = await page();
@@ -144,7 +144,7 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   const row = p.q('[data-cases-fold] [data-rv="on:req"]');
   own.querySelector('[data-rv-cases]').click();
   await p.waitFor(() => row.querySelector('[data-rv-cases]').checked, 'the tick never showed');
-  assert.deepEqual(p.server.posts.at(-1), ['/api/answer', { on: 'req', cases: 'reviewed', seen: 'v1' }]);
+  assert.deepEqual(p.server.posts.at(-1), ['answer', { on: 'req', cases: 'reviewed', seen: 'v1' }]);
   assert.equal(row.querySelector('[data-rv-cases]').checked, true, 'the card row shows it too');
   assert.equal(p.q('[data-case-state]').hidden, true);
   assert.ok(p.q('#req').hasAttribute('data-rv-done'));
@@ -199,12 +199,12 @@ test('findings are agreed unless dismissed: Dismiss, and Approve list for the re
 });
 
 test('a proposed answer used in the panel replaces what was typed in the answer box, and its draft', async () => {
-  const pv = { fp: 'f1', status: 'open', kind: 'answer', replace: false, targetName: 'the note “Who owns it?”', fields: { answer: 'The data team' }, target: { note: 'Q' } };
+  const pv = { fp: 'f1', status: 'open', kind: 'answer', replace: false, elsewhere: false, targetName: 'the note “Who owns it?”', fields: { answer: 'The data team' }, recorded: {}, target: { note: 'Q' } };
   const q = { id: 'q1', note: 'Q', text: 'Who?', status: 'answered', replied: 'r1', replyHtml: '<p>Them.</p>', proposalView: pv };
   const p = await page({ state: { ...STATE, seen: { q1: 'r1' }, questions: [q] } });
   const box = wrap(p, 'note:Q').querySelector('[data-rv-answer]');
   p.type(box, 'half typed');
-  p.server.proposal = () => ok({ entry: { note: 'Q', answer: 'The data team', 'proposed-by': 'q1' }, question: { ...q, proposalView: { ...pv, status: 'used' } } });
+  p.server.proposal = () => ({ entry: { note: 'Q', answer: 'The data team', 'proposed-by': 'q1' }, question: { ...q, proposalView: { ...pv, status: 'used' } } });
   p.acts('note:Q').querySelector('.ia-mark').click();
   p.panel().querySelector('[data-prop="use"]').click();
   await p.waitFor(() => box.value === 'The data team', 'the proposed answer never replaced the text');

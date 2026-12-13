@@ -1,0 +1,109 @@
+// The review controls' saves, as Apollo mutations (src/client/documents.mjs)
+// over the folder's GraphQL API. The review's lists in the cache are the
+// last StateChanged's; a save puts what it sent back into them at once, so
+// every control on the target shows it before the next StateChanged
+// replaces them.
+//
+//   useSaveAnswer()   save(id, change, { seenVersion }) -> Promise of the answer saved;
+//                     optimistic: the entry with `change` shows at once, and goes
+//                     back to what is really saved if the save fails
+//   useMarkSeen()     markSeen({ <id>: <what was read> }), optimistic; MarkSeen is
+//                     the one operation the client retries (src/client/apollo.mjs)
+//   useAsk()          ask(id, text) -> Promise of the question stored
+//   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
+
+import { useMutation } from '@apollo/client/react';
+import { doc } from '../client/apollo.mjs';
+import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN } from '../client/documents.mjs';
+import { entryWith, targetOf } from './review-index.mjs';
+
+const REVIEW = { __typename: 'Review' };
+const EDITABLE = ['verdict', 'answer', 'comment', 'cases', 'missing'];
+const KEPT = ['outcome', 'outcomeHtml', 'resolved', 'proposedBy', 'casesChanged', 'factors', 'decision'];
+
+// whether the server keeps an entry: anything but its address
+const hasContent = (a) => [...EDITABLE, 'outcome', 'factors', 'decision'].some((k) => (Array.isArray(a[k]) ? a[k].length : a[k] != null && a[k] !== ''));
+
+// What AnswerInput carries of an entry: the target and the fields the reviewer edits.
+export function answerInput(id, entry) {
+  const input = { target: id };
+  for (const k of EDITABLE) if (entry[k] != null) input[k] = entry[k];
+  return input;
+}
+
+// The answer as the server will send it back, for the optimistic cache.
+function answerShape(id, entry) {
+  const a = { __typename: 'Answer', target: id, note: null, on: null, at: null, finding: null, ...targetOf(id) };
+  for (const k of [...EDITABLE, ...KEPT]) a[k] = entry[k] ?? null;
+  return a;
+}
+
+// The review's answers with `answer` in its place (or gone, when it is empty).
+function putAnswer(cache, answer) {
+  if (!answer) return;
+  const keep = hasContent(answer);
+  const ref = cache.identify(answer);
+  cache.modify({
+    id: cache.identify(REVIEW),
+    fields: {
+      answers(list = [], { readField, toReference }) {
+        const i = list.findIndex((r) => readField('target', r) === answer.target);
+        if (!keep) return i < 0 ? list : list.filter((_, j) => j !== i);
+        const next = list.slice();
+        if (i >= 0) next[i] = toReference(ref);
+        else next.push(toReference(ref));
+        return next;
+      },
+    },
+  });
+}
+function putQuestion(cache, question) {
+  if (!question) return;
+  const ref = cache.identify(question);
+  cache.modify({
+    id: cache.identify(REVIEW),
+    fields: {
+      questions(list = [], { readField, toReference }) {
+        return list.some((r) => readField('id', r) === question.id) ? list : [...list, toReference(ref)];
+      },
+    },
+  });
+}
+
+export function useSaveAnswer(answers) {
+  const [mutate] = useMutation(doc(ANSWER));
+  // `answers`: the answers by target as the control has them (index.answers)
+  return (id, change, { seenVersion } = {}) => {
+    const entry = entryWith(answers[id] || targetOf(id), change);
+    return mutate({
+      variables: { input: answerInput(id, entry), ...(seenVersion != null ? { seenVersion } : {}) },
+      optimisticResponse: { answer: answerShape(id, entry) },
+      update: (cache, { data }) => putAnswer(cache, data && data.answer),
+    }).then((r) => r.data.answer);
+  };
+}
+
+export function useMarkSeen(reviewer) {
+  const [mutate] = useMutation(doc(MARK_SEEN));
+  return (marks) => {
+    const list = Object.entries(marks).map(([id, value]) => ({ id, value }));
+    if (!list.length || !reviewer) return Promise.resolve(null);
+    return mutate({
+      variables: { marks: list },
+      optimisticResponse: { markSeen: { __typename: 'Reviewer', id: reviewer.id, name: reviewer.name ?? null, seen: list.map((m) => ({ __typename: 'SeenMark', ...m })) } },
+    }).catch(() => null); // tried again by the client; given up, the marks go back to unread
+  };
+}
+
+export function useAsk() {
+  const [mutate] = useMutation(doc(ASK));
+  return (id, text) => mutate({ variables: { target: id, text }, update: (cache, { data }) => putQuestion(cache, data && data.ask) }).then((r) => r.data.ask);
+}
+
+export function useActOnProposal() {
+  const [mutate] = useMutation(doc(ACT_ON_PROPOSAL));
+  return (question, action, fp) => mutate({
+    variables: { question, action, fp },
+    update: (cache, { data }) => putAnswer(cache, data && data.actOnProposal.answer),
+  }).then((r) => r.data.actOnProposal);
+}

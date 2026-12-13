@@ -163,3 +163,22 @@ export const SAVE_PROFILE = /* GraphQL */ `
 export const COMMITS = /* GraphQL */ `
   query Commits($refs: [String!]!) { commits(refs: $refs) { ref sha subject body author date } }
 `;
+
+// ---- The review controls: answers and questions ----
+//
+// What a save sends back is keyed as the cache keys it (by target, by id);
+// the saves put it into the review's lists themselves (src/ui/review-saves.mjs)
+// until the next StateChanged replaces them.
+
+// The whole entry on a target (an empty one removes it); seenVersion goes with a cases tick.
+export const ANSWER = /* GraphQL */ `
+  mutation Answer($input: AnswerInput!, $seenVersion: String) {
+    answer(input: $input, seenVersion: $seenVersion) { ...RatedAnswerFields }
+  }
+  ${RATED_ANSWER}
+`;
+
+export const ASK = /* GraphQL */ `
+  mutation Ask($target: ID!, $text: String!) { ask(target: $target, text: $text) { ...AskedQuestionFields } }
+  ${ASKED_QUESTION}
+`;

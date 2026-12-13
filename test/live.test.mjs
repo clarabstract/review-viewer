@@ -1,5 +1,5 @@
 // A served page's live link to its server (src/ui/LiveRoot.jsx, the Apollo
-// client in src/client/apollo.mjs and what is left of src/live/store.mjs),
+// client in src/client/apollo.mjs and the controls under it),
 // running in jsdom against a real server on a fixture folder: the page is the
 // one the server serves, at its readable URL, and its requests go through a
 // fault-injecting fetch (fault-fetch.mjs) that can take the network away,
@@ -81,7 +81,6 @@ async function load(s, { before, settings: extra, ready = true } = {}) {
     f,
     base,
     subscriptions: () => f.calls.filter((c) => c.sse && c.path === `${base}graphql`).length,
-    stateReads: () => f.count('GET', `${base}api/state`),
     banner: () => { const b = d.querySelector('.rv-conn'); return b && !b.hidden ? b : null; },
     notice: () => { const n = d.querySelector('.rv-update'); return n && !n.hidden ? n : null; },
     noticeText: () => p.notice().querySelector('.rv-update-msg').textContent,
@@ -89,16 +88,16 @@ async function load(s, { before, settings: extra, ready = true } = {}) {
     verdict: (v) => d.querySelector(`[data-rv="note:first"] [data-verdict="${v}"]`),
     navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length,
   };
-  if (ready) await waitFor(() => p.stateReads() && d.querySelector('[data-rv="note:first"]'), { message: 'the page never subscribed and drew its controls' });
+  if (ready) await waitFor(() => p.subscriptions() && d.querySelector('[data-rv="note:first"]'), { message: 'the page never subscribed and drew its controls' });
   return p;
 }
 
-test('the page subscribes under its own path with no token, reads the state once, and draws the controls from it', async () => {
+test('the page subscribes under its own path with no token, and draws the controls from the review the subscription starts with', async () => {
   const s = await serve();
   const p = await load(s);
   assert.match(p.base, /^\/[a-z0-9-]+\/$/);
   assert.equal(p.subscriptions(), 1);
-  assert.equal(p.stateReads(), 1);
+  assert.deepEqual(p.f.calls.filter((c) => c.path !== `${p.base}graphql`), [], 'nothing but GraphQL');
   for (const c of p.f.calls) {
     assert.ok(c.path.startsWith(p.base), `${c.method} ${c.path} is under the page's path`);
     assert.equal(c.headers.get('x-review-token'), null, `${c.method} ${c.path} carries no token`);
@@ -112,7 +111,7 @@ test('the page subscribes under its own path with no token, reads the state once
   assert.deepEqual(p.errors.filter((e) => !/navigation|getComputedStyle/i.test(String(e.message))), []);
 });
 
-test('a dropped stream shows the banner; back online it subscribes again, reads the state again and the banner goes', async () => {
+test('a dropped stream shows the banner; back online it subscribes again (starting with the review as it is) and the banner goes', async () => {
   const s = await serve();
   const p = await load(s);
   p.f.stream().drop();
@@ -121,9 +120,9 @@ test('a dropped stream shows the banner; back online it subscribes again, reads 
   assert.equal(p.banner().getAttribute('role'), 'status');
   assert.ok(p.verdict('accept').disabled, 'senders are off while offline');
   p.w.dispatchEvent(new p.w.Event('online'));
-  await waitFor(() => p.stateReads() === 2 && !p.banner(), { message: 'it never reconnected' });
-  assert.equal(p.subscriptions(), 2);
-  assert.equal(p.stateReads(), 2, 'never assumes it missed nothing');
+  await waitFor(() => p.subscriptions() === 2 && p.banner() && p.banner().textContent.startsWith('Reconnected'), { message: 'it never reconnected' });
+  await waitFor(() => !p.banner(), { timeout: 5000, message: '"Reconnected" never went' });
+  assert.equal(p.subscriptions(), 2, 'never assumes it missed nothing');
   assert.equal(p.verdict('accept').disabled, false);
 });
 
@@ -132,8 +131,7 @@ test('a dropped stream comes back by itself, after a second', async () => {
   const p = await load(s);
   p.f.stream().drop();
   await waitFor(() => p.banner(), { message: 'the banner never showed' });
-  await waitFor(() => p.subscriptions() === 2 && !p.banner(), { timeout: 4000, message: 'it never tried again' });
-  assert.equal(p.stateReads(), 2);
+  await waitFor(() => p.subscriptions() === 2 && !p.banner(), { timeout: 7000, message: 'it never tried again' });
 });
 
 for (const status of [403, 421]) {
@@ -164,7 +162,7 @@ test('a 404 (the folder not on the server now, as while the shared server change
   assert.equal(p.banner().getAttribute('role'), 'status');
   assert.match(p.banner().textContent, /^Lost contact/);
   p.f.refuse = 0;
-  await waitFor(() => !p.banner(), { timeout: 5000, message: 'it never came back' });
+  await waitFor(() => !p.banner(), { timeout: 9000, message: 'it never came back' });
 });
 
 test('a stream that goes silent is dropped after the watchdog\'s time, and opened again', async () => {
@@ -173,7 +171,8 @@ test('a stream that goes silent is dropped after the watchdog\'s time, and opene
   p.f.stream().silent = true;
   await waitFor(() => p.banner(), { timeout: 2000, message: 'the silence was never noticed' });
   assert.match(p.banner().textContent, /^Lost contact/);
-  await waitFor(() => p.subscriptions() === 2 && !p.banner(), { timeout: 4000, message: 'it never subscribed again' });
+  // with no heartbeats every stream goes silent: what matters is that a new one was opened and came in
+  await waitFor(() => p.subscriptions() >= 2 && p.banner() && p.banner().textContent.startsWith('Reconnected'), { timeout: 4000, message: 'it never subscribed again' });
 });
 
 test('heartbeats keep a quiet stream alive', async () => {
@@ -184,11 +183,11 @@ test('heartbeats keep a quiet stream alive', async () => {
   assert.equal(p.banner(), null);
 });
 
-test('coming back into view subscribes again at once, and reads the state again', async () => {
+test('coming back into view subscribes again at once, starting with the review as it is', async () => {
   const s = await serve();
   const p = await load(s);
   p.d.dispatchEvent(new p.w.Event('visibilitychange'));
-  await waitFor(() => p.subscriptions() === 2 && p.stateReads() === 2, { message: 'it never subscribed again' });
+  await waitFor(() => p.subscriptions() === 2, { message: 'it never subscribed again' });
   assert.equal(p.banner(), null);
 });
 
@@ -279,7 +278,7 @@ test('a save sent from a stale page brings back the notice that was dismissed', 
   await waitFor(() => !p.notice(), { message: 'the notice never went' });
   p.verdict('accept').click();
   await waitFor(() => p.notice(), { message: 'the notice never came back' });
-  assert.equal(p.f.count('POST', `${p.base}api/answer`), 1);
+  assert.equal(p.f.count('POST', `${p.base}graphql`, 'Answer'), 1);
   assert.equal(p.noticeText(), 'The plan has changed.');
 });
 

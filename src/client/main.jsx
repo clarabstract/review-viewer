@@ -14,26 +14,22 @@
 // out-of-date notice), and under it, on any page but the error page, the
 // banner and the notice (src/ui/Banner.jsx), the attention pills, the
 // progress widget and the reviewer settings, the ask and comment actions, and
-// the note controls. The attention pills, the reviewer settings, the commits
-// named on the page and the changes view's list of sources go through Apollo
-// (queries and mutations on the client's cache); the others still read and
-// save through the REST store (src/live/store.mjs), which LiveRoot refreshes
-// on every change.
+// the note controls, all reading the review from the client's cache and
+// saving through it, the review controls with what they share
+// (src/ui/ReviewShared.jsx) held around them.
 
 import { ApolloProvider } from '@apollo/client/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sidebar } from '../doc/Sidebar.jsx';
-import { createDrafts } from '../live/drafts.mjs';
-import { createLive } from '../live/store.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
-import { LiveRoot } from '../ui/LiveRoot.jsx';
+import { LiveRoot, useReview } from '../ui/LiveRoot.jsx';
 import { Attention } from '../ui/Attention.jsx';
 import { mountChanges } from '../ui/Changes.jsx';
 import { mountMenu } from '../ui/Menu.jsx';
 import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
 import { ItemActions } from '../ui/ItemActions.jsx';
 import { NoteControls } from '../ui/NoteControls.jsx';
-import { createReview } from '../ui/review-store.mjs';
+import { ReviewShared } from '../ui/ReviewShared.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
@@ -49,11 +45,11 @@ import { claimPage, mountPage } from './page.jsx';
 const page = claimPage();
 
 // the widget draws its foot, then the settings button goes in it
-function ReviewTools({ live, review }) {
+function ReviewTools() {
   const [foot, setFoot] = useState(null);
   return (
     <>
-      <ProgressWidget live={live} review={review} footRef={setFoot} />
+      <ProgressWidget footRef={setFoot} />
       <ReviewerSettings foot={foot} />
     </>
   );
@@ -81,9 +77,19 @@ if (island && data) {
 // the phone menu around the contents, unless the page's own menu script has it
 mountMenu(mounts);
 
-const live = createLive({ paths: { state: 'api/state' }, text: STORE_TEXT });
-// unsaved text kept per tab under the keys open tabs already use
-const drafts = createDrafts('review-draft:');
+// The reader's place from before a reload goes back once, after the first
+// review is in and drawn (the actions and controls it adds move what is
+// below them).
+function RestorePlace() {
+  const review = useReview();
+  const [placed, setPlaced] = useState(false);
+  useEffect(() => {
+    if (!review || placed) return;
+    setPlaced(true);
+    setTimeout(() => { if (window.reviewPage && window.reviewPage.restoreScroll) window.reviewPage.restoreScroll(); });
+  }, [review, placed]);
+  return null;
+}
 
 // copies of an item's parts fill from the item when opened
 whenReady(() => installFill());
@@ -102,26 +108,16 @@ whenReady(() => {
   if (!served) return;
   const liveProps = {
     status: apollo.status,
-    live,
     config: () => window.REVIEW_SERVER,
     text: STORE_TEXT,
     contentDetail: (r) => revisionDetail(r.revision, wordsOf(window.REVIEW_SERVER)),
     beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
   };
-  mounts.serve((children) => <ApolloProvider client={apollo.client}><LiveRoot {...liveProps}>{children}</LiveRoot></ApolloProvider>);
-  // what the review controls share: answers, questions and what has been read
-  const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts });
-  // the reader's place from before a reload goes back once, after the first state is applied and drawn
-  // (the actions and controls it adds move what is below them)
-  let placed = false;
-  live.onState(() => {
-    if (placed) return;
-    placed = true;
-    setTimeout(() => { if (window.reviewPage && window.reviewPage.restoreScroll) window.reviewPage.restoreScroll(); });
-  });
+  mounts.serve((children) => <ApolloProvider client={apollo.client}><LiveRoot {...liveProps}><ReviewShared>{children}</ReviewShared></LiveRoot></ApolloProvider>);
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;
   mounts.add('bars', <ReviewBars />, document.body, { served: true });
+  mounts.add('place', <RestorePlace />, document.body, { served: true });
   // commits named on the page show their message on hover or tap
   mounts.add('git-refs', <GitRefs commits={commits} />, document.body, { served: true });
   // the attention pills on rated targets and the popup that says why
@@ -130,9 +126,9 @@ whenReady(() => {
   const host = document.createElement('div');
   host.setAttribute('data-rv-mount', '');
   document.body.appendChild(host);
-  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} review={review} /></CommitsContext.Provider>, host, { served: true });
+  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools /></CommitsContext.Provider>, host, { served: true });
   // Ask and Comment on every target, the panel they open, and the outcomes under notes
-  mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions live={live} review={review} /></CommitsContext.Provider>, document.body, { served: true });
+  mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions /></CommitsContext.Provider>, document.body, { served: true });
   // verdicts, answers, findings, cases and the progress line, in the page itself
-  mounts.add('controls', <NoteControls live={live} review={review} />, document.body, { served: true });
+  mounts.add('controls', <NoteControls />, document.body, { served: true });
 });

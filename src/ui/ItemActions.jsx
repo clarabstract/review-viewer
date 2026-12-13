@@ -3,33 +3,38 @@
 //
 // Every place an item is named gets the same two actions, "Ask" and
 // "Comment": in the head (data-target-head) of each element the page marks
-// with data-target and data-accepts, for every target the server's state
-// has, and inside the preview popover (data-preview) while it shows. On a
-// device that hovers they show while the item is hovered or holds focus (the
-// space is kept, so nothing moves); on touch, one "more" button opens the
-// panel that holds them. An item with a comment or questions shows a marker
-// with a count, and "new" while a reply is unseen. Under a note's or
-// finding's controls, the agent's outcome on it, which counts as read once it
-// has been on screen.
+// with data-target and data-accepts, for every target the review has, and
+// inside the preview popover (data-preview) while it shows. On a device that
+// hovers they show while the item is hovered or holds focus (the space is
+// kept, so nothing moves); on touch, one "more" button opens the panel that
+// holds them. An item with a comment or questions shows a marker with a
+// count, and "new" while a reply is unseen. Under a note's or finding's
+// controls, the agent's outcome on it, which counts as read once it has been
+// on screen.
 //
 // Both actions open one floating panel (a separate element from the shared
 // preview popover, so the preview's own hover and focus rules can't close it
 // while typing). It closes on Escape, its close button, or after a submit
 // shows the result and the reader clicks elsewhere. It can be moved by its
 // title bar. Comments are saved as whole answer entries, keeping their other
-// fields; questions are sent as they are.
+// fields; questions are sent as they are. What is typed is kept in the tab
+// (session-draft.mjs) until it is saved.
 //
 // Each set of actions is drawn into a host of its own put first in the
 // target's head. The page copies content into place (lazily filled card
 // bodies) and into previews: a copy of a host is dead markup, which is
-// replaced. One click listener on the document opens the panel from any of
-// them.
+// replaced. The hosts are found again through the DOM: each one we made, and
+// each head and item it belongs to, carries a property of ours.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startTransition, useActionState, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { useConnection } from '../live/hooks.jsx';
 import { isSendKey, keyHint } from '../live/keys.mjs';
-import { useReview } from './review-hooks.mjs';
+import { useLive } from '../live/live-context.mjs';
+import { errorText } from './error-text.mjs';
+import { newMarks, targetOf } from './review-index.mjs';
+import { useActOnProposal, useAsk, useSaveAnswer } from './review-saves.mjs';
+import { useReviewShared } from './ReviewShared.jsx';
+import { drafts, useSessionDraft } from './session-draft.mjs';
 import { revealTop, scrollPlan } from './thread-plan.mjs';
 import { ThreadView } from './ThreadView.jsx';
 import { whyNot } from './words.mjs';
@@ -38,18 +43,24 @@ import { whyNot } from './words.mjs';
 const DEAD = 'template, [data-copy], .ia-panel';
 const OURS = '[data-rv-mount], [data-rv-root], .ia-panel';
 const HOSTS = '[data-ia-host], [data-ia-outcome]';
+// on the DOM nodes: a host we made (its portal key), a head's or item's host, an item's outcome host
+const KEY = Symbol('ia-key');
+const HOST = Symbol('ia-host');
+const ASIDE = Symbol('ia-aside');
+let made = 0;
 
 function makeHost(tag, attr) {
   const n = document.createElement(tag);
   n.setAttribute('data-rv-mount', '');
   n.setAttribute(attr, '');
+  n[KEY] = `ia${(made += 1)}`;
   return n;
 }
 const same = (a, b) => a.length === b.length && a.every((x, i) => x.host === b[i].host && x.target === b[i].target && x.how === b[i].how);
 
-function counts(review, id) {
-  const a = review.answer(id) || {};
-  const qs = review.questions(id);
+function counts(index, id) {
+  const a = index.answer(id) || {};
+  const qs = index.questions(id);
   return {
     comment: a.comment ? 1 : 0,
     // an outcome shows under the comment; on its own (an overruled choice) it counts by itself
@@ -57,7 +68,7 @@ function counts(review, id) {
     hasOutcome: Boolean(a.outcomeHtml),
     questions: qs.length,
     waiting: qs.filter((q) => q.status !== 'answered').length,
-    fresh: qs.filter(review.isNew).length + (review.outcomeNew(id) ? 1 : 0),
+    fresh: qs.filter(index.isNew).length + (index.outcomeNew(id) ? 1 : 0),
   };
 }
 
@@ -65,9 +76,9 @@ const BUBBLE = (
   <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z" fill="currentColor" /></svg>
 );
 
-function Acts({ review, target, how }) {
-  const name = review.label(target);
-  const c = counts(review, target);
+function Acts({ index, target, how }) {
+  const name = index.label(target);
+  const c = counts(index, target);
   const total = c.comment + c.outcome + c.questions;
   const parts = [];
   if (c.comment) parts.push('your comment');
@@ -92,23 +103,25 @@ function Acts({ review, target, how }) {
 // The outcome alone, as under a note's verdict or answer. Shown in place, so
 // reading it here counts: read once it has been on screen (at once without
 // IntersectionObserver); the panel marks its own.
-function OutcomeBlock({ review, id }) {
-  const a = review.answer(id) || {};
+function OutcomeBlock({ id }) {
+  const { index, markSeen } = useReviewShared();
+  const a = index.answer(id) || {};
   const ref = useRef(null);
   const key = `${a.outcomeHtml}|${a.resolved || ''}`;
+  const read = useEffectEvent(() => { markSeen(newMarks(index, [], id)); });
   useEffect(() => {
     if (typeof IntersectionObserver !== 'function') {
-      review.markSeen([], id);
+      read();
       return undefined;
     }
     const watch = new IntersectionObserver((entries) => {
       if (!entries.some((x) => x.isIntersecting)) return;
       watch.disconnect();
-      review.markSeen([], id);
+      read();
     });
     watch.observe(ref.current);
     return () => watch.disconnect();
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key]);
   return (
     <div className="ia-outcome" ref={ref}>
       <ThreadView outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={false} />
@@ -118,7 +131,7 @@ function OutcomeBlock({ review, id }) {
 
 // ---- The panel ----
 
-// A waiting question: who is answering it, as the server's state says
+// A waiting question: who is answering it, as the review says
 function waitingText(x, words) {
   if (x.answering === 'watcher') return `Waiting for a reply: the ${words.agent} is answering…`;
   if (x.answering === 'waking') return `Waiting for a reply: waking the ${words.agent}…`;
@@ -146,16 +159,61 @@ function viewport() {
 }
 const pageRect = (r) => ({ left: r.left + window.scrollX, right: r.right + window.scrollX, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY, width: r.width });
 
-const CLOSED = { open: false, target: null, mode: 'view', hint: '', status: '', done: '', retry: false, readOnly: false, context: false, seq: 0 };
+// The thread of one target. A reply (or outcome) is shown as new for as long
+// as the panel shows it, though it is marked read as soon as it is shown:
+// the ones unread when the panel opened on the target, and any that come
+// while it is open, each as it was then (a later reply is new again). "Mark
+// all as read" ends it (`readAll`: ReviewShared.jsx). Its parent draws it
+// again from scratch (a key) for another target.
+function Thread({ index, target, open, mode, propStatus, off, readAll }) {
+  const words = index.words;
+  const qs = open ? index.questions(target) : [];
+  const a = (open && index.answer(target)) || {};
+  const stamps = {};
+  for (const q of qs) stamps[q.id] = q.replied || 'yes';
+  stamps[`o:${target}`] = a.resolved || 'yes';
+  const marked = (id) => readAll.marks[id] === stamps[id];
+  const unread = open ? qs.filter(index.isNew).map((q) => q.id).concat(index.outcomeNew(target) ? [`o:${target}`] : []).filter((id) => !marked(id)) : [];
+  const [held, setHeld] = useState(() => ({ n: readAll.n, shown: new Map(unread.map((id) => [id, stamps[id]])) }));
+  const shown = held.n === readAll.n ? held.shown : new Map();
+  const more = unread.filter((id) => shown.get(id) !== stamps[id]);
+  if (more.length || held.n !== readAll.n) setHeld({ n: readAll.n, shown: new Map([...shown, ...more.map((id) => [id, stamps[id]])]) });
+  const fresh = (id) => (shown.get(id) === stamps[id] || more.includes(id)) && !marked(id);
+  const questions = qs.map((x) => {
+    const ps = propStatus[x.id];
+    return { q: x, fresh: fresh(x.id), waiting: waitingText(x, words), propStatus: ps && ps.text, propRetry: ps && ps.retry };
+  });
+  const comment = mode !== 'comment' ? a.comment : '';
+  const hasThread = Boolean(comment || a.outcomeHtml || questions.length);
+  if (hasThread) return <ThreadView comment={comment} outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} words={words} />;
+  return mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null;
+}
 
-// `api` is filled with { open(target, mode, opener, fromPop, readOnly), close(refocus), isOpen(), editFirst? }.
-function Panel({ live, review, api, shared }) {
-  useReview(review);
-  const conn = useConnection(live);
-  const words = review.words;
+const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', readOnly: false, context: [], anchor: null, beside: null, opener: null, trigger: null, seq: 0, turn: 0 };
+const NEXT = { focus: false, submitted: null, for: null };
+const SENT = { turn: -1, status: '', retry: false };
+
+function Panel() {
+  const shared = useReviewShared();
+  const { index } = shared;
+  const words = index.words;
+  const off = whyNot(useLive().connection);
+  const saveAnswer = useSaveAnswer(index.answers);
+  const ask = useAsk();
+  const act = useActOnProposal();
+  // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
   const [view, setView] = useState(CLOSED);
-  const [text, setText] = useState('');
+  const [mine, setNext] = useState(NEXT); // what the next draw of the thread does: focus the box or button, show what was submitted
+  const [moved, setMoved] = useState(null); // { x, y } in the window, once moved by its title bar
+  const [drag, setDrag] = useState(null); // { id, dx, dy } while the title bar is dragged
   const [cue, setCue] = useState(false);
+  const [note, setNote] = useState(''); // said at once beside the button (offline, nothing to send)
+  const [sendingKey, setSendingKey] = useState(null); // target|mode|text on its way: a second press doesn't send it again
+  const [propStatus, setPropStatus] = useState({}); // question id -> { text, retry } after a failed or refused click
+  const [trigger, setTrigger] = useState(null); // the last name a preview opened from ([data-peek])
+  const [asked, setAsked] = useState(null); // the question sent from here, until its reply is shown
+  const [drawn, setDrawn] = useState(null); // { target, replies, sig }: the thread as last drawn
+  const [atEndBefore, setAtEndBefore] = useState(true); // the reader was at the end of the thread
   const root = useRef(null);
   const head = useRef(null);
   const th = useRef(null);
@@ -163,59 +221,86 @@ function Panel({ live, review, api, shared }) {
   const ctx = useRef(null);
   const closeBtn = useRef(null);
   const [boxId] = useState(() => `ia-text-${Math.random().toString(36).slice(2)}`);
-  // what the panel keeps between draws
-  const p = useRef({ moved: null, anchor: null, beside: null, opener: null, trigger: null, drawn: null, replies: {}, asked: null, submitted: null, drafts: {}, hintNext: null, focusNext: false, sending: {}, context: [], freshShown: new Set(), allSeen: 0, atEndBefore: true });
-  const viewRef = useRef(view);
-  viewRef.current = view;
-  const textRef = useRef(text);
-  textRef.current = text;
-  const P = p.current;
-  if (th.current && view.open) P.atEndBefore = atEnd(th.current); // before this draw changes it
-  const off = whyNot(conn);
 
-  // what was typed and not sent: this page's, else the tab's kept copy
-  const draftOf = (k) => (P.drafts[k] != null ? P.drafts[k] : review.draft.get(`ia:${k}`) || null);
-  function textFor(target, mode, current) {
-    if (mode === 'comment') {
-      const d = draftOf(`${target}|comment`);
-      return d != null ? d : (review.answer(target) || {}).comment || '';
+  // what was typed and not sent, kept in the tab; else, for a comment, the one saved
+  const [draft, setDraft] = useSessionDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null);
+  const a = (view.open && index.answer(view.target)) || {};
+  const text = view.mode === 'comment' ? (draft != null ? draft : a.comment || '') : draft || '';
+
+  // ---- Sending (Ask and Comment) ----
+  const [sent, dispatchSend] = useActionState(async (_prev, s) => {
+    let msg;
+    try {
+      if (s.mode === 'comment') {
+        const saved = await saveAnswer(s.id, { comment: s.text.trim() });
+        msg = saved && saved.comment ? 'Comment saved' : 'Comment removed';
+      } else {
+        const q = await ask(s.id, s.text);
+        if (q) setAsked(q.id);
+        msg = 'Question sent';
+      }
+    } catch (err) {
+      setSendingKey(null);
+      // the text stays in the box; the button becomes Retry
+      return { turn: s.turn, status: `${s.mode === 'comment' ? 'Not saved: ' : 'Not sent: '}${errorText(err)}. What you typed is kept.`, retry: true };
     }
-    if (mode === 'ask') return draftOf(`${target}|ask`) || '';
-    return current;
+    setSendingKey(null);
+    const key = `ia:${s.id}|${s.mode}`;
+    const kept = drafts.get(key);
+    // typed on while it was on its way: that stays in the box, unsaved
+    const since = Boolean(kept) && kept !== s.text;
+    if (!since) drafts.clear(key);
+    // shown in this panel, if it is still on the target: back to the thread, and the entry sent in view
+    setNext({ focus: !since, submitted: s.mode === 'comment' ? 'comment' : 'ask', for: s.id });
+    if (!since) setView((v) => (v.open && v.target === s.id ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
+    return since ? { turn: s.turn, status: `${msg}. What you typed since is not.`, retry: false } : SENT;
+  }, SENT);
+
+  function submit() {
+    const { target: id, mode, turn } = view;
+    if (off) { flushSync(() => setNote(off)); return; }
+    if (mode === 'ask' && !text.trim()) { flushSync(() => setNote('Write a question first')); return; }
+    const key = `${id}|${mode}|${text}`;
+    if (sendingKey === key) return; // a second press doesn't send it twice
+    flushSync(() => {
+      setNote('');
+      setSendingKey(key);
+    });
+    startTransition(() => dispatchSend({ id, mode, text, turn }));
   }
 
-  function setMode(mode, focus, extra = {}) {
-    const v = viewRef.current;
-    // what Edit first says about the proposal it loaded; any other change of mode clears it
-    const hint = P.hintNext || '';
-    P.hintNext = null;
-    if (focus) P.focusNext = true;
+  function setMode(mode, focus, hint = '') {
+    setNote('');
     flushSync(() => {
-      setText(textFor(v.target, mode, textRef.current));
-      setView({ ...v, mode, hint, status: '', done: mode !== 'view' ? '' : v.done, retry: false, ...extra });
+      if (focus) setNext((n) => ({ ...n, focus: true, for: null }));
+      setView((v) => ({ ...v, mode, hint, done: mode !== 'view' ? '' : v.done, turn: v.turn + 1 }));
     });
   }
 
   // ---- Where it sits ----
-  function keepMoved() {
+  // A moved panel is fixed in the window; its handle always stays in view and,
+  // across, the whole panel when it fits.
+  function clampMoved(m) {
     const el = root.current;
-    const m = P.moved;
     const vp = viewport();
     const w = el.offsetWidth;
     // how far down the panel the handle ends (its border and margins included)
     const h = Math.ceil(head.current.getBoundingClientRect().bottom - el.getBoundingClientRect().top) || 44;
     const minX = vp.left + 8;
     const maxX = Math.max(minX, vp.left + vp.w - Math.min(w, vp.w - 16) - 8);
-    m.x = Math.max(minX, Math.min(m.x, maxX));
-    m.y = Math.max(vp.top, Math.min(m.y, vp.top + vp.h - h));
-    el.style.position = 'fixed';
-    el.style.left = `${m.x}px`;
-    el.style.top = `${m.y}px`;
+    return { x: Math.max(minX, Math.min(m.x, maxX)), y: Math.max(vp.top, Math.min(m.y, vp.top + vp.h - h)) };
   }
   function place() {
     const el = root.current;
-    if (!el || !P.anchor) return;
-    if (P.moved) { keepMoved(); return; }
+    if (!el || !view.open || !view.anchor) return;
+    if (moved) {
+      const m = clampMoved(moved);
+      el.style.position = 'fixed';
+      el.style.left = `${m.x}px`;
+      el.style.top = `${m.y}px`;
+      if (m.x !== moved.x || m.y !== moved.y) setMoved(m);
+      return;
+    }
     el.style.position = '';
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
@@ -224,8 +309,8 @@ function Panel({ live, review, api, shared }) {
     // the anchor is kept in page coordinates, so a later redraw doesn't jump
     const sx = window.scrollX;
     const sy = window.scrollY;
-    const a = P.anchor;
-    const r = { left: a.left - sx, right: a.right - sx, top: a.top - sy, bottom: a.bottom - sy, width: a.width };
+    const an = view.anchor;
+    const r = { left: an.left - sx, right: an.right - sx, top: an.top - sy, bottom: an.bottom - sy, width: an.width };
     const h = el.offsetHeight;
     let left = Math.max(8, Math.min(r.right - w, vw - w - 8));
     if (r.width > w) left = Math.max(8, Math.min(r.left, vw - w - 8));
@@ -234,8 +319,8 @@ function Panel({ live, review, api, shared }) {
     const min = 8 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--conn-h')) || 0);
     let top = below >= h || below >= r.top - min ? r.bottom + 6 : Math.max(min, r.top - h - 6);
     // beside the item, where the window has room for it there, so the item stays readable
-    if (P.beside && P.beside.isConnected) {
-      const hr = P.beside.getBoundingClientRect().right;
+    if (view.beside && view.beside.isConnected) {
+      const hr = view.beside.getBoundingClientRect().right;
       if (vw - hr - 20 >= w) { left = hr + 12; top = Math.max(min, Math.min(r.top - 4, vh - h - 8)); }
     }
     // never off the bottom of the window when it fits
@@ -243,53 +328,56 @@ function Panel({ live, review, api, shared }) {
     el.style.left = `${left + window.scrollX}px`;
     el.style.top = `${top + window.scrollY}px`;
   }
+  // every draw: the panel where it belongs (and within the window)
+  useLayoutEffect(() => { place(); });
+
   // ---- Moving it ----
   // The title bar is a drag handle (pointer events, so mouse, pen and touch)
   // and takes the arrow keys. A moved panel is fixed to the viewport where it
   // was put, whatever is redrawn, saved or scrolled, and stays there when it
   // is opened on another item; closing it puts it back by its anchor next
-  // time. The handle always stays in view; across, the panel stays wholly in
-  // view when it fits (at phone width it can only be moved up and down).
+  // time. Where it is now is read from the element itself.
+  const fixedAt = () => {
+    const el = root.current;
+    if (el.style.position === 'fixed') return { x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0 };
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top };
+  };
   function moveTo(x, y) {
-    if (!P.moved) { const r = root.current.getBoundingClientRect(); P.moved = { x: r.left, y: r.top }; }
-    const ox = P.moved.x;
-    const oy = P.moved.y;
-    P.moved.x = x == null ? ox : x;
-    P.moved.y = y == null ? oy : y;
-    keepMoved();
+    const from = fixedAt();
+    const next = clampMoved({ x: x == null ? from.x : x, y: y == null ? from.y : y });
+    flushSync(() => setMoved(next));
     // a preview opened from inside the panel moves with it (it already sits above it)
-    const dx = P.moved.x - ox;
-    const dy = P.moved.y - oy;
+    const dx = next.x - from.x;
+    const dy = next.y - from.y;
     const pop = document.querySelector('[data-preview]');
-    if (pop && !pop.hidden && shared.lastTrigger && root.current.contains(shared.lastTrigger) && (dx || dy)) {
+    if (pop && !pop.hidden && trigger && root.current.contains(trigger) && (dx || dy)) {
       pop.style.left = `${(parseFloat(pop.style.left) || 0) + dx}px`;
       pop.style.top = `${(parseFloat(pop.style.top) || 0) + dy}px`;
     }
   }
   function moveBy(dx, dy) {
-    const r = P.moved || root.current.getBoundingClientRect();
-    moveTo((P.moved ? r.x : r.left) + dx, (P.moved ? r.y : r.top) + dy);
+    const at = fixedAt();
+    moveTo(at.x + dx, at.y + dy);
   }
-  const drag = useRef(null);
   const onHeadDown = (e) => {
     // the close button is a control, not part of the handle
     if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault(); // no text selection while dragging
     head.current.focus({ preventScroll: true });
-    if (!P.moved) moveBy(0, 0);
-    drag.current = { id: e.pointerId, dx: e.clientX - P.moved.x, dy: e.clientY - P.moved.y };
+    const at = fixedAt();
+    if (!moved) flushSync(() => setMoved(clampMoved(at)));
+    const m = fixedAt();
+    setDrag({ id: e.pointerId, dx: e.clientX - m.x, dy: e.clientY - m.y });
     try { head.current.setPointerCapture(e.pointerId); } catch {}
-    root.current.classList.add('ia-dragging');
   };
   const onHeadMove = (e) => {
-    const d = drag.current;
-    if (!d || e.pointerId !== d.id) return;
-    moveTo(e.clientX - d.dx, e.clientY - d.dy);
+    if (!drag || e.pointerId !== drag.id) return;
+    moveTo(e.clientX - drag.dx, e.clientY - drag.dy);
   };
   const onHeadEnd = (e) => {
-    if (!drag.current || e.pointerId !== drag.current.id) return;
-    drag.current = null;
-    root.current.classList.remove('ia-dragging');
+    if (!drag || e.pointerId !== drag.id) return;
+    setDrag(null);
   };
   const onHeadKey = (e) => {
     const step = e.shiftKey ? 80 : 16;
@@ -301,118 +389,101 @@ function Panel({ live, review, api, shared }) {
 
   // On a phone the on-screen keyboard covers the bottom of the screen
   function keepInView() {
-    if (!viewRef.current.open || viewRef.current.mode === 'view') return;
-    const form = root.current.querySelector('.ia-form');
+    const el = root.current;
+    const form = el && el.querySelector('.ia-form');
+    if (!el || el.hidden || !form || form.hidden) return;
     const vv = window.visualViewport;
     const r = form.getBoundingClientRect();
     const top = vv ? vv.offsetTop : 0;
     const bottom = top + (vv ? vv.height : window.innerHeight);
     // a moved panel doesn't scroll with the page: it moves up itself, as far as its handle allows
-    if (P.moved) { if (r.bottom > bottom - 8) moveBy(0, -(r.bottom - bottom + 8)); return; }
+    if (el.style.position === 'fixed') { if (r.bottom > bottom - 8) moveBy(0, -(r.bottom - bottom + 8)); return; }
     if (r.bottom > bottom - 8) window.scrollBy(0, r.bottom - bottom + 8);
     else if (r.top < top + 8) window.scrollBy(0, r.top - top - 8);
   }
 
   // ---- Opening and closing ----
-  function open(target, mode, opener, fromPop, readOnly = false) {
-    P.opener = opener;
-    P.trigger = fromPop ? shared.lastTrigger : null;
-    P.context = [];
-    const pop = document.querySelector('[data-preview]');
-    if (fromPop && pop) {
+  // Uses nothing from this draw but the setters and the DOM, so the opener
+  // given to the other controls once stays right.
+  function openAt({ target, mode, opener, fromPop = false, from = null, readOnly = false, hint = '' }) {
+    const pop = fromPop ? document.querySelector('[data-preview]') : null;
+    let anchor;
+    let beside = null;
+    const context = [];
+    if (pop) {
       // what the preview showed, so the reader keeps its context
       const r0 = pop.getBoundingClientRect();
-      P.anchor = pageRect({ left: r0.left, right: r0.right, top: r0.top, bottom: r0.top, width: r0.width });
-      P.beside = null;
+      anchor = pageRect({ left: r0.left, right: r0.right, top: r0.top, bottom: r0.top, width: r0.width });
       for (const n of pop.childNodes) {
         const c = n.cloneNode(true);
         if (c.querySelectorAll) for (const x of c.querySelectorAll(`.ia-acts, .rv, ${HOSTS}, [data-rv-host]`)) x.remove();
-        P.context.push(c);
+        context.push(c);
       }
     } else {
-      P.anchor = pageRect(opener.getBoundingClientRect());
-      P.beside = (opener.closest && opener.closest('[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]')) || null;
+      anchor = pageRect(opener.getBoundingClientRect());
+      beside = (opener.closest && opener.closest('[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]')) || null;
     }
-    if (viewRef.current.target !== target) P.freshShown = new Set();
-    const hint = P.hintNext || '';
-    P.hintNext = null;
-    P.focusNext = true;
     flushSync(() => {
-      setText(textFor(target, mode, textRef.current));
-      setView((v) => ({ open: true, target, mode, hint, status: '', done: '', retry: false, readOnly, context: P.context.length > 0, seq: v.seq + 1 }));
+      setNote('');
+      setNext({ focus: true, submitted: null, for: null });
+      setView((v) => ({ open: true, target, mode, hint, done: '', readOnly, context, anchor, beside, opener, trigger: pop ? from : null, seq: v.seq + 1, turn: v.turn + 1 }));
     });
   }
   function close(refocus) {
-    if (!viewRef.current.open) return;
-    P.drawn = null;
-    // next time it opens by its anchor again
-    P.moved = null;
-    root.current.style.position = '';
-    root.current.classList.remove('ia-dragging');
-    flushSync(() => { setView((v) => ({ ...v, open: false })); setCue(false); });
-    if (!refocus) return;
-    const o = P.opener;
-    const back = o && o.isConnected && o.offsetParent !== null && !o.closest('[data-preview]') ? o : P.trigger;
-    if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+    const el = root.current;
+    if (el.hidden) return;
+    // next time it opens by its anchor again, at the top of its thread
+    el.style.position = '';
+    const back = view.opener && view.opener.isConnected && view.opener.offsetParent !== null && !view.opener.closest('[data-preview]') ? view.opener : view.trigger;
+    flushSync(() => {
+      setMoved(null);
+      setDrag(null);
+      setDrawn(null);
+      setCue(false);
+      setView((v) => ({ ...v, open: false }));
+    });
+    if (refocus && back && back.isConnected && back.focus) back.focus({ preventScroll: true });
   }
 
-  // ---- Sending ----
-  function submit() {
-    const { target: id, mode } = viewRef.current;
-    const v = textRef.current;
-    const status = (s, more = {}) => flushSync(() => setView((x) => ({ ...x, status: s, ...more })));
-    if (review.offline()) { status(review.whyOffline()); return; }
-    const key = `${id}|${mode}|${v}`;
-    if (P.sending[key]) return; // a second press doesn't send it twice
-    const failed = (what, err) => {
-      delete P.sending[key];
-      // the text stays in the box; the button becomes Retry
-      if (viewRef.current.target === id) status(`${what}${err.message}. What you typed is kept.`, { retry: true });
-    };
-    const done = (msg) => {
-      delete P.sending[key];
-      const typed = P.drafts[`${id}|${mode}`];
-      const here = viewRef.current.open && viewRef.current.target === id;
-      if (here) P.submitted = mode === 'comment' ? 'comment' : 'ask';
-      if (typed != null && typed !== v) {
-        // typed on while it was on its way: that stays in the box, unsaved
-        if (here) status(`${msg}. What you typed since is not.`);
-      } else {
-        delete P.drafts[`${id}|${mode}`];
-        review.draft.clear(`ia:${id}|${mode}`);
-        if (here) setMode('view', true, { done: msg });
-      }
-    };
-    if (mode === 'comment') {
-      status('Saving…');
-      P.sending[key] = true;
-      review.saveComment(id, v).then((saved) => done(saved.comment ? 'Comment saved' : 'Comment removed'), (err) => failed('Not saved: ', err));
-      return;
+  // Opening an item's thread, for the progress widget, the note controls and
+  // Edit first: scrolls to the first place the item's actions sit (opening
+  // any fold around it) and opens its thread; false when the item has no
+  // actions on the page. A target no longer in the work has no place on the
+  // page: with `from` (the widget's row), its thread opens there, to read only.
+  function openThread(idx, target, mode, from, hint) {
+    const found = [...document.querySelectorAll('.ia-acts[data-target]')].find((x) => x.getAttribute('data-target') === target && x.parentNode && x.parentNode[KEY] && !x.closest('template, [data-preview], [data-copy], .ia-panel, [hidden]'));
+    if (!found && from && !idx.hasName(target) && idx.questions(target).length) {
+      openAt({ target, mode: 'view', opener: from, readOnly: true });
+      moveBy(0, 0); // held in the window like the pill it opened by, not left behind on scroll
+      closeBtn.current.focus({ preventScroll: true });
+      return true;
     }
-    if (!v.trim()) { status('Write a question first'); return; }
-    status('Sending…');
-    P.sending[key] = true;
-    review.ask(id, v).then((q) => {
-      if (q) P.asked = q.id;
-      done('Question sent');
-    }, (err) => failed('Not sent: ', err));
+    if (!found) return false;
+    window.reviewPage.jumpTo(found);
+    const btn = [...found.querySelectorAll('button')].find((b) => !b.hidden && b.offsetParent !== null) || found;
+    openAt({ target, mode: mode || 'view', opener: btn, hint });
+    return true;
   }
+  useEffect(() => {
+    shared.provideOpener({ open: openThread });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Proposed answers ----
   // The box under a reply holds Use this / Replace, Edit first and Dismiss.
   // Edit first records nothing: it puts the proposal into the reviewer's own
   // input for the target.
+  const sayProp = (qid, s) => setPropStatus((p) => ({ ...p, [qid]: s }));
   function editFirst(qid) {
-    const x = review.findQuestion(qid);
+    const x = index.findQuestion(qid);
     const pv = x && x.proposalView;
     if (!pv) return;
-    const t = pv.target;
-    const target = t.note != null ? `note:${t.note}` : t.finding != null ? `finding:${t.finding}` : t.at != null ? `at:${t.at}` : `on:${t.on}`;
+    const target = pv.target;
+    const t = targetOf(target);
     const f = pv.fields || {};
     if (f.answer) {
       // an unresolved note's answer: its own box under the note, filled in and left unsaved
       const answerBox = [...document.querySelectorAll('[data-accepts][data-target^="note:"] [data-rv-answer]')].find((b) => b.closest('[data-accepts]').getAttribute('data-target') === `note:${t.note}` && !b.closest('template, [data-preview], [data-copy], .ia-panel'));
-      if (!answerBox) { review.setPropStatus(qid, "That note's answer box isn't on this page."); return; }
+      if (!answerBox) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
       close(false);
       // as typed, so the box marks it unsaved and keeps it as a draft
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(answerBox), 'value').set;
@@ -423,114 +494,158 @@ function Panel({ live, review, api, shared }) {
       return;
     }
     // a verdict, a comment, or both: the comment box in this panel, on the target
+    const here = view.open && view.target === target;
     if (f.comment) {
-      P.drafts[`${target}|comment`] = f.comment;
-      review.draft.set(`ia:${target}|comment`, f.comment);
+      if (here && view.mode === 'comment') setDraft(f.comment);
+      else drafts.set(`ia:${target}|comment`, f.comment);
     }
-    P.hintNext = f.verdict
+    const hint = f.verdict
       ? `Proposed verdict: ${f.verdict === 'accept' ? 'Accept' : 'Overrule'}. Nothing is recorded yet: choose it with Accept or Overrule under the note${f.comment ? ', and save the comment here.' : '.'}`
       : 'The proposed comment, not saved yet.';
-    if (viewRef.current.open && viewRef.current.target === target) setMode('comment', true);
-    else if (!review.open(target, 'comment')) {
-      P.hintNext = null;
-      review.setPropStatus(qid, "What it is on isn't on this page.");
-    }
+    if (here) setMode('comment', true, hint);
+    else if (!openThread(index, target, 'comment', null, hint)) sayProp(qid, { text: "What it is on isn't on this page." });
+  }
+  function proposal(qid, action, fp) {
+    if (off) { sayProp(qid, { text: off }); return; }
+    sayProp(qid, { text: action === 'use' ? 'Saving…' : 'Sending…' });
+    act(qid, action, fp).then((r) => {
+      setPropStatus(({ [qid]: _, ...rest }) => rest);
+      // the server recorded an entry the reviewer chose but did not type: the note's answer box shows it now, over any text kept there
+      if (action === 'use' && r && r.answer) {
+        drafts.clear(`${r.answer.target}|answer`);
+        shared.adopt(r.answer.target);
+      }
+    }, (err) => {
+      // a refusal (out of date, changed since shown) is said as it is; a failed save can be retried
+      const refused = err && err.errors && err.errors.some((x) => x.extensions && x.extensions.code === 'CONFLICT');
+      sayProp(qid, refused ? { text: `Not recorded: ${errorText(err)}.` } : { text: `Not saved: ${errorText(err)}. Nothing was recorded; the proposal is kept.`, retry: action });
+    });
   }
   const onThreadClick = (e) => {
     const b = e.target.closest && e.target.closest('[data-prop]');
     if (!b || b.disabled) return;
     const action = b.getAttribute('data-prop');
     if (action === 'edit') editFirst(b.getAttribute('data-q'));
-    else review.proposal(b.getAttribute('data-q'), action, b.getAttribute('data-fp')).then((entry) => { if (entry) review.adopt(entry); });
+    else proposal(b.getAttribute('data-q'), action, b.getAttribute('data-fp'));
   };
 
-  api.current = {
-    open,
-    close,
-    isOpen: () => viewRef.current.open,
-    mode: () => viewRef.current.mode,
-    contains: (n) => Boolean(root.current && root.current.contains(n)),
-    moveBy,
-    focusClose: () => closeBtn.current.focus({ preventScroll: true }),
-    place: () => { if (viewRef.current.open) place(); },
-    keepMoved: () => { if (viewRef.current.open && P.moved) keepMoved(); },
-    keepInView,
-  };
+  // ---- The page around it ----
+  const onClick = useEffectEvent((e) => {
+    const b = e.target.closest && e.target.closest('.ia-acts [data-ia]');
+    if (!b) return;
+    e.preventDefault();
+    const what = b.getAttribute('data-ia');
+    const pop = document.querySelector('[data-preview]');
+    const fromPop = Boolean(pop && pop.contains(b));
+    openAt({ target: b.closest('.ia-acts').getAttribute('data-target'), mode: what === 'view' ? 'view' : what, opener: b, fromPop, from: trigger });
+  });
+  const onKey = useEffectEvent((e) => {
+    if (e.key === 'Escape' && view.open) { e.preventDefault(); close(true); }
+  });
+  // A click elsewhere closes it, but never while there's a box to type in
+  const onDown = useEffectEvent((e) => {
+    if (!view.open || root.current.contains(e.target) || view.mode !== 'view') return;
+    if (e.target.closest && e.target.closest('.ia-acts')) return; // opening another
+    close(false);
+  });
+  // the name a preview opens from, so focus can go back to it
+  const onTrigger = useEffectEvent((e) => {
+    const t = e.target.closest && e.target.closest('[data-peek]');
+    const pop = document.querySelector('[data-preview]');
+    if (t && (!pop || !pop.contains(t)) && t !== trigger) setTrigger(t);
+  });
+  const onResize = useEffectEvent(() => place());
+  const onViewport = useEffectEvent((resized) => {
+    if (resized) document.documentElement.style.setProperty('--ia-vvh', `${viewport().h}px`);
+    if (view.open && moved) place();
+  });
+  useEffect(() => {
+    const on = (target, type, fn, opts) => {
+      target.addEventListener(type, fn, opts);
+      return () => target.removeEventListener(type, fn, opts);
+    };
+    const offs = [
+      on(document, 'click', onClick),
+      on(document, 'keydown', onKey),
+      on(document, 'pointerdown', onDown, true),
+      on(document, 'pointerover', onTrigger),
+      on(document, 'focusin', onTrigger),
+      on(window, 'resize', onResize),
+    ];
+    // the thread box shrinks with the on-screen keyboard, so the form below it stays in view with it
+    const vv = window.visualViewport;
+    let soon = 0;
+    if (vv) {
+      onViewport(true);
+      offs.push(
+        on(vv, 'resize', () => { onViewport(true); clearTimeout(soon); soon = setTimeout(keepInView, 50); }),
+        on(vv, 'scroll', () => onViewport(false)),
+      );
+    }
+    return () => {
+      clearTimeout(soon);
+      for (const x of offs) x();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the context the preview showed, copied in when it opens
   useLayoutEffect(() => {
     const c = ctx.current;
     c.textContent = '';
-    for (const n of P.context) c.appendChild(n);
+    for (const n of view.context) c.appendChild(n);
   }, [view.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // After each draw of the thread: the reader's place in it, the panel within the window, and what has been read.
-  const qs = view.open ? review.questions(view.target) : [];
-  const a = (view.open && review.answer(view.target)) || {};
-  // "Mark all as read" also clears the "new" an open panel holds on to
-  if (P.allSeen !== review.allSeen()) {
-    P.allSeen = review.allSeen();
-    P.freshShown = new Set();
-  }
-  const outcomeFresh = view.open && (review.outcomeNew(view.target) || P.freshShown.has(`o:${view.target}`));
+  const qs = view.open ? index.questions(view.target) : [];
   useLayoutEffect(() => {
     if (!view.open) return;
     const box2 = th.current;
     const id = view.target;
-    const again = P.drawn === id;
+    const next = mine.for == null || mine.for === id ? mine : NEXT;
+    const again = Boolean(drawn) && drawn.target === id;
     const replies = {};
     let newReply = null;
     for (const x of qs) {
       replies[x.id] = x.replyHtml ? x.replied || 'yes' : '';
-      if (again && replies[x.id] && P.replies[x.id] !== replies[x.id]) newReply = x.id;
+      if (again && replies[x.id] && drawn.replies[x.id] !== replies[x.id]) newReply = x.id;
     }
-    const submitted = P.submitted;
-    P.submitted = null;
     // the reader's place in the thread: kept, unless the plan says to show an entry
-    const plan = again ? scrollPlan({ submitted, atBottom: P.atEndBefore, newReply: Boolean(newReply), replyToAsked: Boolean(newReply) && P.asked === newReply }) : 'keep';
+    const plan = again ? scrollPlan({ submitted: next.submitted, atBottom: atEndBefore, newReply: Boolean(newReply), replyToAsked: Boolean(newReply) && asked === newReply }) : 'keep';
     const entries = box2.querySelectorAll('.th-qa');
     if (!again) box2.scrollTop = 0;
     if (plan === 'start') reveal(box2, entries[0], true);
-    else if (plan === 'end') reveal(box2, (newReply && P.asked === newReply && box2.querySelector(`.th-qa[data-qid="${CSS.escape(newReply)}"]`)) || entries[entries.length - 1], true);
+    else if (plan === 'end') reveal(box2, (newReply && asked === newReply && box2.querySelector(`.th-qa[data-qid="${CSS.escape(newReply)}"]`)) || entries[entries.length - 1], true);
     if (!again) setCue(false);
     else if (plan === 'cue') setCue(true);
     else if (plan !== 'keep' || atEnd(box2)) setCue(false);
-    if (newReply && P.asked === newReply) P.asked = null;
-    P.drawn = id;
-    P.replies = replies;
-    // the box grew or shrank: the panel keeps within the window
-    place();
-    if (P.focusNext) {
-      P.focusNext = false;
+    if (newReply && asked === newReply) setAsked(null);
+    const sig = JSON.stringify(replies);
+    if (!again || drawn.sig !== sig) setDrawn({ target: id, replies, sig });
+    if (next.focus) {
       if (view.mode === 'view') {
-        const ask = root.current.querySelector('.ia-p-acts [data-mode="ask"]');
-        if (ask && !view.readOnly) ask.focus({ preventScroll: true });
+        const askBtn = root.current.querySelector('.ia-p-acts [data-mode="ask"]');
+        if (askBtn && !view.readOnly) askBtn.focus({ preventScroll: true });
       } else {
         box.current.focus({ preventScroll: true });
         box.current.setSelectionRange(box.current.value.length, box.current.value.length);
       }
     }
-    review.markSeen(qs, id);
-  }, [view, review.version()]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (mine.focus || mine.submitted) setNext(NEXT);
+  }, [view, index, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what the panel shows is read: with the server, and at once on every control
+  useLayoutEffect(() => {
+    if (view.open) shared.markSeen(newMarks(index, qs, view.target));
+  }, [view.open, view.target, view.seq, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a reply is shown as new for as long as the panel shows it, though it is marked read when shown
-  const fresh = (x) => {
-    if (review.isNew(x)) P.freshShown.add(x.id);
-    return P.freshShown.has(x.id);
-  };
-  if (view.open && review.outcomeNew(view.target)) P.freshShown.add(`o:${view.target}`);
-  const questions = qs.map((x) => {
-    const ps = review.propStatus(x.id);
-    return { q: x, fresh: fresh(x), waiting: waitingText(x, words), propStatus: ps && ps.text, propRetry: ps && ps.retry };
-  });
-  const comment = view.mode !== 'comment' ? a.comment : '';
-  const hasThread = Boolean(comment || a.outcomeHtml || questions.length);
-  const label = view.target ? review.label(view.target) : '';
+  const pendingHere = Boolean(sendingKey) && sendingKey.startsWith(`${view.target}|${view.mode}|`);
+  const status = pendingHere ? (view.mode === 'comment' ? 'Saving…' : 'Sending…') : note || (sent.turn === view.turn ? sent.status : '');
+  const retry = sent.retry && sent.turn === view.turn;
+  const label = view.target ? index.label(view.target) : '';
   const ariaLabel = view.open ? `${view.mode === 'ask' ? 'Ask about ' : view.mode === 'comment' ? 'Comment on ' : 'What you said on '}${label}` : undefined;
 
   return (
     <div
-      className="ia-panel"
+      className={`ia-panel${drag ? ' ia-dragging' : ''}`}
       role="dialog"
       hidden={!view.open}
       aria-label={ariaLabel}
@@ -562,11 +677,18 @@ function Panel({ live, review, api, shared }) {
         <p className="ia-p-title">{label}</p>
         <button type="button" className="ia-close" aria-label="Close" ref={closeBtn} onClick={() => close(true)}>×</button>
       </div>
-      <div className="ia-context" hidden={!view.context} ref={ctx} />
-      <div className="ia-thread" ref={th} onClick={onThreadClick} onScroll={() => { if (cue && atEnd(th.current)) setCue(false); }}>
-        {hasThread ? (
-          <ThreadView comment={comment} outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={outcomeFresh} questions={questions} propsOff={off} words={words} />
-        ) : view.mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null}
+      <div className="ia-context" hidden={!view.context.length} ref={ctx} />
+      <div
+        className="ia-thread"
+        ref={th}
+        onClick={onThreadClick}
+        onScroll={() => {
+          const end = atEnd(th.current);
+          if (end !== atEndBefore) setAtEndBefore(end);
+          if (cue && end) setCue(false);
+        }}
+      >
+        <Thread key={view.target} index={index} target={view.target} open={view.open} mode={view.mode} propStatus={propStatus} off={off} readAll={shared.readAll} />
       </div>
       <button
         type="button"
@@ -589,21 +711,16 @@ function Panel({ live, review, api, shared }) {
           id={boxId}
           ref={box}
           value={text}
-          onChange={(e) => {
-            const v = viewRef.current;
-            setText(e.target.value);
-            P.drafts[`${v.target}|${v.mode}`] = e.target.value;
-            review.draft.set(`ia:${v.target}|${v.mode}`, e.target.value); // survives a reload
-          }}
+          onChange={(e) => setDraft(e.target.value)} // kept in the tab: survives a reload
           onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); submit(); } }}
           onFocus={() => setTimeout(keepInView, 350)}
         />
         <div className="ia-row-btns">
           <button type="button" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined} onClick={submit}>
-            {view.retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
+            {retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
           </button>
           <button type="button" className="ia-btn ia-cancel" onClick={() => close(true)}>Close</button>
-          <span className="ia-status" aria-live="polite">{view.status}</span>
+          <span className="ia-status" aria-live="polite">{status}</span>
           <span className="ia-key">{keyHint(false, view.mode === 'ask' ? 'send' : 'save')}</span>
         </div>
       </div>
@@ -618,96 +735,65 @@ function Panel({ live, review, api, shared }) {
 
 // ---- The actions on the page ----
 
-export function ItemActions({ live, review }) {
-  useReview(review);
+export function ItemActions() {
+  const { index } = useReviewShared();
   const [acts, setActs] = useState([]); // [{ host, target, how, key }]
   const [outs, setOuts] = useState([]); // [{ host, target, key }]
   const [panelHost] = useState(() => makeHost('div', 'data-ia-panel'));
-  const panel = useRef(null);
-  const shared = useRef({ lastTrigger: null }).current;
-  const hosts = useRef({ heads: new Map(), asides: new Map(), live: new WeakSet(), keys: new WeakMap(), items: new WeakMap(), n: 0 }).current;
-
-  const keyOf = (host) => {
-    if (!hosts.keys.has(host)) hosts.keys.set(host, `ia${(hosts.n += 1)}`);
-    return hosts.keys.get(host);
-  };
 
   // Everything that gets actions, and the outcomes under notes and findings, now.
   function scan() {
+    if (!index) return;
     const pop = document.querySelector('[data-preview]');
     const popOn = Boolean(pop && !pop.hidden);
     // copies of a host, made with a card body or a preview, are dead markup
-    for (const h of document.querySelectorAll(HOSTS)) if (!hosts.live.has(h)) h.remove();
+    for (const h of document.querySelectorAll(HOSTS)) if (!h[KEY]) h.remove();
     const nextActs = [];
     const nextOuts = [];
-    const usedHeads = new Set();
-    const usedAsides = new Set();
+    const used = new Set();
     for (const n of document.querySelectorAll('[data-accepts]')) {
       if (n.closest(DEAD)) continue;
       const inPop = Boolean(n.closest('[data-preview]'));
       if (inPop && !popOn) continue;
       const target = n.getAttribute('data-target') || '';
       const head = n.hasAttribute('data-target-head') ? n : n.querySelector(':scope > [data-target-head]');
-      if (head && review.known(target, inPop) && !usedHeads.has(head)) {
-        let host = hosts.heads.get(head);
+      if (head && index.known(target, inPop) && !(head[HOST] && used.has(head[HOST]))) {
+        let host = head[HOST];
         if (!host || host.parentNode !== head || host.dataset.for !== target) {
           if (host) host.remove();
           host = makeHost('span', 'data-ia-host');
           host.dataset.for = target;
-          hosts.live.add(host);
-          hosts.heads.set(head, host);
+          head[HOST] = host;
         }
         if (host.parentNode !== head) head.insertBefore(host, head.firstChild);
-        usedHeads.add(head);
+        used.add(host);
         n.classList.add('ia-item');
-        hosts.items.set(n, host);
-        nextActs.push({ host, target, how: head.getAttribute('data-target-head') || 'head', key: keyOf(host) });
+        n[HOST] = host;
+        nextActs.push({ host, target, how: head.getAttribute('data-target-head') || 'head', key: host[KEY] });
       }
       // under a note's or finding's controls, the outcome written for it
-      const a = !inPop && /^(note|finding):/.test(target) ? review.answer(target) : null;
+      const a = !inPop && /^(note|finding):/.test(target) ? index.answer(target) : null;
       if (a && a.outcomeHtml) {
-        let host = hosts.asides.get(n);
+        let host = n[ASIDE];
         if (!host) {
           host = makeHost('div', 'data-ia-outcome');
-          hosts.live.add(host);
-          hosts.asides.set(n, host);
+          n[ASIDE] = host;
         }
         const controls = n.querySelector(':scope > [data-rv-host]');
         if (host.parentNode !== n || (controls && host.previousSibling !== controls)) n.insertBefore(host, controls ? controls.nextSibling : null);
-        usedAsides.add(n);
-        nextOuts.push({ host, target, key: keyOf(host) });
+        used.add(host);
+        nextOuts.push({ host, target, key: host[KEY] });
       }
     }
-    for (const [head, host] of hosts.heads) if (!usedHeads.has(head)) { host.remove(); hosts.heads.delete(head); }
-    for (const [n, host] of hosts.asides) if (!usedAsides.has(n)) { host.remove(); hosts.asides.delete(n); }
+    // hosts no longer wanted go
+    for (const h of document.querySelectorAll(HOSTS)) if (!used.has(h)) h.remove();
     setActs((old) => (same(old, nextActs) ? old : nextActs));
     setOuts((old) => (same(old, nextOuts) ? old : nextOuts));
-    return nextActs.length;
   }
-  const scanRef = useRef(scan);
-  scanRef.current = scan;
+  const rescan = useEffectEvent(scan);
 
-  // a new state, saved answers and read marks: what is on the page and what it says
-  useLayoutEffect(() => { if (review.state()) scan(); }, [review.version()]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Opening an item's thread, for the progress widget, the note controls and Edit first.
-  useEffect(() => {
-    review.provideOpen((target, mode, opener) => {
-      if (!review.state()) return false;
-      const found = [...document.querySelectorAll('.ia-acts[data-target]')].find((x) => x.getAttribute('data-target') === target && hosts.live.has(x.parentNode) && !x.closest('template, [data-preview], [data-copy], .ia-panel, [hidden]'));
-      if (!found && opener && !review.hasName(target) && review.questions(target).length) {
-        panel.current.open(target, 'view', opener, false, true);
-        panel.current.moveBy(0, 0); // held in the window like the pill it opened by, not left behind on scroll
-        panel.current.focusClose();
-        return true;
-      }
-      if (!found) return false;
-      window.reviewPage.jumpTo(found);
-      const btn = [...found.querySelectorAll('button')].find((b) => !b.hidden && b.offsetParent !== null) || found;
-      panel.current.open(target, mode || 'view', btn, false);
-      return true;
-    });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new review, saved answers and read marks: what is on the page and what it says
+  useLayoutEffect(() => scan(), [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     document.body.appendChild(panelHost);
@@ -718,9 +804,8 @@ export function ItemActions({ live, review }) {
     const popOf = () => document.querySelector('[data-preview]');
 
     // New content: lazily copied card bodies, previews, controls other parts add
-    let soon = false;
+    let frame = 0;
     const watch = new MutationObserver((records) => {
-      if (!review.state()) return;
       let popChanged = false;
       let other = false;
       const pop = popOf();
@@ -733,16 +818,13 @@ export function ItemActions({ live, review }) {
       }
       if (popChanged && pop && !pop.hidden) {
         // the preview: actions on what it previews, and on each note in it
-        flushSync(() => scanRef.current());
+        flushSync(() => rescan());
         // the actions made it taller after it was placed: keep it on screen
         const r = pop.getBoundingClientRect();
         const over = r.bottom - (window.innerHeight - 8);
         if (over > 0) pop.style.top = `${Math.max(window.scrollY + 8, parseFloat(pop.style.top || '0') - over)}px`;
       }
-      if (other && !soon) {
-        soon = true;
-        requestAnimationFrame(() => { soon = false; scanRef.current(); });
-      }
+      if (other && !frame) frame = requestAnimationFrame(() => { frame = 0; rescan(); });
     });
     watch.observe(document.body, { childList: true, subtree: true });
 
@@ -755,24 +837,19 @@ export function ItemActions({ live, review }) {
     };
     const lit = {};
     const lightUp = (cls, item) => {
-      const host = item && hosts.items.get(item);
+      const host = item && item[HOST];
       const next = host && host.isConnected ? host.querySelector(':scope > .ia-acts') : null;
       if (lit[cls] === next) return;
       if (lit[cls]) lit[cls].classList.remove(cls);
       if (next) next.classList.add(cls);
       lit[cls] = next;
     };
-    // From a focused name, ArrowDown moves into its preview's actions.
-    const trigger = (e) => {
-      const t = e.target.closest && e.target.closest('[data-peek]');
-      const pop = popOf();
-      if (t && (!pop || !pop.contains(t))) shared.lastTrigger = t;
-    };
     const offs = [
-      on(document, 'pointerover', (e) => { if (e.pointerType === 'mouse') lightUp('ia-show', itemOf(e.target)); trigger(e); }),
+      on(document, 'pointerover', (e) => { if (e.pointerType === 'mouse') lightUp('ia-show', itemOf(e.target)); }),
       on(document.documentElement, 'pointerleave', () => lightUp('ia-show', null)),
-      on(document, 'focusin', (e) => { lightUp('ia-showf', itemOf(e.target)); trigger(e); }),
+      on(document, 'focusin', (e) => lightUp('ia-showf', itemOf(e.target))),
       on(document, 'focusout', (e) => { if (!e.relatedTarget) lightUp('ia-showf', null); }),
+      // From a focused name, ArrowDown moves into its preview's actions.
       on(document, 'keydown', (e) => {
         const pop = popOf();
         if (e.key !== 'ArrowDown' || !pop || pop.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -783,48 +860,21 @@ export function ItemActions({ live, review }) {
         e.preventDefault();
         b.focus();
       }),
-      // ---- Using them ----
-      on(document, 'click', (e) => {
-        const b = e.target.closest && e.target.closest('.ia-acts [data-ia]');
-        if (!b) return;
-        e.preventDefault();
-        const what = b.getAttribute('data-ia');
-        const pop = popOf();
-        panel.current.open(b.closest('.ia-acts').getAttribute('data-target'), what === 'view' ? 'view' : what, b, Boolean(pop && pop.contains(b)));
-      }),
-      on(document, 'keydown', (e) => {
-        if (e.key === 'Escape' && panel.current.isOpen()) { e.preventDefault(); panel.current.close(true); }
-      }),
-      // A click elsewhere closes it, but never while there's a box to type in
-      on(document, 'pointerdown', (e) => {
-        if (!panel.current.isOpen() || panel.current.contains(e.target) || panel.current.mode() !== 'view') return;
-        if (e.target.closest && e.target.closest('.ia-acts')) return; // opening another
-        panel.current.close(false);
-      }, true),
-      on(window, 'resize', () => panel.current.place()),
     ];
-    // the thread box shrinks with the on-screen keyboard, so the form below it stays in view with it
-    const vv = window.visualViewport;
-    const vvHeight = () => document.documentElement.style.setProperty('--ia-vvh', `${viewport().h}px`);
-    if (vv) {
-      vvHeight();
-      offs.push(
-        on(vv, 'resize', () => { vvHeight(); panel.current.keepMoved(); setTimeout(() => panel.current.keepInView(), 50); }),
-        on(vv, 'scroll', () => panel.current.keepMoved()),
-      );
-    }
     return () => {
       watch.disconnect();
+      cancelAnimationFrame(frame);
       for (const off of offs) off();
       panelHost.remove();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (!index) return null;
   return (
     <>
-      {acts.map((x) => createPortal(<Acts review={review} target={x.target} how={x.how} />, x.host, x.key))}
-      {outs.map((x) => createPortal(<OutcomeBlock review={review} id={x.target} />, x.host, x.key))}
-      {createPortal(<Panel live={live} review={review} api={panel} shared={shared} />, panelHost)}
+      {acts.map((x) => createPortal(<Acts index={index} target={x.target} how={x.how} />, x.host, x.key))}
+      {outs.map((x) => createPortal(<OutcomeBlock id={x.target} />, x.host, x.key))}
+      {createPortal(<Panel />, panelHost)}
     </>
   );
 }

@@ -17,16 +17,23 @@
 // text boxes stay editable, so nothing typed is lost. A box typed in but not
 // saved keeps its text when the state comes back, and in the tab's drafts.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useConnection } from '../live/hooks.jsx';
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { isSendKey, keyHint } from '../live/keys.mjs';
-import { useReview } from './review-hooks.mjs';
+import { useLive } from '../live/live-context.mjs';
+import { errorText } from './error-text.mjs';
+import { useSaveAnswer } from './review-saves.mjs';
+import { useReviewShared } from './ReviewShared.jsx';
+import { drafts, useSessionDraft } from './session-draft.mjs';
 import { whyNot } from './words.mjs';
 
 const SKIP = '[data-preview], template, [data-copy]';
 const OURS = '[data-rv-mount], [data-rv-root], .ia-panel';
 const HOSTS = '[data-rv-host]';
+// on the DOM nodes: a host we made (its portal key), and the host a place has
+const KEY = Symbol('rv-key');
+const HOST = Symbol('rv-host');
+let made = 0;
 
 // what a target's element says an answer on it can hold (data-accepts)
 const accepts = (node, field) => ` ${node.getAttribute('data-accepts') || ''} `.indexOf(` ${field} `) >= 0;
@@ -41,18 +48,19 @@ function listOf(node) {
   const s = node && node.closest('[data-accepts][data-accepts~="verdict"][data-target^="at:"]');
   return s ? s.getAttribute('data-target') : null;
 }
-function findingState(review, id, node) {
-  const a = review.answer(id) || {};
+function findingState(c, id, node) {
+  const a = c.answer(id) || {};
   if (a.verdict === 'overrule') return { text: 'Dismissed', done: true };
   if (a.verdict === 'accept') return { text: 'Agreed', done: true };
   const list = listOf(node);
-  if (list && (review.answer(list) || {}).verdict === 'accept') return { text: 'Agreed with the list', done: true };
+  if (list && (c.answer(list) || {}).verdict === 'accept') return { text: 'Agreed with the list', done: true };
   return { text: 'Agreed when you approve the list', done: false };
 }
 function makeHost() {
   const n = document.createElement('div');
   n.setAttribute('data-rv-mount', '');
   n.setAttribute('data-rv-host', '');
+  n[KEY] = `rv${(made += 1)}`;
   return n;
 }
 
@@ -60,39 +68,41 @@ function makeHost() {
 // promise of false when it wasn't saved (the text then stays, and nothing
 // overwrites it). `saved`: what is saved there now, shown while nothing
 // unsaved is typed. `draft`: the key it is kept under in the tab.
-function TextBox({ review, off, label, button, onSave, saved = '', single = false, clear = false, draft, adopted = 0, className = '', answer = false }) {
+// `adopted`: goes up when the server recorded an entry the reviewer chose,
+// which then replaces what was typed.
+function TextBox({ off, label, button, onSave, saved = '', single = false, clear = false, draft, adopted = 0, className = '', answer = false }) {
   const [id] = useState(() => `rv-${Math.random().toString(36).slice(2)}`);
-  const kept = draft ? review.draft.get(draft) : '';
-  const [value, setValue] = useState(kept || (clear ? '' : saved || ''));
+  const [kept, setKept, clearKept] = useSessionDraft(draft || null);
+  const [value, setValue] = useState(() => kept || (clear ? '' : saved || ''));
   const [status, setStatus] = useState('');
-  const dirty = useRef(Boolean(kept));
-  const sending = useRef(null); // the text on its way, so a second press doesn't send it twice
-  const box = useRef(null);
-  const valueRef = useRef(value);
-  valueRef.current = value;
+  const [dirty, setDirty] = useState(Boolean(kept)); // typed and not saved
+  const [sending, setSending] = useState(null); // the text on its way, so a second press doesn't send it twice
+  const [box, setBox] = useState(null);
   // what is saved shows, unless something unsaved is typed or the box is in use
   useEffect(() => {
-    if (clear || dirty.current || document.activeElement === box.current) return;
+    if (clear || dirty || document.activeElement === box) return;
     setValue(saved || '');
   }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   // an entry the reviewer chose replaces what was typed or kept
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    dirty.current = false;
+  const [adoptedSeen, setAdoptedSeen] = useState(adopted);
+  if (adopted !== adoptedSeen) {
+    setAdoptedSeen(adopted);
+    setDirty(false);
     if (!clear) setValue(saved || '');
-  }, [adopted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
   function send() {
-    if (review.offline()) { setStatus(review.whyOffline()); return; }
-    const text = valueRef.current;
-    if (sending.current === text) return;
-    sending.current = text;
+    if (off) { setStatus(off); return; }
+    const text = value;
+    if (sending === text) return;
+    flushSync(() => setSending(text));
     Promise.resolve(onSave(text, setStatus)).then((keep) => {
-      sending.current = null;
-      if (keep === false) { dirty.current = true; return; }
-      if (valueRef.current !== text) return; // typed on since: that is not saved yet
-      dirty.current = false;
-      if (draft) review.draft.clear(draft);
+      setSending(null);
+      if (keep === false) { setDirty(true); return; }
+      // typed on since (the tab holds what is in the box now): that is not saved yet
+      const now = draft ? drafts.get(draft) : text;
+      if (now && now !== text) return;
+      setDirty(false);
+      if (draft) clearKept();
       if (clear) setValue('');
     });
   }
@@ -103,16 +113,16 @@ function TextBox({ review, off, label, button, onSave, saved = '', single = fals
       <Box
         id={id}
         className="rv-text"
-        ref={box}
+        ref={setBox}
         type={single ? 'text' : undefined}
         rows={single ? undefined : 3}
         value={value}
         data-rv-answer={answer ? '' : undefined}
         onChange={(e) => {
           setValue(e.target.value);
-          dirty.current = true;
+          setDirty(true);
           setStatus(''); // "Saved" is about the text as it was
-          if (draft) review.draft.set(draft, e.target.value);
+          if (draft) setKept(e.target.value);
         }}
         onKeyDown={(e) => {
           if (!isSendKey(e, single)) return;
@@ -130,8 +140,8 @@ function TextBox({ review, off, label, button, onSave, saved = '', single = fals
 }
 
 // The controls for one target, and a failed save on it, with Retry.
-function Wrap({ review, id, cls, children }) {
-  const fail = review.fail(id);
+function Wrap({ c, id, cls, children }) {
+  const fail = c.fail(id);
   return (
     <div className={`rv ${cls}`} data-rv={id}>
       {children}
@@ -147,24 +157,24 @@ function Wrap({ review, id, cls, children }) {
 const Sender = ({ off, ...props }) => <button type="button" className="rv-btn" disabled={off ? true : undefined} title={off || undefined} {...props} />;
 
 // A note takes an answer (when it asks a question) or a verdict.
-function NoteBox({ review, off, node, id, answerable }) {
-  const a = review.answer(id) || {};
+function NoteBox({ c, off, node, id, answerable }) {
+  const a = c.answer(id) || {};
   useLayoutEffect(() => toggleDone(node, Boolean(a.verdict || a.answer)));
   if (answerable) {
     return (
-      <Wrap review={review} id={id} cls="rv-note">
-        <TextBox review={review} off={off} label="Your answer" button="Save answer" answer saved={a.answer} adopted={review.adopted(id)} draft={`${id}|answer`} onSave={(v, s) => review.save(id, { answer: v }, s)} />
+      <Wrap c={c} id={id} cls="rv-note">
+        <TextBox off={off} label="Your answer" button="Save answer" answer saved={a.answer} adopted={c.adopted(id)} draft={`${id}|answer`} onSave={(v, s) => c.save(id, { answer: v }, s)} />
       </Wrap>
     );
   }
   const verdict = (v, wrap) => {
-    const now = review.answer(id) || {};
+    const now = c.answer(id) || {};
     const same = now.verdict === v;
-    const saving = review.save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
+    const saving = c.save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
     // an overrule says what instead: with no comment yet, its comment box opens, by the note
     if (v !== 'overrule' || same || now.comment) return;
     saving.then((ok) => {
-      const note = ok && (review.answer(id) || {}).verdict === 'overrule' && wrap.closest('[data-accepts]');
+      const note = ok && wrap.closest('[data-accepts]');
       const acts = note && [...note.querySelectorAll('.ia-acts')].find((x) => x.getAttribute('data-target') === id);
       const open = acts && [...acts.querySelectorAll('[data-ia="comment"], [data-ia="view"].ia-more')].find((x) => x.offsetParent !== null);
       if (!open) return;
@@ -175,7 +185,7 @@ function NoteBox({ review, off, node, id, answerable }) {
     });
   };
   return (
-    <Wrap review={review} id={id} cls="rv-note">
+    <Wrap c={c} id={id} cls="rv-note">
       <div className="rv-row" role="group" aria-label="Verdict">
         <Sender off={off} data-verdict="accept" aria-pressed={String(a.verdict === 'accept')} onClick={(e) => verdict('accept', e.currentTarget)}>Accept</Sender>
         <Sender off={off} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={(e) => verdict('overrule', e.currentTarget)}>Overrule</Sender>
@@ -189,15 +199,15 @@ function NoteBox({ review, off, node, id, answerable }) {
 // overrule, and Approve list (on the section that lists the findings) agrees
 // with every finding left undismissed. An accept saved on a finding itself
 // (by a proposal, say) shows as agreed.
-function FindingBox({ review, off, node, id }) {
-  const a = review.answer(id) || {};
-  const fs = findingState(review, id, node);
+function FindingBox({ c, off, node, id }) {
+  const a = c.answer(id) || {};
+  const fs = findingState(c, id, node);
   useLayoutEffect(() => toggleDone(node, fs.done));
   return (
-    <Wrap review={review} id={id} cls="rv-finding">
+    <Wrap c={c} id={id} cls="rv-finding">
       <div className="rv-row" role="group" aria-label="Finding">
         {/* pressing it again takes the dismissal back */}
-        <Sender off={off} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => review.save(id, { verdict: (review.answer(id) || {}).verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
+        <Sender off={off} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => c.save(id, { verdict: (c.answer(id) || {}).verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{fs.text}</span>
       </div>
     </Wrap>
@@ -205,12 +215,12 @@ function FindingBox({ review, off, node, id }) {
 }
 
 // Approve list: one verdict on the section of findings.
-function ApproveBox({ review, off, id }) {
-  const a = review.answer(id) || {};
+function ApproveBox({ c, off, id }) {
+  const a = c.answer(id) || {};
   return (
-    <Wrap review={review} id={id} cls="rv-approve">
+    <Wrap c={c} id={id} cls="rv-approve">
       <div className="rv-row" role="group" aria-label="The list">
-        <Sender off={off} data-verdict="accept" aria-pressed={String(a.verdict === 'accept')} onClick={() => review.save(id, { verdict: (review.answer(id) || {}).verdict === 'accept' ? '' : 'accept' })}>Approve list</Sender>
+        <Sender off={off} data-verdict="accept" aria-pressed={String(a.verdict === 'accept')} onClick={() => c.save(id, { verdict: (c.answer(id) || {}).verdict === 'accept' ? '' : 'accept' })}>Approve list</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{a.verdict === 'accept' ? 'Approved: every finding not dismissed is agreed' : 'Not approved yet'}</span>
       </div>
     </Wrap>
@@ -220,14 +230,14 @@ function ApproveBox({ review, off, id }) {
 // Cases are reviewed up front only for a high requirement, so only it gets
 // the box to tick and the one for a missing case. What was saved on another
 // (it may have been high then) is still shown.
-function ReqBox({ review, off, node, id, high, embedded }) {
-  const a = review.answer(id) || {};
+function ReqBox({ c, off, node, id, high, embedded }) {
+  const a = c.answer(id) || {};
   // what the open-only filter hides: only its own entry, as an embedded row keeps its cases on show
   useLayoutEffect(() => { if (!embedded) toggleDone(node, reviewedNow(a)); });
   const remove = (i) => {
-    const list = ((review.answer(id) || {}).missing || []).slice();
+    const list = ((c.answer(id) || {}).missing || []).slice();
     list.splice(i, 1);
-    review.save(id, { missing: list });
+    c.save(id, { missing: list });
   };
   const missing = (a.missing || []).map((m, i) => (
     // eslint-disable-next-line react/no-array-index-key
@@ -240,7 +250,7 @@ function ReqBox({ review, off, node, id, high, embedded }) {
   const changed = <p className="rv-changed" data-rv-changed="" hidden={!a.casesChanged}>{changedText(a)}</p>;
   if (!high) {
     return (
-      <Wrap review={review} id={id} cls="rv-req rv-req-routine">
+      <Wrap c={c} id={id} cls="rv-req rv-req-routine">
         <p className="rv-reviewed" data-rv-reviewed="" hidden={!reviewedNow(a)}>Cases reviewed</p>
         {changed}
         <ul className="rv-missing" data-rv-missing="" aria-label="Missing cases">{missing}</ul>
@@ -248,7 +258,7 @@ function ReqBox({ review, off, node, id, high, embedded }) {
     );
   }
   return (
-    <Wrap review={review} id={id} cls="rv-req">
+    <Wrap c={c} id={id} cls="rv-req">
       {/* the label wraps the box, so the whole label is the touch target */}
       <div className="rv-row">
         <label className="rv-check">
@@ -259,7 +269,7 @@ function ReqBox({ review, off, node, id, high, embedded }) {
             disabled={off ? true : undefined}
             title={off || undefined}
             // a tick records the cases as the page shows them, so it says which version that is
-            onChange={(e) => review.save(id, { cases: e.target.checked ? 'reviewed' : '', casesChanged: '' }, null, e.target.checked ? { seen: review.pageVersion() } : null)}
+            onChange={(e) => c.save(id, { cases: e.target.checked ? 'reviewed' : '', casesChanged: '' }, null, e.target.checked ? { seenVersion: c.pageVersion } : {})}
           />
           Cases reviewed
         </label>
@@ -270,7 +280,6 @@ function ReqBox({ review, off, node, id, high, embedded }) {
       <details className="rv-more">
         <summary>add a missing case</summary>
         <TextBox
-          review={review}
           off={off}
           label="Add a missing case"
           button="Add"
@@ -278,7 +287,7 @@ function ReqBox({ review, off, node, id, high, embedded }) {
           clear
           className="rv-add-case"
           draft={`${id}|missing`}
-          onSave={(v, s) => (v.trim() ? review.save(id, { missing: ((review.answer(id) || {}).missing || []).concat([v.trim()]) }, s) : false)}
+          onSave={(v, s) => (v.trim() ? c.save(id, { missing: ((c.answer(id) || {}).missing || []).concat([v.trim()]) }, s) : false)}
         />
       </details>
     </Wrap>
@@ -287,12 +296,12 @@ function ReqBox({ review, off, node, id, high, embedded }) {
 
 // One line near the top: decisions so far, high ones first, and the filter.
 // The progress widget takes its place where it is on the page.
-function ProgressLine({ review }) {
+function ProgressLine({ c }) {
   const [, redraw] = useState(0);
-  const state = review.state();
-  const words = review.words;
+  const state = c.review;
+  const words = c.words;
   const notes = state.notes || [];
-  const decided = (n) => { const a = review.answer(`note:${n.note}`) || {}; return Boolean(a.verdict || a.answer); };
+  const decided = (n) => { const a = c.answer(`note:${n.note}`) || {}; return Boolean(a.verdict || a.answer); };
   const high = notes.filter((n) => n.level === 'high');
   const waiting = (state.questions || []).filter((q) => q.status !== 'answered').length;
   const st = state.stale || {};
@@ -300,9 +309,9 @@ function ProgressLine({ review }) {
   let text = notes.length ? `${high.length ? `${high.filter(decided).length} of ${high.length} rated Review decided, ` : ''}${notes.filter(decided).length} of ${notes.length} notes in all` : '';
   const findings = state.findings || [];
   if (findings.length) {
-    const dismissed = findings.filter((f) => (review.answer(`finding:${f.finding}`) || {}).verdict === 'overrule').length;
+    const dismissed = findings.filter((f) => (c.answer(`finding:${f.finding}`) || {}).verdict === 'overrule').length;
     const lists = (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0);
-    const approved = lists.length && lists.every((w) => (review.answer(`at:${w.at}`) || {}).verdict === 'accept');
+    const approved = lists.length && lists.every((w) => (c.answer(`at:${w.at}`) || {}).verdict === 'accept');
     text += `${text ? ' · ' : ''}${findings.length} finding${findings.length === 1 ? '' : 's'}${dismissed ? `, ${dismissed} dismissed` : ''}${approved ? ', list approved' : ', list not approved'}`;
   }
   if (waiting) text += `${text ? ' · ' : ''}${waiting} question${waiting === 1 ? '' : 's'} waiting`;
@@ -327,43 +336,69 @@ function ProgressLine({ review }) {
 
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.host === b[i].host && x.kind === b[i].kind && x.high === b[i].high && x.answerable === b[i].answerable);
 
-export function NoteControls({ live, review }) {
-  useReview(review);
-  const off = whyNot(useConnection(live));
+export function NoteControls() {
+  const { index, adopted } = useReviewShared();
+  const { connection, pageVersion } = useLive();
+  const off = whyNot(connection);
+  const saveAnswer = useSaveAnswer(index ? index.answers : {});
+  const [fails, setFails] = useState({}); // target id -> { message, retry() } after a save that failed
   const [boxes, setBoxes] = useState([]); // [{ host, node, kind, id, key, ... }]
   const [line] = useState(() => {
     const n = makeHost();
     n.setAttribute('data-rv-progress', '');
     return n;
   });
-  const hostsRef = useRef(null);
-  if (!hostsRef.current) hostsRef.current = { by: new Map(), live: new WeakSet([line]), keys: new WeakMap(), n: 0 };
-  const hosts = hostsRef.current;
+
+  // Sends the whole entry for a target, with `change` applied: shown at
+  // once, and back to what is really saved if it fails. `status(text)` says
+  // how it went on the control it came from. Resolves to whether it was
+  // saved; a failure is kept (fail(id)) with a way to retry it.
+  function save(id, change, status, opts) {
+    if (status) status('Saving…');
+    return saveAnswer(id, change, opts).then(() => {
+      setFails(({ [id]: _, ...rest }) => rest);
+      if (status) status('Saved');
+      return true;
+    }, (err) => {
+      const message = errorText(err);
+      if (status) status(`Not saved: ${message}`);
+      setFails((f) => ({ ...f, [id]: { message, retry: () => { setFails(({ [id]: _, ...rest }) => rest); return save(id, change, status, opts); } } }));
+      return false;
+    });
+  }
+  const c = index && {
+    review: index.review,
+    words: index.words,
+    answer: index.answer,
+    save,
+    fail: (id) => fails[id] || null,
+    adopted,
+    // the version the page was drawn from, which a "cases reviewed" tick records
+    pageVersion,
+  };
 
   function scan() {
-    const state = review.state();
-    if (!state) return;
+    if (!index) return;
+    const state = index.review;
     // copies of a host, made with a card body or a preview, are dead markup
-    for (const h of document.querySelectorAll(HOSTS)) if (!hosts.live.has(h)) h.remove();
+    for (const h of document.querySelectorAll(HOSTS)) if (!h[KEY]) h.remove();
     const next = [];
     const used = new Set();
     // `where`: the element the host goes in; `after`: put it after this child instead of at the end
     const want = (node, where, props, after = null) => {
       if (used.has(where)) return;
       used.add(where);
-      let host = hosts.by.get(where);
+      let host = where[HOST];
       if (!host) {
         host = makeHost();
-        hosts.live.add(host);
-        hosts.by.set(where, host);
-        hosts.keys.set(host, `rv${(hosts.n += 1)}`);
+        where[HOST] = host;
       }
       // at the end, but before the outcome under a note, which goes after its controls
       const out = after ? null : where.querySelector(':scope > [data-ia-outcome]');
       if (after ? host.previousSibling !== after : host.parentNode !== where || (out && host.nextSibling !== out)) {
         if (after) after.insertAdjacentElement('afterend', host); else where.insertBefore(host, out);
       }
-      next.push({ host, node, key: hosts.keys.get(host), ...props });
+      next.push({ host, node, key: host[KEY], ...props });
     };
     const notes = new Set((state.notes || []).map((n) => n.note));
     for (const aside of document.querySelectorAll('[data-accepts][data-target^="note:"]')) {
@@ -397,20 +432,21 @@ export function NoteControls({ live, review }) {
       const h = node.hasAttribute('data-target-head') ? null : node.querySelector(':scope > [data-target-head]');
       want(node, node, { kind: 'approve', id: `at:${at}` }, h);
     }
-    for (const [where, host] of hosts.by) if (!used.has(where)) { host.remove(); hosts.by.delete(where); }
+    // hosts no longer wanted go (the progress line's stays)
+    const kept = new Set([...used].map((w) => w[HOST]));
+    for (const h of document.querySelectorAll(HOSTS)) if (h !== line && !kept.has(h)) h.remove();
     setBoxes((old) => (sameList(old, next) ? old : next));
     // "unreviewed" goes from a cases marker, wherever it is, once they are marked reviewed
     for (const mark of document.querySelectorAll('[data-case-state]')) {
       const host = mark.closest('[data-accepts][data-target^="on:"]');
       const target = host ? host.getAttribute('data-target') : '';
-      const a = items.has(target.slice(3)) ? review.answer(target) || {} : {};
+      const a = items.has(target.slice(3)) ? index.answer(target) || {} : {};
       mark.hidden = reviewedNow(a);
       mark.textContent = a.casesChanged ? ' · changed since reviewed' : ' · unreviewed';
     }
   }
-  const scanRef = useRef(scan);
-  scanRef.current = scan;
-  useLayoutEffect(() => scan(), [review.version()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rescan = useEffectEvent(scan);
+  useLayoutEffect(() => scan(), [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // where the page says the progress line goes (data-progress-after), else at the top
@@ -421,11 +457,11 @@ export function NoteControls({ live, review }) {
     // their behaviour: copied notes get their own.
     let soon = false;
     const watch = new MutationObserver((records) => {
-      if (!review.state() || soon) return;
+      if (soon) return;
       const added = records.some((r) => [...r.addedNodes].some((n) => n.nodeType === 1 && !n.closest(OURS)));
       if (!added) return;
       soon = true;
-      requestAnimationFrame(() => { soon = false; scanRef.current(); });
+      requestAnimationFrame(() => { soon = false; rescan(); });
     });
     watch.observe(document.body, { childList: true, subtree: true });
     // On a phone the on-screen keyboard covers the bottom of the screen: once
@@ -454,16 +490,17 @@ export function NoteControls({ live, review }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const draw = (b) => {
-    const props = { review, off, node: b.node, id: b.id };
+    const props = { c, off, node: b.node, id: b.id };
     if (b.kind === 'note') return <NoteBox {...props} answerable={b.answerable} />;
     if (b.kind === 'finding') return <FindingBox {...props} />;
     if (b.kind === 'approve') return <ApproveBox {...props} />;
     return <ReqBox {...props} high={b.high} embedded={b.embedded} />;
   };
+  if (!c) return null;
   return (
     <>
       {boxes.map((b) => createPortal(draw(b), b.host, b.key))}
-      {review.state() ? createPortal(<ProgressLine review={review} />, line) : null}
+      {createPortal(<ProgressLine c={c} />, line)}
     </>
   );
 }

@@ -7,37 +7,65 @@ import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
 export const closeReviewPages = () => { for (const w of windows.splice(0)) w.close(); };
-export const ok = (json) => ({ ok: true, status: 200, json: async () => json });
+const sameTarget = (a, b) => JSON.stringify([a.note, a.on, a.at, a.finding]) === JSON.stringify([b.note, b.on, b.at, b.finding]);
 
-// A stand-in server that keeps answers and questions as the real one does,
-// and a page on it running the browser bundle. `server.offline`: saves fail
-// at the network; `server.proposal(body)`: the answer to a proposal click.
+// A stand-in server that keeps answers, questions and read marks as the real
+// one does (its commands, under the real GraphQL schema and resolvers), and
+// a page on it running the browser bundle. Every command the page sends is
+// in `server.posts` as [command, what the resolver handed it]: answer (the
+// entry, with `seen` for a cases tick), ask, markSeen ({ marks }) and
+// actOnProposal. Each one pushes the state, as the real server does.
+// `server.offline`: saves fail at the network; `server.proposal(data)`: what
+// a proposal click gets ({ entry, question }), or throws a CommandError.
 export async function reviewPage({ state, body, before }) {
   let ready = false;
   const server = { state: structuredClone(state), posts: [], offline: false, proposal: null };
-  const gql = standInGraphql(() => server.state);
+  const pushSoon = () => setTimeout(() => gql.push());
+  const commands = {
+    answer(data) {
+      server.posts.push(['answer', data]);
+      const { seen, ...entry } = data;
+      const others = server.state.answers.filter((e) => !sameTarget(e, entry));
+      server.state.answers = Object.keys(entry).some((k) => !['note', 'on', 'at', 'finding'].includes(k)) ? others.concat([entry]) : others;
+      pushSoon();
+      return entry;
+    },
+    ask(data) {
+      server.posts.push(['ask', data]);
+      const q = { id: `q${server.state.questions.length + 1}`, ...data, asked: new Date().toISOString(), status: 'open' };
+      server.state.questions.push(q);
+      pushSoon();
+      return q;
+    },
+    markSeen(data) {
+      server.posts.push(['markSeen', data]);
+      server.state.seen = { ...(server.state.seen || {}), ...data.marks };
+      pushSoon();
+      return server.state.seen;
+    },
+    actOnProposal(data) {
+      server.posts.push(['actOnProposal', data]);
+      const r = server.proposal(data);
+      if (r.entry) server.state.answers = server.state.answers.filter((e) => !sameTarget(e, r.entry)).concat([r.entry]);
+      if (r.question) server.state.questions = server.state.questions.map((q) => (q.id === r.question.id ? r.question : q));
+      pushSoon();
+      return r;
+    },
+  };
+  const views = {
+    answer: (e) => e,
+    question: (q) => q,
+    reviewer: () => ({ id: server.state.reviewer ?? '_', name: server.state.reviewer ?? null, seen: server.state.seen || {} }),
+  };
+  const gql = standInGraphql(() => server.state, { commands, views });
   // the newest event stream's controller: stream.error(e) drops it
   Object.defineProperty(server, 'stream', { get: () => gql.stream });
   const fetch = async (url, opts = {}) => {
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/graphql') return gql.answer(opts);
-    if (p === '/api/state') return ok(structuredClone(server.state));
-    if (opts.method !== 'POST') return new Promise(() => {});
-    const b = JSON.parse(opts.body);
-    server.posts.push([p, b]);
-    if (server.offline) throw new TypeError('Failed to fetch');
-    if (p === '/api/question') {
-      const q = { id: `q${server.state.questions.length + 1}`, ...b, asked: new Date().toISOString(), status: 'open' };
-      server.state.questions.push(q);
-      return ok({ question: q });
-    }
-    if (p === '/api/answer') {
-      server.state.answers = server.state.answers.filter((e) => JSON.stringify([e.note, e.on, e.at, e.finding]) !== JSON.stringify([b.note, b.on, b.at, b.finding])).concat([b]);
-      return ok({ entry: b });
-    }
-    if (p === '/api/seen') return ok({ seen: b.marks });
-    if (p === '/api/proposal') return server.proposal(b);
-    return ok({});
+    if (p !== '/graphql') return new Promise(() => {});
+    const sse = /event-stream/.test(new Headers(opts.headers || {}).get('accept') || '');
+    if (!sse && server.offline) throw new TypeError('Failed to fetch');
+    return gql.answer(opts);
   };
   const { w, d, errors } = loadPage(`<!doctype html><body>${body}${clientBundleTag()}</body>`, {
     fetch,

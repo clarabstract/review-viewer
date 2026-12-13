@@ -47,9 +47,7 @@ async function page(attention = { canCorrect: true, correctable: ['decided', 'im
   });
   const fetch = async (url, opts = {}) => {
     if (isGraphql(url)) return gql.answer(opts);
-    // what the progress widget and the note controls still read, until they are on Apollo
-    assert.equal(new URL(url, 'http://127.0.0.1:1/').pathname, '/api/state');
-    return { ok: true, status: 200, json: async () => state() };
+    throw new Error(`the page asked for ${new URL(url, 'http://127.0.0.1:1/').pathname}: everything goes through GraphQL`);
   };
   let ready = false; // the bundle puts the reader's place back once the first state is drawn
   const { w: window, d: doc, errors } = loadPage(`<!doctype html><body>${BODY}${clientBundleTag()}</body>`, { fetch, before: (w) => { w.REVIEW_SERVER = { error: false }; w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } }; } });

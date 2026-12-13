@@ -6,9 +6,8 @@
 // The subscription's first event is the review as it is now, then each
 // change; the Apollo cache takes every StateChanged (useReview() reads it).
 // The connection is connection.mjs's reducer, fed by the Apollo status link
-// (how every operation went), by the REST store that the parts not moved yet
-// still save through, and by the subscription ending, failing or going
-// silent. A phone that sleeps or changes network can leave the stream dead
+// (how every operation went) and by the subscription ending, failing or
+// going silent. A phone that sleeps or changes network can leave the stream dead
 // without an error, so the server sends a Heartbeat every 15 s and a stream
 // with no event for `silentMs` (40 s) is dropped. A dropped stream is opened
 // again after 1 s, 2 s, 4 s ... up to 30 s, and at once when the page comes
@@ -16,8 +15,7 @@
 // (expired: 403 or 421). Every new subscription starts with the review as it
 // is, so nothing missed while away is assumed.
 //
-// Events: StateChanged (the review, which the cache takes; the REST store is
-// told to read its own), FilesChanged (the files the page is drawn from
+// Events: StateChanged (the review, which the cache takes), FilesChanged (the files the page is drawn from
 // changed: the review is read again with the Review query; with
 // `unreadable`, the server can't read them now), Heartbeat (only for the
 // watchdog).
@@ -31,7 +29,6 @@
 //
 // Props:
 //   status          the Apollo client's status link ({ listen(f) }, src/client/apollo.mjs)
-//   live            the REST store (src/live/store.mjs): refreshed on every change, and its requests count
 //   config()        { error, build, silentMs? }: the page's settings, read when needed
 //   text            { unreadable(reason) }: the notice's detail when the new version can't be read
 //   contentDetail(review)  a sentence the notice adds about the new version, or null
@@ -54,7 +51,7 @@ export function useReview() {
 
 const connectionReduce = (s, ev) => reduce(s, ev, ev.now);
 
-export function LiveRoot({ status, live, config, text, contentDetail = () => null, beforeReload = () => {}, children }) {
+export function LiveRoot({ status, config, text, contentDetail = () => null, beforeReload = () => {}, children }) {
   const client = useApolloClient();
   const cfg = () => config() || {};
   const [connection, dispatchConnection] = useReducer(connectionReduce, initial);
@@ -81,13 +78,11 @@ export function LiveRoot({ status, live, config, text, contentDetail = () => nul
     setGeneration((g) => g + 1);
   };
 
-  // how every request goes, Apollo's and the REST store's
+  // how every request goes
   useEffect(() => {
     const on = (ev) => (ev.type === 'write' ? dispatchNotice(ev) : dispatchConnection({ ...ev, now: Date.now() }));
-    const offs = [status.listen(on), live.onEvent(on)];
-    return () => offs.forEach((off) => off());
-  }, [status, live]);
-  useEffect(() => live.setConnection(connection), [live, connection]);
+    return status.listen(on);
+  }, [status]);
   // "Reconnected" shows briefly, then the state goes back to plain connected
   useEffect(() => {
     if (connection.status !== 'connected' || !connection.recovered) return undefined;
@@ -114,11 +109,11 @@ export function LiveRoot({ status, live, config, text, contentDetail = () => nul
       clearTimeout(watchdog);
       watchdog = setTimeout(end, cfg().silentMs || SILENT_MS);
     };
-    // the review read again, after FilesChanged: the cache takes it, the REST store reads its own
+    // the review read again, after FilesChanged: the cache takes it
     const reread = () => client.query({ query: doc(REVIEW), fetchPolicy: 'network-only' }).then(() => {
       if (cfg().error) return reload(); // the review can be drawn again
       setUnreadable(null);
-      return live.refresh();
+      return undefined;
     }, (e) => {
       // the server can't read the new version, so it isn't holding a copy of the old one either
       const refused = e && e.errors && e.errors.find((x) => x.extensions && x.extensions.code === 'UNAVAILABLE');
@@ -128,7 +123,6 @@ export function LiveRoot({ status, live, config, text, contentDetail = () => nul
       if (event.__typename === 'StateChanged') {
         if (cfg().error) return reload(); // the review can be drawn again
         setUnreadable(null);
-        live.refresh();
       } else if (event.__typename === 'FilesChanged') {
         // the files changed: read the review again (a new version shows the notice); or the server already knows it can't
         if (!event.unreadable) reread();

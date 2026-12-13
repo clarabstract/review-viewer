@@ -130,15 +130,13 @@ test('update notice: a plan or code change shows a notice and never decides to r
 });
 
 test('the served client has no automatic-reload path left', () => {
-  const client = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/review-store.mjs'].map((f) => readFileSync(scriptUrl(f), 'utf8')).join('\n');
-  const store = readFileSync(scriptUrl('live/store.mjs'), 'utf8');
+  const client = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/ProgressWidget.jsx', 'ui/ReviewShared.jsx', 'ui/review-saves.mjs'].map((f) => readFileSync(scriptUrl(f), 'utf8')).join('\n');
   const root = readFileSync(scriptUrl('ui/LiveRoot.jsx'), 'utf8');
-  for (const src of [client, store, root]) {
+  for (const src of [client, root]) {
     for (const gone of ['review-auto-reload', 'autoReload', 'maybeReload', 'updateAction', 'setInterval(function () {\n        if (pendingUpdate']) assert.ok(!src.includes(gone), gone);
   }
   // location.reload is called only from LiveRoot's reload(), which only the notice's buttons and the error page call
   assert.equal((root.match(/location\.reload\(/g) || []).length, 1);
-  assert.equal((store.match(/location\.reload\(/g) || []).length, 0);
   assert.equal((client.match(/location\.reload\(/g) || []).length, 0);
   assert.match(readFileSync(scriptUrl('ui/Banner.jsx'), 'utf8'), /'Reload and show changes'/);
 });

@@ -10,9 +10,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../src/review-server.mjs';
-import { clientBundleTag } from '../src/client-tag.mjs';
 import { CSS } from '../src/ui/css.mjs';
-import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
+import { faultyFetch } from './fault-fetch.mjs';
+import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
@@ -38,38 +38,31 @@ async function pageOf(dir) {
 const src = (f) => readFileSync(path.join(HERE, '..', 'src', f), 'utf8');
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
-const reply = (json) => ({ ok: true, status: 200, json: async () => json });
+after(closeReviewPages);
 
 test('the served page\'s bundle draws the item actions, the note controls and the progress widget, and nothing is left for plain scripts', async () => {
   const dir = copyFixture();
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
-  let html;
-  let state;
   try {
-    html = await (await fetch(s.url)).text();
-    state = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
+    // read marks are the server's, so nothing is kept in this browser
+    assert.doesNotMatch(src('ui/ReviewShared.jsx') + src('ui/ProgressWidget.jsx') + src('ui/ItemActions.jsx'), /localStorage\.setItem/);
+    const html = await (await fetch(s.url)).text();
+    const f = faultyFetch();
+    const page = loadPage(html, { url: s.url, fetch: f.fetch });
+    windows.push(page.w);
+    await waitFor(() => page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden && page.d.querySelector('[data-rv]'), { message: 'the widget never showed' });
+    const pw = page.d.querySelector('.pw');
+    assert.ok(pw && !pw.hidden, 'the widget shows once the review is in');
+    assert.match(page.d.querySelector('.pw-pill-text').textContent, /^(\d+ left to decide|All decided)$/);
+    assert.ok(page.d.documentElement.classList.contains('pw-on'), 'it hides the progress line');
+    assert.deepEqual([...page.d.querySelectorAll('.ia-acts')].map((a) => a.getAttribute('data-target')), ['at:summary', 'on:doc', 'note:first', 'note:second']);
+    assert.deepEqual([...page.d.querySelectorAll('[data-rv]')].map((x) => x.getAttribute('data-rv')), ['note:first', 'note:second']);
+    for (const gone of ['itemActions', 'threadView', 'reviewServer', 'connectionState']) assert.equal(page.w[gone], undefined, gone);
+    // nothing on the page reads or saves through the REST routes: only GraphQL
+    assert.deepEqual([...new Set(f.calls.map((c) => c.path.slice(new URL(s.url).pathname.length)))], ['graphql']);
   } finally {
     await s.close();
   }
-  // read marks are the server's, so nothing is kept in this browser
-  assert.doesNotMatch(src('ui/review-store.mjs') + src('ui/ProgressWidget.jsx') + src('ui/ItemActions.jsx'), /localStorage\.setItem/);
-  const gql = standInGraphql(() => state);
-  const page = loadPage(html, {
-    fetch: async (url, opts) => {
-      const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-      if (isGraphql(url)) return gql.answer(opts);
-      return p.endsWith('/api/state') ? reply(state) : new Promise(() => {});
-    },
-  });
-  windows.push(page.w);
-  await waitFor(() => page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
-  const pw = page.d.querySelector('.pw');
-  assert.ok(pw && !pw.hidden, 'the widget shows once the state is in');
-  assert.match(page.d.querySelector('.pw-pill-text').textContent, /^(\d+ left to decide|All decided)$/);
-  assert.ok(page.d.documentElement.classList.contains('pw-on'), 'it hides the progress line');
-  assert.deepEqual([...page.d.querySelectorAll('.ia-acts')].map((a) => a.getAttribute('data-target')), ['at:summary', 'on:doc', 'note:first', 'note:second']);
-  assert.deepEqual([...page.d.querySelectorAll('[data-rv]')].map((x) => x.getAttribute('data-rv')), ['note:first', 'note:second']);
-  for (const gone of ['itemActions', 'threadView', 'reviewServer', 'connectionState']) assert.equal(page.w[gone], undefined, gone);
 });
 
 test('the error page has the bundle but none of the controls', async () => {
@@ -105,22 +98,9 @@ const READ = { q1: 'r1', q2: 'r2' };
 const OUTCOMES = [{ note: 'B', verdict: 'accept', outcome: 'x', outcomeHtml: '<p>x</p>', resolved: 't1' }, { on: 'doc', outcome: 'y', outcomeHtml: '<p>y</p>', resolved: 't2' }];
 
 async function widget({ state = STATE } = {}) {
-  const posts = [];
-  const gql = standInGraphql(() => state);
-  const page = loadPage(`<!doctype html><body><div class="layout"><aside data-target="note:A" data-accepts="verdict comment" id="note-a"><p data-target-head>A</p></aside></div>${clientBundleTag()}</body>`, {
-    fetch: async (url, opts = {}) => {
-      const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-      if (p === '/graphql') return gql.answer(opts);
-      if (p === '/api/state') return reply(structuredClone(state));
-      if (opts.method === 'POST') { posts.push([p, JSON.parse(opts.body)]); return reply({}); }
-      return new Promise(() => {});
-    },
-    before(w) { w.REVIEW_SERVER = { error: false }; },
-  });
-  windows.push(page.w);
-  await waitFor(() => page.d.querySelector('.pw') && !page.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
-  const q = (sel) => page.d.querySelector(sel);
-  return { ...page, posts, q, key: (n, key) => n.dispatchEvent(new page.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
+  const p = await reviewPage({ state, body: '<div class="layout"><aside data-target="note:A" data-accepts="verdict comment" id="note-a"><p data-target-head>A</p></aside></div>' });
+  await waitFor(() => p.d.querySelector('.pw') && !p.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
+  return { ...p, posts: p.server.posts, key: (n, key) => n.dispatchEvent(new p.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
 }
 
 test('the pill says how many are left, not which one this is, and what is new or waiting', async () => {
@@ -185,8 +165,9 @@ test('"Mark all as read" is under the panel\'s menu only while something is new,
   more.click();
   p.q('.pw-allread').click();
   await waitFor(() => p.posts.length, { message: 'the marks were never sent' });
-  assert.deepEqual(p.posts, [['/api/seen', { marks: { q1: 'r1' } }]], 'read on the server');
+  assert.deepEqual(p.posts, [['markSeen', { marks: { q1: 'r1' } }]], 'read on the server');
   assert.equal(p.q('.pw-menu').hidden, true);
+  await waitFor(() => more.hidden, { message: 'the menu button stayed' });
   assert.equal(more.hidden, true, 'nothing to clear now');
 
   const none = await widget({ state: { ...STATE, seen: READ } });
@@ -221,8 +202,8 @@ test('a question row on something on the page opens its thread there', async () 
   assert.equal(p.q('.ia-panel').hidden, false);
   assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'note Pick A');
   await waitFor(() => p.posts.length, { message: 'the mark was never sent' });
-  assert.deepEqual(p.posts, [['/api/seen', { marks: { q1: 'r1' } }]], 'its reply is read now');
-  assert.equal(p.q('.pw-new').hidden, true);
+  assert.deepEqual(p.posts, [['markSeen', { marks: { q1: 'r1' } }]], 'its reply is read now');
+  await waitFor(() => p.q('.pw-new').hidden, { message: 'the pill still says new' });
 });
 
 test('a note row jumps to its card; the filter button follows the page\'s open-only class', async () => {

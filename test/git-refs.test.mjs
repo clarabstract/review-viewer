@@ -79,7 +79,6 @@ test('the commits query takes at most 50 refs, and finds nothing outside a repos
 async function page(body) {
   const asked = [];
   const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say <b>one</b>', body: 'Why: abcdef1', author: 'Ann', date: '2026-12-01T10:00:00Z' };
-  const reply = (json) => ({ ok: true, status: 200, json: async () => json });
   const gql = standInGraphql(() => ({ version: 'v1' }), {
     queries: {
       commits: async (refs) => {
@@ -90,8 +89,7 @@ async function page(body) {
   });
   const fetch = async (url, opts) => {
     if (isGraphql(url)) return gql.answer(opts);
-    assert.equal(new URL(url, 'http://127.0.0.1:1/').pathname, '/api/state', 'the progress widget still reads the state');
-    return reply({ version: 'v1' });
+    throw new Error(`the page asked for ${new URL(url, 'http://127.0.0.1:1/').pathname}: everything goes through GraphQL`);
   };
   const html = `<!doctype html><body>${body}${clientBundleTag()}</body>`;
   let ready = false;
