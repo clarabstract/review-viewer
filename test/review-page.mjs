@@ -16,10 +16,11 @@ const sameTarget = (a, b) => JSON.stringify([a.note, a.on, a.at, a.finding]) ===
 // entry, with `seen` for a cases tick), ask, markSeen ({ marks }) and
 // actOnProposal. Each one pushes the state, as the real server does.
 // `server.offline`: saves fail at the network; `server.proposal(data)`: what
-// a proposal click gets ({ entry, question }), or throws a CommandError.
+// a proposal click gets ({ entry, question }), or throws a CommandError;
+// `server.refuseSeen`: a CommandError every markSeen is refused with.
 export async function reviewPage({ state, body, before }) {
   let ready = false;
-  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null };
+  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, refuseSeen: null };
   const pushSoon = () => setTimeout(() => gql.push());
   const commands = {
     answer(data) {
@@ -39,6 +40,7 @@ export async function reviewPage({ state, body, before }) {
     },
     markSeen(data) {
       server.posts.push(['markSeen', data]);
+      if (server.refuseSeen) throw server.refuseSeen;
       server.state.seen = { ...(server.state.seen || {}), ...data.marks };
       pushSoon();
       return server.state.seen;

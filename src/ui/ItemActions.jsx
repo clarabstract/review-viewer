@@ -632,9 +632,19 @@ function Panel() {
     }
     if (mine.focus || mine.submitted) setNext(NEXT);
   }, [view, index, mine]); // eslint-disable-line react-hooks/exhaustive-deps
-  // what the panel shows is read: with the server, and at once on every control
+  // what the panel shows is read: with the server, and at once on every control.
+  // Each mark goes once while the panel is open on the target: one the server
+  // refuses goes back to unread in the cache, which must not send it again
+  // (and again, as fast as the server answers); opening the thread again tries once more.
+  const sentHere = useRef({ seq: -1, marks: {} });
   useLayoutEffect(() => {
-    if (view.open) shared.markSeen(newMarks(index, qs, view.target));
+    if (!view.open) return;
+    if (sentHere.current.seq !== view.seq) sentHere.current = { seq: view.seq, marks: {} };
+    const done = sentHere.current.marks;
+    const marks = {};
+    for (const [k, v] of Object.entries(newMarks(index, qs, view.target))) if (done[k] !== v) marks[k] = v;
+    Object.assign(done, marks);
+    shared.markSeen(marks);
   }, [view.open, view.target, view.seq, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pendingHere = Boolean(sendingKey) && sendingKey.startsWith(`${view.target}|${view.mode}|`);

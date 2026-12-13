@@ -181,6 +181,26 @@ test('a reply is new until its thread is opened; the marker says so, and opening
   assert.equal(panel.hidden, true);
 });
 
+test('a mark the server refuses is sent once while the thread is open, not again and again; opening it again tries once more', async () => {
+  const q = { id: 'q1', note: 'A', text: 'Why?', status: 'answered', asked: '2026-12-01T00:00:00Z', replied: 'r1', replyHtml: '<p>Because.</p>' };
+  const p = await page({ state: { ...STATE, questions: [q] } });
+  p.server.refuseSeen = new CommandError('UNAVAILABLE', 'seen.yaml cannot be read');
+  const sent = () => p.server.posts.filter(([u]) => u === 'markSeen').length;
+  const mark = p.acts('note:A').querySelector('.ia-mark');
+  mark.click();
+  await p.waitFor(() => sent() >= 1, 'the mark was never sent');
+  // the refusal takes the optimistic mark back: the reply is new again
+  await p.waitFor(() => mark.classList.contains('ia-new'), 'the refused mark was never taken back');
+  await settle(300);
+  assert.equal(sent(), 1, 'sent once, not in a loop');
+  p.d.body.dispatchEvent(new p.w.Event('pointerdown', { bubbles: true }));
+  assert.equal(p.panel().hidden, true);
+  mark.click();
+  await p.waitFor(() => sent() >= 2, 'opening it again never tried again');
+  await settle(300);
+  assert.equal(sent(), 2);
+});
+
 test('an outcome under a note shows after its controls and counts as read once on screen', async () => {
   const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule', outcome: 'Done.', outcomeHtml: '<p>Done.</p>', resolved: 't1' }] } });
   const block = p.q('#note-a > [data-ia-outcome] > .ia-outcome');
