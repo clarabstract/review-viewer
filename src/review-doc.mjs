@@ -408,8 +408,8 @@ svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-trans
 .view-ctl button { flex: 1; background: var(--surface); color: var(--fg); border: 0; border-right: 1px solid var(--rule); padding: 0.4rem 0.3rem; font: inherit; cursor: pointer; }
 .view-ctl button:last-child { border-right: 0; }
 .view-ctl button[aria-checked="true"] { background: var(--accent); color: var(--bg); font-weight: 700; }
-html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) > :not(.doc-head),
-html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) > :not(.doc-head) { display: none; }
+html[data-view="default"] .doc-item[data-attention="low"]:not(.doc-lv):not(.rv-open):not(:target) > :not(.doc-head),
+html[data-view="high"] .doc-item:not([data-attention="high"]):not(.doc-lv):not(.rv-open):not(:target) > :not(.doc-head) { display: none; }
 .doc-show { display: none; font: inherit; font-size: 0.8rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
 html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) .doc-show,
 html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-show { display: inline; }
@@ -493,6 +493,20 @@ table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted
 .doc-marker > summary { display: inline-block; cursor: pointer; border: 1px solid var(--accent); color: var(--accent); padding: 0.05rem 0.5rem; border-radius: 1rem; list-style-position: inside; }
 .doc-marker[open] > summary { background: var(--accent-tint); }
 .doc-marker-body { margin-top: 0.4rem; font-size: 1rem; }
+.doc-level-fold { margin: 0.5rem 0; }
+/* a fold's summary is a disclosure row, not a heading: a triangle that turns, over the items it hides or shows */
+.doc-level-fold > summary { display: block; list-style: none; cursor: pointer; padding: 0.35rem 0 0.35rem 1.3rem; border-top: 1px dashed var(--rule); font-size: 0.85rem; color: var(--muted); position: relative; }
+.doc-level-fold > summary::-webkit-details-marker { display: none; }
+.doc-level-fold > summary::before { content: ""; position: absolute; left: 0.25rem; top: 0.72rem; border: 0.32rem solid transparent; border-left: 0.42rem solid currentColor; transform-origin: 0.14rem 0.32rem; transition: transform 0.15s; }
+.doc-level-fold[open] > summary::before { transform: rotate(90deg); }
+.doc-level-fold[open] > summary { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .doc-level-fold > summary::before { transition: none; } }
+.doc-level-fold > .doc-items { margin-top: 0.5rem; }
+.doc-level-groups > .doc-items + .doc-level-fold { margin-top: 0.6rem; }
+.doc-level-quiet { display: contents; }
+.doc-level-quiet > summary { display: none; }
+html[data-view="high"] .doc-level-quiet { display: block; }
+html[data-view="high"] .doc-level-quiet > summary { display: block; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;

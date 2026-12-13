@@ -392,10 +392,49 @@ function Item({ entry, view, inCopy = false }) {
     }
   );
 }
-function Items2({ entries, fold, view, inCopy }) {
+var hasFlags = (item) => flaggedLines(item).length > 0;
+var nounOf = (noun) => {
+  if (Array.isArray(noun)) return (n) => n === 1 ? noun[0] : noun[1];
+  const many = noun ?? "items";
+  return (n) => n === 1 ? many.replace(/s$/, "") : many;
+};
+function LevelGroups({ entries, block, list }) {
+  const level = (e) => e.item.level ?? "normal";
+  const high = [...entries.filter((e) => level(e) === "high"), ...entries.filter((e) => level(e) !== "high" && hasFlags(e.item))];
+  const low = entries.filter((e) => level(e) === "low" && !hasFlags(e.item));
+  const normal = entries.filter((e) => level(e) !== "high" && level(e) !== "low" && !hasFlags(e.item));
+  const word = nounOf(block.noun);
+  return /* @__PURE__ */ jsxs3("div", { className: "doc-level-groups", children: [
+    high.length > 0 && list(high),
+    normal.length > 0 && (high.length || low.length ? /* @__PURE__ */ jsxs3("details", { className: "doc-level-fold", "data-fold": "normal", open: true, children: [
+      /* @__PURE__ */ jsxs3("summary", { children: [
+        normal.length,
+        high.length ? " more" : "",
+        " ",
+        word(normal.length)
+      ] }),
+      list(normal)
+    ] }) : /* @__PURE__ */ jsxs3("details", { className: "doc-level-fold doc-level-quiet", "data-fold": "normal", open: true, children: [
+      /* @__PURE__ */ jsxs3("summary", { children: [
+        normal.length,
+        " ",
+        word(normal.length)
+      ] }),
+      list(normal)
+    ] })),
+    low.length > 0 && /* @__PURE__ */ jsxs3("details", { className: "doc-level-fold", "data-fold": "low", children: [
+      /* @__PURE__ */ jsx4("summary", { children: `${low.length} ${word(low.length)} rated Skip` }),
+      list(low)
+    ] })
+  ] });
+}
+function Items2({ block, view, inCopy }) {
+  const { entries, fold } = block;
+  const grouped = block.group === "level";
+  const list = (es) => /* @__PURE__ */ jsx4("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx4(Item, { entry: grouped ? { ...e, grouped: true } : e, view, inCopy }, e.copy || inCopy ? `copy${i}` : e.dom)) });
+  if (grouped) return /* @__PURE__ */ jsx4(LevelGroups, { entries, block, list });
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
-  const list = (es) => /* @__PURE__ */ jsx4("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx4(Item, { entry: e, view, inCopy }, e.copy || inCopy ? `copy${i}` : e.dom)) });
   return /* @__PURE__ */ jsxs3(Fragment5, { children: [
     list(open),
     folded.length > 0 && /* @__PURE__ */ jsxs3("details", { className: "doc-fold", children: [
@@ -514,7 +553,7 @@ function BlockBody({ block, view, inCopy }) {
   if (block.block === "code")
     return /* @__PURE__ */ jsx4("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx4("code", { dangerouslySetInnerHTML: html(block.html) }) });
   if (block.block === "diagram") return /* @__PURE__ */ jsx4(Diagram, { drawn: block.drawn, caption: block.diagram.caption, links: view.links });
-  if (block.block === "items") return /* @__PURE__ */ jsx4(Items2, { entries: block.entries, fold: block.fold, view, inCopy });
+  if (block.block === "items") return /* @__PURE__ */ jsx4(Items2, { block, view, inCopy });
   if (block.block === "fields") return /* @__PURE__ */ jsx4(FactsBlock, { block, links: view.links });
   if (block.block === "list") return /* @__PURE__ */ jsx4(ListBlock, { block, links: view.links });
   if (block.block === "steps") return /* @__PURE__ */ jsx4(StepsBlock, { block, links: view.links });

@@ -266,16 +266,69 @@ function Item({ entry, view, inCopy = false }) {
   );
 }
 
-function Items({ entries, fold, view, inCopy }) {
-  const open = fold ? entries.slice(0, fold.after) : entries;
-  const folded = fold ? entries.slice(fold.after) : [];
+// An item with a line to check stays on show, whatever its level.
+const hasFlags = (item) => flaggedLines(item).length > 0;
+
+// The words for a group's count: block.noun, [one, many] or a plural.
+const nounOf = (noun) => {
+  if (Array.isArray(noun)) return (n) => (n === 1 ? noun[0] : noun[1]);
+  const many = noun ?? 'items';
+  return (n) => (n === 1 ? many.replace(/s$/, '') : many);
+};
+
+// Items in three groups by level (group: 'level'): the high ones, and any
+// with a line to check, on show; the normal ones in a fold that is open
+// unless the view is Review only (a quiet one, its summary hidden, when
+// nothing else is beside them); the low ones in a closed fold, "N rated Skip".
+function LevelGroups({ entries, block, list }) {
+  const level = (e) => e.item.level ?? 'normal';
+  const high = [...entries.filter((e) => level(e) === 'high'), ...entries.filter((e) => level(e) !== 'high' && hasFlags(e.item))];
+  const low = entries.filter((e) => level(e) === 'low' && !hasFlags(e.item));
+  const normal = entries.filter((e) => level(e) !== 'high' && level(e) !== 'low' && !hasFlags(e.item));
+  const word = nounOf(block.noun);
+  return (
+    <div className="doc-level-groups">
+      {high.length > 0 && list(high)}
+      {normal.length > 0 &&
+        (high.length || low.length ? (
+          <details className="doc-level-fold" data-fold="normal" open>
+            <summary>
+              {normal.length}
+              {high.length ? ' more' : ''} {word(normal.length)}
+            </summary>
+            {list(normal)}
+          </details>
+        ) : (
+          <details className="doc-level-fold doc-level-quiet" data-fold="normal" open>
+            <summary>
+              {normal.length} {word(normal.length)}
+            </summary>
+            {list(normal)}
+          </details>
+        ))}
+      {low.length > 0 && (
+        <details className="doc-level-fold" data-fold="low">
+          <summary>{`${low.length} ${word(low.length)} rated Skip`}</summary>
+          {list(low)}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Items({ block, view, inCopy }) {
+  const { entries, fold } = block;
+  const grouped = block.group === 'level';
   const list = (es) => (
     <div className="doc-items">
       {es.map((e, i) => (
-        <Item key={e.copy || inCopy ? `copy${i}` : e.dom} entry={e} view={view} inCopy={inCopy} />
+        <Item key={e.copy || inCopy ? `copy${i}` : e.dom} entry={grouped ? { ...e, grouped: true } : e} view={view} inCopy={inCopy} />
       ))}
     </div>
   );
+  if (grouped) return <LevelGroups entries={entries} block={block} list={list} />;
+  const open = fold ? entries.slice(0, fold.after) : entries;
+  const folded = fold ? entries.slice(fold.after) : [];
   return (
     <>
       {list(open)}
@@ -484,7 +537,7 @@ function BlockBody({ block, view, inCopy }) {
       </pre>
     );
   if (block.block === 'diagram') return <Diagram drawn={block.drawn} caption={block.diagram.caption} links={view.links} />;
-  if (block.block === 'items') return <Items entries={block.entries} fold={block.fold} view={view} inCopy={inCopy} />;
+  if (block.block === 'items') return <Items block={block} view={view} inCopy={inCopy} />;
   if (block.block === 'fields') return <FactsBlock block={block} links={view.links} />;
   if (block.block === 'list') return <ListBlock block={block} links={view.links} />;
   if (block.block === 'steps') return <StepsBlock block={block} links={view.links} />;
