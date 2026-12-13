@@ -17,7 +17,11 @@
 //            dismissed notice). A GraphQL error in a 200 answer is the
 //            operation's own problem, not the connection's: ok.
 //   split    subscriptions over SSE (graphql-sse, distinct connections: a POST
-//            with Accept: text/event-stream), the rest over HTTP POST
+//            with Accept: text/event-stream), the rest over HTTP POST, each
+//            given up after `timeout` ms (REQUEST_TIMEOUT_MS): a request that
+//            never gets an answer (a sleeping phone, a dropped connection)
+//            fails as the network does, so the control that sent it says so
+//            and the sends queued behind it go
 //
 // The cache: the review is one entity (Review:{}), which the events
 // subscription writes and useReview() reads (Query.review points at it).
@@ -36,6 +40,15 @@ import { Observable, tap } from 'rxjs';
 export const graphqlUrl = () => new URL('graphql', location.href).href;
 // the window's fetch when the request goes, not when the client was made
 const fetchNow = (...args) => fetch(...args);
+export const REQUEST_TIMEOUT_MS = 20000;
+// fetchNow, given up after `ms` (and still cancelled by Apollo's own signal)
+const fetchWithin = (ms) => (uri, init = {}) => {
+  if (typeof AbortSignal.timeout !== 'function') return fetchNow(uri, init);
+  const limit = AbortSignal.timeout(ms);
+  if (init.signal && typeof AbortSignal.any !== 'function') return fetchNow(uri, init);
+  const signal = init.signal ? AbortSignal.any([init.signal, limit]) : limit;
+  return fetchNow(uri, { ...init, signal });
+};
 
 // graphql-sse's Apollo link recipe; retrying is the page's (LiveRoot), not the link's
 class SSELink extends ApolloLink {
@@ -88,7 +101,7 @@ export const typePolicies = {
 export const possibleTypes = { ReviewEvent: ['StateChanged', 'FilesChanged', 'Heartbeat'] };
 
 // { client, status: { listen(f) -> unlisten } }
-export function createApollo({ url = graphqlUrl } = {}) {
+export function createApollo({ url = graphqlUrl, timeout = REQUEST_TIMEOUT_MS } = {}) {
   const listeners = new Set();
   const emit = (ev) => listeners.forEach((f) => f(ev));
 
@@ -103,7 +116,7 @@ export function createApollo({ url = graphqlUrl } = {}) {
   const transport = ApolloLink.split(
     (operation) => operation.operationType === 'subscription',
     new SSELink({ url: () => url(), retryAttempts: 0, fetchFn: fetchNow }),
-    new HttpLink({ uri: () => url(), fetch: fetchNow }),
+    new HttpLink({ uri: () => url(), fetch: fetchWithin(timeout) }),
   );
 
   const client = new ApolloClient({

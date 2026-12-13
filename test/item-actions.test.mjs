@@ -143,6 +143,29 @@ test('a comment that fails keeps what was typed, in the box and the tab\'s draft
   assert.equal(again.panel().querySelector('.ia-text').value, 'kept');
 });
 
+test('a send that gets no answer is given up: it keeps what was typed and says so, and a send on another item goes', async () => {
+  const p = await page({ abortAfter: 200 });
+  p.server.stall = 'Ask';
+  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  const panel = p.panel();
+  p.type(panel.querySelector('.ia-text'), 'Still there?');
+  panel.querySelector('.ia-submit').click();
+  assert.equal(panel.querySelector('.ia-status').textContent, 'Sending…');
+  await p.waitFor(() => panel.querySelector('.ia-status').textContent.startsWith('Not sent'), 'the send was never given up');
+  assert.equal(panel.querySelector('.ia-status').textContent, "Not sent: Can't reach the review server. What you typed is kept.");
+  assert.equal(panel.querySelector('.ia-text').value, 'Still there?');
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|ask'), 'Still there?');
+  // the failure counted as the network's; the next event on the stream shows the connection is fine
+  p.server.stall = null;
+  await p.push();
+  p.acts('note:Q').querySelector('[data-ia="ask"]').click();
+  p.type(panel.querySelector('.ia-text'), 'Who?');
+  await p.waitFor(() => !panel.querySelector('.ia-submit').disabled, 'the button never came back on');
+  panel.querySelector('.ia-submit').click();
+  await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Question sent', 'the next send never went');
+  assert.deepEqual(p.server.posts.filter(([u]) => u === 'ask').map(([, d]) => d), [{ note: 'Q', text: 'Who?' }], 'the one given up never got there');
+});
+
 test('the keyboard: Ctrl+Enter sends from the panel, plain Enter is a new line, and a second press sends nothing more', async () => {
   const p = await page();
   p.acts('note:A').querySelector('[data-ia="ask"]').click();

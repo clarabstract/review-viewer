@@ -17,10 +17,13 @@ const sameTarget = (a, b) => JSON.stringify([a.note, a.on, a.at, a.finding]) ===
 // actOnProposal. Each one pushes the state, as the real server does.
 // `server.offline`: saves fail at the network; `server.proposal(data)`: what
 // a proposal click gets ({ entry, question }), or throws a CommandError;
-// `server.refuseSeen`: a CommandError every markSeen is refused with.
-export async function reviewPage({ state, body, before }) {
+// `server.refuseSeen`: a CommandError every markSeen is refused with;
+// `server.stall`: an operation name whose requests get no answer at all (they
+// end only when the page gives up on them). `abortAfter`: the page gives up
+// on a request after this many ms instead of its own limit.
+export async function reviewPage({ state, body, before, abortAfter }) {
   let ready = false;
-  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, refuseSeen: null };
+  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, refuseSeen: null, stall: null };
   const pushSoon = () => setTimeout(() => gql.push());
   const commands = {
     answer(data) {
@@ -67,12 +70,23 @@ export async function reviewPage({ state, body, before }) {
     if (p !== '/graphql') return new Promise(() => {});
     const sse = /event-stream/.test(new Headers(opts.headers || {}).get('accept') || '');
     if (!sse && server.offline) throw new TypeError('Failed to fetch');
+    let operation = null;
+    try { operation = JSON.parse(opts.body).operationName; } catch {}
+    if (!sse && server.stall && operation === server.stall) {
+      return new Promise((_, reject) => {
+        const s = opts.signal;
+        if (!s) return;
+        if (s.aborted) reject(s.reason);
+        s.addEventListener('abort', () => reject(s.reason));
+      });
+    }
     return gql.answer(opts);
   };
   const { w, d, errors } = loadPage(`<!doctype html><body>${body}${clientBundleTag()}</body>`, {
     fetch,
     before(win) {
       win.REVIEW_SERVER = { error: false, words: { agent: 'planner', work: 'plan' } };
+      if (abortAfter) win.AbortSignal = class extends AbortSignal { static timeout() { return AbortSignal.timeout(abortAfter); } };
       if (before) before(win);
       // the bundle puts the reader's place back once the first state is applied and drawn: the page is ready then
       const rp = win.reviewPage || (win.reviewPage = { savePlace() {}, jumpTo() {} });
