@@ -174,3 +174,105 @@ test('the planner\'s changes data (no kind) is left to its own script', async ()
   assert.equal(page.d.querySelector('.chg-strip'), null);
   assert.equal(page.d.querySelector('.chg-slot').childElementCount, 0);
 });
+
+// ---- Nested entries, notices, section and block rows, redrawn maps ----------------
+
+const rich = {
+  title: 'T',
+  sections: [
+    { key: 'api', title: 'API', text: 'Intro.', blocks: [
+      { block: 'items', items: [item('a', { body: 'Runs.' })] },
+      { block: 'prose', text: 'Prose.', dom: 'api-prose' },
+      { block: 'diagram', dom: 'api-map', diagram: { kind: 'map', layers: [[{ id: 'x', label: 'X' }]], conns: [] } },
+    ] },
+    { key: 'other', title: 'Other', text: 'Same.', blocks: [] },
+  ],
+};
+const richCmp = (extra = {}) => ({
+  items: [{
+    key: 'export:a', id: 'a', dom: 'export-a', section: 'api', title: 'a', code: false, change: 'changed',
+    fields: [{ label: 'Steps', words: [['=', 'Was'], ['+', 'now']], sub: [
+      { t: 'First', words: [['-', 'old'], ['+', 'new']], sub: [{ t: 'Deeper' }] },
+      { t: 'Second' },
+    ] }, { label: 'Only nested', sub: [{ t: 'Alone' }] }],
+  }],
+  gone: [],
+  sections: [{ key: 'other', dom: 'section-other', title: 'Other', change: 'changed', fields: [{ label: 'Notes', words: [['+', 'extra']], sub: [{ t: 'in section' }] }] }],
+  blocks: [{ key: 'api-prose', dom: 'api-prose', title: 'The prose', change: 'changed', fields: [{ label: 'Text', sub: [{ t: 'Line', words: [['+', 'added']] }] }] },
+    { key: 'api-map', dom: 'api-map', change: 'added', fields: [] },
+    { key: 'was', title: 'Taken out', change: 'removed', fields: [] }],
+  counts: { added: 0, changed: 1, removed: 0 },
+  ...extra,
+});
+async function openRich(comparison) {
+  const cfg = { mode: 'static', source: 'x', comparison };
+  const page = loadPage(renderDoc(rich, { bodyEnd: changesTags(cfg) }), { url: 'http://127.0.0.1:1/' });
+  windows.push(page.w);
+  await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
+  return page;
+}
+const opened = async (p, node) => {
+  node.querySelector('.chg-tag').click();
+  await waitFor(() => !node.querySelector('.chg-box').hidden, { message: 'the box never opened' });
+};
+
+test('a field with nested entries lists them under its words, at any depth, or alone', async () => {
+  const p = await openRich(richCmp());
+  const a = p.d.getElementById('export-a');
+  await opened(p, a);
+  const dds = [...a.querySelectorAll('.chg-box dd')];
+  assert.equal(dds[0].querySelector(':scope > .chg-words').textContent, 'Was now');
+  const top = [...dds[0].querySelectorAll(':scope > ul.chg-sub > li')];
+  assert.deepEqual(top.map((li) => li.firstChild.textContent), ['First', 'Second']);
+  assert.equal(top[0].querySelector(':scope > .chg-words ins').textContent, 'new');
+  assert.equal(top[0].querySelector(':scope > .chg-words del').textContent, 'old');
+  assert.equal(top[0].querySelector(':scope > ul.chg-sub > li').textContent, 'Deeper');
+  assert.equal(dds[1].querySelector('.chg-words'), null, 'no words, only the list');
+  assert.equal(dds[1].querySelector('ul.chg-sub li').textContent, 'Alone');
+});
+
+test('a notice is in the strip\'s footnote after the tallies', async () => {
+  const p = await openRich(richCmp({ notice: 'New document: everything is new.' }));
+  assert.match(p.d.querySelector('.chg-strip .chg-meta').textContent, /0 added, 1 changed, 0 removed\. New document: everything is new\.$/);
+});
+
+test('section rows have tag and box with nested entries, and are listed in the strip', async () => {
+  const p = await openRich(richCmp());
+  const section = p.d.getElementById('section-other');
+  assert.ok(section.classList.contains('chg-has'));
+  await opened(p, section);
+  assert.equal(section.querySelector('.chg-box ul.chg-sub li').textContent, 'in section');
+  const lis = [...p.d.querySelectorAll('.chg-strip li')].map((li) => li.textContent);
+  assert.ok(lis.includes('~ Other (section)'));
+});
+
+test('block rows mark the block, lead it with a tag, open a box, and are listed; a removed one is listed unlinked', async () => {
+  const p = await openRich(richCmp());
+  const prose = p.d.getElementById('api-prose');
+  assert.ok(prose.classList.contains('chg-block-changed') && prose.classList.contains('chg-has'));
+  assert.ok(p.d.getElementById('section-api').classList.contains('chg-has'));
+  assert.equal(prose.firstElementChild.querySelector('.chg-tag').textContent, '~ changed', 'the tag leads the block');
+  assert.equal(prose.querySelector('.chg-box').hidden, true);
+  await opened(p, prose);
+  assert.equal(prose.querySelector('.chg-box dd ul.chg-sub li').textContent, 'Line: added');
+  const added = p.d.getElementById('api-map');
+  assert.ok(added.classList.contains('chg-block-added'));
+  assert.equal(added.querySelector('.chg-box'), null, 'an added block has no box');
+  const lis = [...p.d.querySelectorAll('.chg-strip li')];
+  const byText = (t) => lis.find((li) => li.textContent === t);
+  assert.equal(byText('~ The prose (block)').querySelector('a').getAttribute('href'), '#api-prose');
+  assert.equal(byText('+ A block (block)').querySelector('a').getAttribute('href'), '#api-map');
+  assert.equal(byText('− Taken out (block)').querySelector('a'), null);
+});
+
+test('cmp.maps[dom] hides the diagram in that element and draws the given one after it', async () => {
+  const p = await openRich(richCmp({ maps: { 'api-map': '<svg id="redrawn" viewBox="0 0 10 10"><text>gone box</text></svg>', nowhere: '<svg></svg>' } }));
+  const block = p.d.getElementById('api-map');
+  const old = block.querySelector('.diagram.chg-replaced');
+  assert.ok(old, 'the page\'s own diagram is marked replaced');
+  assert.ok(old.querySelector('svg'));
+  const copy = old.nextElementSibling;
+  assert.ok(copy.classList.contains('chg-ghostmap') && copy.classList.contains('diagram'));
+  assert.equal(copy.querySelector('#redrawn text').textContent, 'gone box');
+  assert.equal(p.d.querySelectorAll('.chg-ghostmap').length, 1, 'a dom with no element is skipped');
+});

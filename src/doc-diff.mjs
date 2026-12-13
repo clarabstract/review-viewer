@@ -8,6 +8,8 @@
 //     counts: { added, changed, removed } }
 // `fields` are { label, words } (see diff-text.mjs wordDiff) or
 // { label, note } for a change that has no words to show (a diagram).
+// An adapter's own comparison may also have fields with nested `sub` entries,
+// `blocks` rows, `maps` and a `notice`: see the README.
 
 import { wordDiff } from './diff-text.mjs';
 import { SourceError, filesOf, resolveSides } from './diff-sources.mjs';

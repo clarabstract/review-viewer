@@ -4,7 +4,10 @@
 // that kind is drawn here: the planner's page keeps the same id for its own
 // script. With no comparison the page only gets the control that turns the
 // view on. Each changed item gets a tag in its head; the tag opens what
-// changed. Items that are gone are listed at the top.
+// changed. Items that are gone are listed at the top. Section rows (cmp.sections)
+// and block rows (cmp.blocks, for blocks with an element id) are marked the same
+// way; cmp.maps[dom] holds a redrawn diagram that replaces the one in that
+// element. See "A comparison" in the README.
 //
 // The page's own elements are never given React children: what is drawn goes
 // into hosts added next to them (hostIn, hostAfter), and the classes that mark
@@ -111,6 +114,21 @@ function Words({ list }) {
   );
 }
 
+// Nested entries under a field: [{ t, words?, sub? }], each "t: words" with its own entries below it.
+function Entries({ list }) {
+  return (
+    <ul className="chg-sub">
+      {list.map((e, i) => (
+        <li key={i}>
+          <Refs text={e.t} />
+          {e.words ? <>{': '}<Words list={e.words} /></> : null}
+          {e.sub && e.sub.length ? <Entries list={e.sub} /> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ChangeBox({ row, open }) {
   return (
     <div className="chg-box" hidden={!open}>
@@ -124,7 +142,10 @@ function ChangeBox({ row, open }) {
         {(row.fields || []).map((f, i) => (
           <Fragment key={i}>
             <dt>{f.label}</dt>
-            <dd>{f.note ? <Refs text={f.note} /> : <Words list={f.words} />}</dd>
+            <dd>
+              {f.note ? <Refs text={f.note} /> : f.words ? <Words list={f.words} /> : null}
+              {f.sub && f.sub.length ? <Entries list={f.sub} /> : null}
+            </dd>
           </Fragment>
         ))}
       </dl>
@@ -161,6 +182,12 @@ function ItemLink({ row, gone }) {
   return gone ? name : <a href={`#${row.dom}`}>{name}</a>;
 }
 
+// A section or block row: linked to its element unless it is gone.
+function PartLink({ row, noun }) {
+  const name = <Refs text={`${row.title || `A ${noun}`} (${noun})`} compared control={row.change !== 'removed'} />;
+  return row.change === 'removed' || !row.dom ? name : <a href={`#${row.dom}`}>{name}</a>;
+}
+
 function Strip({ cfg }) {
   const cmp = cfg.comparison;
   if (cfg.error) {
@@ -187,7 +214,8 @@ function Strip({ cfg }) {
         <span className="chg-why"><Refs text={`${VERDICT_TEXT[v.verdict]}: ${v.why}`} compared /></span>
       </span>
     )]),
-    ...(cmp.sections || []).map((r) => [r.change, <a href={`#${r.dom}`}><Refs text={`${r.title} (section)`} compared control /></a>]),
+    ...(cmp.sections || []).map((r) => [r.change, <PartLink row={r} noun="section" />]),
+    ...(cmp.blocks || []).map((r) => [r.change, <PartLink row={r} noun="block" />]),
   ];
   const c = cmp.counts || {};
   const meta = `${cmp.source ? `${cmp.source.label} (${cmp.source.oldLabel} → ${cmp.source.newLabel}). ` : ''}${[`${c.added} added`, `${c.changed} changed`, `${c.removed} removed`].join(', ')}.${cmp.notice ? ` ${cmp.notice}` : ''}`;
@@ -230,7 +258,7 @@ function Changes({ cfg, live, hosts, marks, only: first }) {
     <>
       {hosts.control && cfg.mode === 'server' ? createPortal(<Control cfg={cfg} live={live} hasComparison={hasComparison} only={only} onOnly={choose} />, hosts.control) : null}
       {hosts.strip && (hasComparison || cfg.error) ? createPortal(<Strip cfg={cfg} />, hosts.strip) : null}
-      {marks.map((m) => <Mark key={m.row.dom} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
+      {marks.map((m) => <Mark key={`${m.block ? 'block' : 'row'}:${m.row.dom}`} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
     </>
   );
 }
@@ -251,18 +279,21 @@ function unfold(node) {
 // Marks the changed items and sections on the page and makes the hosts their tags and boxes go in.
 function marksOf(cmp) {
   const marks = [];
-  const mark = (node, head, row) => {
-    node.classList.add('chg', `chg-${row.change}`);
+  const mark = (node, head, row, block = false) => {
+    if (block) node.classList.add('chg-has', `chg-block-${row.change}`);
+    else node.classList.add('chg', `chg-${row.change}`);
     const section = node.closest('.doc-section');
     if (section) section.classList.add('chg-has');
     const tagHost = host('span');
-    head.appendChild(tagHost);
     let boxHost = null;
+    if (block) node.insertBefore(tagHost, node.firstChild); // a block has no head of its own: the tag leads it
+    else head.appendChild(tagHost);
     if (row.change === 'changed') {
       boxHost = host();
-      head.insertAdjacentElement('afterend', boxHost);
+      if (block) tagHost.insertAdjacentElement('afterend', boxHost);
+      else head.insertAdjacentElement('afterend', boxHost);
     }
-    marks.push({ row, tagHost, boxHost });
+    marks.push({ row, tagHost, boxHost, block });
   };
   for (const row of cmp.items || []) {
     const node = document.getElementById(row.dom);
@@ -275,6 +306,24 @@ function marksOf(cmp) {
     const node = document.getElementById(row.dom);
     const head = node && node.querySelector('h2');
     if (head) mark(node, head, row);
+  }
+  for (const row of cmp.blocks || []) {
+    const node = row.dom && document.getElementById(row.dom);
+    if (node && row.change !== 'removed') mark(node, null, row, true);
+  }
+  // a diagram redrawn with what was taken out of it replaces the one on the page; the markup is the server's, drawn and escaped
+  for (const [dom, html] of Object.entries(cmp.maps || {})) {
+    const node = document.getElementById(dom);
+    const old = node && (node.matches('.diagram') ? node : node.querySelector('.diagram'));
+    if (!old) continue;
+    const copy = document.createElement('div');
+    copy.className = 'diagram chg-ghostmap';
+    copy.setAttribute('data-rv-mount', '');
+    copy.innerHTML = html;
+    old.classList.add('chg-replaced');
+    old.insertAdjacentElement('afterend', copy);
+    const section = node.closest('.doc-section');
+    if (section) section.classList.add('chg-has');
   }
   return marks;
 }
