@@ -3,7 +3,8 @@
 // entries (ReaderPlace.jsx), the offer to go back to where the reader was
 // (ReturnOffer.jsx), diagrams full-screen on a narrow screen and the hints
 // above them (DiagramViewer.jsx), previews of what links name (Peek.jsx),
-// and a folded item that opens on a click on its head.
+// the phone menu's hooks (menu-hooks.mjs), and a folded item that opens on
+// a click on its head.
 //
 // A page that brings its own window.reviewPage (the planner's classic page,
 // defined before the bundle runs) keeps it, and none of this is added:
@@ -11,6 +12,7 @@
 // window.reviewPage.
 
 import { DiagramHints, DiagramViewer } from './DiagramViewer.jsx';
+import { menuHooks } from './menu-hooks.mjs';
 import { PAGE_CSS } from './page-css.mjs';
 import { Peek } from './Peek.jsx';
 import { ReaderPlace } from './ReaderPlace.jsx';
@@ -26,6 +28,7 @@ export function claimPage() {
 // scripts may call window.reviewPage as soon as this returns).
 export function mountPage(mounts, page) {
   if (!page) return false;
+  menuHooks(page); // what the phone menu asks of the page
   const style = document.createElement('style');
   style.textContent = PAGE_CSS;
   document.head.appendChild(style);

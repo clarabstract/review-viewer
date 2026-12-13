@@ -5,7 +5,7 @@
 // closed fold has no box. `navigation`: what performance says brought the
 // page ('navigate', 'reload', 'back_forward'); `session` and `local`: what
 // sessionStorage and localStorage hold before any script runs; `narrow`:
-// whether (max-width: 700px) matches.
+// whether (max-width: 700px) matches, and the sidebar (61em) is not a sidebar.
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
@@ -38,7 +38,7 @@ export async function docPage(html, { navigation = 'navigate', session = {}, loc
       w.Element.prototype.getBoundingClientRect = function () { return rect(this); };
       w.Element.prototype.getClientRects = function () { return rect(this).height ? [rect(this)] : []; };
       w.HTMLElement.prototype.scrollIntoView = function () { w.scrollTo(0, y + rect(this).top); };
-      w.matchMedia = (q) => ({ matches: /max-width:\s*700px/.test(q) ? narrow : /min-width:\s*701px/.test(q) ? !narrow : true, addEventListener() {}, removeEventListener() {} });
+      w.matchMedia = (q) => ({ matches: /max-width:\s*700px/.test(q) ? narrow : /min-width:\s*(701px|61em)/.test(q) ? !narrow : true, addEventListener() {}, removeEventListener() {} });
       for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, v);
       for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, v);
       if (before) before(w);
