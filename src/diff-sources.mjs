@@ -175,7 +175,7 @@ async function workingChanges(repo, files) {
 // Compared by content here rather than with `git diff <commit>`, which
 // refreshes and rewrites the index even under GIT_OPTIONAL_LOCKS=0. Line
 // endings are ignored, since checkout may convert them.
-function filesOf(reader, files) {
+export function filesOf(reader, files) {
   const rels = [];
   const walk = (rel) => {
     for (const e of reader.list(rel)) {

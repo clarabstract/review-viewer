@@ -10,7 +10,7 @@
 // { label, note } for a change that has no words to show (a diagram).
 
 import { wordDiff } from './diff-text.mjs';
-import { SourceError, resolveSides } from './diff-sources.mjs';
+import { SourceError, filesOf, resolveSides } from './diff-sources.mjs';
 import { itemsOf, sectionDom } from './review-doc.mjs';
 
 const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -84,22 +84,37 @@ export function compareDocs(oldDoc, newDoc) {
 
 // The comparison for `sourceId` (see diff-sources.mjs): both sides are loaded
 // with the adapter's own `load` and turned into documents with its `doc`.
-// A side that can't be loaded (the contract didn't exist yet, say) is a
-// SourceError, so the page says so instead of failing.
+// An old side that has none of the files yet (the thing under review is new
+// since then) is an empty document, so everything shows as added, with a
+// notice saying so; an old side that can't be read for another reason shows
+// everything as added too, with the reason. A new side that can't be loaded
+// is a SourceError, so the page says so instead of failing.
+const EMPTY_DOC = { sections: [] };
 export async function compareDocSources(base, dir, sourceId, reader) {
   const sides = await resolveSides(dir, sourceId, base.files, reader);
-  const docOf = (side) => {
+  const work = base.words?.work || 'document';
+  let notice = null;
+  const docOf = (side, { old = false } = {}) => {
     try {
       return base.doc(base.load(dir, side.reader).model);
     } catch (e) {
-      if (base.isLoadError?.(e)) throw new SourceError(`Couldn't read ${side.label}: ${e.message}`);
-      throw e;
+      if (!base.isLoadError?.(e)) throw e;
+      if (!old) throw new SourceError(`Couldn't read ${side.label}: ${e.message}`);
+      let none = false;
+      try {
+        none = filesOf(side.reader, base.files).length === 0;
+      } catch {}
+      notice = none
+        ? `New ${work}: everything is new.`
+        : `${side.label} couldn't be read (${e.message}), so everything shows as new.`;
+      return EMPTY_DOC;
     }
   };
-  const cmp = compareDocs(docOf(sides.old), docOf(sides.new));
-  if (base.classify) attachVerdicts(cmp, () => base.classify(sides.old.reader, sides.new.reader, dir));
+  const cmp = compareDocs(docOf(sides.old, { old: true }), docOf(sides.new));
+  if (base.classify && !notice) attachVerdicts(cmp, () => base.classify(sides.old.reader, sides.new.reader, dir));
   cmp.source = { id: sides.id, label: sides.label, oldLabel: sides.oldLabel, newLabel: sides.newLabel };
-  if (sides.notice) cmp.notice = sides.notice;
+  const notices = [sides.notice, notice].filter(Boolean);
+  if (notices.length) cmp.notice = notices.join(' ');
   return cmp;
 }
 

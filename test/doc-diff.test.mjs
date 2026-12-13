@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attachVerdicts, compareDocs } from '../src/doc-diff.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { attachVerdicts, compareDocs, compareDocSources } from '../src/doc-diff.mjs';
+import { SourceError } from '../src/diff-sources.mjs';
 import { changesTags, renderDoc } from '../src/review-doc.mjs';
 
 const doc = (items, text = 'Intro.') => ({
@@ -63,4 +68,62 @@ test('attachVerdicts: each verdict on its item or gone row, the rest elsewhere, 
   const failed = attachVerdicts(compareDocs(old, now), () => { throw new Error('no schema'); });
   assert.equal(failed.verdictsError, 'no schema');
   assert.equal(failed.effect, undefined);
+});
+
+// ---- compareDocSources: a thing under review that was never committed ------
+
+class LoadError extends Error {}
+const gitIn = (dir, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+const lineBase = () => ({
+  files: { watch: ['spec/**'], state: (rel) => rel.startsWith('spec/'), snapshot: () => [], drafts: () => [] },
+  words: { work: 'contract' },
+  isLoadError: (e) => e instanceof LoadError,
+  load: (dir, reader) => {
+    let names = [];
+    try { names = reader.list('spec').filter((e) => !e.dir).map((e) => e.name).sort(); } catch {}
+    if (!names.length) throw new LoadError('spec is missing');
+    const lines = names.map((n) => reader.read(`spec/${n}`).trim());
+    if (lines.some((l) => l === 'BROKEN')) throw new LoadError('a file is broken');
+    return { model: lines };
+  },
+  doc: (lines) => ({ title: 'T', sections: [{ key: 's', title: 'S', text: '', blocks: [{ block: 'items', items: lines.map((l) => ({ kind: 'export', id: l, title: l })) }] }] }),
+});
+function repoWith(spec) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'doc-diff-new-'));
+  gitIn(dir, 'init', '-q');
+  writeFileSync(path.join(dir, 'README.md'), 'hi\n');
+  const committed = spec?.committed;
+  if (committed) { mkdirSync(path.join(dir, 'spec')); for (const [n, t] of Object.entries(committed)) writeFileSync(path.join(dir, 'spec', n), t); }
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-q', '-m', 'first');
+  const now = spec?.now ?? {};
+  if (Object.keys(now).length) { mkdirSync(path.join(dir, 'spec'), { recursive: true }); for (const [n, t] of Object.entries(now)) writeFileSync(path.join(dir, 'spec', n), t); }
+  return dir;
+}
+
+test('compareDocSources: reviewed files never committed show everything as new, with no error', async () => {
+  const dir = repoWith({ now: { 'a.txt': 'alpha\n', 'b.txt': 'beta\n' } });
+  try {
+    let classified = false;
+    const cmp = await compareDocSources({ ...lineBase(), classify: () => { classified = true; return []; } }, dir, 'uncommitted');
+    assert.deepEqual(cmp.counts, { added: 2, changed: 0, removed: 0 });
+    assert.equal(cmp.notice, 'New contract: everything is new.');
+    assert.equal(classified, false, 'no breaking-change verdicts against nothing');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('compareDocSources: an old side that has files but cannot be read shows everything as new, with the reason', async () => {
+  const dir = repoWith({ committed: { 'a.txt': 'BROKEN\n' }, now: { 'a.txt': 'alpha\n' } });
+  try {
+    const cmp = await compareDocSources(lineBase(), dir, 'uncommitted');
+    assert.deepEqual(cmp.counts, { added: 1, changed: 0, removed: 0 });
+    assert.match(cmp.notice, /couldn't be read \(a file is broken\), so everything shows as new\.$/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('compareDocSources: a new side that cannot be read is still a SourceError', async () => {
+  const dir = repoWith({ committed: { 'a.txt': 'alpha\n' }, now: { 'a.txt': 'BROKEN\n' } });
+  try {
+    await assert.rejects(() => compareDocSources(lineBase(), dir, 'uncommitted'), (e) => e instanceof SourceError && /a file is broken/.test(e.message));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
