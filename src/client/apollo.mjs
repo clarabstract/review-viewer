@@ -41,13 +41,29 @@ export const graphqlUrl = () => new URL('graphql', location.href).href;
 // the window's fetch when the request goes, not when the client was made
 const fetchNow = (...args) => fetch(...args);
 export const REQUEST_TIMEOUT_MS = 20000;
-// fetchNow, given up after `ms` (and still cancelled by Apollo's own signal)
-const fetchWithin = (ms) => (uri, init = {}) => {
-  if (typeof AbortSignal.timeout !== 'function') return fetchNow(uri, init);
-  const limit = AbortSignal.timeout(ms);
-  if (init.signal && typeof AbortSignal.any !== 'function') return fetchNow(uri, init);
-  const signal = init.signal ? AbortSignal.any([init.signal, limit]) : limit;
-  return fetchNow(uri, { ...init, signal });
+// `fetchFn` (fetchNow), given up after `ms` and still cancelled by Apollo's
+// own signal. A browser without AbortSignal.any (Safari before 17.4) or
+// AbortSignal.timeout gets a controller of its own that a timer aborts and
+// that follows Apollo's signal.
+export const fetchWithin = (ms, fetchFn = fetchNow) => (uri, init = {}) => {
+  const outer = init.signal;
+  if (typeof AbortSignal.timeout === 'function' && (!outer || typeof AbortSignal.any === 'function')) {
+    const limit = AbortSignal.timeout(ms);
+    return fetchFn(uri, { ...init, signal: outer ? AbortSignal.any([outer, limit]) : limit });
+  }
+  const own = new AbortController();
+  const stop = (reason) => {
+    clearTimeout(timer);
+    if (outer) outer.removeEventListener('abort', follow);
+    own.abort(reason);
+  };
+  const follow = () => stop(outer.reason);
+  const timer = setTimeout(() => stop(new DOMException('The request timed out.', 'TimeoutError')), ms);
+  if (outer) {
+    if (outer.aborted) follow();
+    else outer.addEventListener('abort', follow, { once: true });
+  }
+  return fetchFn(uri, { ...init, signal: own.signal });
 };
 
 // graphql-sse's Apollo link recipe; retrying is the page's (LiveRoot), not the link's
