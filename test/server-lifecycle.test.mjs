@@ -242,3 +242,24 @@ test('as a process: prints the URL, then a QUESTION line, and stops when stdin c
     p.child.kill();
   }
 });
+
+test('a review folder that appears after the server started is watched: an answer written into it reaches the page', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-life-'));
+  temps.push(dir);
+  cpSync(FIXTURE, dir, { recursive: true }); // no review/ folder yet
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: true });
+  const sub = subscribe(s, 'subscription { events { __typename ... on StateChanged { review { answers { target verdict } questions { id } } } } }');
+  try {
+    await sub.next((v) => v.data?.events?.__typename === 'StateChanged');
+    mkdirSync(path.join(dir, 'review'));
+    writeFileSync(path.join(dir, 'review', 'answers.yaml'), 'answers:\n  - note: first\n    verdict: accept\n');
+    const pushed = await sub.next((v) => v.data?.events?.review?.answers?.length === 1, 5000);
+    assert.deepEqual(pushed.data.events.review.answers, [{ target: 'note:first', verdict: 'accept' }]);
+    // and the folder is watched from then on
+    writeFileSync(path.join(dir, 'review', 'questions.yaml'), 'questions:\n  - id: q1\n    note: second\n    text: Why?\n    status: open\n');
+    await sub.next((v) => v.data?.events?.review?.questions?.length === 1, 5000);
+  } finally {
+    sub.close();
+    await s.close();
+  }
+});

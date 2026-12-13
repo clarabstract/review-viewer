@@ -831,15 +831,33 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       });
     }
     const reviewBase = path.relative(dir, reviewDir).replace(/\\/g, '/');
-    if (existsSync(reviewDir)) {
-      w(reviewDir, {}, (ev, f) => {
-        if (!f) return planChanged(), questionsChanged(), answersChanged();
-        if (isPlan(relOf(reviewBase, f))) planChanged();
-        else if (f === QUESTIONS) questionsChanged();
-        else if (f === ANSWERS) answersChanged();
-        else if (f === MARK) checkRevision();
-        else if (att && relOf(reviewBase, f) === att.provenance) soon('provenance', pushState); // the popup says where a specialist's review stands
-      });
+    const watchReview = () => w(reviewDir, {}, (ev, f) => {
+      if (!f) return planChanged(), questionsChanged(), answersChanged();
+      if (isPlan(relOf(reviewBase, f))) planChanged();
+      else if (f === QUESTIONS) questionsChanged();
+      else if (f === ANSWERS) answersChanged();
+      else if (f === MARK) checkRevision();
+      else if (att && relOf(reviewBase, f) === att.provenance) soon('provenance', pushState); // the popup says where a specialist's review stands
+    });
+    if (existsSync(reviewDir)) watchReview();
+    else {
+      // the folder isn't there yet (nothing was answered, asked or revised): watch for it,
+      // so the first reply written into it reaches the page
+      const parent = path.dirname(reviewDir);
+      const leaf = path.basename(reviewDir);
+      let parentWatcher = null;
+      const appeared = (ev, f) => {
+        if (f && String(f) !== leaf) return;
+        if (!existsSync(reviewDir)) return;
+        parentWatcher?.close();
+        if (watchers.includes(parentWatcher)) watchers.splice(watchers.indexOf(parentWatcher), 1);
+        watchReview();
+        planChanged();
+        questionsChanged();
+        answersChanged();
+      };
+      w(parent, {}, appeared);
+      parentWatcher = watchers[watchers.length - 1];
     }
   }
 
