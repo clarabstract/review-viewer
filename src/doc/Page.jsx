@@ -44,21 +44,60 @@ function Fields({ fields, links }) {
   );
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// The fold that holds an item's cases (item.cases): its summary says how
+// many, and, when `unreviewed`, a marker the review UI keeps up to date
+// (data-case-state). A copy's fold links to the item's own entry instead.
+function Cases({ entry, view }) {
+  const { item, dom, copy } = entry;
+  const c = item.cases;
+  return (
+    <details className="doc-cases" data-cases-fold="" open={Boolean(c.open) && !copy}>
+      <summary>
+        {c.summary != null ? <InlineProse text={c.summary} links={view.links} /> : plural(c.count ?? 0, 'case')}
+        {c.unreviewed && (
+          <span className="doc-case-state" data-case-state="">
+            {' · unreviewed'}
+          </span>
+        )}
+      </summary>
+      <div className="doc-cases-body">
+        {copy ? (
+          <p>
+            <a href={`#${dom}`}>{item.title}</a>
+          </p>
+        ) : (
+          c.text && <Prose text={c.text} links={view.links} />
+        )}
+      </div>
+    </details>
+  );
+}
+
 function Item({ entry, view }) {
-  const { item, dom, target, accepts, code } = entry;
+  const { item, dom, target, accepts, code, copy, compact } = entry;
   const Tag = target && (target.startsWith('note:') || target.startsWith('finding:')) ? 'aside' : 'article';
   const level = item.level && item.level !== 'normal' ? item.level : undefined;
+  const title = item.code ? <code>{item.title}</code> : item.title;
   return (
     <Tag
-      className={`doc-item doc-${entry.kindSlug}`}
-      id={dom}
+      className={`doc-item doc-${entry.kindSlug}${copy ? ' doc-occurrence' : ''}`}
+      id={copy ? undefined : dom}
       data-target={target ?? undefined}
       data-accepts={target ? accepts.join(' ') : undefined}
       data-attention={target ? level : undefined}
+      data-about={item.about != null ? `on:${item.about}` : undefined}
+      data-cases={item.cases ? String(item.cases.count ?? 0) : undefined}
     >
       <div className="doc-head" data-target-head="flex">
-        <h4>{item.code ? <code>{item.title}</code> : item.title}</h4>
+        <h4>{copy ? <a className="ref" href={`#${dom}`}>{title}</a> : title}</h4>
         <Tags tags={item.tags} />
+        {item.levelMark && (
+          <span className="doc-level-mark" data-level-mark="">
+            {item.levelMark}
+          </span>
+        )}
         {item.where && <span className="doc-where">{item.where}</span>}
         {view.hasLevels && (
           <button type="button" className="doc-show">
@@ -66,9 +105,10 @@ function Item({ entry, view }) {
           </button>
         )}
       </div>
-      {item.body && <Prose text={item.body} links={view.links} />}
-      <Fields fields={item.fields} links={view.links} />
-      {code && (
+      {!compact && item.body && <Prose text={item.body} links={view.links} />}
+      {!compact && <Fields fields={item.fields} links={view.links} />}
+      {item.cases && <Cases entry={entry} view={view} />}
+      {!compact && code && (
         <details className="doc-code" open={Boolean(item.codeOpen)}>
           <summary>{item.codeLabel ?? 'Declaration'}</summary>
           <pre className="wrap">
@@ -85,8 +125,8 @@ function Items({ entries, fold, view }) {
   const folded = fold ? entries.slice(fold.after) : [];
   const list = (es) => (
     <div className="doc-items">
-      {es.map((e) => (
-        <Item key={e.dom} entry={e} view={view} />
+      {es.map((e, i) => (
+        <Item key={e.copy ? `copy${i}` : e.dom} entry={e} view={view} />
       ))}
     </div>
   );
@@ -117,7 +157,25 @@ function Diagram({ drawn, caption, links }) {
   );
 }
 
+// A block with an id or an address of its own (block.dom, block.target) is
+// drawn inside an element that has them.
 function Block({ block, view }) {
+  if (!block.own) return <BlockBody block={block} view={view} />;
+  const { dom, at } = block.own;
+  return (
+    <div
+      className={`doc-block doc-block-${block.block}`}
+      id={dom}
+      data-target={at != null ? `at:${at}` : undefined}
+      data-accepts={at != null ? (block.accepts ?? ['comment']).join(' ') : undefined}
+      data-target-head={at != null ? 'row' : undefined}
+    >
+      <BlockBody block={block} view={view} />
+    </div>
+  );
+}
+
+function BlockBody({ block, view }) {
   if (block.block === 'prose') return <Prose text={block.text} links={view.links} />;
   if (block.block === 'code')
     return (
@@ -140,8 +198,8 @@ function Section({ s, view }) {
     </>
   );
   return (
-    <section className="doc-section" id={s.dom} data-target={`at:${s.section.key}`} data-accepts={(s.section.accepts ?? ['comment']).join(' ')}>
-      <h2 data-target-head="">{s.section.title}</h2>
+    <section className="doc-section" id={s.dom} data-target={s.at != null ? `at:${s.at}` : undefined} data-accepts={s.at != null ? (s.section.accepts ?? ['comment']).join(' ') : undefined}>
+      <h2 data-target-head={s.at != null ? '' : undefined}>{s.section.title}</h2>
       {s.section.fold ? (
         <details className="doc-section-fold">
           <summary>{s.section.fold}</summary>
@@ -161,7 +219,12 @@ export function Page({ doc, view }) {
         {doc.kicker && <p className="kicker">{doc.kicker}</p>}
         <h1>{doc.title}</h1>
         {doc.summary && (
-          <div className="summary">
+          <div
+            className="summary"
+            data-target={doc.summaryTarget != null ? `at:${doc.summaryTarget}` : undefined}
+            data-accepts={doc.summaryTarget != null ? 'comment' : undefined}
+            data-target-head={doc.summaryTarget != null ? '' : undefined}
+          >
             <Prose text={doc.summary} links={view.links} />
           </div>
         )}

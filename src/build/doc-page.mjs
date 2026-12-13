@@ -160,28 +160,45 @@ function Fields({ fields, links }) {
     /* @__PURE__ */ jsx3("dd", { children: Array.isArray(f.value) ? /* @__PURE__ */ jsx3("ul", { children: f.value.map((v, j) => /* @__PURE__ */ jsx3("li", { children: /* @__PURE__ */ jsx3(InlineProse, { text: v, links }) }, j)) }) : /* @__PURE__ */ jsx3(InlineProse, { text: f.value, links }) }, `d${i}`)
   ]) });
 }
+var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+function Cases({ entry, view }) {
+  const { item, dom, copy } = entry;
+  const c = item.cases;
+  return /* @__PURE__ */ jsxs2("details", { className: "doc-cases", "data-cases-fold": "", open: Boolean(c.open) && !copy, children: [
+    /* @__PURE__ */ jsxs2("summary", { children: [
+      c.summary != null ? /* @__PURE__ */ jsx3(InlineProse, { text: c.summary, links: view.links }) : plural(c.count ?? 0, "case"),
+      c.unreviewed && /* @__PURE__ */ jsx3("span", { className: "doc-case-state", "data-case-state": "", children: " · unreviewed" })
+    ] }),
+    /* @__PURE__ */ jsx3("div", { className: "doc-cases-body", children: copy ? /* @__PURE__ */ jsx3("p", { children: /* @__PURE__ */ jsx3("a", { href: `#${dom}`, children: item.title }) }) : c.text && /* @__PURE__ */ jsx3(Prose, { text: c.text, links: view.links }) })
+  ] });
+}
 function Item({ entry, view }) {
-  const { item, dom, target, accepts, code } = entry;
+  const { item, dom, target, accepts, code, copy, compact } = entry;
   const Tag = target && (target.startsWith("note:") || target.startsWith("finding:")) ? "aside" : "article";
   const level = item.level && item.level !== "normal" ? item.level : void 0;
+  const title = item.code ? /* @__PURE__ */ jsx3("code", { children: item.title }) : item.title;
   return /* @__PURE__ */ jsxs2(
     Tag,
     {
-      className: `doc-item doc-${entry.kindSlug}`,
-      id: dom,
+      className: `doc-item doc-${entry.kindSlug}${copy ? " doc-occurrence" : ""}`,
+      id: copy ? void 0 : dom,
       "data-target": target ?? void 0,
       "data-accepts": target ? accepts.join(" ") : void 0,
       "data-attention": target ? level : void 0,
+      "data-about": item.about != null ? `on:${item.about}` : void 0,
+      "data-cases": item.cases ? String(item.cases.count ?? 0) : void 0,
       children: [
         /* @__PURE__ */ jsxs2("div", { className: "doc-head", "data-target-head": "flex", children: [
-          /* @__PURE__ */ jsx3("h4", { children: item.code ? /* @__PURE__ */ jsx3("code", { children: item.title }) : item.title }),
+          /* @__PURE__ */ jsx3("h4", { children: copy ? /* @__PURE__ */ jsx3("a", { className: "ref", href: `#${dom}`, children: title }) : title }),
           /* @__PURE__ */ jsx3(Tags, { tags: item.tags }),
+          item.levelMark && /* @__PURE__ */ jsx3("span", { className: "doc-level-mark", "data-level-mark": "", children: item.levelMark }),
           item.where && /* @__PURE__ */ jsx3("span", { className: "doc-where", children: item.where }),
           view.hasLevels && /* @__PURE__ */ jsx3("button", { type: "button", className: "doc-show", children: "show" })
         ] }),
-        item.body && /* @__PURE__ */ jsx3(Prose, { text: item.body, links: view.links }),
-        /* @__PURE__ */ jsx3(Fields, { fields: item.fields, links: view.links }),
-        code && /* @__PURE__ */ jsxs2("details", { className: "doc-code", open: Boolean(item.codeOpen), children: [
+        !compact && item.body && /* @__PURE__ */ jsx3(Prose, { text: item.body, links: view.links }),
+        !compact && /* @__PURE__ */ jsx3(Fields, { fields: item.fields, links: view.links }),
+        item.cases && /* @__PURE__ */ jsx3(Cases, { entry, view }),
+        !compact && code && /* @__PURE__ */ jsxs2("details", { className: "doc-code", open: Boolean(item.codeOpen), children: [
           /* @__PURE__ */ jsx3("summary", { children: item.codeLabel ?? "Declaration" }),
           /* @__PURE__ */ jsx3("pre", { className: "wrap", children: /* @__PURE__ */ jsx3("code", { dangerouslySetInnerHTML: html(code) }) })
         ] })
@@ -192,7 +209,7 @@ function Item({ entry, view }) {
 function Items({ entries, fold, view }) {
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
-  const list = (es) => /* @__PURE__ */ jsx3("div", { className: "doc-items", children: es.map((e) => /* @__PURE__ */ jsx3(Item, { entry: e, view }, e.dom)) });
+  const list = (es) => /* @__PURE__ */ jsx3("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx3(Item, { entry: e, view }, e.copy ? `copy${i}` : e.dom)) });
   return /* @__PURE__ */ jsxs2(Fragment2, { children: [
     list(open),
     folded.length > 0 && /* @__PURE__ */ jsxs2("details", { className: "doc-fold", children: [
@@ -209,6 +226,21 @@ function Diagram({ drawn, caption, links }) {
   ] });
 }
 function Block({ block, view }) {
+  if (!block.own) return /* @__PURE__ */ jsx3(BlockBody, { block, view });
+  const { dom, at } = block.own;
+  return /* @__PURE__ */ jsx3(
+    "div",
+    {
+      className: `doc-block doc-block-${block.block}`,
+      id: dom,
+      "data-target": at != null ? `at:${at}` : void 0,
+      "data-accepts": at != null ? (block.accepts ?? ["comment"]).join(" ") : void 0,
+      "data-target-head": at != null ? "row" : void 0,
+      children: /* @__PURE__ */ jsx3(BlockBody, { block, view })
+    }
+  );
+}
+function BlockBody({ block, view }) {
   if (block.block === "prose") return /* @__PURE__ */ jsx3(Prose, { text: block.text, links: view.links });
   if (block.block === "code")
     return /* @__PURE__ */ jsx3("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx3("code", { dangerouslySetInnerHTML: html(block.html) }) });
@@ -221,8 +253,8 @@ function Section2({ s, view }) {
     s.section.text && /* @__PURE__ */ jsx3(Prose, { text: s.section.text, links: view.links }),
     s.blocks.map((b, i) => /* @__PURE__ */ jsx3(Block, { block: b, view }, i))
   ] });
-  return /* @__PURE__ */ jsxs2("section", { className: "doc-section", id: s.dom, "data-target": `at:${s.section.key}`, "data-accepts": (s.section.accepts ?? ["comment"]).join(" "), children: [
-    /* @__PURE__ */ jsx3("h2", { "data-target-head": "", children: s.section.title }),
+  return /* @__PURE__ */ jsxs2("section", { className: "doc-section", id: s.dom, "data-target": s.at != null ? `at:${s.at}` : void 0, "data-accepts": s.at != null ? (s.section.accepts ?? ["comment"]).join(" ") : void 0, children: [
+    /* @__PURE__ */ jsx3("h2", { "data-target-head": s.at != null ? "" : void 0, children: s.section.title }),
     s.section.fold ? /* @__PURE__ */ jsxs2("details", { className: "doc-section-fold", children: [
       /* @__PURE__ */ jsx3("summary", { children: s.section.fold }),
       body
@@ -234,7 +266,16 @@ function Page({ doc, view }) {
     /* @__PURE__ */ jsxs2("header", { className: "top", id: "top", children: [
       doc.kicker && /* @__PURE__ */ jsx3("p", { className: "kicker", children: doc.kicker }),
       /* @__PURE__ */ jsx3("h1", { children: doc.title }),
-      doc.summary && /* @__PURE__ */ jsx3("div", { className: "summary", children: /* @__PURE__ */ jsx3(Prose, { text: doc.summary, links: view.links }) }),
+      doc.summary && /* @__PURE__ */ jsx3(
+        "div",
+        {
+          className: "summary",
+          "data-target": doc.summaryTarget != null ? `at:${doc.summaryTarget}` : void 0,
+          "data-accepts": doc.summaryTarget != null ? "comment" : void 0,
+          "data-target-head": doc.summaryTarget != null ? "" : void 0,
+          children: /* @__PURE__ */ jsx3(Prose, { text: doc.summary, links: view.links })
+        }
+      ),
       /* @__PURE__ */ jsx3("p", { className: "counts", "data-progress-after": "", children: doc.counts ?? null })
     ] }),
     /* @__PURE__ */ jsxs2("div", { className: "layout", children: [

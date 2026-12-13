@@ -51,7 +51,12 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 
 const ACCEPTS_DEFAULT = { note: ['verdict', 'comment'], finding: ['verdict', 'comment'], on: ['comment'] };
 
-// Every item in the document, with the element id it gets.
+// An entry in an items block that shows an item written out elsewhere in
+// the document ({ ref: id, compact? }), not an item of its own.
+export const isOccurrence = (entry) => entry != null && entry.ref != null;
+
+// Every item in the document, with the element id it gets (item.dom, else
+// one made from its kind and id). Occurrences are left out.
 export function itemsOf(doc) {
   const out = [];
   const used = new Set();
@@ -59,8 +64,9 @@ export function itemsOf(doc) {
     for (const block of section.blocks ?? []) {
       if (block.block !== 'items') continue;
       for (const item of block.items ?? []) {
-        let dom = `${slug(item.kind ?? 'item')}-${slug(item.id)}`;
-        for (let n = 2; used.has(dom); n++) dom = `${slug(item.kind ?? 'item')}-${slug(item.id)}-${n}`;
+        if (isOccurrence(item)) continue;
+        let dom = item.dom ?? `${slug(item.kind ?? 'item')}-${slug(item.id)}`;
+        for (let n = 2; item.dom == null && used.has(dom); n++) dom = `${slug(item.kind ?? 'item')}-${slug(item.id)}-${n}`;
         used.add(dom);
         out.push({ item, dom, section });
       }
@@ -69,7 +75,14 @@ export function itemsOf(doc) {
   return out;
 }
 
-export const sectionDom = (s) => `section-${slug(s.key)}`;
+export const sectionDom = (s) => s.dom ?? `section-${slug(s.key)}`;
+// A section's address in the walkthrough: section.target, else its key; null
+// when it takes no answers of its own.
+export const sectionAt = (s) => (s.target === undefined ? s.key : s.target);
+// A block's element id: block.dom, else one made from its section's and its place.
+export const blockDom = (s, i) => s.blocks[i].dom ?? `${sectionDom(s)}-b${i + 1}`;
+// Whether a block is drawn in an element of its own (it has an id or an address).
+export const ownsElement = (b) => b.dom != null || b.target != null;
 
 // What on the page can be answered, in the shape the server takes (see
 // review-address.mjs): items addressed by note are notes (they take a
@@ -96,7 +109,16 @@ export function docTargets(doc) {
       items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, accepts: item.accepts ?? ACCEPTS_DEFAULT.on, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
     }
   }
-  const walkthrough = (doc.sections ?? []).map((s) => ({ at: s.key, name: s.title, dom: sectionDom(s), accepts: s.accepts ?? ['comment'], what: 'a section of the page', info: {} }));
+  const walkthrough = [];
+  // the summary has no id: it is found by its selector
+  if (doc.summaryTarget != null) walkthrough.push({ at: doc.summaryTarget, name: 'Summary', dom: null, sel: '.top > .summary', accepts: ['comment'], what: 'the summary', info: {} });
+  for (const s of doc.sections ?? []) {
+    if (sectionAt(s) != null) walkthrough.push({ at: sectionAt(s), name: s.title, dom: sectionDom(s), accepts: s.accepts ?? ['comment'], what: 'a section of the page', info: {} });
+    (s.blocks ?? []).forEach((b, i) => {
+      if (b.target == null) return;
+      walkthrough.push({ at: b.target, name: b.title ?? `${b.block} in "${s.title}"`, dom: blockDom(s, i), accepts: b.accepts ?? ['comment'], what: 'a part of the page', info: {} });
+    });
+  }
   const byOn = new Map(items.map((i) => [i.on, i]));
   const aliases = doc.aliases ?? new Map();
   return {
@@ -156,6 +178,10 @@ export function docView(doc) {
     };
   });
   const byItem = new Map(entries.map((e) => [e.item, e]));
+  const byId = new Map();
+  for (const e of entries) if (!byId.has(e.item.id)) byId.set(e.item.id, e);
+  // an occurrence draws the entry of the item it names, without its id
+  const entryOf = (i) => (isOccurrence(i) ? (byId.has(i.ref) ? { ...byId.get(i.ref), copy: true, compact: Boolean(i.compact) } : null) : byItem.get(i));
   // {references} in prose link to the items they name
   const links = new Map();
   for (const { item, dom } of entries) {
@@ -165,9 +191,12 @@ export function docView(doc) {
   const sections = (doc.sections ?? []).map((section) => ({
     section,
     dom: sectionDom(section),
-    blocks: (section.blocks ?? []).map((b) => {
+    at: sectionAt(section),
+    blocks: (section.blocks ?? []).map((b, i) => {
       const id = `${sectionDom(section)}-d${++n}`;
-      if (b.block === 'items') return { ...b, entries: (b.items ?? []).map((i) => byItem.get(i)) };
+      const own = ownsElement(b) ? { dom: blockDom(section, i), at: b.target ?? null } : null;
+      b = own ? { ...b, own } : b;
+      if (b.block === 'items') return { ...b, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
       if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
       if (b.block === 'diagram') return { ...b, drawn: diagramParts(b.diagram, id) };
       return b;
@@ -363,6 +392,12 @@ html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:tar
 html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-show { display: inline; }
 html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) .doc-head,
 html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-head { cursor: pointer; }
+.doc-level-mark { display: inline-block; font: 700 0.68rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent); color: var(--bg); padding: 0.22rem 0.4rem; border-radius: 2px; }
+.doc-cases > summary { cursor: pointer; color: var(--accent); font-size: 0.88rem; margin-top: 0.4rem; }
+.doc-cases[open] > summary { margin-bottom: 0.4rem; }
+.doc-case-state { color: var(--muted); }
+.doc-case-state[hidden] { display: none; }
+.doc-block { scroll-margin-top: 1rem; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;
