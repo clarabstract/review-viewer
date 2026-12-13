@@ -188,10 +188,13 @@ export function docView(doc) {
     for (const name of [item.id, ...(item.refs ?? [])]) if (!links.has(name)) links.set(name, { dom, label: item.title });
   }
   let n = 0;
+  // with doc.numbered, the sections outside a group are numbered 1, 2, ...
+  let num = 0;
   const sections = (doc.sections ?? []).map((section) => ({
     section,
     dom: sectionDom(section),
     at: sectionAt(section),
+    num: doc.numbered && section.group == null ? ++num : null,
     blocks: (section.blocks ?? []).map((b, i) => {
       const id = `${sectionDom(section)}-d${++n}`;
       const own = ownsElement(b) ? { dom: blockDom(section, i), at: b.target ?? null } : null;
@@ -202,6 +205,14 @@ export function docView(doc) {
       return b;
     }),
   }));
+  // blocks in the header, under the summary (no addresses of their own)
+  const topBlocks = (doc.topBlocks ?? []).map((b, i) => {
+    const own = b.dom != null ? { dom: b.dom, at: null } : null;
+    if (b.block === 'code') return { ...b, own, html: codeLines(highlight(b.text, b.language)) };
+    if (b.block === 'diagram') return { ...b, own, drawn: diagramParts(b.diagram, `top-d${i + 1}`) };
+    if (b.block === 'items') return { ...b, own, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
+    return own ? { ...b, own } : b;
+  });
   const hasLevels = entries.some((e) => e.item.level);
   const nav = sections.length
     ? {
@@ -210,11 +221,13 @@ export function docView(doc) {
           dom: s.dom,
           title: s.section.title,
           count: s.section.count ?? null,
+          ...(s.num != null ? { num: s.num } : {}),
+          ...(s.section.group != null ? { group: s.section.group } : {}),
           items: entries.filter((e) => e.section === s.section).map((e) => ({ dom: e.dom, title: e.item.title, code: Boolean(e.item.code) })),
         })),
       }
     : null;
-  return { entries, links, sections, nav, hasLevels };
+  return { entries, links, sections, topBlocks, nav, hasLevels };
 }
 
 // The page: the document drawn with the React components in src/doc (built
@@ -398,6 +411,34 @@ html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(
 .doc-case-state { color: var(--muted); }
 .doc-case-state[hidden] { display: none; }
 .doc-block { scroll-margin-top: 1rem; }
+.doc-status { display: inline-block; font: 600 0.75rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; padding: 0.3rem 0.5rem; border: 1.5px solid var(--accent); color: var(--accent); vertical-align: middle; margin-left: 0.5rem; }
+.doc-status-draft { border-style: dashed; }
+h1 code { font-size: 0.85em; }
+.doc-line { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
+.num { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 0.1rem; }
+.toc-group { margin: 0.7rem 0 0; padding-left: 0.5rem; color: var(--muted); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.doc-caption { color: var(--muted); font-size: 0.9rem; margin-top: 0.4rem; max-width: 68ch; }
+.doc-facts { display: grid; grid-template-columns: 8rem 1fr; gap: 0.5rem 1rem; max-width: 70ch; margin: 0.6rem 0; }
+.doc-facts dt { font-weight: 600; color: var(--muted); }
+.doc-facts dd { margin: 0; }
+.doc-facts dd > p:first-child { margin-top: 0; }
+@media (max-width: 560px) { .doc-facts { grid-template-columns: 1fr; gap: 0.1rem; } .doc-facts dd { margin-bottom: 0.6rem; } }
+.doc-callout { margin: 1rem 0 0.4rem; padding: 0.6rem 0.9rem; background: var(--accent-tint); border: 1px solid var(--accent); }
+.doc-callout-title { margin: 0 0 0.3rem; font-weight: 700; }
+.doc-list-count { font-weight: 400; color: var(--muted); }
+.doc-callout > ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr)); gap: 0.45rem 1.5rem; }
+.doc-callout li { margin: 0; }
+.doc-callout .doc-why { display: block; color: var(--muted); font-size: 0.88rem; margin-left: 0.1rem; }
+.doc-callout ul.doc-sublines { display: block; list-style: none; margin: 0.15rem 0 0 0.9rem; padding: 0; }
+.doc-list h3 { margin: 1.5rem 0 0.4rem; font-size: 1.1rem; }
+.doc-list li { margin: 0.3rem 0; }
+.doc-list > ul { max-width: 100ch; }
+.doc-list .doc-why { color: var(--muted); font-size: 0.9rem; }
+.doc-steps { padding-left: 0; list-style: none; counter-reset: step; max-width: 70ch; }
+.doc-steps > li { counter-increment: step; border-left: 2px solid var(--accent); padding: 0.1rem 0 0.1rem 1rem; margin: 0.8rem 0 0.8rem 0.9rem; position: relative; }
+.doc-steps > li::before { content: counter(step); position: absolute; left: -0.9rem; top: 0; background: var(--bg); color: var(--accent); font-weight: 700; width: 1.6rem; text-align: center; }
+.doc-steps h4 { margin: 0; }
+.doc-step-line a { margin-right: 0.6rem; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;

@@ -157,10 +157,148 @@ function Diagram({ drawn, caption, links }) {
   );
 }
 
+// A `fields` block's value: prose, a list of values, or a mapping (a list
+// of name: value).
+function FactValue({ value, links }) {
+  if (Array.isArray(value))
+    return (
+      <ul>
+        {value.map((v, i) => (
+          <li key={i}>
+            <FactValue value={v} links={links} />
+          </li>
+        ))}
+      </ul>
+    );
+  if (value !== null && typeof value === 'object')
+    return (
+      <ul>
+        {Object.entries(value).map(([k, v]) => (
+          <li key={k}>
+            <strong>{k}:</strong> <FactValue value={v} links={links} />
+          </li>
+        ))}
+      </ul>
+    );
+  return <Prose text={value} links={links} />;
+}
+
+function FactsBlock({ block, links }) {
+  const fields = (block.fields ?? []).filter((f) => f.value !== undefined);
+  if (!fields.length) return null;
+  return (
+    <dl className="doc-facts">
+      {fields.map((f, i) => [
+        <dt key={`t${i}`}>{f.label}</dt>,
+        <dd key={`d${i}`}>
+          <FactValue value={f.value} links={links} />
+        </dd>,
+      ])}
+    </dl>
+  );
+}
+
+// A row of a `list` block: a tag, prose, a why under it, and lines of its own.
+function ListRow({ row, links }) {
+  return (
+    <li>
+      {row.tag != null && (
+        <>
+          <span className={`doc-tag${row.tone ? ` doc-tag-${row.tone}` : ''}`}>{row.tag}</span>{' '}
+        </>
+      )}
+      <InlineProse text={row.text} links={links} />
+      {row.why && (
+        <>
+          {' '}
+          <span className="doc-why">
+            <InlineProse text={row.why} links={links} />
+          </span>
+        </>
+      )}
+      {(row.lines ?? []).length > 0 && (
+        <ul className="doc-sublines">
+          {row.lines.map((l, i) => (
+            <ListRow key={i} row={l} links={links} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// A `list` block: rows under an optional title (and count); `callout`
+// draws it as a tinted box, for what to look at first.
+function ListBlock({ block, links }) {
+  const rows = (
+    <ul>
+      {(block.rows ?? []).map((r, i) => (
+        <ListRow key={i} row={r} links={links} />
+      ))}
+    </ul>
+  );
+  const count = block.count != null && <span className="doc-list-count">{String(block.count)}</span>;
+  if (block.callout)
+    return (
+      <section className="doc-callout" aria-label={block.title ?? undefined}>
+        {block.title != null && (
+          <p className="doc-callout-title">
+            {block.title}
+            {count && <> {count}</>}
+          </p>
+        )}
+        {rows}
+      </section>
+    );
+  return (
+    <div className="doc-list">
+      {block.title != null && (
+        <h3>
+          {block.title}
+          {count && <> {count}</>}
+        </h3>
+      )}
+      {rows}
+    </div>
+  );
+}
+
+// A `steps` block: numbered steps, each a title, prose and a line under it.
+function StepsBlock({ block, links }) {
+  return (
+    <ol className="doc-steps">
+      {(block.steps ?? []).map((st, i) => (
+        <li key={i}>
+          <h4>{st.title}</h4>
+          {st.text && <Prose text={st.text} links={links} />}
+          {st.line && (
+            <p className="doc-step-line">
+              <InlineProse text={st.line} links={links} />
+            </p>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const Caption = ({ block, links }) =>
+  block.caption ? (
+    <p className="doc-caption">
+      <InlineProse text={block.caption} links={links} />
+    </p>
+  ) : null;
+
 // A block with an id or an address of its own (block.dom, block.target) is
 // drawn inside an element that has them.
 function Block({ block, view }) {
-  if (!block.own) return <BlockBody block={block} view={view} />;
+  if (!block.own)
+    return (
+      <>
+        <BlockBody block={block} view={view} />
+        <Caption block={block} links={view.links} />
+      </>
+    );
   const { dom, at } = block.own;
   return (
     <div
@@ -171,6 +309,7 @@ function Block({ block, view }) {
       data-target-head={at != null ? 'row' : undefined}
     >
       <BlockBody block={block} view={view} />
+      <Caption block={block} links={view.links} />
     </div>
   );
 }
@@ -185,6 +324,9 @@ function BlockBody({ block, view }) {
     );
   if (block.block === 'diagram') return <Diagram drawn={block.drawn} caption={block.diagram.caption} links={view.links} />;
   if (block.block === 'items') return <Items entries={block.entries} fold={block.fold} view={view} />;
+  if (block.block === 'fields') return <FactsBlock block={block} links={view.links} />;
+  if (block.block === 'list') return <ListBlock block={block} links={view.links} />;
+  if (block.block === 'steps') return <StepsBlock block={block} links={view.links} />;
   return null;
 }
 
@@ -199,7 +341,14 @@ function Section({ s, view }) {
   );
   return (
     <section className="doc-section" id={s.dom} data-target={s.at != null ? `at:${s.at}` : undefined} data-accepts={s.at != null ? (s.section.accepts ?? ['comment']).join(' ') : undefined}>
-      <h2 data-target-head={s.at != null ? '' : undefined}>{s.section.title}</h2>
+      <h2 data-target-head={s.at != null ? '' : undefined}>
+        {s.num != null && (
+          <>
+            <span className="num">{s.num}.</span>{' '}
+          </>
+        )}
+        {s.section.title}
+      </h2>
       {s.section.fold ? (
         <details className="doc-section-fold">
           <summary>{s.section.fold}</summary>
@@ -217,7 +366,22 @@ export function Page({ doc, view }) {
     <div className="page">
       <header className="top" id="top">
         {doc.kicker && <p className="kicker">{doc.kicker}</p>}
-        <h1>{doc.title}</h1>
+        <h1>
+          {doc.titleCode ? <code>{doc.title}</code> : doc.title}
+          {doc.status && (
+            <>
+              {' '}
+              <span className={`doc-status${doc.status.draft ? ' doc-status-draft' : ''}`}>{doc.status.text}</span>
+            </>
+          )}
+        </h1>
+        {(doc.lines ?? []).map((l, i) => (
+          <p key={i} className="doc-line">
+            {l.label != null && <strong>{l.label}</strong>}
+            {l.label != null && l.text ? ' ' : null}
+            {l.text != null && <InlineProse text={l.text} links={view.links} />}
+          </p>
+        ))}
         {doc.summary && (
           <div
             className="summary"
@@ -228,8 +392,17 @@ export function Page({ doc, view }) {
             <Prose text={doc.summary} links={view.links} />
           </div>
         )}
+        {view.topBlocks.map((b, i) => (
+          <Block key={i} block={b} view={view} />
+        ))}
         <p className="counts" data-progress-after="">
           {doc.counts ?? null}
+          {doc.countsLink && (
+            <>
+              {doc.counts ? ' · ' : null}
+              <a href={`#${doc.countsLink.dom}`}>{doc.countsLink.text}</a>
+            </>
+          )}
         </p>
       </header>
       <div className="layout">

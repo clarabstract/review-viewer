@@ -5,9 +5,10 @@
 // Drawn on the server with the page, then drawn again in the browser
 // (client.jsx), where it marks the section and item being read and keeps the
 // detail choice. `nav` is { view: 'ctl' | 'none', sections: [{ dom, title,
-// count, items: [{ dom, title, code }] }] }.
+// count, num?, group?, items: [{ dom, title, code }] }] }. Sections with a
+// group are listed under its name, after a run of sections without one.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const VIEWS = [
   ['high', 'Review only'],
@@ -43,6 +44,11 @@ function Section({ s, current, item, open, onToggle }) {
   const head = (
     <>
       <a href={`#${s.dom}`} aria-current={current ? 'location' : undefined}>
+        {s.num != null && (
+          <>
+            <span className="num">{s.num}.</span>{' '}
+          </>
+        )}
         {s.title}
       </a>
       {s.count != null && (
@@ -88,6 +94,17 @@ function whereNow(sections) {
     if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = it.dom;
   }
   return { section: cur?.dom ?? null, item };
+}
+
+// the sections in runs that share a group (null for none)
+function runsOf(sections) {
+  const runs = [];
+  for (const s of sections) {
+    const g = s.group ?? null;
+    if (!runs.length || runs[runs.length - 1].group !== g) runs.push({ group: g, sections: [] });
+    runs[runs.length - 1].sections.push(s);
+  }
+  return runs.length ? runs : [{ group: null, sections: [] }];
 }
 
 const savedView = () => {
@@ -163,20 +180,25 @@ export function Sidebar({ nav, live = false }) {
         <p className="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>
       )}
       <div className="chg-slot" />
-      <details className="toc" open>
+      <details className="toc" open ref={listRef}>
         <summary>Contents</summary>
-        <ul ref={listRef}>
-          {nav.sections.map((s) => (
-            <Section
-              key={s.dom}
-              s={s}
-              current={where.section === s.dom}
-              item={where.section === s.dom ? where.item : null}
-              open={Boolean(opened[s.dom])}
-              onToggle={onToggle}
-            />
-          ))}
-        </ul>
+        {runsOf(nav.sections).map((run, i) => (
+          <Fragment key={i}>
+            {run.group != null && <p className="toc-group">{run.group}</p>}
+            <ul>
+              {run.sections.map((s) => (
+                <Section
+                  key={s.dom}
+                  s={s}
+                  current={where.section === s.dom}
+                  item={where.section === s.dom ? where.item : null}
+                  open={Boolean(opened[s.dom])}
+                  onToggle={onToggle}
+                />
+              ))}
+            </ul>
+          </Fragment>
+        ))}
       </details>
     </>
   );

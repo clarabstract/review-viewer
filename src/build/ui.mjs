@@ -1,8 +1,8 @@
 // Built by scripts/build.mjs (npm run build). Do not edit.
 
 // src/doc/Sidebar.jsx
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment as Fragment2, jsx, jsxs } from "react/jsx-runtime";
 var VIEWS = [
   ["high", "Review only"],
   ["default", "Default"],
@@ -23,9 +23,18 @@ function ViewControl({ live, view, choose }) {
 }
 var Title = ({ item }) => item.code ? /* @__PURE__ */ jsx("code", { children: item.title }) : item.title;
 function Section({ s, current, item, open, onToggle }) {
-  const head = /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsx("a", { href: `#${s.dom}`, "aria-current": current ? "location" : void 0, children: s.title }),
-    s.count != null && /* @__PURE__ */ jsxs(Fragment, { children: [
+  const head = /* @__PURE__ */ jsxs(Fragment2, { children: [
+    /* @__PURE__ */ jsxs("a", { href: `#${s.dom}`, "aria-current": current ? "location" : void 0, children: [
+      s.num != null && /* @__PURE__ */ jsxs(Fragment2, { children: [
+        /* @__PURE__ */ jsxs("span", { className: "num", children: [
+          s.num,
+          "."
+        ] }),
+        " "
+      ] }),
+      s.title
+    ] }),
+    s.count != null && /* @__PURE__ */ jsxs(Fragment2, { children: [
       " ",
       /* @__PURE__ */ jsx("span", { className: "doc-count", children: String(s.count) })
     ] })
@@ -50,6 +59,15 @@ function whereNow(sections) {
     if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = it.dom;
   }
   return { section: cur?.dom ?? null, item };
+}
+function runsOf(sections) {
+  const runs = [];
+  for (const s of sections) {
+    const g = s.group ?? null;
+    if (!runs.length || runs[runs.length - 1].group !== g) runs.push({ group: g, sections: [] });
+    runs[runs.length - 1].sections.push(s);
+  }
+  return runs.length ? runs : [{ group: null, sections: [] }];
 }
 var savedView = () => {
   try {
@@ -105,22 +123,25 @@ function Sidebar({ nav, live = false }) {
     if (where.section) setOpened((o) => o[where.section] ? o : { ...o, [where.section]: true });
   }, [where.section]);
   const onToggle = (dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen });
-  return /* @__PURE__ */ jsxs(Fragment, { children: [
+  return /* @__PURE__ */ jsxs(Fragment2, { children: [
     nav.view === "ctl" ? /* @__PURE__ */ jsx(ViewControl, { live, view, choose }) : /* @__PURE__ */ jsx("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
     /* @__PURE__ */ jsx("div", { className: "chg-slot" }),
-    /* @__PURE__ */ jsxs("details", { className: "toc", open: true, children: [
+    /* @__PURE__ */ jsxs("details", { className: "toc", open: true, ref: listRef, children: [
       /* @__PURE__ */ jsx("summary", { children: "Contents" }),
-      /* @__PURE__ */ jsx("ul", { ref: listRef, children: nav.sections.map((s) => /* @__PURE__ */ jsx(
-        Section,
-        {
-          s,
-          current: where.section === s.dom,
-          item: where.section === s.dom ? where.item : null,
-          open: Boolean(opened[s.dom]),
-          onToggle
-        },
-        s.dom
-      )) })
+      runsOf(nav.sections).map((run, i) => /* @__PURE__ */ jsxs(Fragment, { children: [
+        run.group != null && /* @__PURE__ */ jsx("p", { className: "toc-group", children: run.group }),
+        /* @__PURE__ */ jsx("ul", { children: run.sections.map((s) => /* @__PURE__ */ jsx(
+          Section,
+          {
+            s,
+            current: where.section === s.dom,
+            item: where.section === s.dom ? where.item : null,
+            open: Boolean(opened[s.dom]),
+            onToggle
+          },
+          s.dom
+        )) })
+      ] }, i))
     ] })
   ] });
 }
@@ -186,9 +207,9 @@ function TopBars({ bars, rootClass, vars }) {
 }
 
 // src/live/UpdateNotice.jsx
-import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
+import { Fragment as Fragment3, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
 function UpdateNotice({ text, actions, messageClass, buttonClass }) {
-  return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+  return /* @__PURE__ */ jsxs2(Fragment3, { children: [
     /* @__PURE__ */ jsx3("span", { className: messageClass, children: text }),
     actions.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `${buttonClass}${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
   ] });
@@ -623,7 +644,7 @@ var CONTROLS_CSS = [
 var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join("\n");
 
 // src/ui/Attention.jsx
-import { Fragment as Fragment3, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useRef as useRef4, useState as useState5 } from "react";
+import { Fragment as Fragment4, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useRef as useRef4, useState as useState5 } from "react";
 import { createPortal as createPortal2, flushSync as flushSync2 } from "react-dom";
 
 // src/ui/GitRefs.jsx
@@ -722,7 +743,7 @@ function Html({ html, className, tag: Tag = "div" }) {
 }
 
 // src/ui/Attention.jsx
-import { Fragment as Fragment4, jsx as jsx6, jsxs as jsxs4 } from "react/jsx-runtime";
+import { Fragment as Fragment5, jsx as jsx6, jsxs as jsxs4 } from "react/jsx-runtime";
 var LABEL = { review: "Review", maybe: "Maybe", skip: "Skip" };
 var FACTORS = [
   { key: "decided", name: "Already decided", values: ["yes", "partly", "no"] },
@@ -807,17 +828,17 @@ function Factor({ f, id, v, editable, finding, act }) {
     }
   ) : /* @__PURE__ */ jsx6("span", { className: "rv-att-value", children: now || "?" });
   const d = v.decision;
-  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
+  return /* @__PURE__ */ jsxs4(Fragment5, { children: [
     /* @__PURE__ */ jsx6("dt", { children: f.name }),
     /* @__PURE__ */ jsxs4("dd", { children: [
       value,
       corr[f.key] ? /* @__PURE__ */ jsx6("span", { className: "rv-att-was", children: ` corrected from ${rated.value}` }) : null,
       /* @__PURE__ */ jsx6("span", { className: "rv-att-status", "aria-live": "polite", children: status }),
       rated.why ? /* @__PURE__ */ jsx6("div", { className: "rv-att-why", children: /* @__PURE__ */ jsx6(Refs, { text: rated.why }) }) : null,
-      f.key === "decided" && d ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
+      f.key === "decided" && d ? /* @__PURE__ */ jsxs4(Fragment5, { children: [
         /* @__PURE__ */ jsx6("div", { className: "rv-att-why", children: `You decided it${d.how === "typed" ? ", in your words here" : ""}${d.date ? `, ${d.date}` : ""}:` }),
         /* @__PURE__ */ jsx6("blockquote", { className: "rv-att-quote", children: /* @__PURE__ */ jsx6(Refs, { text: d.quote }) })
-      ] }) : f.key === "decided" && rated.origin ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
+      ] }) : f.key === "decided" && rated.origin ? /* @__PURE__ */ jsxs4(Fragment5, { children: [
         /* @__PURE__ */ jsx6("div", { className: "rv-att-why", children: /* @__PURE__ */ jsx6(Refs, { text: `Origin: ${rated.origin}${rated.on ? `, on ${rated.on}` : ""}${rated.date ? `, ${rated.date}` : ""}` }) }),
         rated.quote ? /* @__PURE__ */ jsx6("blockquote", { className: "rv-att-quote", children: /* @__PURE__ */ jsx6(Refs, { text: rated.quote }) }) : null
       ] }) : null
@@ -850,7 +871,7 @@ function FindPanel({ id, q, act }) {
       ] })
     ] });
   } else {
-    found = /* @__PURE__ */ jsxs4(Fragment4, { children: [
+    found = /* @__PURE__ */ jsxs4(Fragment5, { children: [
       reply(q.replyHtml),
       /* @__PURE__ */ jsxs4("p", { children: [
         /* @__PURE__ */ jsx6("input", { ref: hint, type: "text", className: "rv-att-input", "aria-label": "Where you think you said it", placeholder: "Where you think you said it" }),
@@ -885,7 +906,7 @@ function PopBody({ id, mark, att, questions, finding, putAside, act }) {
   const ss = v.specialistState;
   const editable = att.canCorrect ? att.correctable || [] : [];
   const fq = findQuestion(att, questions, id);
-  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
+  return /* @__PURE__ */ jsxs4(Fragment5, { children: [
     markLine,
     /* @__PURE__ */ jsxs4("p", { className: "rv-att-head", children: [
       /* @__PURE__ */ jsx6("strong", { children: levelText(v.level) }),
@@ -893,12 +914,12 @@ function PopBody({ id, mark, att, questions, finding, putAside, act }) {
       /* @__PURE__ */ jsx6("span", { className: "rv-att-route", children: ss && ss.state === "needs-approval" ? "Needs your approval" : routeText(v.route) }),
       v.rated && v.rated.level !== v.level ? /* @__PURE__ */ jsx6("span", { className: "rv-att-was", children: ` rated ${levelText(v.rated.level)} before your corrections` }) : null
     ] }),
-    ss ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
+    ss ? /* @__PURE__ */ jsxs4(Fragment5, { children: [
       /* @__PURE__ */ jsx6("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: specialistText(ss) }),
       ss.decision ? /* @__PURE__ */ jsx6("p", { className: "rv-att-sr", children: /* @__PURE__ */ jsx6(Refs, { text: `Their decision: ${ss.decision}` }) }) : null,
       ss.why ? /* @__PURE__ */ jsx6("p", { className: "rv-att-sr rv-att-why", children: /* @__PURE__ */ jsx6(Refs, { text: ss.why }) }) : null
     ] }) : null,
-    /* @__PURE__ */ jsx6("dl", { className: "rv-att-factors", children: FACTORS.map((f) => /* @__PURE__ */ jsx6(Fragment3, { children: /* @__PURE__ */ jsx6(Factor, { f, id, v, editable: editable.indexOf(f.key) >= 0, finding: finding[id], act }) }, f.key)) }),
+    /* @__PURE__ */ jsx6("dl", { className: "rv-att-factors", children: FACTORS.map((f) => /* @__PURE__ */ jsx6(Fragment4, { children: /* @__PURE__ */ jsx6(Factor, { f, id, v, editable: editable.indexOf(f.key) >= 0, finding: finding[id], act }) }, f.key)) }),
     !v.decision && (finding[id] || fq && !putAside[fq.id]) ? /* @__PURE__ */ jsx6(FindPanel, { id, q: fq, act }) : null,
     !att.canCorrect ? /* @__PURE__ */ jsx6("p", { className: "rv-att-note", children: "Read-only: correcting a factor needs the attention-rater skill, which this server could not load." }) : null
   ] });
@@ -1079,7 +1100,7 @@ function Attention({ live }) {
       redraw();
     }
   };
-  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
+  return /* @__PURE__ */ jsxs4(Fragment5, { children: [
     pills.map((p) => createPortal2(/* @__PURE__ */ jsx6(Pill, { level: p.level }), p.host, p.key)),
     open ? createPortal2(
       /* @__PURE__ */ jsx6("div", { className: "rv-att-pop", role: "dialog", "aria-label": "Why this level", ref: popRef, children: /* @__PURE__ */ jsx6(PopBody, { id: open.id, mark: open.mark, att, questions, finding: finding.current, putAside: putAside.current, act }, draws) }),
@@ -1535,7 +1556,7 @@ function when2(iso, now) {
 }
 
 // src/ui/ThreadView.jsx
-import { Fragment as Fragment5, jsx as jsx8, jsxs as jsxs6 } from "react/jsx-runtime";
+import { Fragment as Fragment6, jsx as jsx8, jsxs as jsxs6 } from "react/jsx-runtime";
 var cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 var pageWords = () => wordsOf(typeof window !== "undefined" ? window.REVIEW_SERVER : null);
 function Label({ who, iso, now, fresh }) {
@@ -1575,7 +1596,7 @@ function Proposal({ item, now, readOnly, off }) {
   if (p.status === "dismissed") {
     return /* @__PURE__ */ jsx8("section", { className: "th-prop th-prop-off", "aria-label": "Proposed answer, dismissed", children: /* @__PURE__ */ jsxs6("p", { className: "th-prop-row", children: [
       "Proposed answer dismissed.",
-      readOnly ? null : /* @__PURE__ */ jsxs6(Fragment5, { children: [
+      readOnly ? null : /* @__PURE__ */ jsxs6(Fragment6, { children: [
         " ",
         /* @__PURE__ */ jsx8(PropBtn, { action: "restore", q, p, text: "Show it again", off }),
         status
@@ -1589,20 +1610,20 @@ function Proposal({ item, now, readOnly, off }) {
     /* @__PURE__ */ jsx8(Label, { who: "Proposed answer" }),
     /* @__PURE__ */ jsxs6("p", { className: "th-prop-on", children: [
       `${p.status === "used" || p.status === "changed" ? "For " : "Would record on "}${p.targetName}`,
-      p.elsewhere ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+      p.elsewhere ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
         " ",
         /* @__PURE__ */ jsx8("strong", { children: "(not what you asked about)" })
       ] }) : null,
       ":"
     ] }),
     /* @__PURE__ */ jsx8(Fields, { f: p.fields }),
-    p.status === "open" && p.replace ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+    p.status === "open" && p.replace ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
       /* @__PURE__ */ jsx8("p", { className: "th-prop-on", children: "Recorded there now, which this would replace:" }),
       /* @__PURE__ */ jsx8(Fields, { f: p.recorded })
     ] }) : null,
-    p.status === "stale" ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+    p.status === "stale" ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
       /* @__PURE__ */ jsx8("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. ${p.gone ? "It can no longer be used." : "Check it with Edit first."}` }),
-      hasRecorded ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+      hasRecorded ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
         /* @__PURE__ */ jsx8("p", { className: "th-prop-on", children: "Recorded there now:" }),
         /* @__PURE__ */ jsx8(Fields, { f: p.recorded })
       ] }) : null
@@ -1638,7 +1659,7 @@ function Question({ item, now, readOnly, off, words }) {
       /* @__PURE__ */ jsx8(Label, { who: "You asked", iso: q.asked, now }),
       /* @__PURE__ */ jsx8("p", { className: "th-text", children: q.text })
     ] }),
-    q.replyHtml ? /* @__PURE__ */ jsxs6(Fragment5, { children: [
+    q.replyHtml ? /* @__PURE__ */ jsxs6(Fragment6, { children: [
       /* @__PURE__ */ jsxs6("section", { className: `th-blk th-them th-reply${item.fresh ? " th-fresh" : ""}`, children: [
         /* @__PURE__ */ jsx8(Label, { who: `${cap(words.agent)} replied`, iso: q.replied, now, fresh: item.fresh }),
         /* @__PURE__ */ jsx8(Meta, { text: q.replyHead }),

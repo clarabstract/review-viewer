@@ -23,8 +23,8 @@ function InlineProse({ text, links }) {
 }
 
 // src/doc/Sidebar.jsx
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Fragment, jsx as jsx2, jsxs } from "react/jsx-runtime";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment as Fragment2, jsx as jsx2, jsxs } from "react/jsx-runtime";
 var VIEWS = [
   ["high", "Review only"],
   ["default", "Default"],
@@ -45,9 +45,18 @@ function ViewControl({ live, view, choose }) {
 }
 var Title = ({ item }) => item.code ? /* @__PURE__ */ jsx2("code", { children: item.title }) : item.title;
 function Section({ s, current, item, open, onToggle }) {
-  const head = /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsx2("a", { href: `#${s.dom}`, "aria-current": current ? "location" : void 0, children: s.title }),
-    s.count != null && /* @__PURE__ */ jsxs(Fragment, { children: [
+  const head = /* @__PURE__ */ jsxs(Fragment2, { children: [
+    /* @__PURE__ */ jsxs("a", { href: `#${s.dom}`, "aria-current": current ? "location" : void 0, children: [
+      s.num != null && /* @__PURE__ */ jsxs(Fragment2, { children: [
+        /* @__PURE__ */ jsxs("span", { className: "num", children: [
+          s.num,
+          "."
+        ] }),
+        " "
+      ] }),
+      s.title
+    ] }),
+    s.count != null && /* @__PURE__ */ jsxs(Fragment2, { children: [
       " ",
       /* @__PURE__ */ jsx2("span", { className: "doc-count", children: String(s.count) })
     ] })
@@ -72,6 +81,15 @@ function whereNow(sections) {
     if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = it.dom;
   }
   return { section: cur?.dom ?? null, item };
+}
+function runsOf(sections) {
+  const runs = [];
+  for (const s of sections) {
+    const g = s.group ?? null;
+    if (!runs.length || runs[runs.length - 1].group !== g) runs.push({ group: g, sections: [] });
+    runs[runs.length - 1].sections.push(s);
+  }
+  return runs.length ? runs : [{ group: null, sections: [] }];
 }
 var savedView = () => {
   try {
@@ -127,28 +145,31 @@ function Sidebar({ nav, live = false }) {
     if (where.section) setOpened((o) => o[where.section] ? o : { ...o, [where.section]: true });
   }, [where.section]);
   const onToggle = (dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen });
-  return /* @__PURE__ */ jsxs(Fragment, { children: [
+  return /* @__PURE__ */ jsxs(Fragment2, { children: [
     nav.view === "ctl" ? /* @__PURE__ */ jsx2(ViewControl, { live, view, choose }) : /* @__PURE__ */ jsx2("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
     /* @__PURE__ */ jsx2("div", { className: "chg-slot" }),
-    /* @__PURE__ */ jsxs("details", { className: "toc", open: true, children: [
+    /* @__PURE__ */ jsxs("details", { className: "toc", open: true, ref: listRef, children: [
       /* @__PURE__ */ jsx2("summary", { children: "Contents" }),
-      /* @__PURE__ */ jsx2("ul", { ref: listRef, children: nav.sections.map((s) => /* @__PURE__ */ jsx2(
-        Section,
-        {
-          s,
-          current: where.section === s.dom,
-          item: where.section === s.dom ? where.item : null,
-          open: Boolean(opened[s.dom]),
-          onToggle
-        },
-        s.dom
-      )) })
+      runsOf(nav.sections).map((run, i) => /* @__PURE__ */ jsxs(Fragment, { children: [
+        run.group != null && /* @__PURE__ */ jsx2("p", { className: "toc-group", children: run.group }),
+        /* @__PURE__ */ jsx2("ul", { children: run.sections.map((s) => /* @__PURE__ */ jsx2(
+          Section,
+          {
+            s,
+            current: where.section === s.dom,
+            item: where.section === s.dom ? where.item : null,
+            open: Boolean(opened[s.dom]),
+            onToggle
+          },
+          s.dom
+        )) })
+      ] }, i))
     ] })
   ] });
 }
 
 // src/doc/Page.jsx
-import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
+import { Fragment as Fragment3, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
 var html = (h) => ({ __html: h });
 function Tags({ tags }) {
   return (tags ?? []).map((tag, i) => /* @__PURE__ */ jsx3("span", { className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, children: tag.text }, i));
@@ -210,7 +231,7 @@ function Items({ entries, fold, view }) {
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
   const list = (es) => /* @__PURE__ */ jsx3("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx3(Item, { entry: e, view }, e.copy ? `copy${i}` : e.dom)) });
-  return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+  return /* @__PURE__ */ jsxs2(Fragment3, { children: [
     list(open),
     folded.length > 0 && /* @__PURE__ */ jsxs2("details", { className: "doc-fold", children: [
       /* @__PURE__ */ jsx3("summary", { children: fold.label ?? `${folded.length} more` }),
@@ -225,10 +246,83 @@ function Diagram({ drawn, caption, links }) {
     caption && /* @__PURE__ */ jsx3("figcaption", { children: /* @__PURE__ */ jsx3(Prose, { text: caption, links }) })
   ] });
 }
+function FactValue({ value, links }) {
+  if (Array.isArray(value))
+    return /* @__PURE__ */ jsx3("ul", { children: value.map((v, i) => /* @__PURE__ */ jsx3("li", { children: /* @__PURE__ */ jsx3(FactValue, { value: v, links }) }, i)) });
+  if (value !== null && typeof value === "object")
+    return /* @__PURE__ */ jsx3("ul", { children: Object.entries(value).map(([k, v]) => /* @__PURE__ */ jsxs2("li", { children: [
+      /* @__PURE__ */ jsxs2("strong", { children: [
+        k,
+        ":"
+      ] }),
+      " ",
+      /* @__PURE__ */ jsx3(FactValue, { value: v, links })
+    ] }, k)) });
+  return /* @__PURE__ */ jsx3(Prose, { text: value, links });
+}
+function FactsBlock({ block, links }) {
+  const fields = (block.fields ?? []).filter((f) => f.value !== void 0);
+  if (!fields.length) return null;
+  return /* @__PURE__ */ jsx3("dl", { className: "doc-facts", children: fields.map((f, i) => [
+    /* @__PURE__ */ jsx3("dt", { children: f.label }, `t${i}`),
+    /* @__PURE__ */ jsx3("dd", { children: /* @__PURE__ */ jsx3(FactValue, { value: f.value, links }) }, `d${i}`)
+  ]) });
+}
+function ListRow({ row, links }) {
+  return /* @__PURE__ */ jsxs2("li", { children: [
+    row.tag != null && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+      /* @__PURE__ */ jsx3("span", { className: `doc-tag${row.tone ? ` doc-tag-${row.tone}` : ""}`, children: row.tag }),
+      " "
+    ] }),
+    /* @__PURE__ */ jsx3(InlineProse, { text: row.text, links }),
+    row.why && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+      " ",
+      /* @__PURE__ */ jsx3("span", { className: "doc-why", children: /* @__PURE__ */ jsx3(InlineProse, { text: row.why, links }) })
+    ] }),
+    (row.lines ?? []).length > 0 && /* @__PURE__ */ jsx3("ul", { className: "doc-sublines", children: row.lines.map((l, i) => /* @__PURE__ */ jsx3(ListRow, { row: l, links }, i)) })
+  ] });
+}
+function ListBlock({ block, links }) {
+  const rows = /* @__PURE__ */ jsx3("ul", { children: (block.rows ?? []).map((r, i) => /* @__PURE__ */ jsx3(ListRow, { row: r, links }, i)) });
+  const count = block.count != null && /* @__PURE__ */ jsx3("span", { className: "doc-list-count", children: String(block.count) });
+  if (block.callout)
+    return /* @__PURE__ */ jsxs2("section", { className: "doc-callout", "aria-label": block.title ?? void 0, children: [
+      block.title != null && /* @__PURE__ */ jsxs2("p", { className: "doc-callout-title", children: [
+        block.title,
+        count && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+          " ",
+          count
+        ] })
+      ] }),
+      rows
+    ] });
+  return /* @__PURE__ */ jsxs2("div", { className: "doc-list", children: [
+    block.title != null && /* @__PURE__ */ jsxs2("h3", { children: [
+      block.title,
+      count && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+        " ",
+        count
+      ] })
+    ] }),
+    rows
+  ] });
+}
+function StepsBlock({ block, links }) {
+  return /* @__PURE__ */ jsx3("ol", { className: "doc-steps", children: (block.steps ?? []).map((st, i) => /* @__PURE__ */ jsxs2("li", { children: [
+    /* @__PURE__ */ jsx3("h4", { children: st.title }),
+    st.text && /* @__PURE__ */ jsx3(Prose, { text: st.text, links }),
+    st.line && /* @__PURE__ */ jsx3("p", { className: "doc-step-line", children: /* @__PURE__ */ jsx3(InlineProse, { text: st.line, links }) })
+  ] }, i)) });
+}
+var Caption = ({ block, links }) => block.caption ? /* @__PURE__ */ jsx3("p", { className: "doc-caption", children: /* @__PURE__ */ jsx3(InlineProse, { text: block.caption, links }) }) : null;
 function Block({ block, view }) {
-  if (!block.own) return /* @__PURE__ */ jsx3(BlockBody, { block, view });
+  if (!block.own)
+    return /* @__PURE__ */ jsxs2(Fragment3, { children: [
+      /* @__PURE__ */ jsx3(BlockBody, { block, view }),
+      /* @__PURE__ */ jsx3(Caption, { block, links: view.links })
+    ] });
   const { dom, at } = block.own;
-  return /* @__PURE__ */ jsx3(
+  return /* @__PURE__ */ jsxs2(
     "div",
     {
       className: `doc-block doc-block-${block.block}`,
@@ -236,7 +330,10 @@ function Block({ block, view }) {
       "data-target": at != null ? `at:${at}` : void 0,
       "data-accepts": at != null ? (block.accepts ?? ["comment"]).join(" ") : void 0,
       "data-target-head": at != null ? "row" : void 0,
-      children: /* @__PURE__ */ jsx3(BlockBody, { block, view })
+      children: [
+        /* @__PURE__ */ jsx3(BlockBody, { block, view }),
+        /* @__PURE__ */ jsx3(Caption, { block, links: view.links })
+      ]
     }
   );
 }
@@ -246,15 +343,27 @@ function BlockBody({ block, view }) {
     return /* @__PURE__ */ jsx3("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx3("code", { dangerouslySetInnerHTML: html(block.html) }) });
   if (block.block === "diagram") return /* @__PURE__ */ jsx3(Diagram, { drawn: block.drawn, caption: block.diagram.caption, links: view.links });
   if (block.block === "items") return /* @__PURE__ */ jsx3(Items, { entries: block.entries, fold: block.fold, view });
+  if (block.block === "fields") return /* @__PURE__ */ jsx3(FactsBlock, { block, links: view.links });
+  if (block.block === "list") return /* @__PURE__ */ jsx3(ListBlock, { block, links: view.links });
+  if (block.block === "steps") return /* @__PURE__ */ jsx3(StepsBlock, { block, links: view.links });
   return null;
 }
 function Section2({ s, view }) {
-  const body = /* @__PURE__ */ jsxs2(Fragment2, { children: [
+  const body = /* @__PURE__ */ jsxs2(Fragment3, { children: [
     s.section.text && /* @__PURE__ */ jsx3(Prose, { text: s.section.text, links: view.links }),
     s.blocks.map((b, i) => /* @__PURE__ */ jsx3(Block, { block: b, view }, i))
   ] });
   return /* @__PURE__ */ jsxs2("section", { className: "doc-section", id: s.dom, "data-target": s.at != null ? `at:${s.at}` : void 0, "data-accepts": s.at != null ? (s.section.accepts ?? ["comment"]).join(" ") : void 0, children: [
-    /* @__PURE__ */ jsx3("h2", { "data-target-head": s.at != null ? "" : void 0, children: s.section.title }),
+    /* @__PURE__ */ jsxs2("h2", { "data-target-head": s.at != null ? "" : void 0, children: [
+      s.num != null && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+        /* @__PURE__ */ jsxs2("span", { className: "num", children: [
+          s.num,
+          "."
+        ] }),
+        " "
+      ] }),
+      s.section.title
+    ] }),
     s.section.fold ? /* @__PURE__ */ jsxs2("details", { className: "doc-section-fold", children: [
       /* @__PURE__ */ jsx3("summary", { children: s.section.fold }),
       body
@@ -265,7 +374,18 @@ function Page({ doc, view }) {
   return /* @__PURE__ */ jsxs2("div", { className: "page", children: [
     /* @__PURE__ */ jsxs2("header", { className: "top", id: "top", children: [
       doc.kicker && /* @__PURE__ */ jsx3("p", { className: "kicker", children: doc.kicker }),
-      /* @__PURE__ */ jsx3("h1", { children: doc.title }),
+      /* @__PURE__ */ jsxs2("h1", { children: [
+        doc.titleCode ? /* @__PURE__ */ jsx3("code", { children: doc.title }) : doc.title,
+        doc.status && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+          " ",
+          /* @__PURE__ */ jsx3("span", { className: `doc-status${doc.status.draft ? " doc-status-draft" : ""}`, children: doc.status.text })
+        ] })
+      ] }),
+      (doc.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs2("p", { className: "doc-line", children: [
+        l.label != null && /* @__PURE__ */ jsx3("strong", { children: l.label }),
+        l.label != null && l.text ? " " : null,
+        l.text != null && /* @__PURE__ */ jsx3(InlineProse, { text: l.text, links: view.links })
+      ] }, i)),
       doc.summary && /* @__PURE__ */ jsx3(
         "div",
         {
@@ -276,7 +396,14 @@ function Page({ doc, view }) {
           children: /* @__PURE__ */ jsx3(Prose, { text: doc.summary, links: view.links })
         }
       ),
-      /* @__PURE__ */ jsx3("p", { className: "counts", "data-progress-after": "", children: doc.counts ?? null })
+      view.topBlocks.map((b, i) => /* @__PURE__ */ jsx3(Block, { block: b, view }, i)),
+      /* @__PURE__ */ jsxs2("p", { className: "counts", "data-progress-after": "", children: [
+        doc.counts ?? null,
+        doc.countsLink && /* @__PURE__ */ jsxs2(Fragment3, { children: [
+          doc.counts ? " · " : null,
+          /* @__PURE__ */ jsx3("a", { href: `#${doc.countsLink.dom}`, children: doc.countsLink.text })
+        ] })
+      ] })
     ] }),
     /* @__PURE__ */ jsxs2("div", { className: "layout", children: [
       view.nav && /* @__PURE__ */ jsx3("nav", { className: "toc-nav", "aria-label": "Contents", children: /* @__PURE__ */ jsx3("div", { className: "toc-island", "data-island": "sidebar", children: /* @__PURE__ */ jsx3(Sidebar, { nav: view.nav }) }) }),

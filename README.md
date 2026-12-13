@@ -98,6 +98,19 @@ For a page that keeps element ids and addresses of its own, and draws levels and
 - `item.cases`: `{ count, summary?, unreviewed?, open?, text? }`. The item gets `data-cases="<count>"` and a fold of its own (`data-cases-fold`, folded unless `open`) whose summary is `summary` (prose) or "N cases", followed, when `unreviewed`, by a marker the review UI keeps up to date (`data-case-state`); `text` is prose at the top of the fold.
 - An occurrence: an entry `{ ref: <item id>, compact? }` in an items block draws the item written out elsewhere again, with the same target markers and no id, its title linking to the item's own entry; `compact` draws its head (and cases fold) only, and a copy's cases fold links to the entry. Occurrences are not items: `itemsOf`, `docTargets` and the contents sidebar leave them out.
 
+More blocks, and the page's chrome:
+
+- `{ block: 'fields', fields: [{ label, value }] }`: a list of labelled values; a value is prose, a list of values, or a mapping (drawn as a list of `name: value`); a field whose value is `undefined` is left out.
+- `{ block: 'list', title?, count?, callout?, rows: [{ tag?, tone?, text, why?, lines? }] }`: rows of an optional tag (`tone` as on item tags), prose, a why after it, and `lines`, rows of their own under it. `callout` draws the list as a tinted box with its title and count on top (what to look at first); otherwise the title is a heading.
+- `{ block: 'steps', steps: [{ title, text?, line? }] }`: numbered steps, each a title, prose, and a line of prose under it (such as `{a} {b}`, the items the step touches).
+- `block.caption`: prose under any block.
+- `doc.status`: `{ text, draft? }`, a label after the title (dashed when `draft`). `doc.titleCode`: the title drawn as code.
+- `doc.lines`: `[{ label?, text? }]`, lines under the title (the label in bold, the text prose).
+- `doc.topBlocks`: blocks drawn in the header, under the summary (a block there gets an element of its own only with `dom`).
+- `doc.countsLink`: `{ text, dom }`, a link after the counts line.
+- `doc.numbered`: the sections outside a group are numbered (in their headings and the sidebar).
+- `section.group`: a name; the sidebar lists runs of sections with a group under its name, after the sections without one.
+
 The ReviewDoc page is drawn by React components in `src/doc/` (`Page.jsx`, `Sidebar.jsx`, `Prose.jsx`). The server renders the whole page to static markup; in the browser the contents sidebar (the view control, the "what changed" slot `.chg-slot`, the section list that opens the section being read) is rendered again as a live React component, and the review controls (verdicts, comments, attention pills, progress, reviewer settings, the connection banner) are drawn by React into the same page. The main column stays the server's markup, and the controls find things in it only by the markers below. JSX is built with esbuild into `src/build/` (`doc-page.mjs` for the server; `client.js`, the one browser bundle (entry `src/client/main.jsx`), inlined once into every page: a ReviewDoc page gets it from `renderDoc`, and the server puts the current file's text in for each request, so a rebuilt bundle is served at once; any other served page gets it added by the server; `ui.mjs` for tests); the built files are committed, because skills install this package from GitHub without building. The bundle's parts: `src/live/` is generic (the link to a review server: connection state, event stream, state fetches, out-of-date notice, drafts, and the top bars; the class names, property names and token parameter come in as options), `src/ui/` is the review page's own UI built on it (banner, controls, attention pills, progress widget, settings, wording in `words.mjs`, styles in `css.mjs`). After changing anything in `src/doc/`, `src/client/`, `src/live/` or `src/ui/`, run `npm run build`; a test fails when the built files are out of date.
 
 
