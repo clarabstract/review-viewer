@@ -1,11 +1,12 @@
-// The client scripts find what a reviewer can act on by the page's markers
+// The review UI (src/ui, with src/live) finds what a reviewer can act on by the page's markers
 // alone (README.md, "The page"), never by a renderer's classes, so any
 // skill's markup works.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const CLIENT = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/ProgressWidget.jsx', 'ui/ThreadView.jsx', 'ui/Attention.jsx', 'ui/review-store.mjs'];
+// every source file in src/ui and src/live
+const CLIENT = ['ui', 'live'].flatMap((dir) => readdirSync(new URL(`../src/${dir}/`, import.meta.url)).filter((f) => /\.(jsx|mjs)$/.test(f)).map((f) => `${dir}/${f}`));
 const read = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
 test('no selector in a client script names a renderer\'s class or its old attributes', () => {
