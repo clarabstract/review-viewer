@@ -88,7 +88,12 @@ export function checkAllowHost(h) {
   }
 }
 
+// --bind takes 127.0.0.1 or localhost, the address the server always listens
+// on, so it changes nothing; any other address is refused, never ignored.
 export function checkBind(address) {
+  if (['::1', '[::1]'].includes(String(address).toLowerCase())) {
+    throw new StartError(`The review server listens on 127.0.0.1 only, not on the IPv6 loopback "${address}". Leave --bind out, or give --bind 127.0.0.1.`);
+  }
   if (!LOOPBACK.includes(String(address).toLowerCase())) {
     throw new StartError(`The review server only listens on this machine (127.0.0.1), not on "${address}". The review page has no token, so anything that can reach the port can read and change the review. To open it from your other devices, run tailscale serve on this machine and start the server with --allow-host <name>.ts.net.`);
   }

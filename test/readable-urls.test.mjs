@@ -113,6 +113,10 @@ test('urls: the server refuses to start with an --allow-host that isn\'t a Tails
   for (const b of ['0.0.0.0', '::', '192.168.1.5', '100.64.0.1']) {
     await assert.rejects(() => startServer(folder(), { bind: b }), (e) => e instanceof StartError && /only listens on this machine/.test(e.message) && /tailscale serve/.test(e.message), b);
   }
+  // the IPv6 loopback is this machine too, but not where the server listens: refused, not ignored
+  for (const b of ['::1', '[::1]']) {
+    await assert.rejects(() => startServer(folder(), { bind: b }), (e) => e instanceof StartError && /127\.0\.0\.1 only/.test(e.message), b);
+  }
   const s = await startServer(folder(), { allowHosts: ['my-pc.example.ts.net'], bind: 'localhost' });
   try {
     const r = await rawQuery({ port: s.port, path: '/pg-tenant-guard/graphql', headers: { Host: 'my-pc.example.ts.net' } });
