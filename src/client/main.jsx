@@ -6,7 +6,7 @@
 // component (the server drew it once, for a page without scripts),
 // synchronously, and the phone menu around it (src/ui/Menu.jsx), so the
 // scripts after it find both in place, and gives the page what the client
-// scripts ask of it (window.reviewPage, page.mjs). It creates the store that links
+// scripts ask of it and the reader's place (window.reviewPage, page.jsx). It creates the store that links
 // the page to the review server (src/live/store.mjs). Once the page is all
 // there, and only on a page the review server serves (window.REVIEW_SERVER),
 // the store starts and the banner and the out-of-date notice are drawn
@@ -33,9 +33,10 @@ import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installFill, installLegendKeys } from './fill.mjs';
-import { installPage } from './page.mjs';
+import { claimPage, mountPage } from './page.jsx';
 
-installPage();
+// before anything else touches window.reviewPage: null when the page has its own
+const page = claimPage();
 
 // the widget draws its foot, then the settings button goes in it
 function ReviewTools({ live, review }) {
@@ -81,6 +82,8 @@ const drafts = createDrafts('review-draft:');
 whenReady(() => installFill());
 // diagram keys fold on narrow screens
 whenReady(() => installLegendKeys());
+// the reader's place and the page's other behaviours, unless the page has its own
+whenReady(() => mountPage(mounts, page));
 
 whenReady(() => {
   const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
