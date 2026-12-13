@@ -1,6 +1,7 @@
 // What a ReviewDoc page gives the client scripts (window.reviewPage) and the
-// reader: the reader's place kept across a reload (ReaderPlace.jsx), and a
-// folded item that opens on a click on its head.
+// reader: the reader's place kept across a reload and jumps as history
+// entries (ReaderPlace.jsx), the offer to go back to where the reader was
+// (ReturnOffer.jsx), and a folded item that opens on a click on its head.
 //
 // A page that brings its own window.reviewPage (the planner's classic page,
 // defined before the bundle runs) keeps it, and none of this is added:
@@ -9,6 +10,7 @@
 
 import { PAGE_CSS } from './page-css.mjs';
 import { ReaderPlace } from './ReaderPlace.jsx';
+import { ReturnOffer } from './ReturnOffer.jsx';
 
 // window.reviewPage, made here, or null when the page has its own
 export function claimPage() {
@@ -31,6 +33,14 @@ export function mountPage(mounts, page) {
     if (getComputedStyle(h).cursor === 'pointer') h.parentElement.classList.add('rv-open');
   });
 
-  mounts.add('page', <ReaderPlace page={page} />, document.body, { sync: true });
+  mounts.add(
+    'page',
+    <>
+      <ReaderPlace page={page} />
+      <ReturnOffer />
+    </>,
+    document.body,
+    { sync: true },
+  );
   return true;
 }
