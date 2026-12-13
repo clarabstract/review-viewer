@@ -254,3 +254,22 @@ test('the revision shows in the banner while the agent holds the work, beside th
   await waitFor(() => !p.banner(), { message: 'the banner never went' });
   assert.equal(p.banner(), null);
 });
+
+test('the bars watch their sizes with one observer, however often the page redraws', async () => {
+  let made = 0;
+  const server = stage();
+  const page = loadPage(served.html, {
+    fetch: server.fetch,
+    before(w) {
+      heights(w);
+      w.ResizeObserver = class { constructor() { made++; } observe() {} disconnect() {} };
+    },
+  });
+  windows.push(page.w);
+  await waitFor(() => server.streams.length && page.d.querySelector('[data-rv="note:first"]'), { message: 'the page never connected' });
+  server.streams.at(-1).send('state', { ...server.state, version: 'v-next' });
+  await waitFor(() => page.d.querySelector('.rv-update:not([hidden])'), { message: 'the notice never showed' });
+  server.streams.at(-1).drop();
+  await waitFor(() => page.d.querySelector('.rv-conn:not([hidden])'), { message: 'the banner never showed' });
+  assert.equal(made, 1);
+});

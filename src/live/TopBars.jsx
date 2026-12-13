@@ -1,43 +1,47 @@
 // Bars pinned over the top of the page, one under the other. While any shows,
-// --conn-h on the root element is their height together and --banner-h the
-// first bar's alone, and the root has the class rv-conn-on: the page starts
-// below them and everything pinned steps down by them, so nothing is stuck
-// underneath (the page's styles say how). A bar's text wraps differently as
+// the custom property `vars.total` on the root element is their height
+// together and `vars.first` the first bar's alone, and the root has the class
+// `rootClass`: the page starts below them and everything pinned steps down by
+// them, so nothing is stuck underneath (the page's styles say how). A bar's text wraps differently as
 // the window changes width, so their sizes are watched.
 //
-// `bars`: [{ key, show, className, role, children }]. A bar that has shown
+// `bars`: [{ key, show, className, role, children }]; `rootClass` and `vars`
+// ({ first, total }) name the class and the properties.
+// A bar that has shown
 // once stays in the page, hidden, so a live region keeps its place.
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
-function fit(nodes) {
+function fit(nodes, rootClass, vars) {
   const root = document.documentElement;
   const heights = nodes.map((n) => (n && !n.hidden ? n.offsetHeight : 0));
   const h = heights.reduce((a, b) => a + b, 0);
-  root.classList.toggle('rv-conn-on', h > 0);
-  for (const [name, v] of [['--banner-h', heights[0] || 0], ['--conn-h', h]]) {
+  root.classList.toggle(rootClass, h > 0);
+  for (const [name, v] of [[vars.first, heights[0] || 0], [vars.total, h]]) {
     if (h) root.style.setProperty(name, `${v}px`);
     else root.style.removeProperty(name);
   }
 }
 
-export function TopBars({ bars }) {
+export function TopBars({ bars, rootClass, vars }) {
   const nodes = useRef([]);
   const shown = useRef(new Set());
   for (const b of bars) if (b.show) shown.current.add(b.key);
-  const refit = () => fit(bars.map((_, i) => nodes.current[i]));
+  const refit = () => fit(bars.map((_, i) => nodes.current[i]), rootClass, vars);
   const latest = useRef(refit);
   latest.current = refit;
   useLayoutEffect(refit);
+  // one observer for the life of the bars; a bar is watched from the render that adds it
+  const sizes = useRef(null);
   useEffect(() => {
     if (typeof ResizeObserver !== 'function') return undefined;
-    const sizes = new ResizeObserver(() => latest.current());
-    for (const n of nodes.current) if (n) sizes.observe(n);
-    return () => sizes.disconnect();
-  });
+    sizes.current = new ResizeObserver(() => latest.current());
+    for (const n of nodes.current) if (n) sizes.current.observe(n);
+    return () => { sizes.current.disconnect(); sizes.current = null; };
+  }, []);
   return bars.map((b, i) =>
     shown.current.has(b.key) ? (
-      <div key={b.key} ref={(n) => { nodes.current[i] = n; }} className={b.className} role={b.role} hidden={!b.show}>
+      <div key={b.key} ref={(n) => { nodes.current[i] = n; if (n && sizes.current) sizes.current.observe(n); }} className={b.className} role={b.role} hidden={!b.show}>
         {b.children}
       </div>
     ) : null,

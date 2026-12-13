@@ -33,9 +33,9 @@ import { initial, noticeInitial, noticeReduce, reduce } from './connection.mjs';
 
 export const SILENT_MS = 40000;
 
-export function createLive({ tokenHeader, paths, config = () => ({}), text, contentDetail = () => null, beforeReload = () => {}, silentMs = SILENT_MS }) {
+export function createLive({ tokenHeader, tokenParam, paths, config = () => ({}), text, contentDetail = () => null, beforeReload = () => {}, silentMs = SILENT_MS }) {
   const cfg = () => config() || {};
-  const token = new URLSearchParams(location.search).get('token') || '';
+  const token = new URLSearchParams(location.search).get(tokenParam) || '';
   const headers = () => ({ [tokenHeader]: token });
   const changed = new Set(); // for useSyncExternalStore: told of every change
   const stateListeners = [];

@@ -66,10 +66,11 @@ mountMenu(mounts);
 
 const live = createLive({
   tokenHeader: 'X-Review-Token',
+  tokenParam: 'token',
   paths: { events: '/api/events', state: '/api/state' },
   config: () => window.REVIEW_SERVER,
   text: STORE_TEXT,
-  contentDetail: (s) => revisionDetail(s.revision),
+  contentDetail: (s) => revisionDetail(s.revision, wordsOf(window.REVIEW_SERVER)),
   beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
 });
 // unsaved text kept per tab under the keys open tabs already use

@@ -202,6 +202,7 @@ test('revision: the banner while held or unfinished, beside the connection; the 
   assert.equal(lost.tone, 'bad');
   assert.equal(cs.revisionDetail({ status: 'finished', newChecks: [] }), null);
   assert.equal(cs.revisionDetail({ status: 'finished', newChecks: ['a'] }), 'The revised plan has 1 new check result: a');
+  assert.equal(cs.revisionDetail({ status: 'finished', newChecks: ['a'] }, { agent: 'x', work: 'notes' }), 'The revised notes has 1 new check result: a');
   const n = cs.noticeReduce(cs.noticeInitial, { type: 'content', target: 'v2', detail: 'The new version can\'t be shown. x' });
   assert.equal(cs.noticeText(n), 'The plan has changed. The new version can\'t be shown. x');
   assert.equal(cs.noticeReduce(n, { type: 'content', target: 'v2', detail: 'The new version can\'t be shown. x' }), n);

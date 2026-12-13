@@ -149,43 +149,48 @@ function useNow(on, ms = 1e3) {
 // src/live/TopBars.jsx
 import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useRef as useRef2 } from "react";
 import { jsx as jsx2 } from "react/jsx-runtime";
-function fit(nodes) {
+function fit(nodes, rootClass, vars) {
   const root = document.documentElement;
   const heights = nodes.map((n) => n && !n.hidden ? n.offsetHeight : 0);
   const h = heights.reduce((a, b) => a + b, 0);
-  root.classList.toggle("rv-conn-on", h > 0);
-  for (const [name, v] of [["--banner-h", heights[0] || 0], ["--conn-h", h]]) {
+  root.classList.toggle(rootClass, h > 0);
+  for (const [name, v] of [[vars.first, heights[0] || 0], [vars.total, h]]) {
     if (h) root.style.setProperty(name, `${v}px`);
     else root.style.removeProperty(name);
   }
 }
-function TopBars({ bars }) {
+function TopBars({ bars, rootClass, vars }) {
   const nodes = useRef2([]);
   const shown = useRef2(/* @__PURE__ */ new Set());
   for (const b of bars) if (b.show) shown.current.add(b.key);
-  const refit = () => fit(bars.map((_, i) => nodes.current[i]));
+  const refit = () => fit(bars.map((_, i) => nodes.current[i]), rootClass, vars);
   const latest = useRef2(refit);
   latest.current = refit;
   useLayoutEffect2(refit);
+  const sizes = useRef2(null);
   useEffect3(() => {
     if (typeof ResizeObserver !== "function") return void 0;
-    const sizes = new ResizeObserver(() => latest.current());
-    for (const n of nodes.current) if (n) sizes.observe(n);
-    return () => sizes.disconnect();
-  });
+    sizes.current = new ResizeObserver(() => latest.current());
+    for (const n of nodes.current) if (n) sizes.current.observe(n);
+    return () => {
+      sizes.current.disconnect();
+      sizes.current = null;
+    };
+  }, []);
   return bars.map(
     (b, i) => shown.current.has(b.key) ? /* @__PURE__ */ jsx2("div", { ref: (n) => {
       nodes.current[i] = n;
+      if (n && sizes.current) sizes.current.observe(n);
     }, className: b.className, role: b.role, hidden: !b.show, children: b.children }, b.key) : null
   );
 }
 
 // src/live/UpdateNotice.jsx
 import { Fragment as Fragment2, jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
-function UpdateNotice({ text, actions }) {
+function UpdateNotice({ text, actions, messageClass, buttonClass }) {
   return /* @__PURE__ */ jsxs2(Fragment2, { children: [
-    /* @__PURE__ */ jsx3("span", { className: "rv-update-msg", children: text }),
-    actions.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `rv-btn${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
+    /* @__PURE__ */ jsx3("span", { className: messageClass, children: text }),
+    actions.map((a) => /* @__PURE__ */ jsx3("button", { type: "button", className: `${buttonClass}${a.className ? ` ${a.className}` : ""}`, hidden: a.hidden, "aria-label": a.ariaLabel, onClick: a.onClick, children: a.label }, a.label))
   ] });
 }
 
@@ -239,6 +244,8 @@ function bannerWith(s, now, r, words) {
 
 // src/ui/Banner.jsx
 import { jsx as jsx4 } from "react/jsx-runtime";
+var TopBars2 = (props) => /* @__PURE__ */ jsx4(TopBars, { rootClass: "rv-conn-on", vars: { first: "--banner-h", total: "--conn-h" }, ...props });
+var UpdateNotice2 = (props) => /* @__PURE__ */ jsx4(UpdateNotice, { messageClass: "rv-update-msg", buttonClass: "rv-btn", ...props });
 function useChangesSource(live, notice) {
   const [source, setSource] = useState3(void 0);
   useEffect4(() => {
@@ -270,7 +277,7 @@ function ReviewBars({ live }) {
       className: "rv-update",
       role: "status",
       children: /* @__PURE__ */ jsx4(
-        UpdateNotice,
+        UpdateNotice2,
         {
           text: text || "",
           actions: [
@@ -282,7 +289,7 @@ function ReviewBars({ live }) {
       )
     }
   ];
-  return /* @__PURE__ */ jsx4(TopBars, { bars });
+  return /* @__PURE__ */ jsx4(TopBars2, { bars });
 }
 
 // src/ui/css.mjs
@@ -1665,6 +1672,6 @@ export {
   ReviewBars,
   Sidebar,
   ThreadView,
-  TopBars,
-  UpdateNotice
+  TopBars2 as TopBars,
+  UpdateNotice2 as UpdateNotice
 };

@@ -42,17 +42,17 @@ export function noticeText(n, words) {
 // { status: 'holding' }, { status: 'unfinished', reason } or { status:
 // 'finished', newChecks: [...] }. revisionBanner is the line the banner shows
 // for it ({ role, text, tone }, or null); revisionDetail the sentence the
-// "plan has changed" notice adds.
+// "plan has changed" notice adds, in the words' name for the work.
 export function revisionBanner(r, words) {
   if (!r) return null;
   if (r.status === 'holding') return { role: 'status', text: `The ${words.agent} is revising the ${words.work}. You are seeing the version from before the revision.`, tone: 'info' };
   if (r.status === 'unfinished') return { role: 'status', text: `The ${words.agent}'s revision didn't finish cleanly${r.reason ? ` (${r.reason})` : ''}. You are seeing the files as they are now, which may be half-revised.`, tone: 'bad' };
   return null;
 }
-export function revisionDetail(r) {
+export function revisionDetail(r, words = wordsOf()) {
   if (!r || r.status !== 'finished' || !r.newChecks || !r.newChecks.length) return null;
   const n = r.newChecks.length;
-  return `The revised plan has ${n} new check result${n === 1 ? '' : 's'}: ${r.newChecks.slice(0, 3).join('; ')}${n > 3 ? '; …' : ''}`;
+  return `The revised ${words.work} has ${n} new check result${n === 1 ? '' : 's'}: ${r.newChecks.slice(0, 3).join('; ')}${n > 3 ? '; …' : ''}`;
 }
 // The banner for both: the connection's comes first, since it says whether anything is saved.
 export function bannerWith(s, now, r, words) {

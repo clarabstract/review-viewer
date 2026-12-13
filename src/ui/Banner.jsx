@@ -7,9 +7,13 @@
 
 import { useEffect, useState } from 'react';
 import { useConnection, useNotice, useNow, useServerState, useUnreadable } from '../live/hooks.jsx';
-import { TopBars } from '../live/TopBars.jsx';
-import { UpdateNotice } from '../live/UpdateNotice.jsx';
+import { TopBars as LiveBars } from '../live/TopBars.jsx';
+import { UpdateNotice as LiveNotice } from '../live/UpdateNotice.jsx';
 import { bannerWith, noticeText, wordsOf } from './words.mjs';
+
+// The review page's names for what the generic pieces in src/live take.
+export const TopBars = (props) => <LiveBars rootClass="rv-conn-on" vars={{ first: '--banner-h', total: '--conn-h' }} {...props} />;
+export const UpdateNotice = (props) => <LiveNotice messageClass="rv-update-msg" buttonClass="rv-btn" {...props} />;
 
 // The default comparison: its id, false for none, null while asking, undefined until asked
 // (and again after asking failed, so it is asked the next time the notice changes).
