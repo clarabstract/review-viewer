@@ -31,3 +31,16 @@ test('a write may come from https://<name>, or https://<name>:<port> when that i
     await h.close();
   }
 });
+
+test('the shared server\'s own page keeps other origins out: no framing, no opener, no embedding', async () => {
+  const h = await hub();
+  try {
+    const r = await fetch(h.url);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(r.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  } finally {
+    await h.close();
+  }
+});

@@ -166,6 +166,10 @@ test('security: a write must be JSON; no CORS headers anywhere; OPTIONS is not a
     for (const r of all) assert.deepEqual(Object.keys(r.headers).filter((h) => h.startsWith('access-control')), []);
     assert.match(all[1].headers['content-security-policy'], /frame-ancestors 'none'/);
     assert.equal(all[1].headers['referrer-policy'], 'no-referrer');
+    for (const r of all) {
+      assert.equal(r.headers['cross-origin-opener-policy'], 'same-origin');
+      assert.equal(r.headers['cross-origin-resource-policy'], 'same-origin');
+    }
   } finally {
     await s.close();
   }
