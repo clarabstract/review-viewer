@@ -19,11 +19,13 @@ const sameTarget = (a, b) => JSON.stringify([a.note, a.on, a.at, a.finding]) ===
 // a proposal click gets ({ entry, question }), or throws a CommandError;
 // `server.refuseSeen`: a CommandError every markSeen is refused with;
 // `server.stall`: an operation name whose requests get no answer at all (they
-// end only when the page gives up on them). `abortAfter`: the page gives up
+// end only when the page gives up on them). `server.requests`: every
+// non-stream request the page made, stalled ones too, as { operation,
+// variables }. `abortAfter`: the page gives up
 // on a request after this many ms instead of its own limit.
 export async function reviewPage({ state, body, before, abortAfter }) {
   let ready = false;
-  const server = { state: structuredClone(state), posts: [], offline: false, proposal: null, refuseSeen: null, stall: null };
+  const server = { state: structuredClone(state), posts: [], requests: [], offline: false, proposal: null, refuseSeen: null, stall: null };
   const pushSoon = () => setTimeout(() => gql.push());
   const commands = {
     answer(data) {
@@ -71,7 +73,9 @@ export async function reviewPage({ state, body, before, abortAfter }) {
     const sse = /event-stream/.test(new Headers(opts.headers || {}).get('accept') || '');
     if (!sse && server.offline) throw new TypeError('Failed to fetch');
     let operation = null;
-    try { operation = JSON.parse(opts.body).operationName; } catch {}
+    let variables = null;
+    try { ({ operationName: operation, variables = null } = JSON.parse(opts.body)); } catch {}
+    if (!sse) server.requests.push({ operation, variables });
     if (!sse && server.stall && operation === server.stall) {
       return new Promise((_, reject) => {
         const s = opts.signal;

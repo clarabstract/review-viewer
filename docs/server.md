@@ -39,6 +39,8 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 | `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
 | `Subscription.events` | Over server-sent events (`graphql-sse`, one POST with `Accept: text/event-stream`). The first event is the review as it is (`StateChanged`) or `FilesChanged` with `unreadable` when the files can't be read; then each change, and a `Heartbeat` every 15 seconds so a silent connection shows |
 
+`ask` and `findDecision` take an optional `key`, which the page makes when it first sends a question and sends again with it when it retries the same words after giving up waiting (20 seconds). The server keeps the keys of its last 1000 questions in memory; a repeated key gets back the question already filed, which is not written or announced again.
+
 A command the server refuses fails with `extensions.code` `BAD_INPUT`, `CONFLICT` (the file changed since the page read it) or `UNAVAILABLE` (the plan can't be read); any other failure says only "Unexpected error." and the server's log has the rest.
 
 The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with `?changes=<source>` for a comparison), the agent-side `/api/watch`, `/api/watch/heartbeat` and `/api/watch/presence`, `/hub/register`, and `GET /api/changes/sources`, which the solution planner's classic changes view still asks. The agent-side routes need the folder's secret (`X-Review-Secret`, from `review/server.json`, or `hub.json` for `/hub/register`); the secret is never in a URL.

@@ -240,6 +240,34 @@ test('graphql: a proposed answer shows on its question and actOnProposal records
   }
 });
 
+test('graphql: ask and findDecision sent again with the same key return what was filed, and ask nothing twice', async () => {
+  const dir = copyFixture();
+  mkdirSync(path.join(dir, 'review'), { recursive: true });
+  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(RATINGS));
+  const s = await serve({ dir });
+  try {
+    const ask = (k, text = 'Why?') => query(s, 'mutation($k: String, $x: String!) { ask(target: "note:second", text: $x, key: $k) { id text } }', { k, x: text });
+    const one = await ask('k1');
+    assert.equal(one.errors, null);
+    assert.deepEqual((await ask('k1')).data.ask, one.data.ask);
+    assert.equal(yamlIn(s, 'questions.yaml').questions.length, 1);
+    assert.equal(s.out.filter((l) => l.startsWith('QUESTION ')).length, 1, 'announced once');
+    // another key, or none, is another question
+    assert.equal((await ask('k2')).data.ask.id, 'q2');
+    assert.equal((await ask(null)).data.ask.id, 'q3');
+    const find = () => query(s, 'mutation { findDecision(target: "on:doc", key: "f1") { on question { id kind } } }');
+    const found = await find();
+    assert.equal(found.errors, null);
+    assert.deepEqual((await find()).data.findDecision, found.data.findDecision);
+    assert.equal(yamlIn(s, 'questions.yaml').questions.length, 4);
+    assert.equal(s.out.filter((l) => l.startsWith('QUESTION ')).length, 4);
+    const bad = await ask('x'.repeat(200));
+    assert.equal(bad.errors[0].extensions.code, 'BAD_INPUT');
+  } finally {
+    await s.close();
+  }
+});
+
 test('graphql: the attention commands correct a factor, ask where a decision was made, and record one typed', async () => {
   const dir = copyFixture();
   mkdirSync(path.join(dir, 'review'), { recursive: true });

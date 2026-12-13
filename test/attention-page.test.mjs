@@ -170,7 +170,10 @@ test('already decided set to yes asks where it was said, and Never mind puts the
   s.value = 'yes';
   s.dispatchEvent(new p.window.Event('change', { bubbles: true }));
   await waitFor(() => p.pop().querySelector('.rv-att-find'), { message: 'the question was never asked' });
-  assert.deepEqual(p.calls, [['findDecision', 'on:parts.runner', '']]);
+  assert.equal(p.calls.length, 1);
+  const [[name, target, hint, key]] = p.calls;
+  assert.deepEqual([name, target, hint], ['findDecision', 'on:parts.runner', '']);
+  assert.match(key, /^[\w-]{16,}$/, 'with a key, so a repeat of it asks once');
   const find = p.pop().querySelector('.rv-att-find');
   assert.equal(find.getAttribute('aria-label'), 'Where you decided it');
   assert.match(find.textContent, /You say you already decided this\.Asking where you said it…/);

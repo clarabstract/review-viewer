@@ -280,8 +280,8 @@ var SET_FACTOR = (
 var FIND_DECISION = (
   /* GraphQL */
   `
-  mutation FindDecision($target: ID!, $hint: String) {
-    findDecision(target: $target, hint: $hint) { on question { ...AskedQuestionFields } }
+  mutation FindDecision($target: ID!, $hint: String, $key: String) {
+    findDecision(target: $target, hint: $hint, key: $key) { on question { ...AskedQuestionFields } }
   }
   ${ASKED_QUESTION}
 `
@@ -348,7 +348,7 @@ var ANSWER = (
 var ASK = (
   /* GraphQL */
   `
-  mutation Ask($target: ID!, $text: String!) { ask(target: $target, text: $text) { ...AskedQuestionFields } }
+  mutation Ask($target: ID!, $text: String!, $key: String) { ask(target: $target, text: $text, key: $key) { ...AskedQuestionFields } }
   ${ASKED_QUESTION}
 `
 );
@@ -865,8 +865,8 @@ var CONTROLS_CSS = [
 var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join("\n");
 
 // src/ui/Attention.jsx
-import { useMutation } from "@apollo/client/react";
-import { Fragment as Fragment4, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useMemo, useRef as useRef4, useState as useState6 } from "react";
+import { useMutation as useMutation2 } from "@apollo/client/react";
+import { Fragment as Fragment4, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useMemo, useRef as useRef4, useState as useState7 } from "react";
 import { createPortal as createPortal2, flushSync as flushSync2 } from "react-dom";
 
 // src/ui/error-text.mjs
@@ -886,8 +886,50 @@ function errorText(error) {
   return UNREACHABLE;
 }
 
+// src/ui/review-saves.mjs
+import { useState as useState5 } from "react";
+import { useMutation } from "@apollo/client/react";
+
+// src/ui/review-index.mjs
+var isObject = (v) => Boolean(v) && typeof v === "object";
+function newMarks(index, qs, id) {
+  const marks = {};
+  for (const q of qs) if (index.isNew(q)) marks[q.id] = q.replied || "yes";
+  if (id && index.outcomeNew(id)) marks[`o:${id}`] = index.answers[id].resolved || "yes";
+  return marks;
+}
+function allMarks(index) {
+  const marks = newMarks(index, index.review.questions.filter(isObject), null);
+  for (const id of Object.keys(index.answers)) Object.assign(marks, newMarks(index, [], id));
+  return marks;
+}
+
+// src/ui/review-saves.mjs
+function newSendKey() {
+  if (globalThis.crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+}
+function useSendKeys() {
+  const [keys, setKeys] = useState5({});
+  return {
+    keyFor(what) {
+      if (keys[what]) return keys[what];
+      const key = newSendKey();
+      setKeys((k) => k[what] ? k : { ...k, [what]: key });
+      return key;
+    },
+    done(what) {
+      setKeys((k) => {
+        if (!(what in k)) return k;
+        const { [what]: _gone, ...rest } = k;
+        return rest;
+      });
+    }
+  };
+}
+
 // src/ui/GitRefs.jsx
-import { createContext as createContext2, useContext as useContext2, useEffect as useEffect5, useLayoutEffect as useLayoutEffect3, useRef as useRef3, useState as useState5, useSyncExternalStore } from "react";
+import { createContext as createContext2, useContext as useContext2, useEffect as useEffect5, useLayoutEffect as useLayoutEffect3, useRef as useRef3, useState as useState6, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 
 // src/ui/git-refs.mjs
@@ -1048,7 +1090,7 @@ function Pill({ level }) {
   return /* @__PURE__ */ jsx7("button", { type: "button", className: "rv-att-pill", "aria-haspopup": "dialog", "data-level": level || "", title: `Attention: ${levelText(level)}. Click for why.`, children: levelText(level) || "?" });
 }
 function Factor({ f, id, v, editable, finding, act }) {
-  const [status, setStatus] = useState6("");
+  const [status, setStatus] = useState7("");
   const corr = v.corrections || {};
   const rated = v.factors[f.key] || {};
   let now = corr[f.key] || rated.value;
@@ -1085,7 +1127,7 @@ function Factor({ f, id, v, editable, finding, act }) {
   ] });
 }
 function FindPanel({ id, q, act }) {
-  const [status, setStatus] = useState6("");
+  const [status, setStatus] = useState7("");
   const hint = useRef4(null);
   const typed = useRef4(null);
   const p = q && q.proposalView;
@@ -1168,20 +1210,21 @@ function Attention() {
   const att = review && review.attention || null;
   const questions = review && review.questions || [];
   const items = useMemo(() => Object.fromEntries((att && att.items || []).map((r) => [r.target, r])), [att]);
-  const [pills, setPills] = useState6([]);
-  const [open, setOpen] = useState6(null);
-  const [draws, setDraws] = useState6(0);
+  const [pills, setPills] = useState7([]);
+  const [open, setOpen] = useState7(null);
+  const [draws, setDraws] = useState7(0);
   const popRef = useRef4(null);
-  const [finding, setFinding] = useState6({});
-  const [putAside, setPutAside] = useState6({});
+  const [finding, setFinding] = useState7({});
+  const [putAside, setPutAside] = useState7({});
   const hosts = useRef4(/* @__PURE__ */ new Map());
   const keys = useRef4(/* @__PURE__ */ new WeakMap());
   const counter = useRef4(0);
-  const [popHost] = useState6(() => makeHost("div"));
-  const [setFactor] = useMutation(doc(SET_FACTOR));
-  const [findDecision] = useMutation(doc(FIND_DECISION));
-  const [sayDecision] = useMutation(doc(SAY_DECISION));
-  const [actOnProposal] = useMutation(doc(ACT_ON_PROPOSAL));
+  const [popHost] = useState7(() => makeHost("div"));
+  const [setFactor] = useMutation2(doc(SET_FACTOR));
+  const [findDecision] = useMutation2(doc(FIND_DECISION));
+  const sendKeys = useSendKeys();
+  const [sayDecision] = useMutation2(doc(SAY_DECISION));
+  const [actOnProposal] = useMutation2(doc(ACT_ON_PROPOSAL));
   const redraw = () => setDraws((n) => n + 1);
   const show = (o) => flushSync2(() => {
     setOpen(o);
@@ -1293,7 +1336,9 @@ function Attention() {
     },
     find(id, hint, setStatus) {
       if (setStatus) setStatus(" Asking…");
-      return findDecision({ variables: { target: id, hint: hint || "" } }).then(() => {
+      const what = `${id}|${hint || ""}`;
+      return findDecision({ variables: { target: id, hint: hint || "", key: sendKeys.keyFor(what) } }).then(() => {
+        sendKeys.done(what);
         if (setStatus) setStatus("");
       }, (err) => {
         if (setStatus) setStatus(` Not asked: ${errorText(err)}`);
@@ -1334,30 +1379,11 @@ function Attention() {
 }
 
 // src/ui/ProgressWidget.jsx
-import { useEffect as useEffect8, useEffectEvent, useLayoutEffect as useLayoutEffect5, useRef as useRef5, useState as useState8 } from "react";
+import { useEffect as useEffect8, useEffectEvent, useLayoutEffect as useLayoutEffect5, useRef as useRef5, useState as useState9 } from "react";
 import { flushSync as flushSync3 } from "react-dom";
 
-// src/ui/review-index.mjs
-var isObject = (v) => Boolean(v) && typeof v === "object";
-function newMarks(index, qs, id) {
-  const marks = {};
-  for (const q of qs) if (index.isNew(q)) marks[q.id] = q.replied || "yes";
-  if (id && index.outcomeNew(id)) marks[`o:${id}`] = index.answers[id].resolved || "yes";
-  return marks;
-}
-function allMarks(index) {
-  const marks = newMarks(index, index.review.questions.filter(isObject), null);
-  for (const id of Object.keys(index.answers)) Object.assign(marks, newMarks(index, [], id));
-  return marks;
-}
-
 // src/ui/ReviewShared.jsx
-import { createContext as createContext3, useContext as useContext3, useEffect as useEffect7, useMemo as useMemo2, useState as useState7 } from "react";
-
-// src/ui/review-saves.mjs
-import { useMutation as useMutation2 } from "@apollo/client/react";
-
-// src/ui/ReviewShared.jsx
+import { createContext as createContext3, useContext as useContext3, useEffect as useEffect7, useMemo as useMemo2, useState as useState8 } from "react";
 import { jsx as jsx8 } from "react/jsx-runtime";
 var ReviewSharedContext = createContext3(null);
 var useReviewShared = () => useContext3(ReviewSharedContext);
@@ -1484,12 +1510,12 @@ function ProgressWidget({ footRef }) {
   const words = index ? index.words : null;
   const conn = useLive().connection;
   const state = index ? index.review : null;
-  const [open, setOpen] = useState8(false);
-  const [tab, setTab] = useState8("notes");
-  const [menu, setMenu] = useState8(false);
-  const [away, setAway] = useState8(false);
-  const [openOnly, setOpenOnly] = useState8(() => document.documentElement.classList.contains("rv-open-only"));
-  const [focused, setFocused] = useState8(null);
+  const [open, setOpen] = useState9(false);
+  const [tab, setTab] = useState9("notes");
+  const [menu, setMenu] = useState9(false);
+  const [away, setAway] = useState9(false);
+  const [openOnly, setOpenOnly] = useState9(() => document.documentElement.classList.contains("rv-open-only"));
+  const [focused, setFocused] = useState9(null);
   const root = useRef5(null);
   const pill = useRef5(null);
   const closeBtn = useRef5(null);

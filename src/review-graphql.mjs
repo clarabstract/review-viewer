@@ -32,14 +32,15 @@ export const typeDefs = /* GraphQL */ `
   type Mutation {
     "Replaces the answer on input.target. seenVersion is Review.version as the page had it; a cases tick needs it to match."
     answer(input: AnswerInput!, seenVersion: String): Answer!
-    ask(target: ID!, text: String!): Question!
+    "key is the page's for this send: the same key again returns the question already filed, without asking again."
+    ask(target: ID!, text: String!, key: String): Question!
     "Adds read marks to the current reviewer's record. Marks only accumulate."
     markSeen(marks: [SeenMarkInput!]!): Reviewer!
     actOnProposal(question: ID!, action: ProposalAction!, fp: String!): ProposalActed!
     "A factor correction from the attention popup, re-rated at once."
     setFactor(target: ID!, factor: String!, value: String!): RatedAnswer!
     "Asks the answerer where the reviewer already decided target; hint is where they think they said it."
-    findDecision(target: ID!, hint: String): DecisionAsked!
+    findDecision(target: ID!, hint: String, key: String): DecisionAsked!
     "Records the decision on target in the reviewer's own words."
     sayDecision(target: ID!, text: String!): RatedAnswer!
     chooseReviewer(name: String!): ReviewerSettings!
@@ -277,7 +278,7 @@ const resolvers = {
       const data = { ...addressOfTarget(target), ...defined(fields), ...(seenVersion != null ? { seen: seenVersion } : {}) };
       return review.views.answer(review.commands.answer(data));
     }),
-    ask: (_, { target, text }, { review }) => run(() => review.views.question(review.commands.ask({ ...addressOfTarget(target), text }))),
+    ask: (_, { target, text, key }, { review }) => run(() => review.views.question(review.commands.ask({ ...addressOfTarget(target), text }, key))),
     markSeen: (_, { marks }, { review }) => run(() => {
       review.commands.markSeen({ marks: Object.fromEntries(marks.map((m) => [m.id, m.value])) });
       return review.views.reviewer();
@@ -290,8 +291,8 @@ const resolvers = {
       const { entry } = review.commands.setFactor({ target, factor, value });
       return { answer: review.views.answer(entry), rating: ratingOf(review.queries.state(), target) };
     }),
-    findDecision: (_, { target, hint }, { review }) => run(() => {
-      const r = review.commands.findDecision(target, hint ?? '');
+    findDecision: (_, { target, hint, key }, { review }) => run(() => {
+      const r = review.commands.findDecision(target, hint ?? '', key);
       return { question: review.views.question(r.question), on: r.on };
     }),
     sayDecision: (_, { target, text }, { review }) => run(() => {

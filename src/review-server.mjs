@@ -175,6 +175,8 @@ class HttpError extends Error {
 }
 
 const badInput = (message) => new CommandError('BAD_INPUT', message);
+// how many of the pages' recent send keys a server keeps (see sentKeys)
+const SENT_KEYS = 1000;
 const conflict = (message) => new CommandError('CONFLICT', message);
 
 // ---- The server --------------------------------------------------------------
@@ -533,6 +535,26 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     return data;
   };
   // asks the planner a question that is now on file: its QUESTION line, the watcher, a wake, the pages
+  // A send the page repeats (it gave up waiting, and the first may have been
+  // written): the page's key for it -> the question it filed, for the last
+  // SENT_KEYS sends. A repeat gets that question back, unwritten and unannounced.
+  const sentKeys = new Map();
+  const checkKey = (key) => {
+    if (key == null) return null;
+    if (typeof key !== 'string' || !key || key.length > 128) throw badInput('key must be text of at most 128 characters');
+    return key;
+  };
+  const sentBefore = (key, questions) => {
+    const id = key && sentKeys.get(key);
+    return (id && questions.find((q) => q && typeof q === 'object' && q.id === id)) || null;
+  };
+  const rememberSent = (key, id) => {
+    if (!key) return;
+    sentKeys.delete(key);
+    sentKeys.set(key, id);
+    if (sentKeys.size > SENT_KEYS) sentKeys.delete(sentKeys.keys().next().value);
+  };
+
   const announce = (question, target) => {
     const line = questionLine(question, target);
     out(line);
@@ -626,14 +648,20 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         throw e;
       }
     },
-    // A question to the planner: { <address>, text }. Returns the question stored.
-    ask(data) {
+    // A question to the planner: { <address>, text }. `key` is the page's for
+    // this send: a repeat of it returns the question already filed. Returns
+    // the question stored.
+    ask(data, key = null) {
+      key = checkKey(key);
       const { targets } = plan();
       try {
         const questions = readQuestions(reviewDir); // the reply command may have written since
+        const filed = sentBefore(key, questions);
+        if (filed) return filed;
         const { question, target } = newQuestion(targets, data, questions);
         writeQuestions(reviewDir, [...questions, question]);
         lastQuestions = [...questions, question];
+        rememberSent(key, question.id);
         announce(question, target);
         return question;
       } catch (e) {
@@ -687,8 +715,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     // "Already decided" set to yes, asking the skill's answerer where the
     // reviewer decided it (a find-decision question; `hint` is where they
     // think they said it). Returns { question, on }: on is the target the
-    // decision will be recorded on.
-    findDecision(id, hint = '') {
+    // decision will be recorded on. `key` is as ask's.
+    findDecision(id, hint = '', key = null) {
+      key = checkKey(key);
       if (typeof id !== 'string') throw badInput('target must be text');
       if (typeof hint !== 'string') throw badInput('text must be text');
       const { target, found, targets } = ratedAt(id);
@@ -700,6 +729,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       } catch (e) {
         throw conflict(`Not asked: ${e.message}`);
       }
+      const filed = sentBefore(key, questions);
+      if (filed) return { question: filed, on: target };
       let made;
       try {
         made = newQuestion(targets, { ...addressOf(found), text }, questions, new Date(), { kind: 'find-decision' });
@@ -709,6 +740,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       }
       writeQuestions(reviewDir, [...questions, made.question]);
       lastQuestions = [...questions, made.question];
+      rememberSent(key, made.question.id);
       announce(made.question, made.target);
       return { question: made.question, on: target };
     },

@@ -32,7 +32,7 @@ import { isSendKey, keyHint } from '../live/keys.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { errorText } from './error-text.mjs';
 import { newMarks, targetOf } from './review-index.mjs';
-import { useActOnProposal, useAsk, useSaveAnswer } from './review-saves.mjs';
+import { useActOnProposal, useAsk, useSaveAnswer, useSendKeys } from './review-saves.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
 import { drafts, useSessionDraft } from './session-draft.mjs';
 import { revealTop, scrollPlan } from './thread-plan.mjs';
@@ -200,6 +200,7 @@ function Panel() {
   const off = whyNot(useLive().connection);
   const saveAnswer = useSaveAnswer(index.answers);
   const ask = useAsk();
+  const sendKeys = useSendKeys(); // a question sent again after "Not sent" goes with its first key
   const act = useActOnProposal();
   // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
   const [view, setView] = useState(CLOSED);
@@ -235,7 +236,8 @@ function Panel() {
         const saved = await saveAnswer(s.id, { comment: s.text.trim() });
         msg = saved && saved.comment ? 'Comment saved' : 'Comment removed';
       } else {
-        const q = await ask(s.id, s.text);
+        const q = await ask(s.id, s.text, s.key);
+        sendKeys.done(`${s.id}|${s.text}`);
         if (q) setAsked(q.id);
         msg = 'Question sent';
       }
@@ -266,7 +268,8 @@ function Panel() {
       setNote('');
       setSendingKey(key);
     });
-    startTransition(() => dispatchSend({ id, mode, text, turn }));
+    const sendKey = mode === 'ask' ? sendKeys.keyFor(`${id}|${text}`) : null;
+    startTransition(() => dispatchSend({ id, mode, text, turn, key: sendKey }));
   }
 
   function setMode(mode, focus, hint = '') {

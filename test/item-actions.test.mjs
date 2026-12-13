@@ -166,6 +166,30 @@ test('a send that gets no answer is given up: it keeps what was typed and says s
   assert.deepEqual(p.server.posts.filter(([u]) => u === 'ask').map(([, d]) => d), [{ note: 'Q', text: 'Who?' }], 'the one given up never got there');
 });
 
+test('a question sent again after it was given up goes with the key it first went with; the next question gets a new one', async () => {
+  const p = await page({ abortAfter: 200 });
+  p.server.stall = 'Ask';
+  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  const panel = p.panel();
+  p.type(panel.querySelector('.ia-text'), 'Did it arrive?');
+  panel.querySelector('.ia-submit').click();
+  await p.waitFor(() => panel.querySelector('.ia-status').textContent.startsWith('Not sent'), 'the send was never given up');
+  p.server.stall = null;
+  await p.push();
+  await p.waitFor(() => !panel.querySelector('.ia-submit').disabled, 'the button never came back on');
+  panel.querySelector('.ia-submit').click();
+  await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Question sent', 'the second try never went');
+  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  p.type(panel.querySelector('.ia-text'), 'Did it arrive?');
+  panel.querySelector('.ia-submit').click();
+  await p.waitFor(() => p.server.posts.filter(([u]) => u === 'ask').length === 2, 'the next question never went');
+  const keys = p.server.requests.filter((r) => r.operation === 'Ask').map((r) => r.variables.key);
+  assert.equal(keys.length, 3);
+  assert.ok(keys[0], 'a key goes with the first send');
+  assert.equal(keys[1], keys[0], 'the retry has the same key');
+  assert.notEqual(keys[2], keys[0], 'the same words asked again after it arrived are a new question');
+});
+
 test('the keyboard: Ctrl+Enter sends from the panel, plain Enter is a new line, and a second press sends nothing more', async () => {
   const p = await page();
   p.acts('note:A').querySelector('[data-ia="ask"]').click();

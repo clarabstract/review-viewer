@@ -25,6 +25,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
 import { errorText } from './error-text.mjs';
+import { useSendKeys } from './review-saves.mjs';
 import { Html, Refs } from './GitRefs.jsx';
 import { useReview } from './LiveRoot.jsx';
 
@@ -262,6 +263,7 @@ export function Attention() {
   const [popHost] = useState(() => makeHost('div'));
   const [setFactor] = useMutation(doc(SET_FACTOR));
   const [findDecision] = useMutation(doc(FIND_DECISION));
+  const sendKeys = useSendKeys(); // a find asked again after "Not asked" goes with its first key
   const [sayDecision] = useMutation(doc(SAY_DECISION));
   const [actOnProposal] = useMutation(doc(ACT_ON_PROPOSAL));
 
@@ -377,7 +379,9 @@ export function Attention() {
     },
     find(id, hint, setStatus) {
       if (setStatus) setStatus(' Asking…');
-      return findDecision({ variables: { target: id, hint: hint || '' } }).then(() => {
+      const what = `${id}|${hint || ''}`;
+      return findDecision({ variables: { target: id, hint: hint || '', key: sendKeys.keyFor(what) } }).then(() => {
+        sendKeys.done(what);
         if (setStatus) setStatus('');
       }, (err) => {
         if (setStatus) setStatus(` Not asked: ${errorText(err)}`);

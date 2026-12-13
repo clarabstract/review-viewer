@@ -9,9 +9,15 @@
 //                     back to what is really saved if the save fails
 //   useMarkSeen()     markSeen({ <id>: <what was read> }), optimistic; MarkSeen is
 //                     the one operation the client retries (src/client/apollo.mjs)
-//   useAsk()          ask(id, text) -> Promise of the question stored
+//   useAsk()          ask(id, text, key) -> Promise of the question stored
+//   useSendKeys()     { keyFor(what), done(what) }: the key a send of `what` (a
+//                     target, a mode and the text) goes with, the same until it
+//                     succeeds. A send the page gave up waiting for may still
+//                     have been filed; sent again with its key, the server
+//                     returns what it filed instead of asking twice.
 //   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
 
+import { useState } from 'react';
 import { useMutation } from '@apollo/client/react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN } from '../client/documents.mjs';
@@ -95,9 +101,33 @@ export function useMarkSeen(reviewer) {
   };
 }
 
+export function newSendKey() {
+  if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+}
+
+export function useSendKeys() {
+  const [keys, setKeys] = useState({}); // what -> key, for sends not yet known to have arrived
+  return {
+    keyFor(what) {
+      if (keys[what]) return keys[what];
+      const key = newSendKey();
+      setKeys((k) => (k[what] ? k : { ...k, [what]: key }));
+      return key;
+    },
+    done(what) {
+      setKeys((k) => {
+        if (!(what in k)) return k;
+        const { [what]: _gone, ...rest } = k;
+        return rest;
+      });
+    },
+  };
+}
+
 export function useAsk() {
   const [mutate] = useMutation(doc(ASK));
-  return (id, text) => mutate({ variables: { target: id, text }, update: (cache, { data }) => putQuestion(cache, data && data.ask) }).then((r) => r.data.ask);
+  return (id, text, key = null) => mutate({ variables: { target: id, text, key }, update: (cache, { data }) => putQuestion(cache, data && data.ask) }).then((r) => r.data.ask);
 }
 
 export function useActOnProposal() {

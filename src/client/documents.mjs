@@ -115,8 +115,8 @@ export const SET_FACTOR = /* GraphQL */ `
 `;
 
 export const FIND_DECISION = /* GraphQL */ `
-  mutation FindDecision($target: ID!, $hint: String) {
-    findDecision(target: $target, hint: $hint) { on question { ...AskedQuestionFields } }
+  mutation FindDecision($target: ID!, $hint: String, $key: String) {
+    findDecision(target: $target, hint: $hint, key: $key) { on question { ...AskedQuestionFields } }
   }
   ${ASKED_QUESTION}
 `;
@@ -179,6 +179,6 @@ export const ANSWER = /* GraphQL */ `
 `;
 
 export const ASK = /* GraphQL */ `
-  mutation Ask($target: ID!, $text: String!) { ask(target: $target, text: $text) { ...AskedQuestionFields } }
+  mutation Ask($target: ID!, $text: String!, $key: String) { ask(target: $target, text: $text, key: $key) { ...AskedQuestionFields } }
   ${ASKED_QUESTION}
 `;

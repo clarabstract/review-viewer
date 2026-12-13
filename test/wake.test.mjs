@@ -113,6 +113,26 @@ test('no watcher: the wake command runs with the question, and its reply reaches
   }
 });
 
+test('a question sent again with the same key is filed once and wakes once', async () => {
+  const s = await serve({ mode: 'reply', delay: 300 });
+  try {
+    const send = async () => {
+      const r = await query(s, 'mutation($t: ID!, $x: String!, $k: String) { ask(target: $t, text: $x, key: $k) { id } }', { t: `on:${ON}`, x: 'Why a skill?', k: 'send-1' });
+      assert.equal(r.errors, null, JSON.stringify(r.errors));
+      return r.data.ask.id;
+    };
+    const first = await send();
+    const again = await send();
+    assert.equal(again, first);
+    await until(async () => (await s.question(first)).status === 'answered', 'the reply');
+    await sleep(500);
+    assert.equal((await s.state()).questions.length, 1);
+    assert.deepEqual(s.runs(), ['q1 true', 'q1 end'], 'one wake');
+  } finally {
+    await s.close();
+  }
+});
+
 test('a watcher present: no wake, and the page says the agent is answering', async () => {
   const s = await serve({ mode: 'reply' });
   try {
