@@ -164,7 +164,7 @@ function Panel({ live, review, api, shared }) {
   const closeBtn = useRef(null);
   const [boxId] = useState(() => `ia-text-${Math.random().toString(36).slice(2)}`);
   // what the panel keeps between draws
-  const p = useRef({ moved: null, anchor: null, beside: null, opener: null, trigger: null, drawn: null, replies: {}, asked: null, submitted: null, drafts: {}, hintNext: null, focusNext: false, sending: {}, context: [], freshShown: new Set(), atEndBefore: true });
+  const p = useRef({ moved: null, anchor: null, beside: null, opener: null, trigger: null, drawn: null, replies: {}, asked: null, submitted: null, drafts: {}, hintNext: null, focusNext: false, sending: {}, context: [], freshShown: new Set(), allSeen: 0, atEndBefore: true });
   const viewRef = useRef(view);
   viewRef.current = view;
   const textRef = useRef(text);
@@ -467,6 +467,11 @@ function Panel({ live, review, api, shared }) {
   // After each draw of the thread: the reader's place in it, the panel within the window, and what has been read.
   const qs = view.open ? review.questions(view.target) : [];
   const a = (view.open && review.answer(view.target)) || {};
+  // "Mark all as read" also clears the "new" an open panel holds on to
+  if (P.allSeen !== review.allSeen()) {
+    P.allSeen = review.allSeen();
+    P.freshShown = new Set();
+  }
   const outcomeFresh = view.open && (review.outcomeNew(view.target) || P.freshShown.has(`o:${view.target}`));
   useLayoutEffect(() => {
     if (!view.open) return;

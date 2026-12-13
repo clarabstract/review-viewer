@@ -140,7 +140,7 @@ after(() => { for (const w of windows) w.close(); });
 // A browser running the page's real bundle (the item actions and the progress
 // widget) against the server s; the event
 // stream is the test's, which sends the state when told to
-function device(s, { local = {} } = {}) {
+function device(s, { local = {}, body = BODY } = {}) {
   const calls = [];
   let offline = false;
   let stream = null;
@@ -170,7 +170,7 @@ function device(s, { local = {} } = {}) {
     return { ok: r.status < 300, status: r.status, json: async () => r.body };
   };
   const cfg = JSON.stringify({ error: false, words: { agent: 'planner', work: 'notes' } });
-  const html = `<!doctype html><body>${BODY}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}</body>`;
+  const html = `<!doctype html><body>${body}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}</body>`;
   const { w: window } = loadPage(html, {
     url: 'http://127.0.0.1/?token=tok',
     fetch,
@@ -260,6 +260,32 @@ test('"Mark all as read" is under the menu, shows how many, and clears every dev
     await phone.sync(() => phone.pillNew() === '' && phone.more().hidden);
     assert.equal(phone.pillNew(), '');
     assert.equal(phone.more().hidden, true);
+  } finally {
+    await s.close();
+  }
+});
+
+test('"Mark all as read" also clears the "new" an open thread panel holds on to', async () => {
+  const s = await serve(copyFixture(), withReviewer('clara'));
+  try {
+    await answered(s);
+    const q2 = (await s.api('POST', '/api/question', { at: 'summary', text: 'And this?' })).body.question;
+    reply(s.dir, q2.id, 'That too.', { adapter });
+    await new Promise((r) => setTimeout(r, 500));
+    const pc = device(s, { body: `${BODY}<div data-target="at:summary" data-accepts="comment"><p data-target-head>Summary</p></div>` });
+    await pc.sync(() => pc.pillNew() === '2 new');
+    // open the file's thread: its reply is read, but shows as new while the panel shows it
+    pc.window.document.querySelector('[data-target="on:doc"] .ia-mark').click();
+    await pc.flush();
+    const panel = () => pc.window.document.querySelector('.ia-panel');
+    await waitFor(() => !panel().hidden && panel().querySelector('.th-new'), { message: 'the panel never showed the reply as new' });
+    assert.equal(pc.pillNew(), '1 new', 'the summary reply is still unread');
+    pc.more().click();
+    pc.menuItem().click();
+    await pc.flush();
+    await waitFor(() => !panel().querySelector('.th-new'), { message: 'the open panel still shows "new"' });
+    assert.equal(panel().hidden, false, 'the panel stays open');
+    assert.equal(pc.pillNew(), '');
   } finally {
     await s.close();
   }

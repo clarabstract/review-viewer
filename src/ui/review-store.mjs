@@ -99,7 +99,9 @@ export function createReview(live, { words, drafts }) {
     emit();
   }
   // every reply and outcome at once ("Mark all as read")
+  let allSeen = 0; // how many times everything was marked read: an open panel drops the "new" it holds
   function markAllSeen() {
+    allSeen += 1;
     markSeen(((state && state.questions) || []).filter((q) => q && typeof q === 'object'), null);
     for (const id of Object.keys(answers)) markSeen([], id);
   }
@@ -292,6 +294,7 @@ export function createReview(live, { words, drafts }) {
     outcomeNew,
     markSeen,
     markAllSeen,
+    allSeen: () => allSeen,
     newOutcomes,
     offline,
     whyOffline,
