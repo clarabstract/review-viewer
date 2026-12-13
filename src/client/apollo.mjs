@@ -1,0 +1,119 @@
+// The page's Apollo Client: its link to the folder's GraphQL API and the
+// normalized cache that holds the review. Only a page the review server
+// serves has one (a static copy has no server).
+//
+// The endpoint is the folder's, resolved against the page: a page at /<name>/
+// talks to /<name>/graphql, a page at / on a server of the folder's own to
+// /graphql. There is no token: the server answers only on this machine and
+// to Tailscale names.
+//
+// Links, outermost first:
+//   retry    MarkSeen only (marks accumulate, so a repeat is harmless); every
+//            other failure goes straight to the control that sent it
+//   status   tells listeners how each attempt went, as connection.mjs's
+//            events: { type: 'ok' }, { type: 'fail', status } or
+//            { type: 'fail', network: true }; and { type: 'write' } when a
+//            mutation is sent (a save from an out-of-date page brings back a
+//            dismissed notice). A GraphQL error in a 200 answer is the
+//            operation's own problem, not the connection's: ok.
+//   split    subscriptions over SSE (graphql-sse, distinct connections: a POST
+//            with Accept: text/event-stream), the rest over HTTP POST
+//
+// The cache: the review is one entity (Review:{}), which the events
+// subscription writes and useReview() reads (Query.review points at it).
+// Answers are keyed by target, questions by id, ratings by target, the
+// reviewer by id with read marks merged by id (marks only accumulate). Every
+// list on the review is replaced as a whole, so an answer or question the
+// server dropped never comes back from the cache.
+
+import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, gql } from '@apollo/client';
+import { RetryLink } from '@apollo/client/link/retry';
+import { print } from 'graphql';
+import { createClient } from 'graphql-sse';
+import { Observable, tap } from 'rxjs';
+
+export const graphqlUrl = () => new URL('graphql', location.href).href;
+// the window's fetch when the request goes, not when the client was made
+const fetchNow = (...args) => fetch(...args);
+
+// graphql-sse's Apollo link recipe; retrying is the page's (LiveRoot), not the link's
+class SSELink extends ApolloLink {
+  constructor(options) {
+    super();
+    this.client = createClient(options);
+  }
+
+  request(operation) {
+    const { query, variables, operationName, extensions } = operation;
+    return new Observable((sink) => this.client.subscribe({ query: print(query), variables, operationName, extensions }, {
+      next: (v) => sink.next(v),
+      complete: () => sink.complete(),
+      error: (e) => sink.error(e),
+    }));
+  }
+}
+
+// a failed attempt as connection.mjs counts it: an HTTP status when the server answered, else the network
+export function failureOf(error) {
+  const status = error && (error.statusCode ?? error.response?.status);
+  return status ? { type: 'fail', status } : { type: 'fail', network: true };
+}
+
+const replace = { merge: false };
+const byId = {
+  merge(existing = [], incoming, { readField }) {
+    const marks = new Map();
+    for (const m of existing) marks.set(readField('id', m), m);
+    for (const m of incoming) marks.set(readField('id', m), m);
+    return [...marks.values()];
+  },
+};
+
+export const typePolicies = {
+  Query: { fields: { review: { read: (_, { toReference }) => toReference({ __typename: 'Review' }) } } },
+  Review: {
+    keyFields: [],
+    fields: { revision: replace, notes: replace, items: replace, findings: replace, answers: replace, questions: replace, stale: replace, attention: replace, problems: replace },
+  },
+  Reviewer: { keyFields: ['id'], fields: { seen: byId } },
+  SeenMark: { keyFields: false },
+  StaleQuestion: { keyFields: false },
+  Answer: { keyFields: ['target'] },
+  Question: { keyFields: ['id'] },
+  Rating: { keyFields: ['target'] },
+  Attention: { fields: { items: replace } },
+};
+export const possibleTypes = { ReviewEvent: ['StateChanged', 'FilesChanged', 'Heartbeat'] };
+
+// { client, status: { listen(f) -> unlisten } }
+export function createApollo({ url = graphqlUrl } = {}) {
+  const listeners = new Set();
+  const emit = (ev) => listeners.forEach((f) => f(ev));
+
+  const status = new ApolloLink((operation, forward) => {
+    if (operation.operationType === 'mutation') emit({ type: 'write' });
+    return forward(operation).pipe(tap({ next: () => emit({ type: 'ok' }), error: (e) => emit(failureOf(e)) }));
+  });
+  const retry = new RetryLink({
+    attempts: { max: 8, retryIf: (_error, operation) => operation.operationName === 'MarkSeen' },
+    delay: { initial: 1000, max: 30000, jitter: true },
+  });
+  const transport = ApolloLink.split(
+    (operation) => operation.operationType === 'subscription',
+    new SSELink({ url: () => url(), retryAttempts: 0, fetchFn: fetchNow }),
+    new HttpLink({ uri: () => url(), fetch: fetchNow }),
+  );
+
+  const client = new ApolloClient({
+    link: ApolloLink.from([retry, status, transport]),
+    cache: new InMemoryCache({ typePolicies, possibleTypes }),
+  });
+  return { client, status: { listen(f) { listeners.add(f); return () => listeners.delete(f); } } };
+}
+
+// the operations in src/client/documents.mjs, parsed once
+const parsed = new Map();
+export const doc = (source) => {
+  if (!parsed.has(source)) parsed.set(source, gql(source));
+  return parsed.get(source);
+};

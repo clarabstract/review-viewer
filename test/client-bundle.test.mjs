@@ -60,9 +60,9 @@ test('served: the stub page and the error page get the bundle once; a ReviewDoc 
   assert.equal(count(await served(folder(), docStub)), 1);
 });
 
-test('the bundle stays within its size budget', () => {
+test('the bundle stays within its size budget (Apollo Client, rxjs and graphql-js are about 185 KB of it)', () => {
   const size = readFileSync(path.join(HERE, '..', 'src', 'build', 'client.js')).length;
-  assert.ok(size < 420 * 1024, `${Math.round(size / 1024)} KB`);
+  assert.ok(size < 620 * 1024, `${Math.round(size / 1024)} KB`);
 });
 
 test('run in a browser: the sidebar is live, React has one root, and window.reviewPage is there', async () => {

@@ -14,6 +14,7 @@
 // pills, the progress widget and the reviewer settings, the ask and comment
 // actions, and the note controls.
 
+import { ApolloProvider } from '@apollo/client/react';
 import { useState } from 'react';
 import { Sidebar } from '../doc/Sidebar.jsx';
 import { createDrafts } from '../live/drafts.mjs';
@@ -31,6 +32,7 @@ import { createCommits } from '../ui/git-refs.mjs';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
+import { createApollo } from './apollo.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installFill, installLegendKeys } from './fill.mjs';
 import { claimPage, mountPage } from './page.jsx';
@@ -89,6 +91,9 @@ whenReady(() => {
   // what changed, when the page carries a ReviewDoc's comparison (static copies too)
   mountChanges(mounts, { live, commits });
   if (!served) return;
+  // the page's link to the folder's GraphQL API, around every part that needs the server
+  const apollo = createApollo();
+  mounts.serve((children) => <ApolloProvider client={apollo.client}>{children}</ApolloProvider>);
   // what the review controls share: answers, questions and what has been read
   const review = window.REVIEW_SERVER.error ? null : createReview(live, { words: wordsOf(window.REVIEW_SERVER), drafts });
   // the reader's place from before a reload goes back once, after the first state is applied and drawn
@@ -102,18 +107,18 @@ whenReady(() => {
   live.start();
   // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
   if (window.REVIEW_SERVER.error) return;
-  mounts.add('bars', <ReviewBars live={live} />, document.body);
+  mounts.add('bars', <ReviewBars live={live} />, document.body, { served: true });
   // commits named on the page show their message on hover or tap
-  mounts.add('git-refs', <GitRefs commits={commits} />, document.body);
+  mounts.add('git-refs', <GitRefs commits={commits} />, document.body, { served: true });
   // the attention pills on rated targets and the popup that says why
-  mounts.add('attention', <CommitsContext.Provider value={commits}><Attention live={live} /></CommitsContext.Provider>, document.body);
+  mounts.add('attention', <CommitsContext.Provider value={commits}><Attention live={live} /></CommitsContext.Provider>, document.body, { served: true });
   // the progress widget, and the reviewer settings: a button in the widget's foot
   const host = document.createElement('div');
   host.setAttribute('data-rv-mount', '');
   document.body.appendChild(host);
-  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} review={review} /></CommitsContext.Provider>, host);
+  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools live={live} review={review} /></CommitsContext.Provider>, host, { served: true });
   // Ask and Comment on every target, the panel they open, and the outcomes under notes
-  mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions live={live} review={review} /></CommitsContext.Provider>, document.body);
+  mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions live={live} review={review} /></CommitsContext.Provider>, document.body, { served: true });
   // verdicts, answers, findings, cases and the progress line, in the page itself
-  mounts.add('controls', <NoteControls live={live} review={review} />, document.body);
+  mounts.add('controls', <NoteControls live={live} review={review} />, document.body, { served: true });
 });
