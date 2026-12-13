@@ -31,7 +31,7 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
   const fetch = async (url, opts = {}) => {
     const u = new URL(url, 'http://127.0.0.1:1/');
     calls.push(u.pathname);
-    assert.equal(opts.headers['X-Review-Token'], 'tok');
+    assert.equal(opts.headers?.['X-Review-Token'], undefined, 'no token');
     if (u.pathname === '/api/events') return new Promise(() => {});
     if (u.pathname === '/api/state') return reply({ version: 'v1' });
     if (u.pathname === '/api/changes/sources') return reply(sources);
@@ -39,7 +39,7 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
     throw new Error(`unexpected ${u.pathname}`);
   };
   const html = renderDoc(now, { bodyEnd: changesTags(cfg) });
-  const page = loadPage(html, { url: 'http://127.0.0.1:1/?token=tok', fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false }; } });
+  const page = loadPage(html, { url: 'http://127.0.0.1:1/', fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false }; } });
   windows.push(page.w);
   if (served) {
     // the control lists its sources, and a commit it names has been looked up
@@ -132,11 +132,11 @@ test('Changed only hides the rest and keeps itself in the address', async () => 
   await waitFor(() => root.classList.contains('chg-only'), { message: 'Changed only never took' });
   assert.ok(root.classList.contains('chg-only'));
   assert.equal(btn.getAttribute('aria-pressed'), 'true');
-  assert.equal(p.w.location.search, '?token=tok&only=1');
+  assert.equal(p.w.location.search, '?only=1');
   btn.click();
   await waitFor(() => !root.classList.contains('chg-only'), { message: 'Changed only never went' });
   assert.ok(!root.classList.contains('chg-only'));
-  assert.equal(p.w.location.search, '?token=tok');
+  assert.equal(p.w.location.search, '');
 });
 
 test('a page opened with only=1 starts with the rest hidden', async () => {

@@ -46,7 +46,7 @@ test('the served page\'s bundle draws the item actions, the note controls and th
   let state;
   try {
     html = await (await fetch(s.url)).text();
-    state = await (await fetch(new URL('/api/state', s.url), { headers: { 'X-Review-Token': s.token } })).json();
+    state = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
   } finally {
     await s.close();
   }

@@ -2,15 +2,16 @@
 // bundle loads and started once the page is there. Plain JavaScript, which
 // React reads through hooks.jsx.
 //
-// It takes the token from the page's URL once and sends it as a header
-// (`tokenHeader`) on every request after that. It feeds every API call and
+// Every path it is given (`paths`, and those of api() and get()) is the
+// folder's: it goes under the page's own path, /<name>/ on the shared
+// server, so '/api/state' or 'api/state' on a page at /<name>/ asks for
+// /<name>/api/state. It feeds every API call and
 // the event stream to the connection state (connection.mjs), keeps the
 // server's latest state, and keeps the out-of-date notice. It never reloads
 // the page by itself: a newer version of what the page shows, or newer code,
 // only changes the notice; only reload() reloads.
 //
-// Server-sent events over fetch (`paths.events`), so the token travels as a
-// header like every other request (EventSource can't send one). A phone that
+// Server-sent events over fetch (`paths.events`). A phone that
 // sleeps or changes network can leave the stream dead without an error, so a
 // stream silent for longer than the server's heartbeat allows is dropped, and
 // the page reconnects when it wakes, comes back online, or the stream fails.
@@ -33,10 +34,11 @@ import { initial, noticeInitial, noticeReduce, reduce } from './connection.mjs';
 
 export const SILENT_MS = 40000;
 
-export function createLive({ tokenHeader, tokenParam, paths, config = () => ({}), text, contentDetail = () => null, beforeReload = () => {}, silentMs = SILENT_MS }) {
+// A folder's path under the page's own: the page is at /<name>/ (or / on a server of the folder's own).
+export const folderUrl = (p) => new URL(String(p).replace(/^\/+/, ''), location.href).href;
+
+export function createLive({ paths, config = () => ({}), text, contentDetail = () => null, beforeReload = () => {}, silentMs = SILENT_MS }) {
   const cfg = () => config() || {};
-  const token = new URLSearchParams(location.search).get(tokenParam) || '';
-  const headers = () => ({ [tokenHeader]: token });
   const changed = new Set(); // for useSyncExternalStore: told of every change
   const stateListeners = [];
   const connListeners = [];
@@ -69,12 +71,12 @@ export function createLive({ tokenHeader, tokenParam, paths, config = () => ({})
   function api(method, path, body) {
     // a save from a page that is out of date brings back a dismissed notice
     if (method !== 'GET' && (notice.content || notice.build)) setNotice({ type: 'write' });
-    const opts = { method, headers: headers() };
+    const opts = { method, headers: {} };
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
     }
-    return fetch(path, opts).then((r) => r.json().catch(() => ({})).then((data) => {
+    return fetch(folderUrl(path), opts).then((r) => r.json().catch(() => ({})).then((data) => {
       if (!r.ok) {
         feed({ type: 'fail', status: r.status });
         const e = new Error(r.status === 403 || r.status === 421 ? text.expired : data.error || `HTTP ${r.status}`);
@@ -91,7 +93,7 @@ export function createLive({ tokenHeader, tokenParam, paths, config = () => ({})
     });
   }
   // a GET that says nothing about the connection either way
-  const get = (path) => fetch(path, { headers: headers() });
+  const get = (path) => fetch(folderUrl(path));
 
   // Reloads keeping the reader's place; `params` ({ name: value }) go into the reloaded page's URL.
   function reload(params) {
@@ -107,7 +109,7 @@ export function createLive({ tokenHeader, tokenParam, paths, config = () => ({})
   let version = null; // the version this page was drawn from
   let unreadable = false; // the server said the new version can't be read; until the next state
   function fetchState() {
-    return fetch(paths.state, { headers: headers() }).then((r) => {
+    return fetch(folderUrl(paths.state)).then((r) => {
       if (!r.ok) {
         feed({ type: 'fail', status: r.status });
         // the server's reason, such as why the content can't be read, goes into the notice
@@ -161,7 +163,7 @@ export function createLive({ tokenHeader, tokenParam, paths, config = () => ({})
     };
     alive();
     let buf = '';
-    fetch(paths.events, { headers: headers(), signal: me.ctl.signal, cache: 'no-store' }).then((r) => {
+    fetch(folderUrl(paths.events), { signal: me.ctl.signal, cache: 'no-store' }).then((r) => {
       if (!r.ok || !r.body) {
         const refused = new Error('events refused');
         refused.status = r.status;

@@ -1,5 +1,5 @@
 // The shared server (review-hub.mjs): the first folder's command becomes it,
-// later ones register with it, each folder keeps its own token and
+// later ones register with it, each folder is served at its own path and keeps its own
 // server.json, the shared page lists them, a folder it can't serve falls back
 // to a server of its own, and when the shared server stops another folder
 // takes over on the same port.
@@ -73,7 +73,8 @@ function run(dir, hub, extra = [], env = {}) {
 }
 
 const serverFile = (dir) => JSON.parse(readFileSync(path.join(dir, 'review', 'server.json'), 'utf8'));
-const get = (port, p, token) => fetch(`http://127.0.0.1:${port}${p}`, { headers: token ? { 'X-Review-Token': token } : {} });
+// a path under a folder's own (its server.json's url, http://127.0.0.1:<port>/<name>/)
+const get = (s, p) => fetch(new URL(p.replace(/^\//, ''), s.url));
 const exited = (child) => new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)));
 
 test('compatible: the same major, or before 1.0 the same minor', () => {
@@ -84,7 +85,7 @@ test('compatible: the same major, or before 1.0 the same minor', () => {
   assert.equal(compatible('nonsense', '0.6.0'), false);
 });
 
-test('two folders on one port: each by its own token, both listed on the shared page', async () => {
+test('two folders on one port: each at its own path, both listed on the shared page', async () => {
   const hub = path.join(temp(), 'hub.json');
   const a = copyFixture();
   const b = copyFixture();
@@ -97,34 +98,39 @@ test('two folders on one port: each by its own token, both listed on the shared 
   const sa = serverFile(a);
   const sb = serverFile(b);
   assert.equal(sa.port, sb.port, 'one port');
-  assert.notEqual(sa.token, sb.token, 'a token each');
+  assert.equal(sa.url, `http://127.0.0.1:${sa.port}/${path.basename(a).toLowerCase()}/`);
+  assert.notEqual(sa.url, sb.url, 'a path each');
+  assert.notEqual(sa.secret, sb.secret, 'a secret each');
+  assert.ok(ra.lines.out.includes(`SERVING ${sa.url}`));
+  assert.ok(rb.lines.out.includes(`SERVING ${sb.url}`));
   assert.equal(sa.pid, ra.child.pid, 'the shared server is the first command');
   assert.equal(sb.pid, ra.child.pid);
   for (const s of [sa, sb]) {
-    const page = await fetch(`http://127.0.0.1:${s.port}/?token=${s.token}`);
+    const page = await fetch(s.url);
     assert.equal(page.status, 200);
-    const state = await (await get(s.port, '/api/state', s.token)).json();
+    const state = await (await get(s, '/api/state')).json();
     assert.ok(state.solution, 'its own state');
   }
   const h = readHub(hub);
   assert.equal(h.port, sa.port);
-  const list = await (await fetch(`http://127.0.0.1:${h.port}/?token=${h.token}`)).text();
+  assert.ok(ra.lines.err.includes(`Shared review server: every folder it serves is listed at http://127.0.0.1:${h.port}/`));
+  const list = await (await fetch(`http://127.0.0.1:${h.port}/`)).text();
   assert.ok(list.includes(a.replace(/&/g, '&amp;')) && list.includes(b.replace(/&/g, '&amp;')), 'both folders listed');
-  assert.equal((await get(h.port, '/api/state', 'x'.repeat(32))).status, 403, 'a wrong token reaches nothing');
-  assert.equal((await get(h.port, '/api/state', h.token)).status, 404, 'the hub token is not a folder');
+  assert.ok(list.includes(`href="/${path.basename(a).toLowerCase()}/"`), 'by their paths');
+  assert.equal((await fetch(`http://127.0.0.1:${h.port}/api/state`)).status, 404, 'the root is not a folder');
 
   // B stopping takes its folder off, and leaves A
   rb.child.stdin.end();
   await exited(rb.child);
-  assert.equal((await get(sb.port, '/api/state', sb.token)).status, 403);
+  assert.equal((await get(sb, '/api/state')).status, 404);
   assert.equal(existsSync(path.join(b, 'review', 'server.json')), false);
-  assert.equal((await get(sa.port, '/api/state', sa.token)).status, 200);
+  assert.equal((await get(sa, '/api/state')).status, 200);
   ra.child.stdin.end();
   await exited(ra.child);
   assert.equal(existsSync(hub), false, 'the hub file goes with the shared server');
 });
 
-test('the shared server stopping: a registered folder takes over on the same port, with the same token', async () => {
+test('the shared server stopping: a registered folder takes over on the same port, at the same path', async () => {
   const hub = path.join(temp(), 'hub.json');
   const a = copyFixture();
   const b = copyFixture();
@@ -138,11 +144,36 @@ test('the shared server stopping: a registered folder takes over on the same por
   await rb.wait(/^Shared review server: /);
   const now = serverFile(b);
   assert.equal(now.port, before.port, 'the same port, so open pages reconnect');
-  assert.equal(now.token, before.token);
+  assert.equal(now.url, before.url);
   assert.equal(now.pid, rb.child.pid);
-  assert.equal((await get(now.port, '/api/state', now.token)).status, 200);
+  assert.equal((await get(now, '/api/state')).status, 200);
   rb.child.stdin.end();
   await exited(rb.child);
+});
+
+test('a second folder with the same name is refused, and serves with --name', async () => {
+  const hub = path.join(temp(), 'hub.json');
+  const a = path.join(temp(), 'plan');
+  const b = path.join(temp(), 'plan');
+  for (const d of [a, b]) {
+    cpSync(FIXTURE, d, { recursive: true });
+    mkdirSync(path.join(d, 'review'), { recursive: true });
+  }
+  const ra = run(a, hub);
+  await ra.serving;
+  const rb = run(b, hub);
+  rb.serving.catch(() => {}); // it never serves
+  await rb.wait(/already served as \/plan\//);
+  await exited(rb.child);
+  assert.equal(rb.child.exitCode, 1);
+  assert.ok(rb.lines.err.some((l) => l.includes(`Another folder, ${a}, is already served as /plan/ on the shared review server`) && l.includes('--name')), rb.lines.err.join('\n'));
+  const rc = run(b, hub, ['--name', 'plan-b']);
+  await rc.serving;
+  assert.equal(serverFile(b).url, `http://127.0.0.1:${serverFile(a).port}/plan-b/`);
+  rc.child.stdin.end();
+  await exited(rc.child);
+  ra.child.stdin.end();
+  await exited(ra.child);
 });
 
 test('a folder the shared server cannot serve falls back to a server of its own', async () => {

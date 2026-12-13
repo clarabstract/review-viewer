@@ -4,9 +4,10 @@
 // as `text` (see bannerText).
 //
 // States: connected; reconnecting (the stream dropped or went silent, or a
-// request failed at the network level); expired (the server answers 403 or
-// 421: it was restarted with a new token, so retrying is pointless; final);
-// error (5xx).
+// request failed at the network level, or the folder isn't on the server
+// now, 404, as while the shared server changes hands); expired (the server
+// answers 403 or 421: it refuses this page's origin or host, so retrying is
+// pointless; final); error (5xx).
 //
 // Events: { type: 'ok' } (a request or the stream succeeded), { type: 'drop' }
 // (the stream dropped or went silent), { type: 'fail', network: true } or
@@ -32,6 +33,7 @@ export function reduce(s, ev, now) {
       return lose(s, 'reconnecting', now);
     case 'fail':
       if (ev.network) return lose(s, 'reconnecting', now);
+      if (ev.status === 404) return lose(s, 'reconnecting', now);
       if (ev.status === 403 || ev.status === 421) return { status: 'expired', since: s.since != null ? s.since : now, recovered: false };
       if (ev.status >= 500) return lose(s, 'error', now);
       return s;

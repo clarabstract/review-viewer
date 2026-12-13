@@ -28,7 +28,7 @@ before(async () => {
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
   try {
     const html = await (await fetch(s.url)).text();
-    const state = await (await fetch(new URL('/api/state', s.url), { headers: { 'X-Review-Token': s.token } })).json();
+    const state = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
     served = { html, state };
   } finally {
     await s.close();
@@ -36,6 +36,8 @@ before(async () => {
 });
 
 const enc = new TextEncoder();
+// the page as the shared server serves it, at its folder's path
+const PAGE = 'http://127.0.0.1:1/plan/';
 const reply = (status, body) => ({ ok: status < 300, status, json: async () => body });
 
 // A stand-in server: `state` is what /api/state answers; `refuse` the status
@@ -44,10 +46,13 @@ const reply = (status, body) => ({ ok: status < 300, status, json: async () => b
 function stage() {
   const server = { state: structuredClone(served.state), refuse: 0, offline: false, sources: [], calls: [], streams: [] };
   server.fetch = async (url, opts = {}) => {
-    const p = new URL(url, 'http://127.0.0.1:1/').pathname;
+    const full = new URL(url, PAGE).pathname;
     const method = opts.method || 'GET';
+    // every request goes under the page's own path, and carries no token
+    assert.ok(full.startsWith('/plan/'), `${method} ${full} is under the page's path`);
+    assert.equal(opts.headers?.['X-Review-Token'], undefined, `${method} ${full} carries no token`);
+    const p = full.slice('/plan'.length);
     server.calls.push([method, p]);
-    assert.equal(opts.headers['X-Review-Token'], 'tok', `${method} ${p} carries the token`);
     if (p === '/api/events') {
       if (server.refuse) return reply(server.refuse, {});
       let ctl;
@@ -75,7 +80,7 @@ function heights(w) {
 }
 
 async function open(server = stage()) {
-  const page = loadPage(served.html, { fetch: server.fetch, before: heights });
+  const page = loadPage(served.html, { url: PAGE, fetch: server.fetch, before: heights });
   windows.push(page.w);
   await waitFor(() => server.streams.length && page.d.querySelector('[data-rv="note:first"]'), { message: 'the page never connected and drew its controls' });
   const { d } = page;
@@ -90,7 +95,7 @@ async function open(server = stage()) {
   };
 }
 
-test('the page connects with the token, fetches the state once, and draws the controls from it', async () => {
+test('the page connects under its own path with no token, fetches the state once, and draws the controls from it', async () => {
   const p = await open();
   assert.equal(p.count('GET', '/api/events'), 1);
   assert.equal(p.count('GET', '/api/state'), 1);
@@ -151,7 +156,7 @@ test('a reload event asks for the state, and a version the server cannot read sa
   assert.equal(p.count('GET', '/api/state'), 2);
   assert.equal(p.notice(), null, 'the same version: nothing to say');
   const realFetch = p.server.fetch;
-  p.w.fetch = async (url, opts) => (new URL(url, 'http://x/').pathname === '/api/state' ? reply(503, { error: 'notes.txt: line 2 is wrong\nmore' }) : realFetch(url, opts));
+  p.w.fetch = async (url, opts) => (new URL(url, 'http://x/').pathname === '/plan/api/state' ? reply(503, { error: 'notes.txt: line 2 is wrong\nmore' }) : realFetch(url, opts));
   p.stream().send('reload', {});
   await waitFor(() => p.notice(), { message: 'the notice never showed' });
   assert.equal(p.notice().querySelector('.rv-update-msg').textContent, "The plan has changed. The new version can't be shown. notes.txt: line 2 is wrong");
@@ -165,13 +170,13 @@ test('a save that fails keeps what was typed, in the box and in the tab\'s draft
   const box = p.d.querySelector('.ia-panel .ia-text');
   Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(box, 'my long comment');
   box.dispatchEvent(new p.w.Event('input', { bubbles: true }));
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:first|comment'), 'my long comment', 'kept per tab under the key open tabs use');
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/plan/|ia:note:first|comment'), 'my long comment', 'kept per tab under the key open tabs use');
   p.server.offline = true;
   p.d.querySelector('.ia-panel .ia-submit').click();
   await waitFor(() => p.d.querySelector('.ia-panel .ia-status').textContent.startsWith('Not saved'), { message: 'the failure was never said' });
   assert.equal(p.d.querySelector('.ia-panel .ia-status').textContent, "Not saved: Can't reach the review server. What you typed is kept.");
   assert.equal(box.value, 'my long comment');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:first|comment'), 'my long comment');
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/plan/|ia:note:first|comment'), 'my long comment');
   assert.match(p.banner().textContent, /^Lost contact/, 'a network failure is a connection problem');
 });
 
@@ -259,6 +264,7 @@ test('the bars watch their sizes with one observer, however often the page redra
   let made = 0;
   const server = stage();
   const page = loadPage(served.html, {
+    url: PAGE,
     fetch: server.fetch,
     before(w) {
       heights(w);

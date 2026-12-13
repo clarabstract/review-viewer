@@ -31,7 +31,7 @@ async function serve(dir = copyFixture(), opts = {}) {
   const api = async (method, p, body) => {
     const r = await fetch(base + p, {
       method,
-      headers: { 'X-Review-Token': s.token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: r.status, body: await r.json().catch(() => null) };
@@ -99,7 +99,7 @@ test('with no reviewer chosen the marks still keep, under one shared name', asyn
   }
 });
 
-test('a bad mark is refused and nothing is written; a request without the token is refused', async () => {
+test('a bad mark is refused and nothing is written; a request that is not JSON is refused', async () => {
   const s = await serve();
   try {
     for (const body of [{}, { marks: [] }, { marks: { q1: 5 } }, { marks: { q1: '' } }, { marks: { 'bad key!': 'yes' } }, { marks: { q1: 'yes' }, extra: 1 }, [1]]) {
@@ -107,8 +107,8 @@ test('a bad mark is refused and nothing is written; a request without the token 
       assert.equal(r.status, 400, JSON.stringify(body));
     }
     assert.equal(existsSync(path.join(s.dir, 'review', 'seen.yaml')), false);
-    const bare = await fetch(s.base + '/api/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marks: { q1: 'yes' } }) });
-    assert.equal(bare.status, 403);
+    const bare = await fetch(s.base + '/api/seen', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ marks: { q1: 'yes' } }) });
+    assert.equal(bare.status, 415);
     assert.equal((await s.api('GET', '/api/seen')).status, 405);
   } finally {
     await s.close();
@@ -172,7 +172,7 @@ function device(s, { local = {}, body = BODY } = {}) {
   const cfg = JSON.stringify({ error: false, words: { agent: 'planner', work: 'notes' } });
   const html = `<!doctype html><body>${body}<script>window.REVIEW_SERVER = ${cfg};</script>${clientBundleTag()}</body>`;
   const { w: window } = loadPage(html, {
-    url: 'http://127.0.0.1/?token=tok',
+    url: 'http://127.0.0.1/',
     fetch,
     before(w) {
       for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, JSON.stringify(v));

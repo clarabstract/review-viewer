@@ -1,16 +1,17 @@
 // Talking to a running review server's GraphQL API from a test: `s` is what
-// startServer resolves with ({ port, token }).
+// startServer resolves with ({ port, url }): the folder's API is at <url>graphql,
+// /<name>/graphql.
 //   query(s, doc, vars)      POSTs the operation; resolves with { status, data, errors, headers, body }
 //   subscribe(s, doc, vars)  a subscription over SSE, through graphql-sse as a page would
 //                            run it: { received, next(match, ms), done, close() }
 import { createClient } from 'graphql-sse';
 
-export const gqlUrl = (s) => `http://127.0.0.1:${s.port}/graphql`;
+export const gqlUrl = (s) => new URL('graphql', s.url ?? `http://127.0.0.1:${s.port}/`).href;
 
 export async function query(s, doc, variables = undefined, { headers = {} } = {}) {
   const r = await fetch(gqlUrl(s), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Review-Token': s.token, ...headers },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify({ query: doc, ...(variables ? { variables } : {}) }),
   });
   const body = await r.json().catch(() => null);
@@ -20,8 +21,8 @@ export async function query(s, doc, variables = undefined, { headers = {} } = {}
 // next(match, ms) resolves with the first result not yet taken that matches
 // (results are { data, errors }), or rejects after ms; `done` resolves when
 // the server ends the subscription, with the error if it failed.
-export function subscribe(s, doc, variables = undefined, { token = s.token } = {}) {
-  const client = createClient({ url: gqlUrl(s), headers: { 'X-Review-Token': token }, retryAttempts: 0 });
+export function subscribe(s, doc, variables = undefined) {
+  const client = createClient({ url: gqlUrl(s), retryAttempts: 0 });
   const received = [];
   let taken = 0;
   let wake = () => {};

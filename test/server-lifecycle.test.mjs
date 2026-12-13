@@ -36,7 +36,7 @@ async function serve(dir = copyFixture(), opts = {}) {
   const api = async (method, p, body) => {
     const r = await fetch(base + p, {
       method,
-      headers: { 'X-Review-Token': s.token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: r.status, body: await r.json().catch(() => null) };
@@ -48,7 +48,7 @@ async function serve(dir = copyFixture(), opts = {}) {
 function events(s, until, ms = 4000) {
   return new Promise((resolve, reject) => {
     const seen = [];
-    const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/events', headers: { 'X-Review-Token': s.token } }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/events', headers: {} }, (res) => {
       let buf = '';
       res.on('data', (c) => {
         buf += c;
@@ -241,8 +241,8 @@ test('as a process: prints the URL, then a QUESTION line, and stops when stdin c
     const first = await p.line(/^SERVING /);
     assert.equal(p.lines[0], first, 'the URL is the first line');
     const url = new URL(first.slice('SERVING '.length));
-    const token = url.searchParams.get('token');
-    const r = await fetch(new URL('/api/question', url), { method: 'POST', headers: { 'X-Review-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ on: 'doc', text: 'Why?' }) });
+    assert.match(url.pathname, /^\/[a-z0-9-]+\/$/, 'the folder by its path');
+    const r = await fetch(new URL('api/question', url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: 'doc', text: 'Why?' }) });
     assert.equal(r.status, 200);
     const q = await p.line(/^QUESTION /);
     assert.equal(JSON.parse(q.slice(9)).text, 'Why?');

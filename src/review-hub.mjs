@@ -6,9 +6,11 @@
 // it is. Each later one registers its folder with it instead of listening on
 // a port of its own, and stays running for as long as the folder should be
 // served: the registration is a request held open, and the folder goes when
-// it closes. Every folder keeps its own token, review/server.json, questions
-// and wake command; a request reaches a folder by its token, so the page,
-// `watch` and `reply` work as they do on a server of the folder's own.
+// it closes. Every folder keeps its own review/server.json (with its own
+// secret for the agent-side routes), questions and wake command; a request
+// reaches a folder by its path, /<name>/, so the page, `watch` and `reply`
+// work as they do on a server of the folder's own. Two folders can't have
+// the same name: the second is refused, and needs --name.
 //
 // A folder falls back to a server of its own when the shared one can't serve
 // it as it is: another review-viewer version (another major, or another
@@ -17,8 +19,10 @@
 // the folders registered with it take over: one becomes the shared server,
 // on the same port if it can, and the others register with it.
 //
-// The shared server's own page (its URL with the hub token) lists every
-// folder it serves, with a link to each.
+// The shared server's own page, at /, lists every folder it serves, with a
+// link to each. Registering needs the secret in the hub file. A link from
+// before pages were reached by path (/?token=<a folder's old token>) is sent
+// on to that folder's path.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -26,6 +30,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { modulesHash } from './build-id.mjs';
 import { settingsFile } from './reviewer.mjs';
+import { SECRET_HEADER } from './review-watch.mjs';
 import { esc } from './util.mjs';
 
 export const HUB_ENV = 'REVIEW_VIEWER_HUB';
@@ -40,7 +45,6 @@ export const VERSION = (() => {
   }
 })();
 
-const TOKEN_HEADER = 'x-review-token';
 const MAX_REGISTRATION = 1024 * 1024; // the registrant's environment rides along
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
@@ -73,7 +77,7 @@ export const alive = (pid) => {
 export function readHub(file = hubFile()) {
   try {
     const h = JSON.parse(readFileSync(file, 'utf8'));
-    return Number.isInteger(h?.port) && typeof h.token === 'string' ? h : null;
+    return Number.isInteger(h?.port) && typeof h.secret === 'string' ? h : null;
   } catch {
     return null;
   }
@@ -90,12 +94,12 @@ const same = (a, b) => {
 
 // Starts the shared server. `start` is review-server.mjs's startServer (passed
 // in, so neither module imports the other). Resolves once listening and the
-// hub file is written, with { port, url, token, api, close }; `api` is what
+// hub file is written, with { port, url, secret, api, close }; `api` is what
 // startServer takes as `host`. Rejects with EADDRINUSE, or HubTakenError when
 // a live shared server wrote the hub file first.
 export async function startHub({ start, port = 0, file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), importAdapter = (url) => import(url) } = {}) {
-  const token = randomBytes(24).toString('base64url');
-  const folders = new Map(); // folder token -> { serve, info }
+  const secret = randomBytes(24).toString('base64url');
+  const folders = new Map(); // folder name -> { serve, info }
   const extra = new Set();
   const adapters = new Map(); // adapter url -> { adapter, hash }
   const leases = new Set(); // open registrations
@@ -115,18 +119,19 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     },
     hostAllowed,
     originAllowed,
-    mount(t, serve, info = {}) {
-      for (const other of folders.keys()) if (same(other, t)) throw new Error(`Another folder on the shared server has the same token`);
+    // the folder served as /<name>/ now, or null
+    taken(name) {
+      const f = folders.get(name);
+      return f ? f.info.dir ?? name : null;
+    },
+    mount(name, serve, info = {}) {
+      if (folders.has(name)) throw new Error(`Another folder on the shared review server is served as /${name}/`);
       for (const h of info.allowHosts ?? []) extra.add(h);
-      folders.set(t, { serve, info });
+      folders.set(name, { serve, info });
     },
-    unmount(t) {
-      folders.delete(t);
+    unmount(name) {
+      folders.delete(name);
     },
-  };
-  const folderOf = (given) => {
-    for (const [t, f] of folders) if (same(given, t)) return f;
-    return null;
   };
 
   const json = (res, status, body) => {
@@ -201,8 +206,7 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
         wakeCommand: options.wakeCommand ?? null,
         wakeEnv: env,
         ...(options.wakeTimeoutMs ? { wakeTimeoutMs: options.wakeTimeoutMs } : {}),
-        token: options.token,
-        newToken: options.newToken === true,
+        name: typeof options.name === 'string' ? options.name : null,
         serverFile: true,
         reviewersRoot: options.reviewersRoot ?? null,
         reviewer: options.reviewer ?? null,
@@ -219,20 +223,25 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
   }
 
   const page = () => {
-    const rows = [...folders.entries()].map(([t, f]) => {
+    const rows = [...folders.entries()].map(([name, f]) => {
       let title = path.basename(f.info.dir ?? '');
       let open = 0;
       try {
         title = f.info.title?.() ?? title;
         open = f.info.open?.() ?? 0;
       } catch {}
-      return `<li><a href="/?token=${encodeURIComponent(t)}">${esc(title)}</a> <span class="dir">${esc(f.info.dir ?? '')}</span>${open ? ` <span class="open">${open} open question${open === 1 ? '' : 's'}</span>` : ''}</li>`;
+      return `<li><a href="/${encodeURIComponent(name)}/">${esc(title)}</a> <span class="path">/${esc(name)}/</span> <span class="dir">${esc(f.info.dir ?? '')}</span>${open ? ` <span class="open">${open} open question${open === 1 ? '' : 's'}</span>` : ''}</li>`;
     });
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15">
 <title>Reviews</title>
-<style>:root{color-scheme:light dark;--bg:#faf9fc;--fg:#1e1c24;--muted:#6b6478;--accent:#5b3fb5}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--fg:#e6e3ec;--muted:#9a93a8;--accent:#b7a3f0}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}a{color:var(--accent)}li{margin:.5rem 0}.dir{color:var(--muted);font-size:.85em;display:block}.open{font-weight:600}</style>
+<style>:root{color-scheme:light dark;--bg:#faf9fc;--fg:#1e1c24;--muted:#6b6478;--accent:#5b3fb5}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--fg:#e6e3ec;--muted:#9a93a8;--accent:#b7a3f0}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}a{color:var(--accent)}li{margin:.5rem 0}.dir{color:var(--muted);font-size:.85em;display:block}.open{font-weight:600}.path{color:var(--muted);font-family:ui-monospace,monospace;font-size:.85em}</style>
 </head><body><main><h1>Reviews</h1>${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No folder is being reviewed.</p>'}</main></body></html>`;
+  };
+
+  const redirect = (res, location) => {
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: location });
+    res.end();
   };
 
   const server = http.createServer((req, res) => {
@@ -241,23 +250,37 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     const raw = req.url ?? '';
     const q = raw.indexOf('?');
     const pathname = q < 0 ? raw : raw.slice(0, q);
-    const query = new URLSearchParams(q < 0 ? '' : raw.slice(q + 1));
-    const given = pathname === '/' && req.method === 'GET' && query.has('token') ? query.get('token') : req.headers[TOKEN_HEADER];
-    const folder = folderOf(given);
-    if (folder) return folder.serve(req, res);
-    if (!same(given, token)) return fail(403, 'Missing or wrong token');
-    if (req.method === 'GET' && pathname === '/') {
-      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(page());
-    }
-    if (req.method === 'POST' && pathname === '/hub/register') {
+    const search = q < 0 ? '' : raw.slice(q);
+    if (pathname === '/hub/register') {
+      if (req.method !== 'POST') return fail(405, 'Method not allowed');
+      if (!same(req.headers[SECRET_HEADER], secret)) return fail(403, 'Missing or wrong secret');
       return register(req, res).catch((e) => {
         log(`Registration failed: ${e.stack ?? e}`);
         if (!res.headersSent) fail(500, 'Internal error');
         else res.end();
       });
     }
-    return fail(404, 'Not found');
+    if (pathname === '/') {
+      if (req.method !== 'GET') return fail(405, 'Method not allowed');
+      const query = new URLSearchParams(search.slice(1));
+      // a link from before pages were reached by path: on to the folder whose old token it has, or to this list
+      if (query.has('token')) {
+        const given = query.get('token');
+        const found = [...folders.entries()].find(([, f]) => typeof f.info.oldToken === 'string' && same(given, f.info.oldToken));
+        query.delete('token');
+        const rest = query.toString();
+        return redirect(res, `${found ? `/${found[0]}/` : '/'}${rest ? `?${rest}` : ''}`);
+      }
+      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(page());
+    }
+    // /<name>/...: the folder's own, with /<name> taken off
+    const m = /^\/([^/]+)(\/.*)?$/.exec(pathname);
+    const folder = m ? folders.get(m[1]) : null;
+    if (!folder) return fail(404, 'Not found');
+    if (m[2] === undefined) return redirect(res, `/${m[1]}/${search}`);
+    req.url = `${m[2]}${search}`;
+    return folder.serve(req, res);
   });
   server.headersTimeout = 10000;
 
@@ -267,8 +290,8 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
   });
   actual = server.address().port;
   hosts = [`127.0.0.1:${actual}`, `localhost:${actual}`];
-  const url = `http://127.0.0.1:${actual}/?token=${token}`;
-  const info = { port: actual, token, pid: process.pid, version: VERSION, url, started: new Date().toISOString() };
+  const url = `http://127.0.0.1:${actual}/`;
+  const info = { port: actual, secret, pid: process.pid, version: VERSION, url, started: new Date().toISOString() };
 
   // the hub file is written once: a live shared server that got there first keeps it
   const closeServer = () =>
@@ -297,7 +320,7 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     if (closed) return;
     closed = true;
     const there = readHub(file);
-    if (there && there.token === token) {
+    if (there && there.secret === secret) {
       try {
         unlinkSync(file);
       } catch {}
@@ -306,10 +329,10 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     leases.clear();
     await closeServer();
   };
-  return { port: actual, url, token, api, close, folders: () => folders.size };
+  return { port: actual, url, secret, api, close, folders: () => folders.size };
 }
 
-// Registers `dir` with the shared server in `hub` ({ port, token }). Resolves
+// Registers `dir` with the shared server in `hub` ({ port, secret }). Resolves
 // with { status: 'joined', done, leave } once the server has taken it (done
 // resolves with true when the shared server went away, false after leave()),
 // { status: 'fallback', reason }, { status: 'refused', reason }, or
@@ -325,7 +348,7 @@ export function joinHub(hub, { dir, adapterUrl, version = VERSION, env = process
       }
     };
     let leaving = false;
-    const req = http.request({ host: '127.0.0.1', port: hub.port, method: 'POST', path: '/hub/register', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), [TOKEN_HEADER]: hub.token } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: hub.port, method: 'POST', path: '/hub/register', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), [SECRET_HEADER]: hub.secret } }, (res) => {
       res.setEncoding('utf8');
       if (res.statusCode !== 200) {
         let text = '';

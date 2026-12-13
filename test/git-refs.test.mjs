@@ -52,12 +52,11 @@ test('a ref is described by its commit; one that names nothing, or is hostile, i
   assert.deepEqual(await describeRefs(os.tmpdir(), []), {});
 });
 
-test('GET /api/commits needs the token, takes at most 50 refs, and finds nothing outside a repository', async () => {
+test('GET /api/commits takes at most 50 refs, and finds nothing outside a repository', async () => {
   const { dir, second } = folder();
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
-  const get = (refs, headers = { 'X-Review-Token': s.token }) => fetch(`http://127.0.0.1:${s.port}/api/commits?refs=${encodeURIComponent(refs)}`, { headers });
+  const get = (refs) => fetch(`${s.url}api/commits?refs=${encodeURIComponent(refs)}`);
   try {
-    assert.equal((await get('HEAD', {})).status, 403);
     assert.equal((await (await get(`HEAD,nope1`)).json()).commits.HEAD.sha, second);
     assert.equal((await get(Array(51).fill('HEAD').join(','))).status, 400);
     assert.deepEqual(await (await get('')).json(), { commits: {} });
@@ -73,7 +72,7 @@ async function page(body) {
   const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say <b>one</b>', body: 'Why: abcdef1', author: 'Ann', date: '2026-12-01T10:00:00Z' };
   const reply = (json) => ({ ok: true, status: 200, json: async () => json });
   const fetch = async (url, opts) => {
-    assert.equal(opts.headers['X-Review-Token'], 'tok');
+    assert.equal(opts?.headers?.['X-Review-Token'], undefined, 'no token');
     const u = new URL(url, 'http://127.0.0.1:1/');
     if (u.pathname === '/api/events') return new Promise(() => {}); // a stream that says nothing
     if (u.pathname === '/api/state') return reply({ version: 'v1' });

@@ -78,7 +78,9 @@ test('connection: 5xx is an error state; a 4xx about the request itself is not a
   assert.equal(cs.canSave(e), false);
   assert.match(cs.banner(e, 1000).text, /reports an error/);
   assert.equal(cs.reduce(e, { type: 'ok' }, 2000).status, 'connected');
-  for (const status of [400, 404, 409, 413]) assert.equal(cs.reduce(cs.initial, { type: 'fail', status }, 1), cs.initial);
+  for (const status of [400, 409, 413]) assert.equal(cs.reduce(cs.initial, { type: 'fail', status }, 1), cs.initial);
+  // 404: the folder isn't on the server now (the shared server is changing hands), so it is tried again
+  assert.equal(cs.reduce(cs.initial, { type: 'fail', status: 404 }, 1).status, 'reconnecting');
 });
 
 test('a failed save keeps its text and says why; only a success clears it', () => {
@@ -158,7 +160,7 @@ test('build: editing a client file or a server module changes it; the files unde
 test('state reports the build next to the version, and the page carries the same build', async () => {
   const s = await startServer(folder(), { out: () => {}, log: () => {}, watchFiles: false });
   try {
-    const st = await (await fetch(new URL('/api/state', s.url), { headers: { 'X-Review-Token': s.token } })).json();
+    const st = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
     assert.match(st.build, /^[A-Za-z0-9_-]{16}$/);
     assert.ok(st.version);
     assert.ok((await (await fetch(s.url)).text()).includes(`"build":"${st.build}"`));
@@ -176,7 +178,7 @@ test('a client file edited while the server runs: the next page and the next sta
   try {
     const pair = async () => {
       const html = await (await fetch(s.url)).text();
-      const st = await (await fetch(new URL('/api/state', s.url), { headers: { 'X-Review-Token': s.token } })).json();
+      const st = await (await fetch(new URL('/api/state', s.url), { headers: {} })).json();
       return { page: html.match(/"build":"([^"]+)"/)[1], state: st.build, html };
     };
     const one = await pair();

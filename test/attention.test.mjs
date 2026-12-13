@@ -34,7 +34,7 @@ function folder() {
 async function serve(dir) {
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
   const api = async (method, p, body) => {
-    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { 'X-Review-Token': s.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   return { ...s, api };
@@ -56,7 +56,7 @@ test('ratings are read and mapped to the page\'s levels; unrated and off-page it
     assert.equal(v.specialistState.state, 'cant-decide');
     assert.equal(v.specialistState.why, 'Policy question');
     assert.equal(body.attention.canCorrect, true);
-    const page = await fetch(`http://127.0.0.1:${s.port}/?token=${s.token}`).then((r) => r.text());
+    const page = await fetch(s.url).then((r) => r.text());
     assert.match(page, /<script>[^]*rv-att-pill/);
   } finally {
     await s.close();
@@ -157,7 +157,7 @@ test('a provenance record changed while the page is open reaches it; a broken on
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {} });
   const ctl = new AbortController();
   try {
-    const res = await fetch(`http://127.0.0.1:${s.port}/api/events?token=${s.token}`, { headers: { 'X-Review-Token': s.token }, signal: ctl.signal });
+    const res = await fetch(`${s.url}api/events`, { signal: ctl.signal });
     assert.equal(res.status, 200);
     const reader = res.body.getReader();
     const seen = async (what) => {
@@ -260,7 +260,7 @@ test('reviewer settings: who the review is for, picked on the page and saved for
   const env = { REVIEW_VIEWER_SETTINGS: settings };
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false, reviewersRoot: root, reviewerEnv: env });
   const api = async (method, p, body) => {
-    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { 'X-Review-Token': s.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   try {

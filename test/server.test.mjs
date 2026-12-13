@@ -32,7 +32,7 @@ async function serve(dir = copyFixture()) {
   const api = async (method, p, body) => {
     const r = await fetch(base + p, {
       method,
-      headers: { 'X-Review-Token': s.token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: r.status, body: await r.json().catch(() => null) };
@@ -43,14 +43,14 @@ async function serve(dir = copyFixture()) {
 const yamlIn = (dir, name) => parse(readFileSync(path.join(dir, 'review', name), 'utf8'));
 const quiet = () => {};
 
-test('the page is the adapter\'s, with the viewer\'s scripts before </body>, and only with the token', async () => {
+test('the page is the adapter\'s, with the viewer\'s scripts before </body>, at the folder\'s path', async () => {
   const s = await serve();
   try {
-    assert.match(s.out[0], /^SERVING http:\/\/127\.0\.0\.1:\d+\/\?token=/);
+    assert.equal(s.out[0], `SERVING http://127.0.0.1:${s.port}/${s.name}/`);
     const html = await (await fetch(s.url)).text();
     assert.match(html, /<div data-target="note:first" data-accepts="verdict comment" data-attention="normal">/);
     assert.match(html, /<script>[\s\S]*<\/script>[\s\S]*<\/body>/, 'the client is inlined');
-    assert.equal((await fetch(s.base + '/')).status, 403);
+    assert.equal((await fetch(s.base + '/')).status, 200, 'and at / on a server of its own');
     const state = await s.api('GET', '/api/state');
     assert.equal(state.status, 200);
     assert.deepEqual(state.body.notes.map((n) => n.note), ['first', 'second']);

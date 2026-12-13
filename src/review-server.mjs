@@ -4,7 +4,7 @@
 // small script of its own that hands over its adapter (runCli below); the
 // solution planner's is its scripts/review-server.mjs:
 //
-//   node review-server.mjs <solution folder> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>]
+//   node review-server.mjs <solution folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>]
 //   node review-server.mjs watch <solution folder>
 //   node review-server.mjs reply <solution folder> <id> (--text "..." | --file <path>) [--propose-...]
 //   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>)
@@ -16,7 +16,7 @@
 // offers a reload; only the error page reloads by itself), and keeps the
 // reviewer's answers and questions in review/answers.yaml and
 // review/questions.yaml. On start it prints one line to stdout:
-//   SERVING http://127.0.0.1:<port>/?token=<token>
+//   SERVING http://127.0.0.1:<port>/<name>/
 // and then one line per question asked on the page:
 //   QUESTION {"id":"q1",...}
 // Everything else (check results, notices) goes to stderr. The second writes
@@ -37,7 +37,7 @@ import { globBases, globsMatch, deepGlob } from './globs.mjs';
 import { markdown, splitReplyMeta } from './markdown.mjs';
 import { addressOf, findTarget } from './review-address.mjs';
 import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker } from './review-wake.mjs';
-import { WatchError, removeServerFile, resolveToken, watchServer, writeServerFile } from './review-watch.mjs';
+import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, watchServer, writeServerFile } from './review-watch.mjs';
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
@@ -66,8 +66,54 @@ export const GRAPHQL_MAX_BODY = 1024 * 1024;
 const MAX_REFS = 50; // looked up in one request
 const DEBOUNCE_MS = 150;
 const HEARTBEAT_MS = 15000; // the page counts a stream silent for 40s as dead
-const TOKEN_HEADER = 'x-review-token';
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+// the routes an agent uses, not the page: each needs the folder's secret
+const AGENT_ROUTES = ['/api/watch', '/api/watch/heartbeat', '/api/watch/presence'];
+
+// ---- Where the server may be reached -------------------------------------------
+//
+// The page and its API have no token: anything that can reach the port can
+// read and change the review. So the server listens on this machine only,
+// and the only other names it answers to are Tailscale ones, reached through
+// `tailscale serve` on this machine, which lets in only the tailnet's own
+// devices. (A port forwarded at the OS level, or Tailscale Funnel, can't be
+// seen from here: README.md says never to.)
+
+export const TAILSCALE_NAME = /\.ts\.net$/i;
+const LOOPBACK = ['127.0.0.1', 'localhost'];
+
+export function checkAllowHost(h) {
+  if (typeof h !== 'string' || !HOSTNAME.test(h) || !TAILSCALE_NAME.test(h) || h.split('.').length < 3) {
+    throw new StartError(`--allow-host only takes a Tailscale name, such as my-pc.example.ts.net, not "${h}". The review page has no token, so the server may only be reached from this machine, or from your own devices through tailscale serve on this machine.`);
+  }
+}
+
+export function checkBind(address) {
+  if (!LOOPBACK.includes(String(address).toLowerCase())) {
+    throw new StartError(`The review server only listens on this machine (127.0.0.1), not on "${address}". The review page has no token, so anything that can reach the port can read and change the review. To open it from your other devices, run tailscale serve on this machine and start the server with --allow-host <name>.ts.net.`);
+  }
+}
+
+// ---- A folder's path --------------------------------------------------------------
+//
+// A folder is served at /<name>/: its folder's own name made into a URL path
+// segment (lowercase letters, digits and dashes), or the one given with
+// --name. Two folders on the shared server can't have the same name: the
+// second is refused, and needs --name.
+
+export const NAME_SHAPE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+// the server's own first path segments
+export const RESERVED_NAMES = ['api', 'graphql', 'hub'];
+
+export function folderName(dir) {
+  const slug = path.basename(path.resolve(dir)).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 64).replace(/-+$/, '');
+  return slug || 'review';
+}
+
+export function checkFolderName(name, given) {
+  if (!NAME_SHAPE.test(name)) throw new StartError(`--name takes lowercase letters, digits and dashes (up to 64, not starting or ending with a dash), not "${name}"`);
+  if (RESERVED_NAMES.includes(name)) throw new StartError(`/${name}/ is one of the server's own paths, so a folder can't be served there. ${given ? 'Choose another --name.' : 'Give the folder a name with --name <name>.'}`);
+}
 const SCRIPTS_DIR = new URL('.', import.meta.url);
 // where the page's own scripts go: filled in for each request, from the files as they are then
 const CLIENT_MARK = '<!--review-client-->';
@@ -95,12 +141,14 @@ const conflict = (message) => new CommandError('CONFLICT', message);
 // ---- The server --------------------------------------------------------------
 
 // Starts serving `dir`. `out` receives the stdout lines (SERVING, QUESTION),
-// `log` everything else. Resolves once listening, with { url, port, token,
-// close }.
-// `allowHosts` are hostnames of a forwarding proxy you trust (one that
-// terminates HTTPS and forwards to this port): a Host of that name, with or
-// without a port, passes the host check, and an Origin of https://<name>
-// passes the origin check. The token is still needed.
+// `log` everything else. Resolves once listening, with { url, port, name,
+// secret, close }.
+// `name` is the folder's path segment (folderName(dir) when not given): the
+// folder is served at /<name>/, and on a server of its own at / too.
+// `allowHosts` are Tailscale names (*.ts.net) that `tailscale serve` on this
+// machine forwards to this port: a Host of that name, with or without a
+// port, passes the host check, and an Origin of https://<name> passes the
+// origin check. `bind` must be this machine (checkBind).
 // `wakeCommand` is run for a question asked while no watcher is present (see
 // review-wake.mjs), `wakeTimeoutMs` limits one run, `presenceMs` is how long
 // a watcher's heartbeat counts. `serverFile` writes review/server.json so
@@ -108,11 +156,19 @@ const conflict = (message) => new CommandError('CONFLICT', message);
 // `adapter` is the feeding skill's (see review-adapter.mjs).
 // `host` mounts the folder on a shared server (review-hub.mjs) instead of a
 // port of its own: { port, hostAllowed(host), originAllowed(origin),
-// mount(token, serve, info), unmount(token) }. Requests reach the folder by
-// its token.
-export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
+// taken(name), mount(name, serve, info), unmount(name) }. Requests reach
+// the folder by its path, /<name>/, which the shared server strips.
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
   dir = path.resolve(dir);
-  for (const h of allowHosts) if (!HOSTNAME.test(h)) throw new StartError(`--allow-host takes a hostname, such as review.example.net, not "${h}"`);
+  checkBind(bind);
+  for (const h of allowHosts) checkAllowHost(h);
+  const name = givenName ?? folderName(dir);
+  checkFolderName(name, givenName !== null);
+  const base = `/${name}/`;
+  if (host) {
+    const other = host.taken(name);
+    if (other) throw new StartError(`Another folder, ${other}, is already served as ${base} on the shared review server. Give this one another name with --name <name>.`);
+  }
   const extraHosts = allowHosts.map((h) => h.toLowerCase());
   const reviewDir = path.join(dir, 'review');
   const wrong = adapter.check ? adapter.check(dir) : null;
@@ -122,18 +178,11 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], adapter.codeFiles ?? []);
   // the page's own markup says whether it brings the browser bundle (a ReviewDoc page does)
   const clientTags = (errorMode, files, page) => clientTagsFor(errorMode, files, modules, adapter.words, !hasClientBundle(page));
-  let token;
-  try {
-    if (serverFile) mkdirSync(reviewDir, { recursive: true });
-    // only a server started from the command line (serverFile) keeps its token between runs
-    const r = resolveToken(reviewDir, { token: givenToken, newToken, persist: serverFile });
-    token = r.token;
-    if (serverFile) log(`Token: ${{ reused: 'reused from the last run (review/server-token)', given: 'given with --token', new: 'new' }[r.how]}`);
-  } catch (e) {
-    if (e instanceof WatchError) throw new StartError(e.message);
-    throw e;
-  }
-  const tokenBuf = Buffer.from(token);
+  // the page's token from before pages were reached by path: a link with it is sent on to /<name>/
+  const oldToken = readOldToken(reviewDir);
+  // the agent-side routes' secret, for this run: `watch` and a wake read it from review/server.json or the environment
+  const secret = newSecret();
+  const secretBuf = Buffer.from(secret);
 
   // Attention ratings (attention.mjs): the rater's rule and log module come
   // from the adapter, asked once; without them the popup is read-only.
@@ -820,9 +869,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     return Boolean(m && extraHosts.includes(m[1].toLowerCase()));
   };
 
-  const checkToken = (given) => {
+  const checkSecret = (given) => {
     const b = Buffer.from(String(given ?? ''));
-    return b.length === tokenBuf.length && timingSafeEqual(b, tokenBuf);
+    return b.length === secretBuf.length && timingSafeEqual(b, secretBuf);
   };
 
   const readBody = (req, max = MAX_BODY) =>
@@ -862,8 +911,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (origin !== undefined && !(shared ? shared.originAllowed(origin) : origins.includes(origin))) throw new HttpError(403, 'Cross-origin writes are refused');
   };
 
-  // The GraphQL API (review-graphql.mjs), reached only past the host and
-  // token checks. A POST is a write as far as the checks go (JSON, and no
+  // The GraphQL API (review-graphql.mjs), reached only past the host check.
+  // A POST is a write as far as the checks go (JSON, and no
   // other origin), whatever operation it carries; a GET can't carry a
   // mutation (Yoga refuses one). The body is read here, within its limit,
   // and every answer, a subscription's stream too, gets the security headers
@@ -912,6 +961,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(body));
   };
+  const redirect = (res, location) => {
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: location });
+    res.end();
+  };
   const html = (res, status, body) => {
     res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
     res.end(body);
@@ -922,14 +975,29 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (!hostAllowed(req.headers.host)) throw new HttpError(421, 'Unknown host');
     const raw = req.url ?? '';
     const q = raw.indexOf('?');
-    const pathname = q < 0 ? raw : raw.slice(0, q);
-    const query = new URLSearchParams(q < 0 ? '' : raw.slice(q + 1));
-    // 2. The token on every request: in the URL only for the page itself
-    const given = pathname === '/' && req.method === 'GET' && query.has('token') ? query.get('token') : req.headers[TOKEN_HEADER];
-    if (!checkToken(given)) throw new HttpError(403, 'Missing or wrong token');
-    // 3. The GraphQL API, past the same checks
+    let pathname = q < 0 ? raw : raw.slice(0, q);
+    const search = q < 0 ? '' : raw.slice(q);
+    const query = new URLSearchParams(search.slice(1));
+    // 2. On a server of its own the folder is at / and at /<name>/ (the
+    // shared server takes /<name> off before a request gets here)
+    if (!shared) {
+      if (pathname === `/${name}`) return redirect(res, `${base}${search}`);
+      if (pathname.startsWith(base)) {
+        pathname = pathname.slice(base.length - 1);
+        req.url = `${pathname}${search}`;
+      }
+      // a link from before pages were reached by path (any token: there is only one folder here)
+      if (pathname === '/' && req.method === 'GET' && query.has('token')) {
+        query.delete('token');
+        const rest = query.toString();
+        return redirect(res, `${base}${rest ? `?${rest}` : ''}`);
+      }
+    }
+    // 3. The agent-side routes need the folder's secret; the page's need nothing more
+    if (AGENT_ROUTES.includes(pathname) && !checkSecret(req.headers[SECRET_HEADER])) throw new HttpError(403, 'Missing or wrong secret');
+    // 4. The GraphQL API, past the same checks
     if (pathname === GRAPHQL_PATH) return serveGraphql(req, res);
-    // 4. A fixed set of routes; nothing is looked up from the path
+    // 5. A fixed set of routes; nothing is looked up from the path
     const route = `${req.method} ${pathname}`;
     switch (route) {
       case 'GET /': {
@@ -1054,8 +1122,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   let actual;
   if (shared) {
     actual = shared.port;
-    shared.mount(token, serve, {
+    shared.mount(name, serve, {
       dir,
+      oldToken,
       allowHosts: extraHosts,
       title: () => {
         try {
@@ -1078,17 +1147,17 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   }
   hosts = [`127.0.0.1:${actual}`, `localhost:${actual}`];
   origins = [...hosts.map((h) => `http://${h}`), ...extraHosts.map((h) => `https://${h}`)];
-  const url = `http://127.0.0.1:${actual}/?token=${token}`;
-  Object.assign(liveWakeEnv, { REVIEW_SERVER_URL: `http://127.0.0.1:${actual}`, REVIEW_SERVER_TOKEN: token, REVIEW_SERVER_PID: String(process.pid) });
+  const url = `http://127.0.0.1:${actual}${base}`;
+  Object.assign(liveWakeEnv, { REVIEW_SERVER_URL: url, REVIEW_SERVER_SECRET: secret, REVIEW_SERVER_PID: String(process.pid) });
   report();
   if (revision.status === 'holding') log(`Revision in progress: showing the plan as it was at ${revision.started} until it ends`);
   else if (revision.status === 'unfinished') log(`A revision didn't finish cleanly (${revision.reason}): showing the files as they are`);
-  if (extraHosts.length) log(`Also answering to ${extraHosts.join(', ')} (from a forwarding proxy; the token is still needed)`);
+  if (extraHosts.length) log(`Also answering to ${extraHosts.join(', ')} (through tailscale serve on this machine; never forward this port any other way, nor with Tailscale Funnel)`);
   if (waker.enabled) log(`Questions asked while nobody watches go to: ${wakeCommand}`);
   if (serverFile) {
     try {
       mkdirSync(reviewDir, { recursive: true });
-      writeServerFile(reviewDir, { port: actual, token, pid: process.pid, url, started: new Date().toISOString() });
+      writeServerFile(reviewDir, { port: actual, base, secret, pid: process.pid, url, started: new Date().toISOString() });
     } catch (e) {
       log(`Cannot write review/server.json, so watch can't find this server: ${e.message}`);
     }
@@ -1102,7 +1171,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       closed = true;
       closedFlag = true;
       waker.close();
-      if (serverFile) removeServerFile(reviewDir, token);
+      if (serverFile) removeServerFile(reviewDir, secret);
       clearInterval(presenceCheck);
       clearInterval(revisionCheck);
       for (const res of watchStreams) res.end();
@@ -1117,14 +1186,14 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       for (const stop of graphqlStreams) stop();
       graphqlStreams.clear();
       if (shared) {
-        shared.unmount(token);
+        shared.unmount(name);
         resolve();
       } else {
         server.close(() => resolve());
         server.closeAllConnections();
       }
     });
-  return { url, port: actual, token, close, reviewDir };
+  return { url, port: actual, name, secret, close, reviewDir };
 }
 
 // The server's settings for the browser bundle go into the served page only,
@@ -1290,7 +1359,7 @@ function wakeEnvFrom(flags) {
 function usage(folder, extra = []) {
   return [
     'Usage:',
-    `  node review-server.mjs <${folder}> [--port n] [--allow-host <hostname>]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--token <value> | --new-token] [--reviewers-root <dir>] [--reviewer <name>] [--own-server]`,
+    `  node review-server.mjs <${folder}> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--reviewers-root <dir>] [--reviewer <name>] [--own-server]`,
     `  node review-server.mjs watch <${folder}>`,
     `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--propose-quote "..." [--propose-date YYYY-MM-DD]] [--drop-invalid-proposal]`,
     `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)`,
@@ -1313,10 +1382,10 @@ function parseArgs(argv, commands = {}) {
     if (a === '--allow-host') {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags['allow-host'].push(args[++i]);
-    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--token', '--minutes', '--reviewers-root', '--reviewer', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
+    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--name', '--bind', '--minutes', '--reviewers-root', '--reviewer', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
-    } else if (a === '--new-token' || a === '--drop-invalid-proposal' || a === '--own-server' || boolFlags.includes(a)) flags[a.slice(2)] = true;
+    } else if (a === '--drop-invalid-proposal' || a === '--own-server' || boolFlags.includes(a)) flags[a.slice(2)] = true;
     else if (a.startsWith('--')) throw new Error(`Unknown option ${a}`);
     else rest.push(a);
   }
@@ -1474,7 +1543,15 @@ export async function runCli(argv, { adapter, commands = {} }) {
     console.error('--wake-timeout must be a number of seconds above 0');
     return 2;
   }
-  const opts = { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, token: flags.token, newToken: flags['new-token'] === true, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
+  try {
+    if (flags.bind !== undefined) checkBind(flags.bind);
+    for (const h of flags['allow-host']) checkAllowHost(h);
+    if (flags.name !== undefined) checkFolderName(flags.name, true);
+  } catch (e) {
+    console.error(e.message);
+    return 2;
+  }
+  const opts = { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, name: flags.name ?? null, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
   const own = async () => {
     try {
       const s = await startServer(dir, opts);
@@ -1500,7 +1577,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), preferPort = null, lease = { stopping: false, stop: null, watched: false } } = {}) {
   dir = path.resolve(dir);
   const { adapter, port, ...rest } = opts;
-  const options = { allowHosts: rest.allowHosts, wakeCommand: rest.wakeCommand, wakeTimeoutMs: rest.wakeTimeoutMs, token: rest.token, newToken: rest.newToken, reviewersRoot: rest.reviewersRoot, reviewer: rest.reviewer };
+  const options = { allowHosts: rest.allowHosts, wakeCommand: rest.wakeCommand, wakeTimeoutMs: rest.wakeTimeoutMs, name: rest.name, reviewersRoot: rest.reviewersRoot, reviewer: rest.reviewer };
   // how this process stops serving the folder now; stopOn is set up once
   const watchStop = () => {
     if (lease.watched) return;
@@ -1522,8 +1599,8 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
         r.done.then((lost) => {
           if (!lost || lease.stopping) return;
           log('The shared review server stopped; serving this folder again.');
-          // the folder's token is kept in review/server-token, so open pages reconnect
-          serveShared(dir, { ...opts, token: undefined, newToken: false }, own, { file, log, preferPort: hub.port, lease }).then((code) => { if (code !== null) process.exit(code); });
+          // the folder keeps its name, so open pages reconnect
+          serveShared(dir, opts, own, { file, log, preferPort: hub.port, lease }).then((code) => { if (code !== null) process.exit(code); });
         });
         return null;
       }
@@ -1540,7 +1617,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
     }
     if (hub && (!alive(hub.pid) || attempt >= 5)) {
       try {
-        if (readHub(file)?.token === hub.token) unlinkSync(file);
+        if (readHub(file)?.secret === hub.secret) unlinkSync(file);
       } catch {}
     }
     let h;

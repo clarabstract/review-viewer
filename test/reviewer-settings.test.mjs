@@ -44,7 +44,7 @@ async function open({ current = view(), error = false } = {}) {
     }
   };
   const respond = async (url, opts) => {
-    assert.equal(opts.headers['X-Review-Token'], 'tok');
+    assert.equal(opts.headers?.['X-Review-Token'], undefined);
     const p = new URL(url, 'http://127.0.0.1:1/').pathname;
     if (p === '/api/events') return new Promise(() => {});
     if (p === '/api/state') return reply({ version: 'v1' });

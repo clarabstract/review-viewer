@@ -43,14 +43,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { revisionNote } from './review-revision.mjs';
 import { killTree } from './review-wake.mjs';
 import { globBases, globsMatch } from './globs.mjs';
+import { SECRET_HEADER } from './review-watch.mjs';
 import { MARKER, READ_ONLY, adapterFrom, answerRules, readFirst, restrictionArgs, stripAttribution, takeProposal } from './wake-claude-code.mjs';
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const fwd = (p) => p.replace(/\\/g, '/');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_REQUEST = 256 * 1024;
-// environment the claude session never needs: the server's token and where it is
-const PRIVATE_ENV = ['REVIEW_SERVER_TOKEN', 'REVIEW_SERVER_URL', 'REVIEW_SERVER_PID', 'REVIEW_WARM_CONFIG', 'REVIEW_REPLY_COMMAND'];
+// environment the claude session never needs: the server's agent-side secret and where it is
+const PRIVATE_ENV = ['REVIEW_SERVER_SECRET', 'REVIEW_SERVER_URL', 'REVIEW_SERVER_PID', 'REVIEW_WARM_CONFIG', 'REVIEW_REPLY_COMMAND'];
 
 // ---- What the session is told -------------------------------------------------
 
@@ -149,16 +150,17 @@ const readLive = (file) => {
 };
 
 // Whether the server has a watcher: true, false, 'refused' (not this
-// server's token any more) or null (it can't be reached).
+// server's secret any more) or null (it can't be reached).
 export function presence(server, timeoutMs = 3000) {
   return new Promise((resolve) => {
     let u;
     try {
-      u = new URL('/api/watch/presence', server.url);
+      // the folder's own path on the server: REVIEW_SERVER_URL ends in /<name>/
+      u = new URL('api/watch/presence', server.url.endsWith('/') ? server.url : `${server.url}/`);
     } catch {
       return resolve(null);
     }
-    const req = http.get({ host: u.hostname, port: u.port, path: u.pathname, headers: { 'X-Review-Token': server.token }, timeout: timeoutMs }, (res) => {
+    const req = http.get({ host: u.hostname, port: u.port, path: u.pathname, headers: { [SECRET_HEADER]: server.secret }, timeout: timeoutMs }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (c) => (body += c));
@@ -228,8 +230,8 @@ function ask(info, body, timeoutMs) {
 // what the session printed, or { reason } when it wasn't answered warm
 // (with watched: true when a watcher is present, so no warm session starts).
 export async function answerWarm({ flags, question, dir, nonce, env = process.env, adapter = null }) {
-  const server = { url: env.REVIEW_SERVER_URL, token: env.REVIEW_SERVER_TOKEN, pid: Number(env.REVIEW_SERVER_PID) || null };
-  if (!server.url || !server.token) return { reason: "the server didn't say where it is (REVIEW_SERVER_URL, REVIEW_SERVER_TOKEN)" };
+  const server = { url: env.REVIEW_SERVER_URL, secret: env.REVIEW_SERVER_SECRET, pid: Number(env.REVIEW_SERVER_PID) || null };
+  if (!server.url || !server.secret) return { reason: "the server didn't say where it is (REVIEW_SERVER_URL, REVIEW_SERVER_SECRET)" };
   const p = await presence(server);
   if (p === true) return { reason: 'a watcher is present, so no warm session is used', watched: true };
   if (p !== false) return { reason: "the server's presence couldn't be checked" };

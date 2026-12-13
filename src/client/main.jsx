@@ -67,9 +67,7 @@ if (island && data) {
 mountMenu(mounts);
 
 const live = createLive({
-  tokenHeader: 'X-Review-Token',
-  tokenParam: 'token',
-  paths: { events: '/api/events', state: '/api/state' },
+  paths: { events: 'api/events', state: 'api/state' },
   config: () => window.REVIEW_SERVER,
   text: STORE_TEXT,
   contentDetail: (s) => revisionDetail(s.revision, wordsOf(window.REVIEW_SERVER)),

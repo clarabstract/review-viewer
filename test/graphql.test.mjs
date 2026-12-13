@@ -1,7 +1,7 @@
 // The GraphQL API at /graphql, against the stub adapter: the review as the
 // REST state has it, the commands writing what the REST routes write, error
-// codes, and the defences the REST routes have (host, token, origin, content
-// type, body size) plus Yoga's defaults turned off.
+// codes, and the defences the REST routes have (host, origin, content type,
+// body size; there is no token) plus Yoga's defaults turned off.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -69,7 +69,7 @@ test('graphql: the review query has what GET /api/state has', async () => {
     const r = await query(s, REVIEW);
     assert.equal(r.status, 200);
     assert.equal(r.errors, null);
-    const state = await (await fetch(`http://127.0.0.1:${s.port}/api/state`, { headers: { 'X-Review-Token': s.token } })).json();
+    const state = await (await fetch(`http://127.0.0.1:${s.port}/api/state`, { headers: {} })).json();
     const { review } = r.data;
     assert.equal(review.version, state.version);
     assert.equal(review.build, state.build);
@@ -258,15 +258,14 @@ test('graphql: the attention commands correct a factor, ask where a decision was
 
 // ---- Security ----
 
-test('graphql security: no token, a wrong token or a foreign Host is refused before GraphQL runs', async () => {
+test('graphql security: no token is needed, at /<name>/graphql and on a server of its own at /graphql; a foreign Host is refused before GraphQL runs', async () => {
   const s = await serve();
   try {
     const body = JSON.stringify({ query: '{ review { version } }' });
     const json = { 'Content-Type': 'application/json' };
-    assert.equal((await raw({ port: s.port, method: 'POST', headers: json, body })).status, 403);
-    assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...json, 'X-Review-Token': 'nope' }, body })).status, 403);
-    assert.equal((await raw({ port: s.port, path: `/graphql?token=${s.token}&query=${encodeURIComponent('{review{version}}')}` })).status, 403, 'the token in the URL is only for the page');
-    const foreign = await raw({ port: s.port, method: 'POST', headers: { ...json, 'X-Review-Token': s.token, Host: `evil.example:${s.port}` }, body });
+    assert.equal((await raw({ port: s.port, method: 'POST', headers: json, body })).status, 200);
+    assert.equal((await raw({ port: s.port, method: 'POST', path: `/${s.name}/graphql`, headers: json, body })).status, 200);
+    const foreign = await raw({ port: s.port, method: 'POST', headers: { ...json, Host: `evil.example:${s.port}` }, body });
     assert.equal(foreign.status, 421);
   } finally {
     await s.close();
@@ -277,12 +276,12 @@ test('graphql security: no GraphiQL and no landing page', async () => {
   const s = await serve();
   try {
     for (const p of ['/graphql', '/graphql?query=%7B__typename%7D']) {
-      const r = await raw({ port: s.port, path: p, headers: { 'X-Review-Token': s.token, Accept: 'text/html' } });
+      const r = await raw({ port: s.port, path: p, headers: { Accept: 'text/html' } });
       assert.doesNotMatch(String(r.headers['content-type']), /html/, p);
       assert.doesNotMatch(r.body, /<html|graphiql/i, p);
     }
     // only /graphql itself goes to GraphQL
-    assert.equal((await raw({ port: s.port, path: '/graphql/', headers: { 'X-Review-Token': s.token, Accept: 'text/html' } })).status, 404);
+    assert.equal((await raw({ port: s.port, path: '/graphql/', headers: { Accept: 'text/html' } })).status, 404);
   } finally {
     await s.close();
   }
@@ -294,12 +293,9 @@ test('graphql security: no CORS headers, a preflight is refused, and a POST from
     const ok = await query(s, '{ review { version } }', undefined, { headers: { Origin: `http://127.0.0.1:${s.port}` } });
     assert.equal(ok.status, 200);
     for (const k of ok.headers.keys()) assert.doesNotMatch(k, /^access-control-/i);
-    const preflight = await raw({ port: s.port, method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'x-review-token,content-type' } });
-    assert.equal(preflight.status, 403);
+    const preflight = await raw({ port: s.port, method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' } });
+    assert.equal(preflight.status, 405);
     for (const k of Object.keys(preflight.headers)) assert.doesNotMatch(k, /^access-control-/i);
-    const withToken = await raw({ port: s.port, method: 'OPTIONS', headers: { 'X-Review-Token': s.token, Origin: 'https://evil.example' } });
-    assert.equal(withToken.status, 405);
-    for (const k of Object.keys(withToken.headers)) assert.doesNotMatch(k, /^access-control-/i);
     for (const origin of ['https://evil.example', 'null', `http://127.0.0.1:${s.port + 1}`]) {
       const r = await query(s, `mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }`, undefined, { headers: { Origin: origin } });
       assert.equal(r.status, 403, origin);
@@ -316,11 +312,11 @@ test('graphql security: a mutation over GET is refused and writes nothing', asyn
   const s = await serve();
   try {
     const m = encodeURIComponent('mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }');
-    const r = await raw({ port: s.port, path: `/graphql?query=${m}`, headers: { 'X-Review-Token': s.token, Accept: 'application/json' } });
+    const r = await raw({ port: s.port, path: `/graphql?query=${m}`, headers: { Accept: 'application/json' } });
     assert.equal(r.status, 405);
     assert.equal(existsSync(path.join(s.dir, 'review', 'answers.yaml')), false);
     // a query over GET is fine
-    const q = await raw({ port: s.port, path: `/graphql?query=${encodeURIComponent('{ review { version } }')}`, headers: { 'X-Review-Token': s.token, Accept: 'application/json' } });
+    const q = await raw({ port: s.port, path: `/graphql?query=${encodeURIComponent('{ review { version } }')}`, headers: { Accept: 'application/json' } });
     assert.equal(q.status, 200);
     assert.ok(JSON.parse(q.body).data.review.version);
   } finally {
@@ -340,10 +336,10 @@ test('graphql security: a POST that is not application/json is refused, whatever
       'multipart/form-data; boundary=x': `--x\r\nContent-Disposition: form-data; name="operations"\r\n\r\n${JSON.stringify({ query: mutation })}\r\n--x--\r\n`,
     };
     for (const [type, body] of Object.entries(bodies)) {
-      const r = await raw({ port: s.port, method: 'POST', headers: { 'X-Review-Token': s.token, 'Content-Type': type }, body });
+      const r = await raw({ port: s.port, method: 'POST', headers: { 'Content-Type': type }, body });
       assert.equal(r.status, 415, type);
     }
-    const none = await raw({ port: s.port, method: 'POST', headers: { 'X-Review-Token': s.token }, body: JSON.stringify({ query: mutation }) });
+    const none = await raw({ port: s.port, method: 'POST', headers: {}, body: JSON.stringify({ query: mutation }) });
     assert.equal(none.status, 415);
     assert.equal(existsSync(path.join(s.dir, 'review', 'answers.yaml')), false);
   } finally {
@@ -354,7 +350,7 @@ test('graphql security: a POST that is not application/json is refused, whatever
 test('graphql security: batching is off', async () => {
   const s = await serve();
   try {
-    const r = await raw({ port: s.port, method: 'POST', headers: { 'X-Review-Token': s.token, 'Content-Type': 'application/json' }, body: JSON.stringify([{ query: '{ review { version } }' }, { query: '{ review { build } }' }]) });
+    const r = await raw({ port: s.port, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([{ query: '{ review { version } }' }, { query: '{ review { build } }' }]) });
     assert.notEqual(r.status, 200);
     assert.doesNotMatch(r.body, /"version"/);
   } finally {
@@ -366,9 +362,9 @@ test('graphql security: a body over the limit is refused with 413', async () => 
   const s = await serve();
   try {
     const big = JSON.stringify({ query: '{ review { version } }', variables: { pad: 'x'.repeat(GRAPHQL_MAX_BODY) } });
-    const declared = await raw({ port: s.port, method: 'POST', headers: { 'X-Review-Token': s.token, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(big) }, body: big });
+    const declared = await raw({ port: s.port, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(big) }, body: big });
     assert.equal(declared.status, 413);
-    const chunked = await raw({ port: s.port, method: 'POST', headers: { 'X-Review-Token': s.token, 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' }, body: big }).catch((e) => ({ status: e.code }));
+    const chunked = await raw({ port: s.port, method: 'POST', headers: { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' }, body: big }).catch((e) => ({ status: e.code }));
     assert.ok([413, 'ECONNRESET', 'EPIPE'].includes(chunked.status), String(chunked.status));
   } finally {
     await s.close();
@@ -395,7 +391,7 @@ test('graphql security: every answer carries the security headers, errors includ
   }
 });
 
-test('graphql: through the shared server, a folder token reaches only its own folder', async () => {
+test('graphql: through the shared server, a folder\'s path reaches only its own folder', async () => {
   const { startHub } = await import('../src/review-hub.mjs');
   const hubFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'review-viewer-gql-hub-')), 'hub.json');
   temps.push(path.dirname(hubFile));
@@ -407,8 +403,9 @@ test('graphql: through the shared server, a folder token reaches only its own fo
       await query(a, `mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }`);
       assert.deepEqual((await query(a, '{ review { answers { target } } }')).data.review.answers, [{ target: 'note:first' }]);
       assert.deepEqual((await query(b, '{ review { answers { target } } }')).data.review.answers, []);
-      // the hub's own token is not a folder's: the hub has no GraphQL of its own
-      assert.equal((await query({ port: hub.port, token: hub.token }, '{ review { version } }')).status, 404);
+      assert.match(a.url, new RegExp(`:${hub.port}/${a.name}/$`));
+      // the hub has no GraphQL of its own
+      assert.equal((await query({ url: hub.url }, '{ review { version } }')).status, 404);
     } finally {
       await a.close();
       await b.close();
@@ -436,7 +433,7 @@ test('graphql events: the review as it is first, then each change, while GET /ap
     const first = await sub.next();
     assert.equal(first.data.events.__typename, 'StateChanged');
     assert.deepEqual(first.data.events.review.answers, []);
-    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: { 'X-Review-Token': s.token }, signal: rest.signal });
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: {}, signal: rest.signal });
     const reader = r.body.getReader();
     let text = '';
     const restSaw = (async () => {
@@ -467,7 +464,7 @@ test('graphql events: a heartbeat comes on time, and the REST stream gets it as 
   try {
     const beat = await sub.next(kind('Heartbeat'), 3000);
     assert.match(beat.data.events.at, /^\d{4}-\d{2}-\d{2}T/);
-    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: { 'X-Review-Token': s.token } });
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: {} });
     const reader = r.body.getReader();
     let text = '';
     while (!text.includes(': keep-alive')) text += Buffer.from((await reader.read()).value).toString('utf8');
@@ -511,21 +508,16 @@ test('graphql events: the server closing ends the subscription', async () => {
   sub.close();
 });
 
-test('graphql security: the event stream needs the token and a same-origin POST, and carries the security headers', async () => {
+test('graphql security: the event stream needs a same-origin POST, and carries the security headers', async () => {
   const s = await serve();
   try {
     const body = JSON.stringify({ query: EVENTS });
     const sse = { Accept: 'text/event-stream', 'Content-Type': 'application/json' };
-    assert.equal((await raw({ port: s.port, method: 'POST', headers: sse, body })).status, 403);
-    assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...sse, 'X-Review-Token': 'nope' }, body })).status, 403);
-    assert.equal((await raw({ port: s.port, path: `/graphql?query=${encodeURIComponent(EVENTS)}`, headers: { Accept: 'text/event-stream' } })).status, 403);
-    assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...sse, 'X-Review-Token': s.token, Origin: 'https://evil.example' }, body })).status, 403);
-    const denied = subscribe(s, EVENTS, undefined, { token: 'nope' });
-    assert.ok(await denied.done, 'refused');
-    denied.close();
+    assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...sse, Origin: 'https://evil.example' }, body })).status, 403);
+    assert.equal((await raw({ port: s.port, method: 'POST', headers: { Accept: 'text/event-stream', 'Content-Type': 'text/plain' }, body })).status, 415);
     // a stream that is let in: the headers, before any event
     const headers = await new Promise((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port: s.port, method: 'POST', path: '/graphql', headers: { ...sse, 'X-Review-Token': s.token } }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port: s.port, method: 'POST', path: '/graphql', headers: { ...sse} }, (res) => {
         resolve({ status: res.statusCode, ...res.headers });
         req.destroy();
       });
