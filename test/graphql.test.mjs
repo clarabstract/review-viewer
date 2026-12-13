@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { GRAPHQL_MAX_BODY, reply, startServer } from '../src/review-server.mjs';
 import { RATINGS } from './fake-rater.mjs';
-import { gqlUrl, query } from './gql.mjs';
+import { query, subscribe } from './gql.mjs';
 import stub from './stub-adapter.mjs';
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture');
@@ -415,5 +415,130 @@ test('graphql: through the shared server, a folder token reaches only its own fo
     }
   } finally {
     await hub.close();
+  }
+});
+
+// ---- The events subscription ----
+
+const EVENTS = `subscription { events {
+  __typename
+  ... on StateChanged { review { version answers { target verdict } questions { id } } }
+  ... on FilesChanged { unreadable }
+  ... on Heartbeat { at }
+} }`;
+const kind = (k) => (v) => v.data?.events?.__typename === k;
+
+test('graphql events: the review as it is first, then each change, while GET /api/events gets the same change', async () => {
+  const s = await serve();
+  const sub = subscribe(s, EVENTS);
+  const rest = new AbortController();
+  try {
+    const first = await sub.next();
+    assert.equal(first.data.events.__typename, 'StateChanged');
+    assert.deepEqual(first.data.events.review.answers, []);
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: { 'X-Review-Token': s.token }, signal: rest.signal });
+    const reader = r.body.getReader();
+    let text = '';
+    const restSaw = (async () => {
+      while (!/event: state\ndata: .*note:first|event: state\ndata: .*"note":"first"/.test(text)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += Buffer.from(value).toString('utf8');
+      }
+      return text;
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 50)); // the REST stream is listening
+    await query(s, `mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }`);
+    const changed = await sub.next(kind('StateChanged'));
+    assert.deepEqual(changed.data.events.review.answers, [{ target: 'note:first', verdict: 'accept' }]);
+    assert.match(await restSaw, /event: state\ndata: \{.*"verdict":"accept"/);
+    await query(s, `mutation { ask(target: "note:second", text: "Why?") { id } }`);
+    assert.deepEqual((await sub.next(kind('StateChanged'))).data.events.review.questions, [{ id: 'q1' }]);
+  } finally {
+    rest.abort();
+    sub.close();
+    await s.close();
+  }
+});
+
+test('graphql events: a heartbeat comes on time, and the REST stream gets it as a comment', async () => {
+  const s = await serve({ heartbeatMs: 100 });
+  const sub = subscribe(s, EVENTS);
+  try {
+    const beat = await sub.next(kind('Heartbeat'), 3000);
+    assert.match(beat.data.events.at, /^\d{4}-\d{2}-\d{2}T/);
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/events`, { headers: { 'X-Review-Token': s.token } });
+    const reader = r.body.getReader();
+    let text = '';
+    while (!text.includes(': keep-alive')) text += Buffer.from((await reader.read()).value).toString('utf8');
+    await reader.cancel();
+  } finally {
+    sub.close();
+    await s.close();
+  }
+});
+
+test('graphql events: a change to the files is FilesChanged, and a review that cannot be drawn says why', async () => {
+  const s = await serve({ watchFiles: true });
+  const sub = subscribe(s, EVENTS);
+  try {
+    await sub.next(kind('StateChanged'));
+    writeFileSync(path.join(s.dir, 'doc', 'notes.txt'), 'first: The first note, reworded.\nsecond: The second note.\n');
+    assert.deepEqual((await sub.next(kind('FilesChanged'))).data.events, { __typename: 'FilesChanged', unreadable: null });
+    writeFileSync(path.join(s.dir, 'doc', 'notes.txt'), 'not a note line\n');
+    await sub.next(kind('FilesChanged'));
+    const late = subscribe(s, EVENTS);
+    try {
+      const first = await late.next();
+      assert.equal(first.data.events.__typename, 'FilesChanged');
+      assert.match(first.data.events.unreadable, /can't be read/);
+    } finally {
+      late.close();
+    }
+  } finally {
+    sub.close();
+    await s.close();
+  }
+});
+
+test('graphql events: the server closing ends the subscription', async () => {
+  const s = await serve();
+  const sub = subscribe(s, EVENTS);
+  await sub.next();
+  await s.close();
+  const end = await Promise.race([sub.done, new Promise((resolve) => setTimeout(() => resolve('still open'), 3000))]);
+  assert.notEqual(end, 'still open');
+  sub.close();
+});
+
+test('graphql security: the event stream needs the token and a same-origin POST, and carries the security headers', async () => {
+  const s = await serve();
+  try {
+    const body = JSON.stringify({ query: EVENTS });
+    const sse = { Accept: 'text/event-stream', 'Content-Type': 'application/json' };
+    assert.equal((await raw({ port: s.port, method: 'POST', headers: sse, body })).status, 403);
+    assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...sse, 'X-Review-Token': 'nope' }, body })).status, 403);
+    assert.equal((await raw({ port: s.port, path: `/graphql?query=${encodeURIComponent(EVENTS)}`, headers: { Accept: 'text/event-stream' } })).status, 403);
+    assert.equal((await raw({ port: s.port, method: 'POST', headers: { ...sse, 'X-Review-Token': s.token, Origin: 'https://evil.example' }, body })).status, 403);
+    const denied = subscribe(s, EVENTS, undefined, { token: 'nope' });
+    assert.ok(await denied.done, 'refused');
+    denied.close();
+    // a stream that is let in: the headers, before any event
+    const headers = await new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: s.port, method: 'POST', path: '/graphql', headers: { ...sse, 'X-Review-Token': s.token } }, (res) => {
+        resolve({ status: res.statusCode, ...res.headers });
+        req.destroy();
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    assert.equal(headers.status, 200);
+    assert.match(headers['content-type'], /text\/event-stream/);
+    assert.match(headers['content-security-policy'], /default-src 'none'/);
+    assert.equal(headers['x-content-type-options'], 'nosniff');
+    assert.equal(headers['cache-control'], 'no-store');
+    for (const k of Object.keys(headers)) assert.doesNotMatch(k, /^access-control-/i);
+  } finally {
+    await s.close();
   }
 });

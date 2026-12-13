@@ -50,6 +50,7 @@ import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary,
 import { esc } from './util.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
+import { Repeater, SlidingBuffer, createPubSub } from 'graphql-yoga';
 
 export { CommandError, STATUS_OF };
 import { HubTakenError, alive, hubFile, joinHub, readHub, startHub } from './review-hub.mjs';
@@ -109,7 +110,7 @@ const conflict = (message) => new CommandError('CONFLICT', message);
 // port of its own: { port, hostAllowed(host), originAllowed(origin),
 // mount(token, serve, info), unmount(token) }. Requests reach the folder by
 // its token.
-export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, token: givenToken, newToken = false, presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
   dir = path.resolve(dir);
   for (const h of allowHosts) if (!HOSTNAME.test(h)) throw new StartError(`--allow-host takes a hostname, such as review.example.net, not "${h}"`);
   const extraHosts = allowHosts.map((h) => h.toLowerCase());
@@ -322,7 +323,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     } else if (st.status === 'unfinished') log(`A revision didn't finish cleanly (${st.reason}): showing the files as they are`);
     if (modeKey(st) !== modeKey(was)) {
       cache = null;
-      soon('revision', () => { report(); send('reload', {}); pushState(); });
+      soon('revision', () => { report(); filesChanged(); pushState(); });
     } else soon('revision', () => pushState());
     return st;
   };
@@ -690,20 +691,58 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     },
   };
 
-  // ---- Server-sent events ----
-  const streams = new Set();
-  const send = (event, data) => {
-    const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of streams) res.write(msg);
+  // ---- Events ----
+  // What the pages are told, published once on `pubsub` for every listener:
+  // the GraphQL `events` subscription and the older GET /api/events stream.
+  //   { kind: 'state', review }       the review changed; review is state()
+  //   { kind: 'files', unreadable }   the files the page is drawn from changed,
+  //                                   or can't be read now (unreadable says why)
+  //   { kind: 'heartbeat', at }       every heartbeatMs, so a silent stream shows
+  const EVENTS = 'events';
+  const EVENT_BACKLOG = 100;
+  const eventTarget = new EventTarget();
+  const pubsub = createPubSub({ eventTarget });
+  const publish = (event) => pubsub.publish(EVENTS, event);
+  const unreadable = (e) => {
+    if (e instanceof CommandError) return e.message;
+    log(`The review can't be drawn: ${e.stack ?? e}`);
+    return 'The review can\'t be drawn; the server log says why';
   };
-  const pushState = () => {
+  const stateEvent = () => {
     try {
-      send('state', state());
-    } catch {
-      send('reload', {}); // the plan can't be read: the page reloads into the error page
+      return { kind: 'state', review: state() };
+    } catch (e) {
+      return { kind: 'files', unreadable: unreadable(e) }; // the page reloads into the error page
     }
   };
-  const heartbeat = setInterval(() => { for (const res of [...streams, ...watchStreams]) res.write(': keep-alive\n\n'); }, HEARTBEAT_MS);
+  const pushState = () => publish(stateEvent());
+  const filesChanged = () => publish({ kind: 'files', unreadable: null });
+  // a listener on the events from now on, starting with the review as it is;
+  // one that falls behind loses its oldest events, never the server its memory
+  const events = () => new Repeater(async (push, stop) => {
+    const on = (e) => push(e.detail);
+    eventTarget.addEventListener(EVENTS, on);
+    push(stateEvent());
+    await stop;
+    eventTarget.removeEventListener(EVENTS, on);
+  }, new SlidingBuffer(EVENT_BACKLOG));
+  // GET /api/events: the same events, as the page before GraphQL had them
+  const streams = new Map(); // response -> its listener
+  const restEvent = ({ kind, review }) => (kind === 'state' ? `event: state\ndata: ${JSON.stringify(review)}\n\n` : kind === 'files' ? 'event: reload\ndata: {}\n\n' : ': keep-alive\n\n');
+  const listenRest = (res) => {
+    const on = (e) => res.write(restEvent(e.detail));
+    eventTarget.addEventListener(EVENTS, on);
+    streams.set(res, on);
+  };
+  const unlistenRest = (res) => {
+    const on = streams.get(res);
+    if (on) eventTarget.removeEventListener(EVENTS, on);
+    streams.delete(res);
+  };
+  const heartbeat = setInterval(() => {
+    publish({ kind: 'heartbeat', at: new Date().toISOString() });
+    for (const res of watchStreams) res.write(': keep-alive\n\n');
+  }, heartbeatMs);
   heartbeat.unref();
   // notices a watcher whose heartbeats stopped
   const presenceCheck = setInterval(() => waker.check(), Math.min(5000, Math.max(50, Math.floor(presenceMs / 4))));
@@ -723,7 +762,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (checkRevision().status === 'holding') return; // the page shows the copy; the files are mid-edit
     cache = null;
     report();
-    send('reload', {});
+    filesChanged();
   });
   const questionsChanged = () => soon('questions', () => {
     loadQuestions();
@@ -830,7 +869,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // and every answer, a subscription's stream too, gets the security headers
   // and none of Yoga's own CORS ones.
   const graphql = createGraphql({ log, maxBodySize: GRAPHQL_MAX_BODY });
-  const review = { queries, commands, views };
+  const review = { queries, commands, views, events };
+  const graphqlStreams = new Set(); // how to end each subscription stream, when the server closes
   async function serveGraphql(req, res) {
     if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
     let body;
@@ -841,7 +881,14 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
     const aborted = new AbortController();
-    res.on('close', () => aborted.abort());
+    const stop = () => {
+      aborted.abort();
+      res.end();
+    };
+    res.on('close', () => {
+      aborted.abort();
+      graphqlStreams.delete(stop);
+    });
     const response = await graphql.fetch(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body, signal: aborted.signal }), { review });
     const out = {};
     response.headers.forEach((v, k) => {
@@ -849,6 +896,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     });
     res.writeHead(response.status, { ...out, ...SECURITY_HEADERS, ...(/event-stream/.test(out['content-type'] ?? '') ? { Connection: 'keep-alive' } : {}) });
     if (!response.body) return res.end();
+    if (/event-stream/.test(out['content-type'] ?? '')) graphqlStreams.add(stop);
     try {
       for await (const chunk of response.body) {
         if (res.destroyed) break;
@@ -906,8 +954,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       case 'GET /api/events': {
         res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
         res.write(': connected\n\n');
-        streams.add(res);
-        req.on('close', () => streams.delete(res));
+        listenRest(res);
+        req.on('close', () => unlistenRest(res));
         return;
       }
       // `review-server.mjs watch`: the open questions now, then each new one
@@ -1062,8 +1110,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       clearInterval(heartbeat);
       for (const t of Object.values(timers)) clearTimeout(t);
       for (const w of watchers) w.close();
-      for (const res of streams) res.end();
-      streams.clear();
+      for (const res of [...streams.keys()]) {
+        unlistenRest(res);
+        res.end();
+      }
+      for (const stop of graphqlStreams) stop();
+      graphqlStreams.clear();
       if (shared) {
         shared.unmount(token);
         resolve();

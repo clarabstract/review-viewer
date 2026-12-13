@@ -47,6 +47,17 @@ export const typeDefs = /* GraphQL */ `
     saveProfile(text: String!, hash: String!): ReviewerSettings!
   }
 
+  type Subscription {
+    "The review as it is now first (or FilesChanged when it can't be read), then each change, and a Heartbeat every 15 seconds."
+    events: ReviewEvent!
+  }
+
+  union ReviewEvent = StateChanged | FilesChanged | Heartbeat
+  type StateChanged { review: Review! }
+  "The files the page is drawn from changed (the page's HTML may be out of date), or can't be read now (unreadable says why)."
+  type FilesChanged { unreadable: String }
+  type Heartbeat { at: String! }
+
   type Review {
     "Changes whenever the page would."
     version: String!
@@ -288,6 +299,15 @@ const resolvers = {
     }),
     chooseReviewer: (_, { name }, { review }) => run(() => review.commands.chooseReviewer(name)),
     saveProfile: (_, { text, hash }, { review }) => run(() => review.commands.saveProfile(text, hash)),
+  },
+  Subscription: {
+    events: {
+      subscribe: (_, __, { review }) => review.events(),
+      resolve: (event) => event,
+    },
+  },
+  ReviewEvent: {
+    __resolveType: (e) => ({ state: 'StateChanged', files: 'FilesChanged', heartbeat: 'Heartbeat' })[e.kind],
   },
   Review: {
     reviewer: (s) => ({ id: s.reviewer ?? '_', name: s.reviewer, seen: s.seen }),
