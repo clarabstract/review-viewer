@@ -128,7 +128,7 @@ test('graphql: ask files the question, prints its QUESTION line, and returns it 
   try {
     const r = await query(s, `mutation { ask(target: "note:second", text: "Why?") { id target text status answering wakeFailed } }`);
     assert.equal(r.errors, null);
-    assert.deepEqual(r.data.ask, { id: 'q1', target: 'note:second', text: 'Why?', status: 'open', answering: false, wakeFailed: false });
+    assert.deepEqual(r.data.ask, { id: 'q1', target: 'note:second', text: 'Why?', status: 'open', answering: null, wakeFailed: false });
     assert.equal(yamlIn(s, 'questions.yaml').questions[0].text, 'Why?');
     assert.ok(s.out.some((l) => l.startsWith('QUESTION ') && l.includes('"id":"q1"')));
   } finally {

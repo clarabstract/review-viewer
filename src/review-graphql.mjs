@@ -144,7 +144,8 @@ export const typeDefs = /* GraphQL */ `
     asked: String
     "open or answered"
     status: String!
-    answering: Boolean!
+    "Who is answering an open question: waking (an agent is being started for it) or watcher (a watching agent is there); null when nobody is."
+    answering: String
     wakeFailed: Boolean!
     reply: String
     replied: String
@@ -329,7 +330,7 @@ const resolvers = {
     target: (q) => targetId(q),
     text: (q) => String(q.text ?? ''),
     status: (q) => String(q.status ?? 'open'),
-    answering: (q) => Boolean(q.answering),
+    answering: (q) => (q.answering === 'waking' || q.answering === 'watcher' ? q.answering : null),
     wakeFailed: (q) => Boolean(q.wakeFailed),
     proposalDropped: (q) => q['proposal-dropped'] ?? null,
   },
