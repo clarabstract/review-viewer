@@ -43,7 +43,7 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
   windows.push(page.w);
   if (served) {
     // the control lists its sources, and a commit it names has been looked up
-    await waitFor(() => calls.includes('/api/changes/sources') && page.d.querySelector('.chg-ctl'), { message: 'the control never got its sources' });
+    await waitFor(() => calls.includes('/api/changes/sources') && page.d.querySelector('.chg-ctl .chg-note'), { message: 'the control never got its sources' });
     if (cfg.comparison || cfg.error) await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
     if (cfg.source && cfg.comparison) await waitFor(() => (page.d.querySelector('#chg-source')?.title || '').includes('\n'), { message: 'the commit was never looked up' });
   } else await settle(50); // a static copy calls nothing: there is nothing to wait for but the first draw
