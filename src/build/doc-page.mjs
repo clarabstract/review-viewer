@@ -305,7 +305,7 @@ var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function Cases({ entry, view }) {
   const { item, dom, copy } = entry;
   const c = item.cases;
-  return /* @__PURE__ */ jsxs3("details", { className: "doc-cases", "data-cases-fold": "", open: Boolean(c.open) && !copy, children: [
+  return /* @__PURE__ */ jsxs3("details", { className: "doc-cases", "data-fill-from": copy ? dom : void 0, "data-cases-fold": "", open: Boolean(c.open) && !copy, children: [
     /* @__PURE__ */ jsxs3("summary", { children: [
       c.summary != null ? /* @__PURE__ */ jsx4(InlineProse, { text: c.summary, links: view.links }) : c.body?.error ? "cases unavailable" : plural(casesCount(c), "case"),
       c.unreviewed && /* @__PURE__ */ jsx4("span", { className: "doc-case-state", "data-case-state": "", children: " · unreviewed" })
@@ -368,7 +368,7 @@ function Item({ entry, view, inCopy = false }) {
         item.brief ? /* @__PURE__ */ jsxs3(Fragment5, { children: [
           why,
           blocks(lead),
-          /* @__PURE__ */ jsxs3("details", { className: "doc-body", "data-body": item.level === "high" ? "high" : "normal", open: item.level === "high", children: [
+          /* @__PURE__ */ jsxs3("details", { className: "doc-body", "data-body": item.level === "high" ? "high" : "normal", "data-fill-from": compact ? dom : void 0, open: item.level === "high", children: [
             /* @__PURE__ */ jsx4(Brief, { brief: item.brief, links: view.links }),
             /* @__PURE__ */ jsx4("div", { className: "doc-body-inner", children: compact ? /* @__PURE__ */ jsx4("p", { children: /* @__PURE__ */ jsx4("a", { href: `#${dom}`, children: item.title }) }) : /* @__PURE__ */ jsxs3(Fragment5, { children: [
               item.body && /* @__PURE__ */ jsx4(Prose, { text: item.body, links: view.links }),

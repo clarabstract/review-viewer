@@ -115,12 +115,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // The fold that holds an item's cases (item.cases): its summary says how
 // many, and, when `unreviewed`, a marker the review UI keeps up to date
 // (data-case-state); in it, `text` (prose) and the cases themselves
-// (`body`, drawn by Gherkin.jsx). A copy's fold links to the item's own entry instead.
+// (`body`, drawn by Gherkin.jsx). A copy's fold links to the item's own
+// entry instead, and is filled from it when opened (data-fill-from).
 function Cases({ entry, view }) {
   const { item, dom, copy } = entry;
   const c = item.cases;
   return (
-    <details className="doc-cases" data-cases-fold="" open={Boolean(c.open) && !copy}>
+    <details className="doc-cases" data-fill-from={copy ? dom : undefined} data-cases-fold="" open={Boolean(c.open) && !copy}>
       <summary>
         {c.summary != null ? <InlineProse text={c.summary} links={view.links} /> : c.body?.error ? 'cases unavailable' : plural(casesCount(c), 'case')}
         {c.unreviewed && (
@@ -225,7 +226,7 @@ function Item({ entry, view, inCopy = false }) {
         <>
           {why}
           {blocks(lead)}
-          <details className="doc-body" data-body={item.level === 'high' ? 'high' : 'normal'} open={item.level === 'high'}>
+          <details className="doc-body" data-body={item.level === 'high' ? 'high' : 'normal'} data-fill-from={compact ? dom : undefined} open={item.level === 'high'}>
             <Brief brief={item.brief} links={view.links} />
             <div className="doc-body-inner">
               {compact ? (

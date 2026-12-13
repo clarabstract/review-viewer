@@ -32,6 +32,7 @@ import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
+import { installFill } from './fill.mjs';
 import { installPage } from './page.mjs';
 
 installPage();
@@ -75,6 +76,9 @@ const live = createLive({
 });
 // unsaved text kept per tab under the keys open tabs already use
 const drafts = createDrafts('review-draft:');
+
+// copies of an item's parts fill from the item when opened
+whenReady(() => installFill());
 
 whenReady(() => {
   const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
