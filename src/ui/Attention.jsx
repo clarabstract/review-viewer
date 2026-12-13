@@ -1,9 +1,12 @@
 // The level pill and factor popup (attention ratings; see attention.mjs).
 // It finds rated targets by the page's markers alone (data-target,
 // data-target-head) and keeps their data-attention in step with the rating
-// the server sends in its state (`attention`). A correctable factor changed
-// in the popup goes to POST /api/factors, which saves it and re-rates the
-// item.
+// the server sends in its state (`attention`, read from the Apollo cache with
+// useReview). A correctable factor changed in the popup is sent with
+// setFactor, which saves it and re-rates the item: its answer carries the new
+// rating, which the cache takes in place. "Already decided" set to yes asks
+// where it was said (findDecision), takes the reviewer's pick (actOnProposal)
+// or their own words (sayDecision).
 //
 // A page may draw a level of its own on a target (data-level-mark), one
 // nobody rated: a planner note nobody has rated yet. On a rated target the
@@ -16,10 +19,14 @@
 // pill of its own at the next state; one in a preview keeps the copied pill,
 // which still opens the popup (one listener on the document serves them all).
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useMutation } from '@apollo/client/react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { useServerState } from '../live/hooks.jsx';
+import { doc } from '../client/apollo.mjs';
+import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
+import { errorText } from './error-text.mjs';
 import { Html, Refs } from './GitRefs.jsx';
+import { useReview } from './LiveRoot.jsx';
 
 const LABEL = { review: 'Review', maybe: 'Maybe', skip: 'Skip' };
 const FACTORS = [
@@ -57,10 +64,10 @@ function specialistText(ss) {
 
 const qTarget = (q) => (q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`);
 // the latest find-decision question on the item (on any of its targets)
-function findQuestion(att, questions, id) {
-  const v = att && att.items[id];
+function findQuestion(items, questions, id) {
+  const v = items[id];
   const ids = [id];
-  if (v) for (const k of Object.keys(att.items)) if (att.items[k].ref === v.ref && ids.indexOf(k) < 0) ids.push(k);
+  if (v) for (const k of Object.keys(items)) if (items[k].ref === v.ref && ids.indexOf(k) < 0) ids.push(k);
   let found = null;
   for (const q of questions) if (q && q.kind === 'find-decision' && ids.indexOf(qTarget(q)) >= 0) found = q;
   return found;
@@ -199,8 +206,8 @@ function FindPanel({ id, q, act }) {
 }
 
 // What the popup shows, drawn afresh each time it is drawn (its key changes).
-function PopBody({ id, mark, att, questions, finding, putAside, act }) {
-  const v = att && att.items[id];
+function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
+  const v = items[id];
   const why = mark ? `Marked ${mark} by whoever wrote it; the rater hasn’t rated it.` : '';
   const markLine = mark ? (
     <p className="rv-att-sr">
@@ -210,7 +217,7 @@ function PopBody({ id, mark, att, questions, finding, putAside, act }) {
   if (!v) return markLine;
   const ss = v.specialistState;
   const editable = att.canCorrect ? att.correctable || [] : [];
-  const fq = findQuestion(att, questions, id);
+  const fq = findQuestion(items, questions, id);
   return (
     <>
       {markLine}
@@ -236,44 +243,42 @@ function PopBody({ id, mark, att, questions, finding, putAside, act }) {
   );
 }
 
-export function Attention({ live }) {
-  const state = useServerState(live);
-  const att = (state && state.attention) || null;
-  const questions = (state && state.questions) || [];
-  const items = (att && att.items) || {};
-  const [tick, setTick] = useState(0); // a correction re-rated an item
+export function Attention() {
+  const review = useReview();
+  const att = (review && review.attention) || null;
+  const questions = (review && review.questions) || [];
+  const items = useMemo(() => Object.fromEntries(((att && att.items) || []).map((r) => [r.target, r])), [att]);
   const [pills, setPills] = useState([]); // [{ host, level, key }]
-  const [open, setOpenState] = useState(null); // { id, pill, mark }: mark is the label of a level mark that isn't a rating
+  const [open, setOpen] = useState(null); // { id, pill, mark }: mark is the label of a level mark that isn't a rating
   const [draws, setDraws] = useState(0);
-  const openRef = useRef(null);
   const popRef = useRef(null);
   // "already decided" set to yes: the find panel for these targets is open,
   // and these find-decision questions were put aside with Never mind
-  const finding = useRef({});
-  const putAside = useRef({});
+  const [finding, setFinding] = useState({}); // target -> true
+  const [putAside, setPutAside] = useState({}); // question id -> true
   const hosts = useRef(new Map()); // a target's head -> the host of its pill
   const keys = useRef(new WeakMap());
   const counter = useRef(0);
   const [popHost] = useState(() => makeHost('div'));
-  const latest = useRef(null);
-  latest.current = { att, items };
+  const [setFactor] = useMutation(doc(SET_FACTOR));
+  const [findDecision] = useMutation(doc(FIND_DECISION));
+  const [sayDecision] = useMutation(doc(SAY_DECISION));
+  const [actOnProposal] = useMutation(doc(ACT_ON_PROPOSAL));
 
-  const setOpen = (o, sync) => {
-    openRef.current = o;
-    if (sync) flushSync(() => { setOpenState(o); setDraws((n) => n + 1); });
-    else { setOpenState(o); setDraws((n) => n + 1); }
-  };
   const redraw = () => setDraws((n) => n + 1);
+  // the popup is on the page as soon as this returns: a click's next reader sees it
+  const show = (o) => flushSync(() => { setOpen(o); redraw(); });
   function close(sync = true) {
-    const o = openRef.current;
-    if (o) o.pill.setAttribute('aria-expanded', 'false');
-    if (o) setOpen(null, sync);
+    if (!open) return;
+    open.pill.setAttribute('aria-expanded', 'false');
+    if (sync) show(null);
+    else { setOpen(null); redraw(); }
   }
   function toggle(id, pill, mark) {
-    if (openRef.current && openRef.current.pill === pill) return close();
+    if (open && open.pill === pill) return close();
     close();
     pill.setAttribute('aria-expanded', 'true');
-    return setOpen({ id, pill, mark }, true);
+    return show({ id, pill, mark });
   }
 
   // the pills, the targets' data-attention and the marks, in step with the ratings
@@ -313,16 +318,13 @@ export function Attention({ live }) {
     }
     for (const m of document.querySelectorAll('[data-level-mark]')) dressMark(m, items);
     setPills(next);
-  }, [state, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a new state redraws the popup, or closes it when what it showed is gone
-  const first = useRef(true);
   useLayoutEffect(() => {
-    if (first.current) { first.current = false; return; }
-    const o = openRef.current;
-    if (!o) return;
-    if (items[o.id] || o.mark) redraw(); else close(false);
-  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!open) return;
+    if (items[open.id] || open.mark) redraw(); else close(false);
+  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // placed under its pill when it opens
   useLayoutEffect(() => {
@@ -335,9 +337,14 @@ export function Attention({ live }) {
 
   useEffect(() => {
     document.body.appendChild(popHost);
-    // One listener for every pill and mark, not one on each: the page copies
-    // cards into place and into previews, and a copied node keeps no listeners.
-    // In the capture phase, so a click on one means nothing else to the page.
+    return () => popHost.remove();
+  }, [popHost]);
+
+  // One listener for every pill and mark, not one on each: the page copies
+  // cards into place and into previews, and a copied node keeps no listeners.
+  // In the capture phase, so a click on one means nothing else to the page.
+  // Drawn again whenever the popup opens or closes, so they see what is open.
+  useLayoutEffect(() => {
     const onPill = (e) => {
       const b = e.target.closest && e.target.closest('.rv-att-pill, .rv-att-mark');
       const t = b && b.closest(TARGET);
@@ -347,7 +354,7 @@ export function Attention({ live }) {
       if (b.classList.contains('rv-att-mark')) toggle(t.getAttribute('data-about') || t.getAttribute('data-target'), b, b.textContent);
       else toggle(t.getAttribute('data-target'), b);
     };
-    const onClick = (e) => { if (openRef.current && !(popRef.current && popRef.current.contains(e.target))) close(); };
+    const onClick = (e) => { if (open && !(popRef.current && popRef.current.contains(e.target))) close(); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('click', onPill, true);
     document.addEventListener('click', onClick);
@@ -356,54 +363,48 @@ export function Attention({ live }) {
       document.removeEventListener('click', onPill, true);
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
-      popHost.remove();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
+    // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
     correct(id, factor, value, setStatus) {
       setStatus(' Saving…');
-      live.api('POST', '/api/factors', { target: id, factor, value }).then((r) => {
-        const v = latest.current.att && latest.current.att.items[id];
-        if (v) {
-          v.level = r.attention.level; v.page = r.attention.page; v.route = r.attention.route; v.step = r.attention.step;
-          v.corrections = (r.entry && r.entry.factors) || null;
-        }
-        setTick((n) => n + 1);
-        if (openRef.current && openRef.current.id === id) redraw();
-      }, (err) => setStatus(` Not saved: ${err.message}`));
+      setFactor({ variables: { target: id, factor, value } }).then(() => {
+        if (open && open.id === id) redraw();
+      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     find(id, hint, setStatus) {
       if (setStatus) setStatus(' Asking…');
-      return live.api('POST', '/api/decided', { target: id, action: 'find', text: hint || '' }).then(() => {
+      return findDecision({ variables: { target: id, hint: hint || '' } }).then(() => {
         if (setStatus) setStatus('');
       }, (err) => {
-        if (setStatus) setStatus(` Not asked: ${err.message}`);
+        if (setStatus) setStatus(` Not asked: ${errorText(err)}`);
       });
     },
     startFinding(id, setStatus) {
-      finding.current[id] = true;
-      const { att: a } = latest.current;
-      if (!findQuestion(a, questions, id)) act.find(id, '', setStatus);
+      setFinding((f) => ({ ...f, [id]: true }));
+      if (!findQuestion(items, questions, id)) act.find(id, '', setStatus);
       redraw();
     },
     say(id, text, setStatus) {
       setStatus(' Saving…');
-      live.api('POST', '/api/decided', { target: id, action: 'say', text }).then(() => {
-        delete finding.current[id];
+      sayDecision({ variables: { target: id, text } }).then(() => {
+        setFinding((f) => without(f, id));
         setStatus('');
-      }, (err) => setStatus(` Not saved: ${err.message}`));
+      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     useQuote(id, q, action, setStatus) {
       setStatus(action === 'use' ? ' Saving…' : '');
-      live.api('POST', '/api/proposal', { question: q.id, action, fp: q.proposalView.fp }).then(() => {
-        if (action === 'use') delete finding.current[id];
+      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp } }).then(() => {
+        if (action === 'use') setFinding((f) => without(f, id));
         setStatus('');
-      }, (err) => setStatus(` Not saved: ${err.message}`));
+      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     neverMind(id, q) {
-      delete finding.current[id];
-      if (q) putAside.current[q.id] = true;
+      setFinding((f) => without(f, id));
+      if (q) setPutAside((o) => ({ ...o, [q.id]: true }));
       redraw();
     },
   };
@@ -413,7 +414,7 @@ export function Attention({ live }) {
       {pills.map((p) => createPortal(<Pill level={p.level} />, p.host, p.key))}
       {open ? createPortal(
         <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={popRef}>
-          <PopBody key={draws} id={open.id} mark={open.mark} att={att} questions={questions} finding={finding.current} putAside={putAside.current} act={act} />
+          <PopBody key={draws} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
         </div>,
         popHost,
       ) : null}

@@ -1,5 +1,5 @@
 // Commits named on the page (a hash, a version tag, HEAD~2): finding them in
-// text, and looking them up from the review server (GET /api/commits).
+// text, and looking them up from the review server (the commits query).
 // What looks like a ref and is not a commit the folder's repository has stays
 // plain text.
 
@@ -48,10 +48,12 @@ export function tooltipFor(text, commitOf) {
     .join('\n');
 }
 
-// The commits looked up so far. `get(path)` is a GET with the page's token.
+// The commits looked up so far. `fetchCommits(refs)` asks the server and
+// resolves with { ref: commit } for the refs that are commits (the others are
+// left out), or rejects.
 // A ref is asked once; one that failed to be asked (network, status) is asked
 // again when its text next turns up.
-export function createCommits(get) {
+export function createCommits(fetchCommits) {
   const known = new Map(); // ref -> commit, or null when there is none; absent: not asked
   const pending = new Map(); // ref -> the promise of the batch that is asking
   const listeners = new Set();
@@ -64,12 +66,8 @@ export function createCommits(get) {
     const ask = [...new Set(refs)].filter((r) => !known.has(r) && !pending.has(r));
     for (let i = 0; i < ask.length; i += BATCH) {
       const batch = ask.slice(i, i + BATCH);
-      const done = get(`/api/commits?refs=${encodeURIComponent(batch.join(','))}`)
-        .then((r) => {
-          if (!r.ok) throw new Error(`status ${r.status}`);
-          return r.json();
-        })
-        .then((a) => { for (const ref of batch) known.set(ref, (a.commits && a.commits[ref]) || null); })
+      const done = fetchCommits(batch)
+        .then((found) => { for (const ref of batch) known.set(ref, found[ref] || null); })
         .catch(() => {}) // stays plain
         .then(() => {
           for (const ref of batch) pending.delete(ref);

@@ -71,3 +71,95 @@ export const MARK_SEEN = /* GraphQL */ `
   mutation MarkSeen($marks: [SeenMarkInput!]!) { markSeen(marks: $marks) { ...ReviewerFields } }
   fragment ReviewerFields on Reviewer { id name seen { id value } }
 `;
+
+// ---- The attention pills and the reviewer settings ----
+//
+// A correction or a stated decision answers with the answer and the item's
+// rating as the server has them now; both are keyed by target, so the cache
+// takes them in place and the pills and the popup follow. The fragments are
+// the ones the review query selects (REVIEW_FIELDS), under names of their own.
+
+const RATED_ANSWER = /* GraphQL */ `
+  fragment RatedAnswerFields on Answer {
+    target note on at finding verdict answer comment cases missing
+    outcome outcomeHtml resolved proposedBy casesChanged factors
+    decision { quote date how question }
+  }
+`;
+const RATED_RATING = /* GraphQL */ `
+  fragment RatedRatingFields on Rating {
+    target ref level page route step factors corrections specialist
+    rated { level route }
+    decision { quote date how question }
+    specialistState { state specialist decision why date }
+  }
+`;
+const ASKED_QUESTION = /* GraphQL */ `
+  fragment AskedQuestionFields on Question {
+    id target note on at finding kind text asked status answering wakeFailed
+    reply replied replyHtml replyHead replyFoot proposalDropped
+    proposalView {
+      fp kind status target targetName elsewhere replace used reason gone
+      fields { verdict answer comment quote date }
+      recorded { verdict answer comment quote date }
+    }
+  }
+`;
+
+export const SET_FACTOR = /* GraphQL */ `
+  mutation SetFactor($target: ID!, $factor: String!, $value: String!) {
+    setFactor(target: $target, factor: $factor, value: $value) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  }
+  ${RATED_ANSWER}
+  ${RATED_RATING}
+`;
+
+export const FIND_DECISION = /* GraphQL */ `
+  mutation FindDecision($target: ID!, $hint: String) {
+    findDecision(target: $target, hint: $hint) { on question { ...AskedQuestionFields } }
+  }
+  ${ASKED_QUESTION}
+`;
+
+export const SAY_DECISION = /* GraphQL */ `
+  mutation SayDecision($target: ID!, $text: String!) {
+    sayDecision(target: $target, text: $text) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  }
+  ${RATED_ANSWER}
+  ${RATED_RATING}
+`;
+
+export const ACT_ON_PROPOSAL = /* GraphQL */ `
+  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!) {
+    actOnProposal(question: $question, action: $action, fp: $fp) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
+  }
+  ${ASKED_QUESTION}
+  ${RATED_ANSWER}
+`;
+
+const SETTINGS_FIELDS = /* GraphQL */ `
+  fragment ReviewerSettingsFields on ReviewerSettings {
+    root rootFrom reviewer reviewerFrom problem settingsFile reviewers ratedFor
+    profile { text hash } log canEdit
+  }
+`;
+
+export const REVIEWER_SETTINGS = /* GraphQL */ `
+  query ReviewerSettings { reviewerSettings { ...ReviewerSettingsFields } }
+  ${SETTINGS_FIELDS}
+`;
+
+export const CHOOSE_REVIEWER = /* GraphQL */ `
+  mutation ChooseReviewer($name: String!) { chooseReviewer(name: $name) { ...ReviewerSettingsFields } }
+  ${SETTINGS_FIELDS}
+`;
+
+export const SAVE_PROFILE = /* GraphQL */ `
+  mutation SaveProfile($text: String!, $hash: String!) { saveProfile(text: $text, hash: $hash) { ...ReviewerSettingsFields } }
+  ${SETTINGS_FIELDS}
+`;
+
+// What the commits named on the page are; a ref the repository doesn't have is left out.
+export const COMMITS = /* GraphQL */ `
+  query Commits($refs: [String!]!) { commits(refs: $refs) { ref sha subject body author date } }
+`;

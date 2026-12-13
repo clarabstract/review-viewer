@@ -1,11 +1,14 @@
 // The "what changed" view of a ReviewDoc page, drawn by the browser bundle
 // from <script id="changes-data">: the control, the strip, the tags and
-// boxes on the changed items; only for a ReviewDoc's data (kind "doc").
+// boxes on the changed items; only for a ReviewDoc's data (kind "doc"). The
+// served page asks a stand-in GraphQL server (the real schema and resolvers)
+// for what to compare with (changeSources) and for the commits it names.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { CommandError } from '../src/command-error.mjs';
 import { compareDocs } from '../src/doc-diff.mjs';
 import { changesTags, renderDoc } from '../src/review-doc.mjs';
-import { standInGraphql } from './stand-in-graphql.mjs';
+import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
@@ -28,16 +31,19 @@ const reply = (json) => ({ ok: true, status: 200, json: async () => json });
 const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say one', body: '', author: 'Ann', date: '2026-12-01T10:00:00Z' };
 
 async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~1', label: 'Last commit (HEAD~1 → working tree)', detail: 'since the last commit' }], custom: true } } = {}) {
-  const calls = [];
-  const gql = standInGraphql(() => ({ version: 'v1' }));
+  const calls = []; // what was asked of the server: each GraphQL operation's name, else the path
+  const gql = standInGraphql(() => ({ version: 'v1' }), {
+    changeSources: () => {
+      if (!sources) throw new CommandError('UNAVAILABLE', 'No sources');
+      return { repo: true, ...sources };
+    },
+    queries: { commits: async (refs) => Object.fromEntries(refs.filter((r) => ['HEAD', 'HEAD~1', 'a1b2c3d'].includes(r)).map((r) => [r, commit])) },
+  });
   const fetch = async (url, opts = {}) => {
     const u = new URL(url, 'http://127.0.0.1:1/');
-    calls.push(u.pathname);
-    assert.equal(opts.headers?.['X-Review-Token'], undefined, 'no token');
-    if (u.pathname === '/graphql') return gql.answer(opts);
+    calls.push(isGraphql(url) ? JSON.parse(opts.body).operationName : u.pathname);
+    if (isGraphql(url)) return gql.answer(opts);
     if (u.pathname === '/api/state') return reply({ version: 'v1' });
-    if (u.pathname === '/api/changes/sources') return reply(sources);
-    if (u.pathname === '/api/commits') return reply({ commits: Object.fromEntries(u.searchParams.get('refs').split(',').filter((r) => ['HEAD', 'HEAD~1', 'a1b2c3d'].includes(r)).map((r) => [r, commit])) });
     throw new Error(`unexpected ${u.pathname}`);
   };
   const html = renderDoc(now, { bodyEnd: changesTags(cfg) });
@@ -45,7 +51,7 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
   windows.push(page.w);
   if (served) {
     // the control lists its sources, and a commit it names has been looked up
-    await waitFor(() => calls.includes('/api/changes/sources') && page.d.querySelector('.chg-ctl .chg-note'), { message: 'the control never got its sources' });
+    await waitFor(() => calls.includes('ChangeSources') && page.d.querySelector('.chg-ctl .chg-note'), { message: 'the control never got its sources' });
     if (cfg.comparison || cfg.error) await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
     if (cfg.source && cfg.comparison) await waitFor(() => (page.d.querySelector('#chg-source')?.title || '').includes('\n'), { message: 'the commit was never looked up' });
   } else await settle(50); // a static copy calls nothing: there is nothing to wait for but the first draw
@@ -165,6 +171,12 @@ test('a failed comparison shows its problem and the control still lists sources;
   const sel = p.d.querySelector('#chg-source');
   assert.equal(sel.disabled, true);
   assert.deepEqual([...sel.options].map((o) => o.value), ['', 'git:nope'], 'the source in use stays listed');
+});
+
+test('a list of sources that could not be read says so, and the control stays', async () => {
+  const p = await open({ mode: 'server', source: null, comparison: null }, { sources: null });
+  assert.equal(p.d.querySelector('.chg-note').textContent, 'Could not list what to compare with.');
+  assert.deepEqual([...p.d.querySelector('#chg-source').options].map((o) => o.value), ['']);
 });
 
 test('the planner\'s changes data (no kind) is left to its own script', async () => {

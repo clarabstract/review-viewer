@@ -13,8 +13,11 @@
 // into hosts added next to them (hostIn, hostAfter), and the classes that mark
 // a changed item are set on the item itself.
 
-import { Fragment, useEffect, useLayoutEffect, useState } from 'react';
+import { useQuery } from '@apollo/client/react';
+import { Fragment, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { doc } from '../client/apollo.mjs';
+import { CHANGE_SOURCES } from '../client/documents.mjs';
 import { CommitsContext, Refs, useLookUp, useTooltips } from './GitRefs.jsx';
 
 const SYMBOL = { added: '+', changed: '~', removed: '−' };
@@ -39,16 +42,14 @@ function go(source, only) {
   location.assign(u.toString());
 }
 
-function Control({ cfg, live, hasComparison, only, onOnly }) {
-  const [listed, setListed] = useState(null); // { sources, custom, note } once listed; false if it failed
+function Control({ cfg, hasComparison, only, onOnly }) {
+  // { sources, custom, note } once listed; null while it is asked; false if it failed
+  const { data, error } = useQuery(doc(CHANGE_SOURCES));
+  const listed = error ? false : data ? data.changeSources : null;
   const [choice, setChoice] = useState(cfg.source || '');
   const [custom, setCustom] = useState(cfg.source && cfg.source.indexOf('git:') === 0 ? cfg.source.slice(4) : '');
   const [hint, setHint] = useState('');
   const tooltip = useTooltips();
-
-  useEffect(() => {
-    live.get('/api/changes/sources').then((r) => r.json()).then((s) => setListed(s || {}), () => setListed(false));
-  }, [live]);
 
   const sources = (listed && listed.sources) || [];
   const options = [{ value: '', text: 'Off', title: '' }];
@@ -242,7 +243,7 @@ function Strip({ cfg }) {
 
 // ---- The whole view --------------------------------------------------------------
 
-function Changes({ cfg, live, hosts, marks, only: first }) {
+function Changes({ cfg, hosts, marks, only: first }) {
   const hasComparison = Boolean(cfg.comparison);
   const [only, setOnly] = useState(first);
   useLayoutEffect(() => {
@@ -256,7 +257,7 @@ function Changes({ cfg, live, hosts, marks, only: first }) {
   };
   return (
     <>
-      {hosts.control && cfg.mode === 'server' ? createPortal(<Control cfg={cfg} live={live} hasComparison={hasComparison} only={only} onOnly={choose} />, hosts.control) : null}
+      {hosts.control && cfg.mode === 'server' ? createPortal(<Control cfg={cfg} hasComparison={hasComparison} only={only} onOnly={choose} />, hosts.control) : null}
       {hosts.strip && (hasComparison || cfg.error) ? createPortal(<Strip cfg={cfg} />, hosts.strip) : null}
       {marks.map((m) => <Mark key={`${m.block ? 'block' : 'row'}:${m.row.dom}`} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
     </>
@@ -330,7 +331,8 @@ function marksOf(cmp) {
 
 // Draws the view when the page carries a ReviewDoc's changes data; otherwise (no data, or the planner's) does nothing.
 // `commits`: the commits named (GitRefs), null when the page isn't served.
-export function mountChanges(mounts, { live, commits }) {
+// With the control (mode server) it is drawn inside the page's Apollo provider.
+export function mountChanges(mounts, { commits }) {
   const data = document.getElementById('changes-data');
   if (!data) return;
   let cfg;
@@ -355,8 +357,9 @@ export function mountChanges(mounts, { live, commits }) {
   mounts.add(
     'changes',
     <CommitsContext.Provider value={commits}>
-      <Changes cfg={cfg} live={live} hosts={hosts} marks={marks} only={only} />
+      <Changes cfg={cfg} hosts={hosts} marks={marks} only={only} />
     </CommitsContext.Provider>,
     document.body,
+    { served: cfg.mode === 'server' },
   );
 }

@@ -1,13 +1,27 @@
 // The reviewer settings dialog, its button drawn by the browser bundle in the
-// progress widget's foot, against a stand-in server for GET/POST /api/reviewer.
+// progress widget's foot, against a stand-in GraphQL server (the real schema
+// and resolvers) for the reviewerSettings query and the chooseReviewer and
+// saveProfile mutations.
 import assert from 'node:assert/strict';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { standInGraphql } from './stand-in-graphql.mjs';
+import { CommandError } from '../src/command-error.mjs';
+import { startServer } from '../src/review-server.mjs';
+import { faultyFetch } from './fault-fetch.mjs';
+import adapter from './stub-adapter.mjs';
+import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
-after(() => { for (const w of windows) w.close(); });
+const temps = [];
+after(() => {
+  for (const w of windows) w.close();
+  for (const d of temps) rmSync(d, { recursive: true, force: true, maxRetries: 10 });
+});
 
 const view = (extra = {}) => ({
   root: '/reviewers',
@@ -19,11 +33,10 @@ const view = (extra = {}) => ({
   profile: { text: 'Always mine: schemas', hash: 'h1' },
   log: { total: 3, corrections: { impact: 2 }, misses: { uncertainty: 1 } },
   settingsFile: '/s.json',
+  canEdit: true,
   ...extra,
 });
-const reply = (json, status = 200) => ({ ok: status < 300, status, json: async () => json });
-
-// requests to /api/reviewer not yet answered; idle() waits for them and for the page to draw what came back
+// GraphQL requests not yet answered; idle() waits for them and for the page to draw what came back
 let busy = 0;
 const idle = async () => {
   await settle(0);
@@ -35,28 +48,35 @@ async function open({ current = view(), error = false } = {}) {
   const posted = [];
   let now = current;
   let ready = false; // the bundle puts the reader's place back once the first state is drawn
-  const gql = standInGraphql(() => ({ version: 'v1' }));
+  const refuse = () => { if (error) throw new CommandError('CONFLICT', 'Not saved: it changed'); };
+  const gql = standInGraphql(() => ({ version: 'v1' }), {
+    queries: { reviewerSettings: () => now },
+    commands: {
+      chooseReviewer: (name) => {
+        posted.push({ action: 'choose', reviewer: name });
+        refuse();
+        now = view({ reviewer: name, reviewers: [...new Set([...now.reviewers, name])], reviewerFrom: 'page', profile: { text: '', hash: 'h0' } });
+        return now;
+      },
+      saveProfile: (text, hash) => {
+        posted.push({ action: 'profile', text, hash });
+        refuse();
+        now = view({ profile: { text, hash: 'h2' } });
+        return now;
+      },
+    },
+  });
   const fetch = async (url, opts = {}) => {
-    const mine = String(url).includes('/api/reviewer');
-    if (mine) busy++;
-    try {
-      return await respond(url, opts);
-    } finally {
-      if (mine) busy--;
+    if (!isGraphql(url)) {
+      assert.equal(new URL(url, 'http://127.0.0.1:1/').pathname, '/api/state', 'the progress widget still reads the state');
+      return { ok: true, status: 200, json: async () => ({ version: 'v1' }) };
     }
-  };
-  const respond = async (url, opts) => {
-    assert.equal(opts.headers?.['X-Review-Token'], undefined);
-    const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/graphql') return gql.answer(opts);
-    if (p === '/api/state') return reply({ version: 'v1' });
-    assert.equal(p, '/api/reviewer');
-    if ((opts.method || 'GET') === 'GET') return reply(now);
-    const body = JSON.parse(opts.body);
-    posted.push(body);
-    if (error) return reply({ error: 'Not saved: it changed' }, 409);
-    now = body.action === 'choose' ? view({ reviewer: body.reviewer, reviewers: [...new Set([...now.reviewers, body.reviewer])], reviewerFrom: 'page', profile: { text: '', hash: 'h0' } }) : view({ profile: { text: body.text, hash: 'h2' } });
-    return reply(now);
+    busy++;
+    try {
+      return await gql.answer(opts);
+    } finally {
+      busy--;
+    }
   };
   const asked = [];
   const page = loadPage(`<!doctype html><body><main></main>${clientBundleTag()}</body>`, {
@@ -156,9 +176,65 @@ test('with no reviewers folder it says how to set one; the error page has no set
   assert.match(p.body().textContent, /None is set, so ratings can’t be made for anyone/);
   assert.match(p.body().textContent, /"reviewersRoot" in \/s\.json/);
   assert.match(p.body().textContent, /Nobody yet\./);
-  const page = loadPage(`<!doctype html><body>${clientBundleTag()}</body>`, { fetch: async () => reply({}), before: (w) => { w.REVIEW_SERVER = { error: true }; } });
+  const page = loadPage(`<!doctype html><body>${clientBundleTag()}</body>`, { fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }), before: (w) => { w.REVIEW_SERVER = { error: true }; } });
   windows.push(page.w);
   await settle(50);
   assert.equal(page.d.querySelector('.rv-rs-open'), null);
   assert.equal(page.d.querySelector('.pw'), null, 'nor a progress widget');
+});
+
+test('opening it again reads the settings again and starts the profile afresh', async () => {
+  const p = await open();
+  await click(p.d.querySelector('.rv-rs-open'));
+  await type(p.w, p.body().querySelector('textarea'), 'Half typed');
+  p.w.confirm = () => true;
+  await click(p.d.querySelector('.rv-rs-close'));
+  assert.equal(p.dialog().open, false);
+  await click(p.d.querySelector('.rv-rs-open'));
+  assert.equal(p.dialog().open, true);
+  assert.equal(p.body().querySelector('textarea').value, 'Always mine: schemas');
+});
+
+test('on a real server: the dialog reads the settings, and picking someone and saving their profile reach the server', async () => {
+  const temp = () => { const d = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-rs-')); temps.push(d); return d; };
+  const dir = temp();
+  cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture'), dir, { recursive: true });
+  const root = temp();
+  mkdirSync(path.join(root, 'ana'));
+  writeFileSync(path.join(root, 'ana', 'profile.md'), '# Ana\n');
+  const settings = path.join(temp(), 'settings.json');
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false, reviewersRoot: root, reviewer: 'ana', reviewerEnv: { REVIEW_VIEWER_SETTINGS: settings } });
+  try {
+    const f = faultyFetch();
+    const page = loadPage(await (await fetch(s.url)).text(), {
+      url: s.url,
+      fetch: f.fetch,
+      before(w) {
+        w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+        Object.defineProperty(w.HTMLDialogElement.prototype, 'open', { configurable: true, get() { return this.hasAttribute('open'); } });
+      },
+    });
+    windows.push(page.w);
+    const button = await waitFor(() => page.d.querySelector('.rv-rs-open'), { message: 'the button never came' });
+    const body = () => page.d.querySelector('.rv-rs-body');
+    button.click();
+    await waitFor(() => body().querySelector('textarea'), { message: 'the settings never came' });
+    assert.equal(body().querySelector('textarea').value, '# Ana\n');
+    assert.equal(body().querySelector('select').value, 'ana');
+    await type(page.w, body().querySelector('textarea'), '# Ana, edited\n');
+    const typed = body().querySelector('textarea');
+    [...body().querySelectorAll('button')].find((b) => b.textContent === 'Save profile').click();
+    await waitFor(() => readFileSync(path.join(root, 'ana', 'profile.md'), 'utf8') === '# Ana, edited\n', { message: 'the profile was never saved' });
+    await waitFor(() => body().querySelector('textarea') !== typed, { message: 'the saved profile was never drawn' }); // the controls start afresh
+    assert.equal(body().querySelector('textarea').value, '# Ana, edited\n');
+    assert.equal(f.count('POST', new URL(s.url).pathname + 'graphql', 'SaveProfile'), 1);
+    await type(page.w, body().querySelector('select'), '');
+    await type(page.w, body().querySelector('.rv-rs-name'), 'lee');
+    [...body().querySelectorAll('button')].find((b) => b.textContent === 'Use').click();
+    await waitFor(() => body().querySelector('select').value === 'lee', { message: 'the new reviewer was never drawn' });
+    assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), { reviewer: 'lee' });
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await s.close();
+  }
 });

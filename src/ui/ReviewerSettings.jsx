@@ -2,10 +2,16 @@
 // profile (what is always theirs, their specialties and specialists), and
 // what their calibration log holds. A "Reviewer" button goes in the progress
 // widget's foot (or floats, when the page has none) and opens a dialog that
-// talks to GET/POST /api/reviewer (see reviewer.mjs).
+// reads the reviewerSettings query and saves with chooseReviewer and
+// saveProfile (see reviewer.mjs). The settings are the cache's; what the
+// dialog keeps itself is what is typed and which controls are drawn afresh.
 
+import { useMutation, useQuery } from '@apollo/client/react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { doc } from '../client/apollo.mjs';
+import { CHOOSE_REVIEWER, REVIEWER_SETTINGS, SAVE_PROFILE } from '../client/documents.mjs';
+import { errorText } from './error-text.mjs';
 
 const FROM = {
   flag: 'set when the server was started (--reviewers-root / --reviewer)',
@@ -34,7 +40,8 @@ function Where({ v }) {
   );
 }
 
-function Who({ v, live, dirty, draw }) {
+function Who({ v, dirty }) {
+  const [choose] = useMutation(doc(CHOOSE_REVIEWER));
   const [pick, setPick] = useState(v.reviewer || '');
   const [name, setName] = useState('');
   const [status, setStatus] = useState('');
@@ -46,7 +53,7 @@ function Who({ v, live, dirty, draw }) {
     if (!who) { setStatus(' Type a name first.'); return; }
     if (dirty() && !window.confirm('Switch without saving your profile changes?')) return;
     setStatus(' Saving…');
-    live.api('POST', '/api/reviewer', { action: 'choose', reviewer: who }).then(draw, (err) => setStatus(` ${err.message}`));
+    choose({ variables: { name: who } }).catch((err) => setStatus(` ${errorText(err)}`));
   };
   return (
     <section>
@@ -85,11 +92,12 @@ function Who({ v, live, dirty, draw }) {
   );
 }
 
-function Profile({ v, live, text, setText, draw }) {
+function Profile({ v, text, setText }) {
+  const [saveProfile] = useMutation(doc(SAVE_PROFILE));
   const [status, setStatus] = useState('');
   const save = () => {
     setStatus(' Saving…');
-    live.api('POST', '/api/reviewer', { action: 'profile', text, hash: v.profile.hash }).then(draw, (err) => setStatus(` ${err.message}`));
+    saveProfile({ variables: { text, hash: v.profile.hash } }).catch((err) => setStatus(` ${errorText(err)}`));
   };
   return (
     <section>
@@ -131,39 +139,37 @@ function Calibration({ v }) {
 }
 
 // `foot`: the element the entry button goes in, or null for a button that floats.
-export function ReviewerSettings({ live, foot }) {
+export function ReviewerSettings({ foot }) {
   const dlg = useRef(null);
-  const [view, setView] = useState(null);
+  const [asked, setAsked] = useState(false); // the dialog has been opened: the settings are read from then on
+  const settings = useQuery(doc(REVIEWER_SETTINGS), { skip: !asked, fetchPolicy: 'network-only', notifyOnNetworkStatusChange: true });
+  const view = (!settings.loading && !settings.error && settings.data && settings.data.reviewerSettings) || null;
+  const message = settings.loading ? 'Loading…' : settings.error ? `Could not load the settings: ${errorText(settings.error)}` : '';
+  const [text, setText] = useState(''); // the profile as it is typed
+  const [seen, setSeen] = useState({ view: null, opens: 0 }); // what the controls were last drawn for
+  const [opens, setOpens] = useState(0);
   const [drawn, setDrawn] = useState(0); // each drawing starts the controls afresh
-  const [message, setMessage] = useState(''); // while there is no view to show
-  const [text, setText] = useState('');
+
+  // each new reading, and each new settings the server sent back from a save, is drawn afresh
+  if (view && (seen.view !== view || seen.opens !== opens)) {
+    setSeen({ view, opens });
+    setText((view.profile && view.profile.text) || '');
+    setDrawn((n) => n + 1);
+  }
 
   const hasEditor = Boolean(view && view.root && view.reviewer && view.reviewers.indexOf(view.reviewer) >= 0 && view.profile);
   const dirty = () => Boolean(hasEditor && text !== (view.profile.text || ''));
-  const latest = useRef(dirty);
-  latest.current = dirty;
 
-  const draw = (v) => {
-    setView(v);
-    setText((v.profile && v.profile.text) || '');
-    setMessage('');
-    setDrawn((n) => n + 1);
-  };
-  const load = () => {
-    setView(null);
-    setMessage('Loading…');
-    return live.api('GET', '/api/reviewer').then(draw, (err) => setMessage(`Could not load the settings: ${err.message}`));
-  };
   const open = () => {
     if (!dlg.current.open) dlg.current.showModal();
-    load();
+    setOpens((n) => n + 1);
+    if (asked) settings.refetch().catch(() => {}); // the error shows through settings.error
+    else setAsked(true);
   };
-  const openRef = useRef(open);
-  openRef.current = open;
   useEffect(() => {
-    window.reviewerSettings = { open: () => openRef.current() };
+    window.reviewerSettings = { open };
     return () => { delete window.reviewerSettings; };
-  }, []);
+  });
 
   const button = (
     <button type="button" className={`rv-rs-open${foot ? '' : ' rv-rs-float'}`} onClick={open}>Reviewer settings</button>
@@ -175,22 +181,22 @@ export function ReviewerSettings({ live, foot }) {
         ref={dlg}
         className="rv-rs"
         aria-label="Reviewer settings"
-        onCancel={(e) => { if (latest.current() && !window.confirm('Close without saving your profile changes?')) e.preventDefault(); }}
+        onCancel={(e) => { if (dirty() && !window.confirm('Close without saving your profile changes?')) e.preventDefault(); }}
       >
         <div className="rv-rs-head">
           <strong>Reviewer settings</strong>
-          <button type="button" className="rv-rs-close" aria-label="Close" onClick={() => { if (!latest.current() || window.confirm('Close without saving your profile changes?')) dlg.current.close(); }}>×</button>
+          <button type="button" className="rv-rs-close" aria-label="Close" onClick={() => { if (!dirty() || window.confirm('Close without saving your profile changes?')) dlg.current.close(); }}>×</button>
         </div>
         <div className="rv-rs-body">
           {!view ? message : (
             <>
               {view.problem ? <p className="rv-rs-warn">{view.problem}</p> : null}
               <Where v={view} />
-              <Fragment key={`who${drawn}`}><Who v={view} live={live} dirty={() => latest.current()} draw={draw} /></Fragment>
+              <Fragment key={`who${drawn}`}><Who v={view} dirty={dirty} /></Fragment>
               {view.root && view.reviewer && view.reviewers.indexOf(view.reviewer) < 0 ? (
                 <p className="rv-rs-note">{`${view.reviewer} has no folder in the reviewers folder yet. Use creates one, with a profile to fill in.`}</p>
               ) : null}
-              {hasEditor ? <Fragment key={`profile${drawn}`}><Profile v={view} live={live} text={text} setText={setText} draw={draw} /></Fragment> : null}
+              {hasEditor ? <Fragment key={`profile${drawn}`}><Profile v={view} text={text} setText={setText} /></Fragment> : null}
               {view.root && view.reviewer ? <Calibration v={view} /> : null}
             </>
           )}

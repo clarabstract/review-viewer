@@ -1,5 +1,6 @@
 // The commits behind the refs a page names: looked up from git by the server,
-// and marked on the page by the browser bundle (src/ui/GitRefs.jsx).
+// (the commits query) and marked on the page by the browser bundle
+// (src/ui/GitRefs.jsx).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { describeRefs } from '../src/diff-sources.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { standInGraphql } from './stand-in-graphql.mjs';
+import { query } from './gql.mjs';
+import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
@@ -53,14 +55,20 @@ test('a ref is described by its commit; one that names nothing, or is hostile, i
   assert.deepEqual(await describeRefs(os.tmpdir(), []), {});
 });
 
-test('GET /api/commits takes at most 50 refs, and finds nothing outside a repository', async () => {
+const COMMITS = 'query Commits($refs: [String!]!) { commits(refs: $refs) { ref sha subject body author date } }';
+
+test('the commits query takes at most 50 refs, and finds nothing outside a repository', async () => {
   const { dir, second } = folder();
   const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
-  const get = (refs) => fetch(`${s.url}api/commits?refs=${encodeURIComponent(refs)}`);
   try {
-    assert.equal((await (await get(`HEAD,nope1`)).json()).commits.HEAD.sha, second);
-    assert.equal((await get(Array(51).fill('HEAD').join(','))).status, 400);
-    assert.deepEqual(await (await get('')).json(), { commits: {} });
+    const found = await query(s, COMMITS, { refs: ['HEAD', 'nope1'] });
+    assert.deepEqual(found.data.commits.map((c) => c.ref), ['HEAD']);
+    assert.equal(found.data.commits[0].sha, second);
+    assert.equal(found.data.commits[0].subject, 'Say <b>one</b>');
+    const many = await query(s, COMMITS, { refs: Array(51).fill('HEAD') });
+    assert.equal(many.data, null);
+    assert.equal(many.errors[0].extensions.code, 'BAD_INPUT');
+    assert.deepEqual((await query(s, COMMITS, { refs: [] })).data, { commits: [] });
     assert.match(await (await fetch(s.url)).text(), /data-git-ref/, 'the page carries what marks them');
   } finally {
     await s.close();
@@ -72,16 +80,18 @@ async function page(body) {
   const asked = [];
   const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say <b>one</b>', body: 'Why: abcdef1', author: 'Ann', date: '2026-12-01T10:00:00Z' };
   const reply = (json) => ({ ok: true, status: 200, json: async () => json });
-  const gql = standInGraphql(() => ({ version: 'v1' }));
+  const gql = standInGraphql(() => ({ version: 'v1' }), {
+    queries: {
+      commits: async (refs) => {
+        asked.push(...refs);
+        return Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD', 'v1.2.3'].includes(r)).map((r) => [r, commit]));
+      },
+    },
+  });
   const fetch = async (url, opts) => {
-    assert.equal(opts?.headers?.['X-Review-Token'], undefined, 'no token');
-    const u = new URL(url, 'http://127.0.0.1:1/');
-    if (u.pathname === '/graphql') return gql.answer(opts);
-    if (u.pathname === '/api/state') return reply({ version: 'v1' });
-    assert.equal(u.pathname, '/api/commits');
-    const refs = u.searchParams.get('refs').split(',');
-    asked.push(...refs);
-    return reply({ commits: Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD', 'v1.2.3'].includes(r)).map((r) => [r, commit])) });
+    if (isGraphql(url)) return gql.answer(opts);
+    assert.equal(new URL(url, 'http://127.0.0.1:1/').pathname, '/api/state', 'the progress widget still reads the state');
+    return reply({ version: 'v1' });
   };
   const html = `<!doctype html><body>${body}${clientBundleTag()}</body>`;
   let ready = false;

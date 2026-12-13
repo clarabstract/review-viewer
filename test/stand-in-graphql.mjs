@@ -7,6 +7,11 @@
 //
 //   const gql = standInGraphql(() => state);
 //   fetch = (url, opts) => (isGraphql(url) ? gql.answer(opts) : ...)
+//
+// Options: changeSources() answers that query; `queries`, `commands` and
+// `views` are the review's own functions the resolvers call (src/review-server.mjs
+// builds the real ones), for the operations a test sends, e.g.
+//   standInGraphql(state, { queries: { commits: async (refs) => ({ HEAD: commit }) } })
 import { graphql, parse, subscribe } from 'graphql';
 import { Repeater } from 'graphql-yoga';
 import { schema } from '../src/review-graphql.mjs';
@@ -17,15 +22,15 @@ export const isGraphql = (url) => new URL(url, 'http://127.0.0.1/').pathname.end
 // the state as the resolvers read it: what the schema requires and a stand-in state may leave out
 export const fullState = (s = {}) => ({ version: 'v1', build: 'stand-in', walkthrough: [], notes: [], items: [], findings: [], answers: [], questions: [], problems: [], seen: {}, ...s, stale: { answers: [], questions: [], ...(s.stale || {}) } });
 
-export function standInGraphql(state, { changeSources = () => ({ repo: false, custom: false, sources: [] }) } = {}) {
+export function standInGraphql(state, { changeSources = () => ({ repo: false, custom: false, sources: [] }), queries: more = {}, commands = {}, views = {} } = {}) {
   const g = { stream: null, subscriptions: 0, send: () => {} };
-  const queries = { state: () => fullState(state()), changeSources };
+  const queries = { state: () => fullState(state()), changeSources, ...more };
   g.push = () => g.send();
   g.answer = async (opts) => {
     const body = JSON.parse(opts.body);
     const accept = new Headers(opts.headers || {}).get('accept') || '';
     if (!/event-stream/.test(accept)) {
-      const result = await graphql({ schema, source: body.query, variableValues: body.variables, contextValue: { review: { queries } } });
+      const result = await graphql({ schema, source: body.query, variableValues: body.variables, contextValue: { review: { queries, commands, views } } });
       return new Response(JSON.stringify(result), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     g.subscriptions++;

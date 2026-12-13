@@ -14,8 +14,11 @@
 // out-of-date notice), and under it, on any page but the error page, the
 // banner and the notice (src/ui/Banner.jsx), the attention pills, the
 // progress widget and the reviewer settings, the ask and comment actions, and
-// the note controls. Those but the banner still read and save through the
-// REST store (src/live/store.mjs), which LiveRoot refreshes on every change.
+// the note controls. The attention pills, the reviewer settings, the commits
+// named on the page and the changes view's list of sources go through Apollo
+// (queries and mutations on the client's cache); the others still read and
+// save through the REST store (src/live/store.mjs), which LiveRoot refreshes
+// on every change.
 
 import { ApolloProvider } from '@apollo/client/react';
 import { useState } from 'react';
@@ -36,7 +39,8 @@ import { createCommits } from '../ui/git-refs.mjs';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
-import { createApollo } from './apollo.mjs';
+import { createApollo, doc } from './apollo.mjs';
+import { COMMITS } from './documents.mjs';
 import { createMounts, whenReady } from './mounts.jsx';
 import { installFill, installLegendKeys } from './fill.mjs';
 import { claimPage, mountPage } from './page.jsx';
@@ -50,10 +54,15 @@ function ReviewTools({ live, review }) {
   return (
     <>
       <ProgressWidget live={live} review={review} footRef={setFoot} />
-      <ReviewerSettings live={live} foot={foot} />
+      <ReviewerSettings foot={foot} />
     </>
   );
 }
+
+// the commits query as createCommits asks it: { ref: commit } for the refs that are commits
+const commitsFrom = (client) => (refs) => client
+  .query({ query: doc(COMMITS), variables: { refs }, fetchPolicy: 'network-only' })
+  .then((r) => Object.fromEntries(r.data.commits.map((c) => [c.ref, c])));
 
 const style = document.createElement('style');
 style.textContent = CSS;
@@ -85,12 +94,12 @@ whenReady(() => mountPage(mounts, page));
 
 whenReady(() => {
   const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
-  const commits = served && !window.REVIEW_SERVER.error ? createCommits(live.get) : null;
-  // what changed, when the page carries a ReviewDoc's comparison (static copies too)
-  mountChanges(mounts, { live, commits });
-  if (!served) return;
   // the page's link to the folder's GraphQL API and its live connection, around every part that needs the server
-  const apollo = createApollo();
+  const apollo = served ? createApollo() : null;
+  const commits = served && !window.REVIEW_SERVER.error ? createCommits(commitsFrom(apollo.client)) : null;
+  // what changed, when the page carries a ReviewDoc's comparison (static copies too)
+  mountChanges(mounts, { commits });
+  if (!served) return;
   const liveProps = {
     status: apollo.status,
     live,
@@ -116,7 +125,7 @@ whenReady(() => {
   // commits named on the page show their message on hover or tap
   mounts.add('git-refs', <GitRefs commits={commits} />, document.body, { served: true });
   // the attention pills on rated targets and the popup that says why
-  mounts.add('attention', <CommitsContext.Provider value={commits}><Attention live={live} /></CommitsContext.Provider>, document.body, { served: true });
+  mounts.add('attention', <CommitsContext.Provider value={commits}><Attention /></CommitsContext.Provider>, document.body, { served: true });
   // the progress widget, and the reviewer settings: a button in the widget's foot
   const host = document.createElement('div');
   host.setAttribute('data-rv-mount', '');

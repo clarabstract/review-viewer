@@ -22,7 +22,8 @@
 // The cache: the review is one entity (Review:{}), which the events
 // subscription writes and useReview() reads (Query.review points at it).
 // Answers are keyed by target, questions by id, ratings by target, the
-// reviewer by id with read marks merged by id (marks only accumulate). Every
+// reviewer by id with read marks merged by id (marks only accumulate), the
+// reviewer settings as one entity (what a save sends back replaces it). Every
 // list on the review is replaced as a whole, so an answer or question the
 // server dropped never comes back from the cache.
 
@@ -81,6 +82,7 @@ export const typePolicies = {
   Answer: { keyFields: ['target'] },
   Question: { keyFields: ['id'] },
   Rating: { keyFields: ['target'] },
+  ReviewerSettings: { keyFields: [], fields: { profile: replace } },
   Attention: { fields: { items: replace } },
 };
 export const possibleTypes = { ReviewEvent: ['StateChanged', 'FilesChanged', 'Heartbeat'] };

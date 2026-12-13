@@ -1,10 +1,13 @@
 // The level pill and factor popup on the page (src/ui/Attention.jsx, in the
-// browser bundle), in jsdom against a stand-in server whose event stream
-// sends each new state.
+// browser bundle), in jsdom against a stand-in GraphQL server (the real schema
+// and resolvers over the test's own state and commands): its event stream
+// sends each new state, and setFactor, findDecision and sayDecision go to the
+// commands the test gives it.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { clientBundleTag } from '../src/client-tag.mjs';
-import { standInGraphql } from './stand-in-graphql.mjs';
+import { CommandError } from '../src/command-error.mjs';
+import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
 const windows = [];
@@ -22,18 +25,31 @@ const BODY = `
 <aside data-target="note:about-other" data-accepts="verdict" data-about="on:parts.other"><p data-target-head>Choice ${mark}</p></aside>
 <aside data-target="note:on-nothing" data-accepts="verdict"><p data-target-head>Choice ${mark}</p></aside>
 <div data-preview id="preview"></div>`;
-const reply = (json) => ({ ok: true, status: 200, json: async () => json });
+const QUESTION = { id: 'q1', kind: 'find-decision', on: 'parts.runner', text: 'Where did I say it?', status: 'open' };
 
-async function page(attention = { canCorrect: true, correctable: ['decided', 'impact', 'leverage'], items: { 'on:parts.runner': ITEM } }, answer = () => new Promise(() => {})) {
-  const posts = [];
-  const state = () => ({ version: 'v1', attention: structuredClone(attention), questions: [] });
-  const gql = standInGraphql(state);
+// `commands`: what the server's setFactor, findDecision, sayDecision and actOnProposal do, over the page's state ({ attention }).
+async function page(attention = { canCorrect: true, correctable: ['decided', 'impact', 'leverage'], items: { 'on:parts.runner': ITEM } }, commands = {}) {
+  const calls = [];
+  const current = { attention: attention && structuredClone(attention), questions: [] };
+  const state = () => ({ version: 'v1', attention: current.attention, questions: current.questions });
+  const done = (name, fallback) => (...args) => {
+    calls.push([name, ...args]);
+    return (commands[name] || fallback)(current, ...args);
+  };
+  const gql = standInGraphql(state, {
+    commands: {
+      setFactor: done('setFactor', (_, { target, factor, value }) => ({ entry: { on: target.slice(3), factors: { [factor]: value } } })),
+      findDecision: done('findDecision', (_, target) => ({ question: QUESTION, on: target })),
+      sayDecision: done('sayDecision', (_, target) => ({ on: target.slice(3), decision: { quote: 'x' } })),
+      actOnProposal: done('actOnProposal', () => ({ question: QUESTION })),
+    },
+    views: { answer: (e) => e, question: (q) => q },
+  });
   const fetch = async (url, opts = {}) => {
-    const p = new URL(url, 'http://127.0.0.1:1/').pathname;
-    if (p === '/graphql') return gql.answer(opts);
-    if (p === '/api/state') return reply(state());
-    posts.push([opts.method, p, JSON.parse(opts.body)]);
-    return answer(p, JSON.parse(opts.body));
+    if (isGraphql(url)) return gql.answer(opts);
+    // what the progress widget and the note controls still read, until they are on Apollo
+    assert.equal(new URL(url, 'http://127.0.0.1:1/').pathname, '/api/state');
+    return { ok: true, status: 200, json: async () => state() };
   };
   let ready = false; // the bundle puts the reader's place back once the first state is drawn
   const { w: window, d: doc, errors } = loadPage(`<!doctype html><body>${BODY}${clientBundleTag()}</body>`, { fetch, before: (w) => { w.REVIEW_SERVER = { error: false }; w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } }; } });
@@ -41,7 +57,7 @@ async function page(attention = { canCorrect: true, correctable: ['decided', 'im
   await waitFor(() => ready, { message: 'the first state was never drawn' });
   assert.deepEqual(errors, []);
   return {
-    doc, posts, window,
+    doc, calls, window, current,
     again: async () => { gql.push(); await settle(30); },
     at: (id) => doc.querySelector(`[data-target="${id}"]`),
     pop: () => doc.querySelector('.rv-att-pop'),
@@ -67,7 +83,7 @@ test('the popup says whether the specialist has reviewed, needs approval, or is 
     [{ state: 'decided', specialist: 'security' }, /reviewed and decided this\. Nothing to approve/, 'Specialist: security'],
     [{ state: 'agreed', specialist: 'security' }, /agrees with your decision/, 'Specialist: security'],
   ]) {
-    const p = await page({ canCorrect: false, items: { 'on:parts.runner': { ...ITEM, route: 'specialist:security', specialistState } } });
+    const p = await page({ canCorrect: false, correctable: [], items: { 'on:parts.runner': { ...ITEM, route: 'specialist:security', specialistState } } });
     p.at('on:parts.runner').querySelector('.rv-att-pill').click();
     assert.match(p.pop().textContent, text);
     assert.equal(p.pop().querySelector('.rv-att-route').textContent, chip);
@@ -86,7 +102,7 @@ test('a note marked Review: the mark is a button that opens, and corrects, the r
   const impact = p.pop().querySelector('select[aria-label="Impact"]');
   impact.value = 'low';
   impact.dispatchEvent(new p.window.Event('change', { bubbles: true }));
-  assert.deepEqual(p.posts.map(([m, u, d]) => [m, u, { ...d }]), [['POST', '/api/factors', { target: 'on:parts.runner', factor: 'impact', value: 'low' }]]);
+  assert.deepEqual(p.calls, [['setFactor', { target: 'on:parts.runner', factor: 'impact', value: 'low' }]]);
 });
 
 test('a marked note with no rating behind it says so, with or without a ratings file, and survives new state', async () => {
@@ -122,9 +138,13 @@ test('a page reloaded without the rating shows its own mark again', async () => 
 });
 
 test('a saved correction re-rates the pill and the popup; a refused one says why beside the factor', async () => {
-  const p = await page(undefined, async (path, body) => (body.value === 'low'
-    ? reply({ attention: { level: 'skip', page: 'low', route: 'reviewer', step: 4 }, entry: { factors: { impact: 'low' } } })
-    : { ok: false, status: 409, json: async () => ({ error: 'It changed' }) }));
+  const p = await page(undefined, {
+    setFactor: (now, { target, factor, value }) => {
+      if (value !== 'low') throw new CommandError('CONFLICT', 'It changed');
+      now.attention.items[target] = { ...ITEM, level: 'skip', page: 'low', route: 'reviewer', step: 4, corrections: { [factor]: value } };
+      return { entry: { on: target.slice(3), factors: { [factor]: value } } };
+    },
+  });
   const pill = p.at('on:parts.runner').querySelector('.rv-att-pill');
   pill.click();
   const pick = async (label, value) => {
@@ -152,7 +172,7 @@ test('already decided set to yes asks where it was said, and Never mind puts the
   s.value = 'yes';
   s.dispatchEvent(new p.window.Event('change', { bubbles: true }));
   await waitFor(() => p.pop().querySelector('.rv-att-find'), { message: 'the question was never asked' });
-  assert.deepEqual(p.posts, [['POST', '/api/decided', { target: 'on:parts.runner', action: 'find', text: '' }]]);
+  assert.deepEqual(p.calls, [['findDecision', 'on:parts.runner', '']]);
   const find = p.pop().querySelector('.rv-att-find');
   assert.equal(find.getAttribute('aria-label'), 'Where you decided it');
   assert.match(find.textContent, /You say you already decided this\.Asking where you said it…/);
@@ -161,4 +181,42 @@ test('already decided set to yes asks where it was said, and Never mind puts the
   await waitFor(() => !p.pop().querySelector('.rv-att-find'), { message: 'the panel never went' });
   assert.equal(p.pop().querySelector('.rv-att-find'), null);
   assert.equal(p.pop().querySelector('select[aria-label="Already decided"]').value, 'no');
+});
+
+const decide = async (p) => {
+  p.at('on:parts.runner').querySelector('.rv-att-pill').click();
+  const s = p.pop().querySelector('select[aria-label="Already decided"]');
+  s.value = 'yes';
+  s.dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  await waitFor(() => p.pop().querySelector('.rv-att-find'), { message: 'the panel never showed' });
+};
+
+test('the decision typed in the panel is saved, and the popup then shows it as decided', async () => {
+  const p = await page(undefined, {
+    sayDecision: (now, target, text) => {
+      now.attention.items[target] = { ...ITEM, decision: { quote: text, how: 'typed', date: '2026-12-13' } };
+      return { on: target.slice(3), decision: { quote: text } };
+    },
+  });
+  await decide(p);
+  const box = p.pop().querySelector('textarea[aria-label="The decision, in your words"]');
+  box.value = 'Use the runner as is';
+  [...p.pop().querySelectorAll('button')].find((b) => b.textContent === 'Save as decided').click();
+  await waitFor(() => !p.pop().querySelector('.rv-att-find'), { message: 'the panel never went' });
+  assert.deepEqual(p.calls.filter(([n]) => n === 'sayDecision'), [['sayDecision', 'on:parts.runner', 'Use the runner as is']]);
+  assert.match(p.pop().textContent, /You decided it, in your words here, 2026-12-13:Use the runner as is/);
+});
+
+test('a found quote is taken with That\'s it, and a refused save says why in the panel', async () => {
+  const p = await page(undefined, { actOnProposal: () => { throw new CommandError('CONFLICT', 'It changed'); } });
+  p.current.questions.push({
+    ...QUESTION, status: 'answered', replyHtml: '<p>Found it</p>',
+    proposalView: { fp: 'f1', kind: 'decision', status: 'open', target: 'on:parts.runner', fields: { quote: 'Keep the runner', date: '2026-12-01' }, recorded: {}, elsewhere: false },
+  });
+  await p.again();
+  await decide(p);
+  assert.match(p.pop().querySelector('.rv-att-find').textContent, /Found what may be your words, from 2026-12-01:Keep the runner/);
+  [...p.pop().querySelectorAll('button')].find((b) => /That’s it/.test(b.textContent)).click();
+  await waitFor(() => /Not saved: It changed/.test(p.pop().querySelector('.rv-att-find').textContent), { message: 'the refusal was never said' });
+  assert.deepEqual(p.calls.filter(([n]) => n === 'actOnProposal'), [['actOnProposal', { question: 'q1', action: 'use', fp: 'f1' }]]);
 });

@@ -231,6 +231,110 @@ var CHANGE_SOURCES = (
   query ChangeSources { changeSources { repo custom note sources { id label detail } } }
 `
 );
+var RATED_ANSWER = (
+  /* GraphQL */
+  `
+  fragment RatedAnswerFields on Answer {
+    target note on at finding verdict answer comment cases missing
+    outcome outcomeHtml resolved proposedBy casesChanged factors
+    decision { quote date how question }
+  }
+`
+);
+var RATED_RATING = (
+  /* GraphQL */
+  `
+  fragment RatedRatingFields on Rating {
+    target ref level page route step factors corrections specialist
+    rated { level route }
+    decision { quote date how question }
+    specialistState { state specialist decision why date }
+  }
+`
+);
+var ASKED_QUESTION = (
+  /* GraphQL */
+  `
+  fragment AskedQuestionFields on Question {
+    id target note on at finding kind text asked status answering wakeFailed
+    reply replied replyHtml replyHead replyFoot proposalDropped
+    proposalView {
+      fp kind status target targetName elsewhere replace used reason gone
+      fields { verdict answer comment quote date }
+      recorded { verdict answer comment quote date }
+    }
+  }
+`
+);
+var SET_FACTOR = (
+  /* GraphQL */
+  `
+  mutation SetFactor($target: ID!, $factor: String!, $value: String!) {
+    setFactor(target: $target, factor: $factor, value: $value) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  }
+  ${RATED_ANSWER}
+  ${RATED_RATING}
+`
+);
+var FIND_DECISION = (
+  /* GraphQL */
+  `
+  mutation FindDecision($target: ID!, $hint: String) {
+    findDecision(target: $target, hint: $hint) { on question { ...AskedQuestionFields } }
+  }
+  ${ASKED_QUESTION}
+`
+);
+var SAY_DECISION = (
+  /* GraphQL */
+  `
+  mutation SayDecision($target: ID!, $text: String!) {
+    sayDecision(target: $target, text: $text) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  }
+  ${RATED_ANSWER}
+  ${RATED_RATING}
+`
+);
+var ACT_ON_PROPOSAL = (
+  /* GraphQL */
+  `
+  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!) {
+    actOnProposal(question: $question, action: $action, fp: $fp) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
+  }
+  ${ASKED_QUESTION}
+  ${RATED_ANSWER}
+`
+);
+var SETTINGS_FIELDS = (
+  /* GraphQL */
+  `
+  fragment ReviewerSettingsFields on ReviewerSettings {
+    root rootFrom reviewer reviewerFrom problem settingsFile reviewers ratedFor
+    profile { text hash } log canEdit
+  }
+`
+);
+var REVIEWER_SETTINGS = (
+  /* GraphQL */
+  `
+  query ReviewerSettings { reviewerSettings { ...ReviewerSettingsFields } }
+  ${SETTINGS_FIELDS}
+`
+);
+var CHOOSE_REVIEWER = (
+  /* GraphQL */
+  `
+  mutation ChooseReviewer($name: String!) { chooseReviewer(name: $name) { ...ReviewerSettingsFields } }
+  ${SETTINGS_FIELDS}
+`
+);
+var SAVE_PROFILE = (
+  /* GraphQL */
+  `
+  mutation SaveProfile($text: String!, $hash: String!) { saveProfile(text: $text, hash: $hash) { ...ReviewerSettingsFields } }
+  ${SETTINGS_FIELDS}
+`
+);
 
 // src/live/hooks.jsx
 import { useEffect as useEffect2, useState as useState2, useSyncExternalStore } from "react";
@@ -272,7 +376,6 @@ var useLive = () => useContext(LiveContext);
 
 // src/live/hooks.jsx
 var useConnection = (_live) => useLive().connection;
-var useServerState = (live) => useSyncExternalStore(live.subscribe, () => live.state());
 function useNow(on, ms = 1e3) {
   const [now, setNow] = useState2(() => Date.now());
   useEffect2(() => {
@@ -348,6 +451,7 @@ var wordsOf = (cfg) => {
   return { agent: w.agent || "planner", work: w.work || "plan" };
 };
 var EXPIRED = "This page's address no longer works; the review server was probably restarted elsewhere";
+var UNREACHABLE = "Can't reach the review server";
 var connectionText = (words) => ({
   reconnected: "Reconnected",
   expired: `${EXPIRED}. Ask the ${words.agent} for the new address.`,
@@ -750,8 +854,26 @@ var CONTROLS_CSS = [
 var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join("\n");
 
 // src/ui/Attention.jsx
-import { Fragment as Fragment4, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useRef as useRef4, useState as useState6 } from "react";
+import { useMutation } from "@apollo/client/react";
+import { Fragment as Fragment4, useEffect as useEffect6, useLayoutEffect as useLayoutEffect4, useMemo, useRef as useRef4, useState as useState6 } from "react";
 import { createPortal as createPortal2, flushSync as flushSync2 } from "react-dom";
+
+// src/ui/error-text.mjs
+import { CombinedGraphQLErrors, ServerError, ServerParseError } from "@apollo/client/errors";
+function errorText(error) {
+  if (CombinedGraphQLErrors.is(error)) return error.errors.map((e) => e.message).join("\n") || "Not saved";
+  if (ServerError.is(error) || ServerParseError.is(error)) {
+    const status = error.statusCode;
+    if (status === 403 || status === 421) return EXPIRED;
+    let said = "";
+    try {
+      said = JSON.parse(error.bodyText).error || "";
+    } catch {
+    }
+    return said || `HTTP ${status}`;
+  }
+  return UNREACHABLE;
+}
 
 // src/ui/GitRefs.jsx
 import { createContext as createContext2, useContext as useContext2, useEffect as useEffect5, useLayoutEffect as useLayoutEffect3, useRef as useRef3, useState as useState5, useSyncExternalStore as useSyncExternalStore2 } from "react";
@@ -881,11 +1003,11 @@ function specialistText(ss) {
   }[ss.state] || "";
 }
 var qTarget = (q) => q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`;
-function findQuestion(att, questions, id) {
-  const v = att && att.items[id];
+function findQuestion(items, questions, id) {
+  const v = items[id];
   const ids = [id];
   if (v) {
-    for (const k of Object.keys(att.items)) if (att.items[k].ref === v.ref && ids.indexOf(k) < 0) ids.push(k);
+    for (const k of Object.keys(items)) if (items[k].ref === v.ref && ids.indexOf(k) < 0) ids.push(k);
   }
   let found = null;
   for (const q of questions) if (q && q.kind === "find-decision" && ids.indexOf(qTarget(q)) >= 0) found = q;
@@ -1004,14 +1126,14 @@ function FindPanel({ id, q, act }) {
     ] })
   ] });
 }
-function PopBody({ id, mark, att, questions, finding, putAside, act }) {
-  const v = att && att.items[id];
+function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
+  const v = items[id];
   const why = mark ? `Marked ${mark} by whoever wrote it; the rater hasn’t rated it.` : "";
   const markLine = mark ? /* @__PURE__ */ jsx7("p", { className: "rv-att-sr", children: v ? `${why} It is about ${id.slice(id.lastIndexOf(".") + 1).replace(/^on:/, "")}, rated below. Correcting a factor re-rates that.` : `${why} Nothing it is about has been rated, so there are no factors to show.` }) : null;
   if (!v) return markLine;
   const ss = v.specialistState;
   const editable = att.canCorrect ? att.correctable || [] : [];
-  const fq = findQuestion(att, questions, id);
+  const fq = findQuestion(items, questions, id);
   return /* @__PURE__ */ jsxs4(Fragment5, { children: [
     markLine,
     /* @__PURE__ */ jsxs4("p", { className: "rv-att-head", children: [
@@ -1030,47 +1152,44 @@ function PopBody({ id, mark, att, questions, finding, putAside, act }) {
     !att.canCorrect ? /* @__PURE__ */ jsx7("p", { className: "rv-att-note", children: "Read-only: correcting a factor needs the attention-rater skill, which this server could not load." }) : null
   ] });
 }
-function Attention({ live }) {
-  const state = useServerState(live);
-  const att = state && state.attention || null;
-  const questions = state && state.questions || [];
-  const items = att && att.items || {};
-  const [tick, setTick] = useState6(0);
+function Attention() {
+  const review = useReview();
+  const att = review && review.attention || null;
+  const questions = review && review.questions || [];
+  const items = useMemo(() => Object.fromEntries((att && att.items || []).map((r) => [r.target, r])), [att]);
   const [pills, setPills] = useState6([]);
-  const [open, setOpenState] = useState6(null);
+  const [open, setOpen] = useState6(null);
   const [draws, setDraws] = useState6(0);
-  const openRef = useRef4(null);
   const popRef = useRef4(null);
-  const finding = useRef4({});
-  const putAside = useRef4({});
+  const [finding, setFinding] = useState6({});
+  const [putAside, setPutAside] = useState6({});
   const hosts = useRef4(/* @__PURE__ */ new Map());
   const keys = useRef4(/* @__PURE__ */ new WeakMap());
   const counter = useRef4(0);
   const [popHost] = useState6(() => makeHost("div"));
-  const latest = useRef4(null);
-  latest.current = { att, items };
-  const setOpen = (o, sync) => {
-    openRef.current = o;
-    if (sync) flushSync2(() => {
-      setOpenState(o);
-      setDraws((n) => n + 1);
-    });
-    else {
-      setOpenState(o);
-      setDraws((n) => n + 1);
-    }
-  };
+  const [setFactor] = useMutation(doc(SET_FACTOR));
+  const [findDecision] = useMutation(doc(FIND_DECISION));
+  const [sayDecision] = useMutation(doc(SAY_DECISION));
+  const [actOnProposal] = useMutation(doc(ACT_ON_PROPOSAL));
   const redraw = () => setDraws((n) => n + 1);
+  const show = (o) => flushSync2(() => {
+    setOpen(o);
+    redraw();
+  });
   function close(sync = true) {
-    const o = openRef.current;
-    if (o) o.pill.setAttribute("aria-expanded", "false");
-    if (o) setOpen(null, sync);
+    if (!open) return;
+    open.pill.setAttribute("aria-expanded", "false");
+    if (sync) show(null);
+    else {
+      setOpen(null);
+      redraw();
+    }
   }
   function toggle(id, pill, mark) {
-    if (openRef.current && openRef.current.pill === pill) return close();
+    if (open && open.pill === pill) return close();
     close();
     pill.setAttribute("aria-expanded", "true");
-    return setOpen({ id, pill, mark }, true);
+    return show({ id, pill, mark });
   }
   useLayoutEffect4(() => {
     const mine = new Set(hosts.current.values());
@@ -1110,18 +1229,12 @@ function Attention({ live }) {
     }
     for (const m of document.querySelectorAll("[data-level-mark]")) dressMark(m, items);
     setPills(next);
-  }, [state, tick]);
-  const first = useRef4(true);
+  }, [review]);
   useLayoutEffect4(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const o = openRef.current;
-    if (!o) return;
-    if (items[o.id] || o.mark) redraw();
+    if (!open) return;
+    if (items[open.id] || open.mark) redraw();
     else close(false);
-  }, [state]);
+  }, [review]);
   useLayoutEffect4(() => {
     if (!open || !popRef.current) return;
     const pop = popRef.current;
@@ -1131,6 +1244,9 @@ function Attention({ live }) {
   }, [open]);
   useEffect6(() => {
     document.body.appendChild(popHost);
+    return () => popHost.remove();
+  }, [popHost]);
+  useLayoutEffect4(() => {
     const onPill = (e) => {
       const b = e.target.closest && e.target.closest(".rv-att-pill, .rv-att-mark");
       const t = b && b.closest(TARGET);
@@ -1141,7 +1257,7 @@ function Attention({ live }) {
       else toggle(t.getAttribute("data-target"), b);
     };
     const onClick = (e) => {
-      if (openRef.current && !(popRef.current && popRef.current.contains(e.target))) close();
+      if (open && !(popRef.current && popRef.current.contains(e.target))) close();
     };
     const onKey = (e) => {
       if (e.key === "Escape") close();
@@ -1153,63 +1269,54 @@ function Attention({ live }) {
       document.removeEventListener("click", onPill, true);
       document.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKey);
-      popHost.remove();
     };
-  }, []);
+  }, [open]);
+  const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
+    // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
     correct(id, factor, value, setStatus) {
       setStatus(" Saving…");
-      live.api("POST", "/api/factors", { target: id, factor, value }).then((r) => {
-        const v = latest.current.att && latest.current.att.items[id];
-        if (v) {
-          v.level = r.attention.level;
-          v.page = r.attention.page;
-          v.route = r.attention.route;
-          v.step = r.attention.step;
-          v.corrections = r.entry && r.entry.factors || null;
-        }
-        setTick((n) => n + 1);
-        if (openRef.current && openRef.current.id === id) redraw();
-      }, (err) => setStatus(` Not saved: ${err.message}`));
+      setFactor({ variables: { target: id, factor, value } }).then(() => {
+        if (open && open.id === id) redraw();
+      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     find(id, hint, setStatus) {
       if (setStatus) setStatus(" Asking…");
-      return live.api("POST", "/api/decided", { target: id, action: "find", text: hint || "" }).then(() => {
+      return findDecision({ variables: { target: id, hint: hint || "" } }).then(() => {
         if (setStatus) setStatus("");
       }, (err) => {
-        if (setStatus) setStatus(` Not asked: ${err.message}`);
+        if (setStatus) setStatus(` Not asked: ${errorText(err)}`);
       });
     },
     startFinding(id, setStatus) {
-      finding.current[id] = true;
-      const { att: a } = latest.current;
-      if (!findQuestion(a, questions, id)) act.find(id, "", setStatus);
+      setFinding((f) => ({ ...f, [id]: true }));
+      if (!findQuestion(items, questions, id)) act.find(id, "", setStatus);
       redraw();
     },
     say(id, text, setStatus) {
       setStatus(" Saving…");
-      live.api("POST", "/api/decided", { target: id, action: "say", text }).then(() => {
-        delete finding.current[id];
+      sayDecision({ variables: { target: id, text } }).then(() => {
+        setFinding((f) => without(f, id));
         setStatus("");
-      }, (err) => setStatus(` Not saved: ${err.message}`));
+      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     useQuote(id, q, action, setStatus) {
       setStatus(action === "use" ? " Saving…" : "");
-      live.api("POST", "/api/proposal", { question: q.id, action, fp: q.proposalView.fp }).then(() => {
-        if (action === "use") delete finding.current[id];
+      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp } }).then(() => {
+        if (action === "use") setFinding((f) => without(f, id));
         setStatus("");
-      }, (err) => setStatus(` Not saved: ${err.message}`));
+      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     neverMind(id, q) {
-      delete finding.current[id];
-      if (q) putAside.current[q.id] = true;
+      setFinding((f) => without(f, id));
+      if (q) setPutAside((o) => ({ ...o, [q.id]: true }));
       redraw();
     }
   };
   return /* @__PURE__ */ jsxs4(Fragment5, { children: [
     pills.map((p) => createPortal2(/* @__PURE__ */ jsx7(Pill, { level: p.level }), p.host, p.key)),
     open ? createPortal2(
-      /* @__PURE__ */ jsx7("div", { className: "rv-att-pop", role: "dialog", "aria-label": "Why this level", ref: popRef, children: /* @__PURE__ */ jsx7(PopBody, { id: open.id, mark: open.mark, att, questions, finding: finding.current, putAside: putAside.current, act }, draws) }),
+      /* @__PURE__ */ jsx7("div", { className: "rv-att-pop", role: "dialog", "aria-label": "Why this level", ref: popRef, children: /* @__PURE__ */ jsx7(PopBody, { id: open.id, mark: open.mark, att, items, questions, finding, putAside, act }, draws) }),
       popHost
     ) : null
   ] });
