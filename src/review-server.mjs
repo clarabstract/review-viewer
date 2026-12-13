@@ -128,6 +128,37 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
+// A stream's chunks into an HTTP response, at the pace the client reads them:
+// when the response's buffer is full, the next chunk waits for 'drain' (or the
+// response closing), so a reader that falls behind holds up its own stream,
+// whose source drops what it can't keep (the events' SlidingBuffer), and
+// never fills the server's memory.
+export async function pipeToResponse(body, res) {
+  for await (const chunk of body) {
+    if (res.destroyed) break;
+    if (!res.write(chunk)) {
+      await new Promise((resolve) => {
+        const done = () => {
+          res.off('drain', done);
+          res.off('close', done);
+          resolve();
+        };
+        res.on('drain', done);
+        res.on('close', done);
+      });
+    }
+  }
+}
+
+// How much a watcher's event stream (GET /api/watch) may have waiting
+// unread before it is dropped (its `watch` ends, as when the server stops).
+export const WATCH_BUFFER_MAX = 1024 * 1024;
+export function writeOrDrop(res, text) {
+  if (res.destroyed) return;
+  if (res.writableLength > WATCH_BUFFER_MAX) res.destroy();
+  else res.write(text);
+}
+
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -347,7 +378,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   };
   const sendWatch = (info) => {
     const msg = `event: question\ndata: ${JSON.stringify(info)}\n\n`;
-    for (const res of watchStreams) res.write(msg);
+    for (const res of watchStreams) writeOrDrop(res, msg);
   };
 
   // A revision in progress (review-revision.mjs): while the mark holds, the
@@ -777,7 +808,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   }, new SlidingBuffer(EVENT_BACKLOG));
   const heartbeat = setInterval(() => {
     publish({ kind: 'heartbeat', at: new Date().toISOString() });
-    for (const res of watchStreams) res.write(': keep-alive\n\n');
+    for (const res of watchStreams) writeOrDrop(res, ': keep-alive\n\n');
   }, heartbeatMs);
   heartbeat.unref();
   // notices a watcher whose heartbeats stopped
@@ -943,10 +974,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (!response.body) return res.end();
     if (/event-stream/.test(out['content-type'] ?? '')) graphqlStreams.add(stop);
     try {
-      for await (const chunk of response.body) {
-        if (res.destroyed) break;
-        res.write(chunk);
-      }
+      await pipeToResponse(response.body, res);
     } catch (e) {
       if (!aborted.signal.aborted) throw e;
     }
