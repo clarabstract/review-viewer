@@ -56,22 +56,26 @@ const ACCEPTS_DEFAULT = { note: ['verdict', 'comment'], finding: ['verdict', 'co
 export const isOccurrence = (entry) => entry != null && entry.ref != null;
 
 // Every item in the document, with the element id it gets (item.dom, else
-// one made from its kind and id). Occurrences are left out.
+// one made from its kind and id): those in the sections' items blocks, and
+// after each item those in the items blocks inside it (item.blocks, with
+// `parent` set). Occurrences are left out.
 export function itemsOf(doc) {
   const out = [];
   const used = new Set();
-  for (const section of doc.sections ?? []) {
-    for (const block of section.blocks ?? []) {
+  const walk = (blocks, section, parent) => {
+    for (const block of blocks ?? []) {
       if (block.block !== 'items') continue;
       for (const item of block.items ?? []) {
         if (isOccurrence(item)) continue;
         let dom = item.dom ?? `${slug(item.kind ?? 'item')}-${slug(item.id)}`;
         for (let n = 2; item.dom == null && used.has(dom); n++) dom = `${slug(item.kind ?? 'item')}-${slug(item.id)}-${n}`;
         used.add(dom);
-        out.push({ item, dom, section });
+        out.push(parent ? { item, dom, section, parent } : { item, dom, section });
+        walk(item.blocks, section, item);
       }
     }
-  }
+  };
+  for (const section of doc.sections ?? []) walk(section.blocks, section, null);
   return out;
 }
 
@@ -180,14 +184,34 @@ export function docView(doc) {
   const byItem = new Map(entries.map((e) => [e.item, e]));
   const byId = new Map();
   for (const e of entries) if (!byId.has(e.item.id)) byId.set(e.item.id, e);
-  // an occurrence draws the entry of the item it names, without its id
-  const entryOf = (i) => (isOccurrence(i) ? (byId.has(i.ref) ? { ...byId.get(i.ref), copy: true, compact: Boolean(i.compact) } : null) : byItem.get(i));
   // {references} in prose link to the items they name
   const links = new Map();
   for (const { item, dom } of entries) {
     for (const name of [item.id, ...(item.refs ?? [])]) if (!links.has(name)) links.set(name, { dom, label: item.title });
   }
+  // a block ready to draw: an items block's entries, code highlighted, a diagram drawn
   let n = 0;
+  const prep = (b, own, id) => {
+    b = own ? { ...b, own } : b;
+    if (b.block === 'items') return { ...b, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
+    if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
+    if (b.block === 'diagram') return { ...b, drawn: diagramParts(b.diagram, id) };
+    return b;
+  };
+  // an item's own blocks (item.blocks), worked out once, when first drawn
+  const blocksOf = (e) => {
+    if (!e.blocks) {
+      e.blocks = [];
+      e.blocks = (e.item.blocks ?? []).map((b, i) => prep(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${e.dom}-d${i + 1}`));
+    }
+    return e;
+  };
+  // an occurrence draws the entry of the item it names, without its id
+  function entryOf(i) {
+    if (isOccurrence(i)) return byId.has(i.ref) ? { ...blocksOf(byId.get(i.ref)), copy: true, compact: Boolean(i.compact) } : null;
+    const e = byItem.get(i);
+    return e ? blocksOf(e) : null;
+  }
   // with doc.numbered, the sections outside a group are numbered 1, 2, ...
   let num = 0;
   const sections = (doc.sections ?? []).map((section) => ({
@@ -195,24 +219,10 @@ export function docView(doc) {
     dom: sectionDom(section),
     at: sectionAt(section),
     num: doc.numbered && section.group == null ? ++num : null,
-    blocks: (section.blocks ?? []).map((b, i) => {
-      const id = `${sectionDom(section)}-d${++n}`;
-      const own = ownsElement(b) ? { dom: blockDom(section, i), at: b.target ?? null } : null;
-      b = own ? { ...b, own } : b;
-      if (b.block === 'items') return { ...b, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
-      if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
-      if (b.block === 'diagram') return { ...b, drawn: diagramParts(b.diagram, id) };
-      return b;
-    }),
+    blocks: (section.blocks ?? []).map((b, i) => prep(b, ownsElement(b) ? { dom: blockDom(section, i), at: b.target ?? null } : null, `${sectionDom(section)}-d${++n}`)),
   }));
   // blocks in the header, under the summary (no addresses of their own)
-  const topBlocks = (doc.topBlocks ?? []).map((b, i) => {
-    const own = b.dom != null ? { dom: b.dom, at: null } : null;
-    if (b.block === 'code') return { ...b, own, html: codeLines(highlight(b.text, b.language)) };
-    if (b.block === 'diagram') return { ...b, own, drawn: diagramParts(b.diagram, `top-d${i + 1}`) };
-    if (b.block === 'items') return { ...b, own, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
-    return own ? { ...b, own } : b;
-  });
+  const topBlocks = (doc.topBlocks ?? []).map((b, i) => prep(b, b.dom != null ? { dom: b.dom, at: null } : null, `top-d${i + 1}`));
   const hasLevels = entries.some((e) => e.item.level);
   const nav = sections.length
     ? {
@@ -223,7 +233,7 @@ export function docView(doc) {
           count: s.section.count ?? null,
           ...(s.num != null ? { num: s.num } : {}),
           ...(s.section.group != null ? { group: s.section.group } : {}),
-          items: entries.filter((e) => e.section === s.section).map((e) => ({ dom: e.dom, title: e.item.title, code: Boolean(e.item.code) })),
+          items: entries.filter((e) => e.section === s.section && !e.parent).map((e) => ({ dom: e.dom, title: e.item.title, code: Boolean(e.item.code) })),
         })),
       }
     : null;
@@ -454,6 +464,35 @@ table.gk-table th { background: var(--accent-tint); }
 table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted); padding-bottom: 0.2rem; }
 @media (max-width: 560px) { table.gk-table { margin-left: 0; } }
 .gk-error { color: var(--muted); font-style: italic; }
+.doc-tag-strong { border-color: var(--fg); color: var(--fg); }
+.doc-why-line { margin: 0.3rem 0; padding-left: 0.6rem; border-left: 3px solid var(--accent); font-size: 0.93rem; }
+.doc-why-line p { margin: 0.2rem 0; }
+.doc-body { margin-top: 0.3rem; }
+.doc-body > summary.doc-brief { list-style: none; display: block; padding: 0.1rem 0; cursor: pointer; }
+.doc-body > summary.doc-brief::-webkit-details-marker { display: none; }
+.doc-body > summary.doc-brief::before { content: "+"; display: inline-block; width: 1.1rem; color: var(--accent); font-weight: 700; }
+.doc-body[open] > summary.doc-brief::before { content: "-"; }
+.doc-brief-text { font-weight: 600; }
+.doc-brief-counts { display: block; margin-left: 1.1rem; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+.doc-to-check { display: inline-block; margin-left: 1.1rem; font-size: 0.85rem; font-weight: 700; text-decoration: underline; }
+.doc-body-inner { margin-top: 0.4rem; }
+.doc-flags { margin: 0.4rem 0 0; padding-left: 1.1rem; list-style: none; }
+.doc-flags li { margin: 0.3rem 0; }
+/* an open body marks the lines in its lists; a copy not yet filled has none */
+.doc-body[open]:not([data-fill-from]) + .doc-flags, .doc-body[open][data-filled] + .doc-flags { display: none; }
+.doc-line-check > .doc-level-mark { margin: 0 0.3rem 0 0; }
+.doc-line-check .doc-line-text { font-weight: 700; }
+.doc-line-list { color: var(--muted); }
+.doc-line-why { display: block; padding-left: 0.6rem; border-left: 3px solid var(--accent); font-size: 0.9rem; }
+/* a routine line: the muted colour, which still meets AA, never opacity */
+.doc-line-routine { color: var(--muted); position: relative; }
+.doc-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.doc-empty { color: var(--muted); font-style: italic; }
+.doc-block-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0.9rem 0 0.3rem; }
+.doc-marker { display: block; margin: 0.4rem 0; font-size: 0.85rem; }
+.doc-marker > summary { display: inline-block; cursor: pointer; border: 1px solid var(--accent); color: var(--accent); padding: 0.05rem 0.5rem; border-radius: 1rem; list-style-position: inside; }
+.doc-marker[open] > summary { background: var(--accent-tint); }
+.doc-marker-body { margin-top: 0.4rem; font-size: 1rem; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;

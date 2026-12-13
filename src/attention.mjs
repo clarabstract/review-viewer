@@ -276,18 +276,15 @@ export function rateDoc(doc, rated) {
   if (!rated) return doc;
   const byId = ratedTargets(rated.ratings, rated.targetOf);
   const idOf = (t) => (!t ? null : t.note != null ? `note:${t.note}` : t.finding != null ? `finding:${t.finding}` : t.on != null ? `on:${t.on}` : null);
-  return {
-    ...doc,
-    sections: (doc.sections ?? []).map((s) => ({
-      ...s,
-      blocks: (s.blocks ?? []).map((b) => (b.block !== 'items' ? b : {
-        ...b,
-        items: (b.items ?? []).map((item) => {
-          const r = byId[idOf(item.target)];
-          const level = r && PAGE_LEVEL[r.item.level];
-          return level ? { ...item, level } : item;
-        }),
-      })),
-    })),
-  };
+  // items inside items (item.blocks) are rated too
+  const rateBlocks = (blocks) => (blocks ?? []).map((b) => (b.block !== 'items' ? b : {
+    ...b,
+    items: (b.items ?? []).map((item) => {
+      const r = byId[idOf(item.target)];
+      const level = r && PAGE_LEVEL[r.item.level];
+      const out = level ? { ...item, level } : item;
+      return item.blocks ? { ...out, blocks: rateBlocks(item.blocks) } : out;
+    }),
+  }));
+  return { ...doc, sections: (doc.sections ?? []).map((s) => ({ ...s, blocks: rateBlocks(s.blocks) })) };
 }

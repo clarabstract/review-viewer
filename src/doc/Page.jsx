@@ -7,7 +7,7 @@
 // item with its element id), links for {references}, each item's and code
 // block's highlighted code, each diagram drawn, and the sidebar's `nav`.
 
-import { InlineProse, Prose } from './Prose.jsx';
+import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 import { Sidebar } from './Sidebar.jsx';
 import { Gherkin, countCases } from './Gherkin.jsx';
 
@@ -24,6 +24,60 @@ function Tags({ tags }) {
   ));
 }
 
+// Prose as plain text, for a title attribute: code and references as their text.
+const plainText = (s) => paragraphsOf(s).join(' ').replace(/\s*\n\s*/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\{([^{}\s]+)\}/g, '$1');
+
+// A link field value { href, text? }: only web addresses become links.
+const isLink = (v) => v !== null && typeof v === 'object' && typeof v.href === 'string';
+function LinkValue({ v }) {
+  return /^https?:\/\//i.test(v.href) ? <a href={v.href}>{v.text ?? v.href}</a> : <code>{v.text ?? v.href}</code>;
+}
+
+// A marked line in a field's list: { text, mark: 'check' | 'routine', why?, label? }.
+const markOf = (v) => (v !== null && typeof v === 'object' && !isLink(v) ? v.mark ?? null : null);
+
+// A line to check: said in words and weight, its why under it; `list` names
+// the field it is from (the flagged lines beneath a closed item).
+function CheckLine({ v, links, list }) {
+  return (
+    <li className="doc-line-check">
+      <span className="doc-level-mark">{v.label ?? 'Check'}</span>{' '}
+      {list != null && (
+        <>
+          <span className="doc-line-list">{list}:</span>{' '}
+        </>
+      )}
+      <span className="doc-line-text">
+        <InlineProse text={v.text} links={links} />
+      </span>
+      {v.why && (
+        <>
+          {' '}
+          <span className="doc-line-why">
+            <InlineProse text={v.why} links={links} />
+          </span>
+        </>
+      )}
+    </li>
+  );
+}
+
+function FieldLine({ v, links }) {
+  const mark = markOf(v);
+  if (mark === 'check') return <CheckLine v={v} links={links} />;
+  // a routine line stays where it is, dimmed, and says so to a screen reader and in its title
+  if (mark === 'routine') {
+    const label = v.label ?? 'Routine';
+    return (
+      <li className="doc-line-routine" title={v.why ? `${label}: ${plainText(v.why)}` : label}>
+        <span className="doc-sr-only">{label}: </span>
+        <InlineProse text={v.text} links={links} />
+      </li>
+    );
+  }
+  return <li>{isLink(v) ? <LinkValue v={v} /> : <InlineProse text={v !== null && typeof v === 'object' ? v.text : v} links={links} />}</li>;
+}
+
 function Fields({ fields, links }) {
   if (!(fields ?? []).length) return null;
   return (
@@ -32,13 +86,17 @@ function Fields({ fields, links }) {
         <dt key={`t${i}`}>{f.label}</dt>,
         <dd key={`d${i}`}>
           {Array.isArray(f.value) ? (
-            <ul>
-              {f.value.map((v, j) => (
-                <li key={j}>
-                  <InlineProse text={v} links={links} />
-                </li>
-              ))}
-            </ul>
+            !f.value.length && f.empty != null ? (
+              <span className="doc-empty">{f.empty}</span>
+            ) : (
+              <ul>
+                {f.value.map((v, j) => (
+                  <FieldLine key={j} v={v} links={links} />
+                ))}
+              </ul>
+            )
+          ) : isLink(f.value) ? (
+            <LinkValue v={f.value} />
           ) : (
             <InlineProse text={f.value} links={links} />
           )}
@@ -47,6 +105,10 @@ function Fields({ fields, links }) {
     </dl>
   );
 }
+
+// The lines to check in an item's fields, each with its field's label.
+export const flaggedLines = (item) =>
+  (item.fields ?? []).flatMap((f) => (Array.isArray(f.value) ? f.value.filter((v) => markOf(v) === 'check').map((v) => ({ v, list: f.label })) : []));
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -83,14 +145,60 @@ function Cases({ entry, view }) {
   );
 }
 
-function Item({ entry, view }) {
-  const { item, dom, target, accepts, code, copy, compact } = entry;
+// The line an item's body folds under (item.brief): what it is, how much
+// there is behind it, and what in it needs a look.
+function Brief({ brief, links }) {
+  return (
+    <summary className="doc-brief">
+      <span className="doc-brief-text">
+        <InlineProse text={brief.text} links={links} />
+      </span>
+      {brief.counts != null && (
+        <>
+          {' '}
+          <span className="doc-brief-counts">{brief.counts}</span>
+        </>
+      )}
+      {brief.flag != null && (
+        <>
+          {' '}
+          <span className="doc-to-check">{brief.flag}</span>
+        </>
+      )}
+    </summary>
+  );
+}
+
+function Item({ entry, view, inCopy = false }) {
+  const { item, target, accepts, code } = entry;
+  // inside a copy, everything is a copy: no ids twice on the page
+  const copy = entry.copy || inCopy;
+  const dom = entry.dom;
+  const compact = copy && entry.compact;
   const Tag = target && (target.startsWith('note:') || target.startsWith('finding:')) ? 'aside' : 'article';
   const level = item.level && item.level !== 'normal' ? item.level : undefined;
   const title = item.code ? <code>{item.title}</code> : item.title;
+  const children = entry.blocks ?? [];
+  const lead = children.filter((b) => b.lead);
+  const rest = children.filter((b) => !b.lead);
+  const why = item.why ? (
+    <div className="doc-why-line">
+      <Prose text={item.why} links={view.links} />
+    </div>
+  ) : null;
+  const blocks = (list) => list.map((b, i) => <Block key={i} block={b} view={view} inCopy={copy} />);
+  const codeFold = code && (
+    <details className="doc-code" open={Boolean(item.codeOpen)}>
+      <summary>{item.codeLabel ?? 'Declaration'}</summary>
+      <pre className="wrap">
+        <code dangerouslySetInnerHTML={html(code)} />
+      </pre>
+    </details>
+  );
+  const flagged = item.brief ? flaggedLines(item) : [];
   return (
     <Tag
-      className={`doc-item doc-${entry.kindSlug}${copy ? ' doc-occurrence' : ''}`}
+      className={`doc-item doc-${entry.kindSlug}${copy ? ' doc-occurrence' : ''}${entry.grouped ? ' doc-lv' : ''}`}
       id={copy ? undefined : dom}
       data-target={target ?? undefined}
       data-accepts={target ? accepts.join(' ') : undefined}
@@ -107,34 +215,64 @@ function Item({ entry, view }) {
           </span>
         )}
         {item.where && <span className="doc-where">{item.where}</span>}
-        {view.hasLevels && (
+        {view.hasLevels && !entry.grouped && (
           <button type="button" className="doc-show">
             show
           </button>
         )}
       </div>
-      {!compact && item.body && <Prose text={item.body} links={view.links} />}
-      {!compact && <Fields fields={item.fields} links={view.links} />}
-      {item.cases && <Cases entry={entry} view={view} />}
-      {!compact && code && (
-        <details className="doc-code" open={Boolean(item.codeOpen)}>
-          <summary>{item.codeLabel ?? 'Declaration'}</summary>
-          <pre className="wrap">
-            <code dangerouslySetInnerHTML={html(code)} />
-          </pre>
-        </details>
+      {item.brief ? (
+        <>
+          {why}
+          {blocks(lead)}
+          <details className="doc-body" data-body={item.level === 'high' ? 'high' : 'normal'} open={item.level === 'high'}>
+            <Brief brief={item.brief} links={view.links} />
+            <div className="doc-body-inner">
+              {compact ? (
+                <p>
+                  <a href={`#${dom}`}>{item.title}</a>
+                </p>
+              ) : (
+                <>
+                  {item.body && <Prose text={item.body} links={view.links} />}
+                  <Fields fields={item.fields} links={view.links} />
+                  {blocks(rest)}
+                  {codeFold}
+                </>
+              )}
+            </div>
+          </details>
+          {flagged.length > 0 && (
+            <ul className="doc-flags">
+              {flagged.map((f, i) => (
+                <CheckLine key={i} v={f.v} list={f.list} links={view.links} />
+              ))}
+            </ul>
+          )}
+          {item.cases && <Cases entry={{ ...entry, copy }} view={view} />}
+        </>
+      ) : (
+        <>
+          {blocks(lead)}
+          {!compact && item.body && <Prose text={item.body} links={view.links} />}
+          {why}
+          {!compact && <Fields fields={item.fields} links={view.links} />}
+          {!compact && blocks(rest)}
+          {item.cases && <Cases entry={{ ...entry, copy }} view={view} />}
+          {!compact && codeFold}
+        </>
       )}
     </Tag>
   );
 }
 
-function Items({ entries, fold, view }) {
+function Items({ entries, fold, view, inCopy }) {
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
   const list = (es) => (
     <div className="doc-items">
       {es.map((e, i) => (
-        <Item key={e.copy ? `copy${i}` : e.dom} entry={e} view={view} />
+        <Item key={e.copy || inCopy ? `copy${i}` : e.dom} entry={e} view={view} inCopy={inCopy} />
       ))}
     </div>
   );
@@ -298,31 +436,46 @@ const Caption = ({ block, links }) =>
   ) : null;
 
 // A block with an id or an address of its own (block.dom, block.target) is
-// drawn inside an element that has them.
-function Block({ block, view }) {
-  if (!block.own)
-    return (
-      <>
-        <BlockBody block={block} view={view} />
-        <Caption block={block} links={view.links} />
-      </>
+// drawn inside an element that has them (inside a copy, without the id).
+// `label` puts a small heading over it, and `folded` puts it in a closed
+// fold with that summary.
+function Block({ block, view, inCopy = false }) {
+  let inner = (
+    <>
+      <BlockBody block={block} view={view} inCopy={inCopy} />
+      <Caption block={block} links={view.links} />
+    </>
+  );
+  if (block.label != null)
+    inner = (
+      <div className="doc-labelled">
+        <h5 className="doc-block-label">{block.label}</h5>
+        {inner}
+      </div>
     );
+  if (block.folded != null)
+    inner = (
+      <details className="doc-marker">
+        <summary>{block.folded}</summary>
+        <div className="doc-marker-body">{inner}</div>
+      </details>
+    );
+  if (!block.own) return inner;
   const { dom, at } = block.own;
   return (
     <div
       className={`doc-block doc-block-${block.block}`}
-      id={dom}
+      id={inCopy ? undefined : dom}
       data-target={at != null ? `at:${at}` : undefined}
       data-accepts={at != null ? (block.accepts ?? ['comment']).join(' ') : undefined}
       data-target-head={at != null ? 'row' : undefined}
     >
-      <BlockBody block={block} view={view} />
-      <Caption block={block} links={view.links} />
+      {inner}
     </div>
   );
 }
 
-function BlockBody({ block, view }) {
+function BlockBody({ block, view, inCopy }) {
   if (block.block === 'prose') return <Prose text={block.text} links={view.links} />;
   if (block.block === 'code')
     return (
@@ -331,7 +484,7 @@ function BlockBody({ block, view }) {
       </pre>
     );
   if (block.block === 'diagram') return <Diagram drawn={block.drawn} caption={block.diagram.caption} links={view.links} />;
-  if (block.block === 'items') return <Items entries={block.entries} fold={block.fold} view={view} />;
+  if (block.block === 'items') return <Items entries={block.entries} fold={block.fold} view={view} inCopy={inCopy} />;
   if (block.block === 'fields') return <FactsBlock block={block} links={view.links} />;
   if (block.block === 'list') return <ListBlock block={block} links={view.links} />;
   if (block.block === 'steps') return <StepsBlock block={block} links={view.links} />;

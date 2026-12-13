@@ -93,6 +93,9 @@ function Sidebar({ nav, live = false }) {
     if (!live || nav.view !== "ctl") return;
     document.documentElement.setAttribute("data-view", view);
     for (const n of document.querySelectorAll(".doc-item.rv-open")) n.classList.remove("rv-open");
+    for (const d of document.querySelectorAll("details[data-body]")) d.open = d.getAttribute("data-body") === "high" || view === "all";
+    for (const d of document.querySelectorAll('details[data-fold="low"]')) d.open = view === "all";
+    for (const d of document.querySelectorAll('details[data-fold="normal"]')) d.open = view !== "high";
   }, [live, nav.view, view]);
   useEffect(() => {
     if (!live) return void 0;
