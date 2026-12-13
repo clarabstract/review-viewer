@@ -83,6 +83,20 @@ class HttpError extends Error {
   }
 }
 
+// A command or query of the review refused, by its message and a `code`:
+// BAD_INPUT (what was sent is wrong), CONFLICT (what is on file stops it, or
+// changed since the page read it) or UNAVAILABLE (the plan can't be read).
+// The REST routes answer it with STATUS_OF[code].
+export class CommandError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+export const STATUS_OF = { BAD_INPUT: 400, CONFLICT: 409, UNAVAILABLE: 503 };
+const badInput = (message) => new CommandError('BAD_INPUT', message);
+const conflict = (message) => new CommandError('CONFLICT', message);
+
 // ---- The server --------------------------------------------------------------
 
 // Starts serving `dir`. `out` receives the stdout lines (SERVING, QUESTION),
@@ -160,15 +174,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // target is where its corrections live. An item shown twice keeps one set
   // of corrections, on its first target when that is on the page.
   const ratedAt = (id) => {
-    if (!att) throw new HttpError(400, 'This page has no attention ratings');
+    if (!att) throw badInput('This page has no attention ratings');
     const { targets } = plan();
     const ratings = ratingsNow();
     const rated = ratings && ratedTargets(ratings, att.targetOf)[id];
-    if (!rated) throw new HttpError(400, `${id} has no rating`);
+    if (!rated) throw badInput(`${id} has no rating`);
     let target = rated.primary;
     let found = findTarget(targets, addressOfId(target));
     if (found.error && target !== id) found = findTarget(targets, addressOfId((target = id)));
-    if (found.error) throw new HttpError(400, found.error);
+    if (found.error) throw badInput(found.error);
     return { rated, target, found, targets };
   };
 
@@ -180,12 +194,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const recordDecision = (id, { quote, date, how, question = null }) => {
     const { rated, target } = ratedAt(id);
     loadAnswers();
-    if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
+    if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
     let decision;
     try {
       decision = checkDecision({ quote, date: date ?? localDay() });
     } catch (e) {
-      if (e instanceof FileError) throw new HttpError(400, `Not saved: ${e.message}`);
+      if (e instanceof FileError) throw badInput(`Not saved: ${e.message}`);
       throw e;
     }
     const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
@@ -194,7 +208,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     try {
       writeTold(dir, att.provenance, rated.ref, { quote: decision.quote, date: decision.date ?? localDay() });
     } catch (e) {
-      if (e instanceof AttentionError) throw new HttpError(409, `Not saved: ${e.message}`);
+      if (e instanceof AttentionError) throw conflict(`Not saved: ${e.message}`);
       throw e;
     }
     const entry = { ...(old ?? addressOfId(target)) };
@@ -359,7 +373,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   };
   const plan = () => {
     const c = current();
-    if (c.error) throw new HttpError(503, `The plan can't be read: ${c.error}`);
+    if (c.error) throw new CommandError('UNAVAILABLE', `The plan can't be read: ${c.error}`);
     return c;
   };
 
@@ -393,7 +407,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const c = plan();
     const { model, targets, version } = c;
     const questions = lastQuestions;
-    const richText = adapter.richText(model);
     return {
       solution: adapter.title(model),
       revision: revisionView(c),
@@ -407,19 +420,281 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       findings: (targets.findings ?? []).map(({ finding, name, dom, level }) => ({ finding, name, dom, level })),
       reviewer: seenName() === NO_REVIEWER ? null : seenName(),
       seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
-      answers: answers.map((a) => {
-        if (!a || typeof a !== 'object') return a;
-        const out = typeof a.outcome === 'string' ? { ...a, outcomeHtml: markdown(a.outcome, richText) } : { ...a };
-        const changed = casesState(targets, a);
-        if (changed) out.casesChanged = changed; // a tick for the cases as they read before: it doesn't count
-        return out;
-      }),
+      answers: answers.map((a) => answerView(model, targets, a)),
       questions: questions.map((q) => questionState(model, targets, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention: attentionState(targets),
       problems: [answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
     };
   }
+
+  // An answer as the page has it: the outcome drawn, and whether a tick still counts
+  const answerView = (model, targets, a) => {
+    if (!a || typeof a !== 'object') return a;
+    const out = typeof a.outcome === 'string' ? { ...a, outcomeHtml: markdown(a.outcome, adapter.richText(model)) } : { ...a };
+    const changed = casesState(targets, a);
+    if (changed) out.casesChanged = changed; // a tick for the cases as they read before: it doesn't count
+    return out;
+  };
+
+  // ---- Commands and queries ----
+  // Everything the page can ask and do, whichever API carries it (the REST
+  // routes below, the GraphQL API in review-graphql.mjs). Each takes plain
+  // data, checks it, and throws a CommandError saying what was wrong.
+  const isMapping = (d) => Boolean(d) && typeof d === 'object' && !Array.isArray(d);
+  const mappingOf = (data, allowed, what) => {
+    if (!isMapping(data)) throw badInput('The body must be a mapping');
+    for (const k of Object.keys(data)) if (!allowed.includes(k)) throw badInput(`${what} has no field ${k}`);
+    return data;
+  };
+  // asks the planner a question that is now on file: its QUESTION line, the watcher, a wake, the pages
+  const announce = (question, target) => {
+    const line = questionLine(question, target);
+    out(line);
+    const info = JSON.parse(line.slice('QUESTION '.length));
+    sendWatch(info);
+    waker.asked(info); // wakes the planner if nobody is watching
+    pushState();
+  };
+
+  const queries = {
+    state,
+    reviewerSettings: () => reviewerView(),
+    changeSources: () => listSources(dir, adapter.files, readerNow()),
+    // what the commits named on the page are; one the repository doesn't have is left out
+    async commits(refs) {
+      if (refs.length > MAX_REFS) throw badInput(`At most ${MAX_REFS} refs at a time`);
+      return describeRefs(dir, refs);
+    },
+    async changes(source) {
+      const { comparison, error } = await comparisonFor(source ?? '');
+      if (error) throw badInput(error);
+      return comparison;
+    },
+  };
+
+  // What the commands' results look like on the page (state() has them so)
+  const views = {
+    answer: (entry) => {
+      const { model, targets } = plan();
+      return answerView(model, targets, entry);
+    },
+    question: (q) => {
+      const { model, targets } = plan();
+      return questionState(model, targets, q);
+    },
+    reviewer: () => {
+      const name = seenName();
+      return { name, seen: seenAll[name] && typeof seenAll[name] === 'object' ? seenAll[name] : {} };
+    },
+  };
+
+  const commands = {
+    // a watcher is present
+    heartbeat: () => waker.heartbeat(),
+    // What the reviewer has read: { marks: { <id>: <what was read> } }, added to
+    // the current reviewer's record, so every device they use shows the same
+    // new badges. Marks only accumulate; what is stored comes back.
+    markSeen(data) {
+      mappingOf(data, ['marks'], 'Marking read');
+      try {
+        const marks = checkSeenMarks(data.marks);
+        const name = seenName();
+        seenAll = readSeen(reviewDir); // a second server on this folder may have written since
+        const mine = addSeen(reviewDir, name, marks);
+        seenAll = { ...seenAll, [name]: mine };
+        pushState();
+        return mine;
+      } catch (e) {
+        if (e instanceof FileError) throw badInput(`Not saved: ${e.message}`);
+        throw e;
+      }
+    },
+    // An answer on a target, replacing the one on file. `seen` is the page
+    // version a cases tick was made on. Returns the entry stored.
+    answer(data) {
+      const { targets, version } = plan();
+      try {
+        // the outcome command may have written since; a file that can't be read isn't overwritten
+        loadAnswers();
+        if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
+        // A tick says which version of the page it was made on: a tick
+        // records the cases as the server has them, so they must be what
+        // the reviewer read.
+        let fresh = false;
+        if (isMapping(data) && 'seen' in data) {
+          const { seen, ...rest } = data;
+          if (rest.cases === 'reviewed') {
+            if (seen !== version) throw conflict('Not saved: the plan has changed since this page was drawn. Reload to read the cases as they are now.');
+            fresh = true;
+          }
+          data = rest;
+        }
+        const entry = stampReviewed(targets, answers, carryProposedBy(answers, carryOutcome(answers, normalizeAnswer(targets, data))), { fresh });
+        const next = setAnswer(answers, entry);
+        writeAnswers(reviewDir, next);
+        answers = next;
+        pushState();
+        return entry;
+      } catch (e) {
+        if (e instanceof FileError) throw badInput(e.message);
+        throw e;
+      }
+    },
+    // A question to the planner: { <address>, text }. Returns the question stored.
+    ask(data) {
+      const { targets } = plan();
+      try {
+        const questions = readQuestions(reviewDir); // the reply command may have written since
+        const { question, target } = newQuestion(targets, data, questions);
+        writeQuestions(reviewDir, [...questions, question]);
+        lastQuestions = [...questions, question];
+        announce(question, target);
+        return question;
+      } catch (e) {
+        if (e instanceof FileError) throw badInput(e.message);
+        throw e;
+      }
+    },
+    // A factor correction from the attention popup: { target, factor, value }.
+    // Saved as the target's net `factors` answer, then re-rated at once.
+    // Returns { entry, attention }.
+    setFactor(data) {
+      mappingOf(data, ['target', 'factor', 'value'], 'A factor correction');
+      if (typeof data.target !== 'string' || typeof data.factor !== 'string' || typeof data.value !== 'string') throw badInput('target, factor and value must be text');
+      if (!att) throw badInput('This page has no attention ratings');
+      if (!rater) throw conflict('Not saved: correcting a factor needs the attention-rater skill, which this server could not load');
+      const { rated, target } = ratedAt(data.target);
+      loadAnswers();
+      if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
+      const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
+      let factors;
+      try {
+        factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
+      } catch (e) {
+        if (e instanceof AttentionError) throw badInput(e.message);
+        throw e;
+      }
+      let now;
+      try {
+        now = rerate(rated.item, factors, rater.rate);
+      } catch (e) {
+        throw badInput(`Not saved: the item can't be re-rated: ${e.message}`);
+      }
+      const entry = { ...(old ?? addressOfId(target)) };
+      if (Object.keys(factors).length) entry.factors = factors;
+      else delete entry.factors;
+      const next = setAnswer(answers, entry);
+      writeAnswers(reviewDir, next);
+      answers = next;
+      pushState();
+      return { entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } };
+    },
+    // "Already decided" set to yes in the attention popup, the decision in
+    // the reviewer's own words. Returns the entry stored.
+    sayDecision(target, text = '') {
+      if (typeof target !== 'string') throw badInput('target must be text');
+      if (typeof text !== 'string') throw badInput('text must be text');
+      const entry = recordDecision(target, { quote: text, how: 'typed' });
+      pushState();
+      return entry;
+    },
+    // "Already decided" set to yes, asking the skill's answerer where the
+    // reviewer decided it (a find-decision question; `hint` is where they
+    // think they said it). Returns { question, on }: on is the target the
+    // decision will be recorded on.
+    findDecision(id, hint = '') {
+      if (typeof id !== 'string') throw badInput('target must be text');
+      if (typeof hint !== 'string') throw badInput('text must be text');
+      const { target, found, targets } = ratedAt(id);
+      hint = hint.trim();
+      const text = `I already decided this. Find where I said it.${hint ? `\n\nWhere I think I said it: ${hint}` : ''}`;
+      let questions;
+      try {
+        questions = readQuestions(reviewDir);
+      } catch (e) {
+        throw conflict(`Not asked: ${e.message}`);
+      }
+      let made;
+      try {
+        made = newQuestion(targets, { ...addressOf(found), text }, questions, new Date(), { kind: 'find-decision' });
+      } catch (e) {
+        if (e instanceof FileError) throw badInput(e.message);
+        throw e;
+      }
+      writeQuestions(reviewDir, [...questions, made.question]);
+      lastQuestions = [...questions, made.question];
+      announce(made.question, made.target);
+      return { question: made.question, on: target };
+    },
+    // The reviewer's click on a proposed answer: { question, action: use | dismiss | restore, fp }.
+    // What is recorded is the proposal as stored, never text from the request.
+    // Returns { entry?, question }, the question as the page has it.
+    actOnProposal(data) {
+      mappingOf(data, ['question', 'action', 'fp'], 'A proposal action');
+      if (typeof data.question !== 'string' || !/^q\d{1,9}$/.test(data.question)) throw badInput('question must be a question id, such as q3');
+      if (!['use', 'dismiss', 'restore'].includes(data.action)) throw badInput('action must be use, dismiss or restore');
+      if (typeof data.fp !== 'string') throw badInput('fp must be the fingerprint the page was given');
+      const { model, targets } = plan();
+      loadAnswers();
+      if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
+      let questions;
+      try {
+        questions = readQuestions(reviewDir);
+      } catch (e) {
+        throw conflict(`Not saved: ${e.message}`);
+      }
+      let r;
+      try {
+        r = actOnProposal(targets, answers, questions, data);
+      } catch (e) {
+        if (e instanceof FileError) throw e.conflict ? conflict(e.message) : badInput(e.message);
+        throw e;
+      }
+      // a confirmed quote: the told decision is recorded before the proposal says it was used
+      if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question });
+      // the decision first: the proposal's own record of its use only says so on the page
+      else if (r.answers !== answers) {
+        writeAnswers(reviewDir, r.answers);
+        answers = r.answers;
+      }
+      if (r.questions !== questions) writeQuestions(reviewDir, r.questions);
+      lastQuestions = r.questions;
+      pushState();
+      const q = r.questions.find((x) => x && x.id === data.question);
+      return { ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) };
+    },
+    // Picks (or adds) who the review is for. Returns the reviewer settings.
+    chooseReviewer(name) {
+      const r = who();
+      try {
+        checkName(name);
+        if (!r.root) throw conflict('No reviewers folder is set, so there is nobody to choose from');
+        if (!existsSync(r.root)) throw conflict(`The reviewers folder ${r.root} does not exist`);
+        addReviewer(r.root, name);
+        chosen = name;
+        writeSettings({ reviewer: name }, settingsFile(reviewerEnv));
+      } catch (e) {
+        if (e instanceof ReviewerError) throw e.conflict ? conflict(`Not saved: ${e.message}`) : badInput(`Not saved: ${e.message}`);
+        throw e;
+      }
+      pushState(); // the pages show this reviewer's read marks now
+      return reviewerView();
+    },
+    // Saves the reviewer's profile; `hash` is the profile's as the page read it.
+    saveProfile(text, hash) {
+      const r = who();
+      try {
+        if (!r.root || !r.reviewer) throw conflict('No reviewer is set, so there is no profile to save');
+        if (!existsSync(r.root)) throw conflict(`The reviewers folder ${r.root} does not exist`);
+        writeProfile(r.root, r.reviewer, text, hash);
+      } catch (e) {
+        if (e instanceof ReviewerError) throw e.conflict ? conflict(`Not saved: ${e.message}`) : badInput(`Not saved: ${e.message}`);
+        throw e;
+      }
+      return reviewerView();
+    },
+  };
 
   // ---- Server-sent events ----
   const streams = new Set();
@@ -538,6 +813,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       req.on('error', reject);
     });
 
+  const readJson = async (req) => {
+    const body = await readBody(req);
+    try {
+      return JSON.parse(body);
+    } catch {
+      throw new HttpError(400, 'The body is not JSON');
+    }
+  };
+
   const writeCheck = (req) => {
     const type = String(req.headers['content-type'] ?? '');
     if (!/^application\/json\s*(;.*)?$/i.test(type)) throw new HttpError(415, 'A write must be sent as application/json');
@@ -579,20 +863,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + clientTags(false, files, c.html), bundle: BUNDLE_MARK })));
       }
       case 'GET /api/changes/sources':
-        return json(res, 200, await listSources(dir, adapter.files, readerNow()));
-      // what the commits named on the page are; one the repository doesn't have is left out
-      case 'GET /api/commits': {
-        const refs = (query.get('refs') ?? '').split(',').filter(Boolean);
-        if (refs.length > MAX_REFS) throw new HttpError(400, `At most ${MAX_REFS} refs at a time`);
-        return json(res, 200, { commits: await describeRefs(dir, refs) });
-      }
-      case 'GET /api/changes': {
-        const { comparison, error } = await comparisonFor(query.get('source') ?? '');
-        if (error) throw new HttpError(400, error);
-        return json(res, 200, comparison);
-      }
+        return json(res, 200, await queries.changeSources());
+      case 'GET /api/commits':
+        return json(res, 200, { commits: await queries.commits((query.get('refs') ?? '').split(',').filter(Boolean)) });
+      case 'GET /api/changes':
+        return json(res, 200, await queries.changes(query.get('source') ?? ''));
       case 'GET /api/state':
-        return json(res, 200, state());
+        return json(res, 200, queries.state());
       case 'GET /api/events': {
         res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
         res.write(': connected\n\n');
@@ -620,259 +897,53 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       case 'POST /api/watch/heartbeat':
         writeCheck(req);
         await readBody(req);
-        waker.heartbeat();
+        commands.heartbeat();
         return json(res, 200, { ok: true });
-      // What the reviewer has read: { marks: { <id>: <what was read> } }, added to
-      // the current reviewer's record, so every device they use shows the same
-      // new badges. Marks only accumulate; the answer is what is stored.
-      case 'POST /api/seen': {
+      case 'POST /api/seen':
         writeCheck(req);
-        let data;
-        try {
-          data = JSON.parse(await readBody(req));
-        } catch (e) {
-          if (e instanceof HttpError) throw e;
-          throw new HttpError(400, 'The body is not JSON');
-        }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
-        for (const k of Object.keys(data)) if (k !== 'marks') throw new HttpError(400, `Marking read has no field ${k}`);
-        try {
-          const marks = checkSeenMarks(data.marks);
-          const name = seenName();
-          seenAll = readSeen(reviewDir); // a second server on this folder may have written since
-          const mine = addSeen(reviewDir, name, marks);
-          seenAll = { ...seenAll, [name]: mine };
-          pushState();
-          return json(res, 200, { ok: true, seen: mine });
-        } catch (e) {
-          if (e instanceof FileError) throw new HttpError(400, `Not saved: ${e.message}`);
-          throw e;
-        }
-      }
+        return json(res, 200, { ok: true, seen: commands.markSeen(await readJson(req)) });
       case 'POST /api/answer':
-      case 'POST /api/question': {
         writeCheck(req);
-        const body = await readBody(req);
-        let data;
-        try {
-          data = JSON.parse(body);
-        } catch {
-          throw new HttpError(400, 'The body is not JSON');
-        }
-        const { targets, version } = plan();
-        try {
-          if (route === 'POST /api/answer') {
-            // the outcome command may have written since; a file that can't be read isn't overwritten
-            loadAnswers();
-            if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
-            // A tick says which version of the page it was made on: a tick
-            // records the cases as the server has them, so they must be what
-            // the reviewer read.
-            let fresh = false;
-            if (data && typeof data === 'object' && !Array.isArray(data) && 'seen' in data) {
-              const { seen, ...rest } = data;
-              if (rest.cases === 'reviewed') {
-                if (seen !== version) throw new HttpError(409, 'Not saved: the plan has changed since this page was drawn. Reload to read the cases as they are now.');
-                fresh = true;
-              }
-              data = rest;
-            }
-            const entry = stampReviewed(targets, answers, carryProposedBy(answers, carryOutcome(answers, normalizeAnswer(targets, data))), { fresh });
-            const next = setAnswer(answers, entry);
-            writeAnswers(reviewDir, next);
-            answers = next;
-            pushState();
-            return json(res, 200, { ok: true, entry });
-          }
-          const questions = readQuestions(reviewDir); // the reply command may have written since
-          const { question, target } = newQuestion(targets, data, questions);
-          writeQuestions(reviewDir, [...questions, question]);
-          lastQuestions = [...questions, question];
-          const line = questionLine(question, target);
-          out(line);
-          const info = JSON.parse(line.slice('QUESTION '.length));
-          sendWatch(info);
-          waker.asked(info); // wakes the planner if nobody is watching
-          pushState();
-          return json(res, 200, { ok: true, question });
-        } catch (e) {
-          if (e instanceof FileError) throw new HttpError(400, e.message);
-          throw e;
-        }
-      }
-      // A factor correction from the attention popup: { target, factor, value }.
-      // Saved as the target's net `factors` answer, then re-rated at once.
-      case 'POST /api/factors': {
+        return json(res, 200, { ok: true, entry: commands.answer(await readJson(req)) });
+      case 'POST /api/question':
         writeCheck(req);
-        let data;
-        try {
-          data = JSON.parse(await readBody(req));
-        } catch (e) {
-          if (e instanceof HttpError) throw e;
-          throw new HttpError(400, 'The body is not JSON');
-        }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
-        for (const k of Object.keys(data)) if (!['target', 'factor', 'value'].includes(k)) throw new HttpError(400, `A factor correction has no field ${k}`);
-        if (typeof data.target !== 'string' || typeof data.factor !== 'string' || typeof data.value !== 'string') throw new HttpError(400, 'target, factor and value must be text');
-        if (!att) throw new HttpError(400, 'This page has no attention ratings');
-        if (!rater) throw new HttpError(409, 'Not saved: correcting a factor needs the attention-rater skill, which this server could not load');
-        const { rated, target } = ratedAt(data.target);
-        loadAnswers();
-        if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
-        const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
-        let factors;
-        try {
-          factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
-        } catch (e) {
-          if (e instanceof AttentionError) throw new HttpError(400, e.message);
-          throw e;
-        }
-        let now;
-        try {
-          now = rerate(rated.item, factors, rater.rate);
-        } catch (e) {
-          throw new HttpError(400, `Not saved: the item can't be re-rated: ${e.message}`);
-        }
-        const entry = { ...(old ?? addressOfId(target)) };
-        if (Object.keys(factors).length) entry.factors = factors;
-        else delete entry.factors;
-        const next = setAnswer(answers, entry);
-        writeAnswers(reviewDir, next);
-        answers = next;
-        pushState();
-        return json(res, 200, { ok: true, entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } });
-      }
+        return json(res, 200, { ok: true, question: commands.ask(await readJson(req)) });
+      case 'POST /api/factors':
+        writeCheck(req);
+        return json(res, 200, { ok: true, ...commands.setFactor(await readJson(req)) });
       case 'GET /api/reviewer':
-        return json(res, 200, reviewerView());
+        return json(res, 200, queries.reviewerSettings());
       // Reviewer settings: { action: choose, reviewer } picks (or adds) who
       // the review is for; { action: profile, text, hash } saves their profile.
       case 'POST /api/reviewer': {
         writeCheck(req);
-        let data;
-        try {
-          data = JSON.parse(await readBody(req));
-        } catch (e) {
-          if (e instanceof HttpError) throw e;
-          throw new HttpError(400, 'The body is not JSON');
+        const data = await readJson(req);
+        if (!isMapping(data)) throw badInput('The body must be a mapping');
+        if (data.action === 'choose') {
+          for (const k of Object.keys(data)) if (!['action', 'reviewer'].includes(k)) throw badInput(`Choosing a reviewer has no field ${k}`);
+          return json(res, 200, commands.chooseReviewer(data.reviewer));
         }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
-        const r = who();
-        try {
-          if (data.action === 'choose') {
-            for (const k of Object.keys(data)) if (!['action', 'reviewer'].includes(k)) throw new HttpError(400, `Choosing a reviewer has no field ${k}`);
-            checkName(data.reviewer);
-            if (!r.root) throw new HttpError(409, 'No reviewers folder is set, so there is nobody to choose from');
-            if (!existsSync(r.root)) throw new HttpError(409, `The reviewers folder ${r.root} does not exist`);
-            addReviewer(r.root, data.reviewer);
-            chosen = data.reviewer;
-            writeSettings({ reviewer: data.reviewer }, settingsFile(reviewerEnv));
-            pushState(); // the pages show this reviewer's read marks now
-          } else if (data.action === 'profile') {
-            for (const k of Object.keys(data)) if (!['action', 'text', 'hash'].includes(k)) throw new HttpError(400, `Saving the profile has no field ${k}`);
-            if (!r.root || !r.reviewer) throw new HttpError(409, 'No reviewer is set, so there is no profile to save');
-            if (!existsSync(r.root)) throw new HttpError(409, `The reviewers folder ${r.root} does not exist`);
-            writeProfile(r.root, r.reviewer, data.text, data.hash);
-          } else throw new HttpError(400, 'action must be choose or profile');
-        } catch (e) {
-          if (e instanceof ReviewerError) throw new HttpError(e.conflict ? 409 : 400, `Not saved: ${e.message}`);
-          throw e;
+        if (data.action === 'profile') {
+          for (const k of Object.keys(data)) if (!['action', 'text', 'hash'].includes(k)) throw badInput(`Saving the profile has no field ${k}`);
+          return json(res, 200, commands.saveProfile(data.text, data.hash));
         }
-        return json(res, 200, reviewerView());
+        throw badInput('action must be choose or profile');
       }
       // "Already decided" set to yes in the attention popup: { target, action, text? }.
-      //   find  asks the skill's answerer where the reviewer decided it (a
-      //         find-decision question; `text` is where they think they said it)
+      //   find  asks the skill's answerer where the reviewer decided it
       //   say   records the decision in the reviewer's own words (`text`)
       case 'POST /api/decided': {
         writeCheck(req);
-        let data;
-        try {
-          data = JSON.parse(await readBody(req));
-        } catch (e) {
-          if (e instanceof HttpError) throw e;
-          throw new HttpError(400, 'The body is not JSON');
-        }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
-        for (const k of Object.keys(data)) if (!['target', 'action', 'text'].includes(k)) throw new HttpError(400, `A decision action has no field ${k}`);
-        if (typeof data.target !== 'string') throw new HttpError(400, 'target must be text');
-        if (data.text !== undefined && typeof data.text !== 'string') throw new HttpError(400, 'text must be text');
-        if (data.action === 'say') {
-          const entry = recordDecision(data.target, { quote: data.text ?? '', how: 'typed' });
-          pushState();
-          return json(res, 200, { ok: true, entry });
-        }
-        if (data.action !== 'find') throw new HttpError(400, 'action must be find or say');
-        const { target, found, targets } = ratedAt(data.target);
-        const hint = (data.text ?? '').trim();
-        const text = `I already decided this. Find where I said it.${hint ? `\n\nWhere I think I said it: ${hint}` : ''}`;
-        let questions;
-        try {
-          questions = readQuestions(reviewDir);
-        } catch (e) {
-          throw new HttpError(409, `Not asked: ${e.message}`);
-        }
-        let made;
-        try {
-          made = newQuestion(targets, { ...addressOf(found), text }, questions, new Date(), { kind: 'find-decision' });
-        } catch (e) {
-          if (e instanceof FileError) throw new HttpError(400, e.message);
-          throw e;
-        }
-        writeQuestions(reviewDir, [...questions, made.question]);
-        lastQuestions = [...questions, made.question];
-        const line = questionLine(made.question, made.target);
-        out(line);
-        const info = JSON.parse(line.slice('QUESTION '.length));
-        sendWatch(info);
-        waker.asked(info);
-        pushState();
-        return json(res, 200, { ok: true, question: made.question, on: target });
+        const data = mappingOf(await readJson(req), ['target', 'action', 'text'], 'A decision action');
+        if (typeof data.target !== 'string') throw badInput('target must be text');
+        if (data.text !== undefined && typeof data.text !== 'string') throw badInput('text must be text');
+        if (data.action === 'say') return json(res, 200, { ok: true, entry: commands.sayDecision(data.target, data.text) });
+        if (data.action !== 'find') throw badInput('action must be find or say');
+        return json(res, 200, { ok: true, ...commands.findDecision(data.target, data.text) });
       }
-      // The reviewer's click on a proposed answer: { question, action: use | dismiss | restore, fp }.
-      // What is recorded is the proposal as stored, never text from the request.
-      case 'POST /api/proposal': {
+      case 'POST /api/proposal':
         writeCheck(req);
-        let data;
-        try {
-          data = JSON.parse(await readBody(req));
-        } catch (e) {
-          if (e instanceof HttpError) throw e;
-          throw new HttpError(400, 'The body is not JSON');
-        }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'The body must be a mapping');
-        for (const k of Object.keys(data)) if (!['question', 'action', 'fp'].includes(k)) throw new HttpError(400, `A proposal action has no field ${k}`);
-        if (typeof data.question !== 'string' || !/^q\d{1,9}$/.test(data.question)) throw new HttpError(400, 'question must be a question id, such as q3');
-        if (!['use', 'dismiss', 'restore'].includes(data.action)) throw new HttpError(400, 'action must be use, dismiss or restore');
-        if (typeof data.fp !== 'string') throw new HttpError(400, 'fp must be the fingerprint the page was given');
-        const { model, targets } = plan();
-        loadAnswers();
-        if (answersProblem) throw new HttpError(409, `Not saved: ${answersProblem}`);
-        let questions;
-        try {
-          questions = readQuestions(reviewDir);
-        } catch (e) {
-          throw new HttpError(409, `Not saved: ${e.message}`);
-        }
-        let r;
-        try {
-          r = actOnProposal(targets, answers, questions, data);
-        } catch (e) {
-          if (e instanceof FileError) throw new HttpError(e.conflict ? 409 : 400, e.message);
-          throw e;
-        }
-        // a confirmed quote: the told decision is recorded before the proposal says it was used
-        if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question });
-        // the decision first: the proposal's own record of its use only says so on the page
-        else if (r.answers !== answers) {
-          writeAnswers(reviewDir, r.answers);
-          answers = r.answers;
-        }
-        if (r.questions !== questions) writeQuestions(reviewDir, r.questions);
-        lastQuestions = r.questions;
-        pushState();
-        const q = r.questions.find((x) => x && x.id === data.question);
-        return json(res, 200, { ok: true, ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) });
-      }
+        return json(res, 200, { ok: true, ...commands.actOnProposal(await readJson(req)) });
       default:
         if (['/', '/api/state', '/api/events', '/api/answer', '/api/question', '/api/seen', '/api/proposal', '/api/factors', '/api/decided', '/api/reviewer', '/api/changes', '/api/changes/sources', '/api/commits', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
@@ -881,7 +952,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 
   const serve = (req, res) => {
     handle(req, res).catch((e) => {
-      const status = e instanceof HttpError ? e.status : 500;
+      const status = e instanceof HttpError ? e.status : e instanceof CommandError ? STATUS_OF[e.code] : 500;
       if (status === 500) log(`Request failed: ${e.stack ?? e}`);
       if (res.headersSent) return res.end();
       res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...(status === 413 ? { Connection: 'close' } : {}) });
