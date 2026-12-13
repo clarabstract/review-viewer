@@ -8,6 +8,8 @@ It knows nothing about what it reviews. A skill hands it an **adapter** that rea
 
 ## Use
 
+Needs Node `^22.18.0 || ^24.0.0 || >=26.0.0`. The page talks to the server only through GraphQL, at `/<name>/graphql` for each folder; the schema and its subscription are described in [docs/server.md](docs/server.md#the-graphql-api).
+
 A skill depends on the package at a tag and runs it through a small script of its own:
 
 ```js
@@ -35,7 +37,7 @@ node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
 
 ### No token: what protects the server
 
-The page and its API (REST and GraphQL) take no token, so the URL is readable (`http://127.0.0.1:<port>/<name>/`) and can be shared between your own devices. Anything that can reach the port can read and change the review, so the server is built to be reachable only from this machine and through Tailscale:
+The page and its GraphQL API take no token, so the URL is readable (`http://127.0.0.1:<port>/<name>/`) and can be shared between your own devices. Anything that can reach the port can read and change the review, so the server is built to be reachable only from this machine and through Tailscale:
 
 - It listens on `127.0.0.1` only, and refuses to start with any other address (`--bind`), or with an `--allow-host` that isn't a Tailscale name (`*.ts.net`), saying why.
 - Host allow-list: a request whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or an allowed Tailscale name is refused (421), so a web page can't reach it through DNS rebinding.

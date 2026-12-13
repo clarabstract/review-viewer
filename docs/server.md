@@ -26,9 +26,26 @@ It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. Wh
 
 **From an agent session,** start it as a background process and read the `SERVING` line for the URL to give the person. Then run [`watch`](#watching) as a second background process and wait for its `QUESTION ` lines (tailing the server's own stdout still works, but the server can't tell anyone is reading it). Each one is a question to answer with [the reply command](#replying). Stop the server when the review is over.
 
+## The GraphQL API
+
+The page reads and saves through GraphQL, and so can anything else on this machine. Each folder has its own endpoint, `/<name>/graphql` (`/graphql` on a server of the folder's own, which also serves it under `/<name>/`). Queries and mutations are `POST`s of `application/json`; a `GET` carries queries only (a mutation over `GET` is 405). There is no token. What protects it is in the README's [No token](../README.md#no-token-what-protects-the-server) section: the host and origin checks, JSON only, CORS off, and a server that listens on this machine only. Never forward the port, and never point Tailscale Funnel at it. GraphiQL, the landing page, batching and multipart uploads are off; a body over 1 MB is refused (413).
+
+The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
+
+| | Holds |
+| --- | --- |
+| `Query.review` | Everything the page draws from: `version`, `build`, `reviewer` (with its `seen` marks), `notes`, `items`, `walkthrough`, `findings`, `answers`, `questions`, `stale`, `attention`, `problems` |
+| `Query.reviewerSettings`, `commits(refs)`, `changeSources`, `changes(source)` | The settings box, commits named on the page, and the changes view's sources and comparison |
+| `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
+| `Subscription.events` | Over server-sent events (`graphql-sse`, one POST with `Accept: text/event-stream`). The first event is the review as it is (`StateChanged`) or `FilesChanged` with `unreadable` when the files can't be read; then each change, and a `Heartbeat` every 15 seconds so a silent connection shows |
+
+A command the server refuses fails with `extensions.code` `BAD_INPUT`, `CONFLICT` (the file changed since the page read it) or `UNAVAILABLE` (the plan can't be read); any other failure says only "Unexpected error." and the server's log has the rest.
+
+The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with `?changes=<source>` for a comparison), the agent-side `/api/watch`, `/api/watch/heartbeat` and `/api/watch/presence`, `/hub/register`, and `GET /api/changes/sources`, which the solution planner's classic changes view still asks. The agent-side routes need the folder's secret (`X-Review-Secret`, from `review/server.json`, or `hub.json` for `/hub/register`); the secret is never in a URL.
+
 ## Commits named on the page
 
-A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/GitRefs.jsx`) asks `GET /api/commits?refs=a,b` for those it finds, at most 50 at a time, and the server answers `{ "commits": { "<ref>": { sha, subject, body, author, date } } }` from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. `HEAD` alone counts only in the changes view.
+A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/GitRefs.jsx`) asks the `commits(refs:)` query for those it finds, at most 50 at a time, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. `HEAD` alone counts only in the changes view.
 
 ## Revisions in progress
 
@@ -108,7 +125,7 @@ With `--fork`:
 
 ## Attention corrections and calibrate
 
-When the adapter has `attention` and the folder has a ratings file (`review/attention.json` unless the adapter says otherwise), each rated target's pill opens a popup where already decided, impact and reviewer leverage can be corrected. The page sends `POST /api/factors` with `{ target, factor, value }`; the server checks the factor is correctable and the value allowed (decided: yes / partly / no; the others: high / medium / low), saves it as the target's `factors` answer, and answers with the re-rated `{ level, route, step, page }`:
+When the adapter has `attention` and the folder has a ratings file (`review/attention.json` unless the adapter says otherwise), each rated target's pill opens a popup where already decided, impact and reviewer leverage can be corrected. The page runs the `setFactor(target, factor, value)` mutation; the server checks the factor is correctable and the value allowed (decided: yes / partly / no; the others: high / medium / low), saves it as the target's `factors` answer, and answers with the re-rated `{ level, route, step, page }`:
 
 ```yaml
 answers:
@@ -127,7 +144,7 @@ Writes one line per corrected factor to `<reviewers-root>/<reviewer>/calibration
 
 ## "Already decided": find where I said it
 
-Setting already decided to **yes** in the popup (when the rater said partly or no) saves nothing at first. The page sends `POST /api/decided` with `{ target, action: "find" }`, and the server asks a question of kind `find-decision` on the item ("I already decided this. Find where I said it."), which reaches the watcher or the wake command like any question. Its QUESTION line carries `"kind": "find-decision"`.
+Setting already decided to **yes** in the popup (when the rater said partly or no) saves nothing at first. The page runs the `findDecision(target)` mutation, and the server asks a question of kind `find-decision` on the item ("I already decided this. Find where I said it."), which reaches the watcher or the wake command like any question. Its QUESTION line carries `"kind": "find-decision"`.
 
 Whoever answers searches for the reviewer's own words and replies with the reply command, proposing the quote when it finds it:
 
@@ -137,7 +154,7 @@ node review-server.mjs reply <folder> <id> --text "You said it in the planning c
 
 A quote is one paragraph of at most 400 characters; the date is optional. A find-decision question takes no other proposal, and no other question takes a quote. `wake-claude-code.mjs` never sends a find-decision question to the warm session: it forks the planning session when it can (`--session-id` / `--session-title`), else starts a new read-only session that may search the planning session's transcript, and tells it to propose the quote in a `[[proposal]]` block with `date:` and `quote:` lines.
 
-The popup shows the quote with **That's it** and **Not this** (the thread view shows it too). That's it records the decision: `POST /api/proposal` with `action: use`, as for any proposal. When nothing is found, the popup shows the reply, a box for where the reviewer thinks they said it (another `find`, with `text`), and a box to type the decision in their own words (`{ target, action: "say", text }`). Never mind closes it with nothing saved: then it wasn't decided.
+The popup shows the quote with **That's it** and **Not this** (the thread view shows it too). That's it records the decision: the `actOnProposal` mutation with `action: use`, as for any proposal. When nothing is found, the popup shows the reply, a box for where the reviewer thinks they said it (another `findDecision`, with a `hint`), and a box to type the decision in their own words (`sayDecision(target, text)`). Never mind closes it with nothing saved: then it wasn't decided.
 
 Recording a decision does three things:
 
@@ -159,11 +176,11 @@ answers:
 
 ## What the reviewer has read
 
-The "new" badges (a reply or outcome not yet opened) are kept by the server, per reviewer, in `review/seen.yaml`, so a phone and a PC show the same ones. The state carries `reviewer` (the name, or null) and `seen` (that reviewer's marks: a question id, or `o:<target>` for an outcome, mapped to the reply or outcome time that was read; a later reply is new again). `POST /api/seen` takes `{ marks: { <id>: <text> } }` and adds them to the current reviewer's record; marks only accumulate. Every other open page gets the new state at once. With no reviewer set, the marks are kept under `_`. Unlike `answers.yaml` the file is not applied or deleted by the agent. A page that finds marks its browser kept before (localStorage `review-ia-seen:<title>`, v0.8.5 and earlier) hands over those the server lacks, once, and drops them. "Mark all as read" is under the progress widget's ⋯ menu.
+The "new" badges (a reply or outcome not yet opened) are kept by the server, per reviewer, in `review/seen.yaml`, so a phone and a PC show the same ones. The review's `reviewer` carries `name` and `seen` (that reviewer's marks: a question id, or `o:<target>` for an outcome, mapped to the reply or outcome time that was read; a later reply is new again). The `markSeen(marks: [{ id, value }])` mutation adds them to the current reviewer's record; marks only accumulate. Every other open page gets the new review at once. With no reviewer set, the marks are kept under `_`. Unlike `answers.yaml` the file is not applied or deleted by the agent. A page that finds marks its browser kept before (localStorage `review-ia-seen:<title>`, v0.8.5 and earlier) hands over those the server lacks, once, and drops them. "Mark all as read" is under the progress widget's ⋯ menu.
 
 ## Reviewer settings
 
-**Reviewer settings**, at the foot of the progress widget, shows who the review is for: the reviewers folder, the reviewer (a list of the folders in it, plus someone new), a warning when the ratings were made for someone else, the reviewer's `profile.md` to edit and save, and counts from their calibration log. `GET /api/reviewer` gives all of it; `POST /api/reviewer` takes `{ action: "choose", reviewer }` (which makes the reviewer's folder, with a profile to fill in, when there isn't one) or `{ action: "profile", text, hash }` (refused when the profile changed since the page read it).
+**Reviewer settings**, at the foot of the progress widget, shows who the review is for: the reviewers folder, the reviewer (a list of the folders in it, plus someone new), a warning when the ratings were made for someone else, the reviewer's `profile.md` to edit and save, and counts from their calibration log. The `reviewerSettings` query gives all of it; `chooseReviewer(name)` (which makes the reviewer's folder, with a profile to fill in, when there isn't one) and `saveProfile(text, hash)` (refused when the profile changed since the page read it).
 
 Nothing defaults to a path on anyone's machine. Each comes from the first of:
 
