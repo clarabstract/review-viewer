@@ -180,6 +180,23 @@ test('graphql: a plan that cannot be read is UNAVAILABLE', async () => {
   }
 });
 
+test('graphql: a plan that fails to render for an unexpected reason says only its message, on the page and in UNAVAILABLE; the log has the stack', async () => {
+  const s = await serve({ adapter: { ...stub, render: () => { throw new TypeError('the render broke'); } } });
+  try {
+    const r = await query(s, '{ review { version } }');
+    assert.equal(r.errors[0].extensions.code, 'UNAVAILABLE');
+    assert.match(r.errors[0].message, /the render broke/);
+    assert.doesNotMatch(r.errors[0].message, /\bat |\.mjs/);
+    const page = await raw({ port: s.port, path: '/' });
+    assert.equal(page.status, 500);
+    assert.match(page.body, /the render broke/);
+    assert.doesNotMatch(page.body, /\bat [^<]*\.mjs/);
+    assert.ok(s.log.some((l) => /the render broke/.test(l) && /\.mjs/.test(l)), 'the stack is in the log');
+  } finally {
+    await s.close();
+  }
+});
+
 test('graphql: an unexpected error reaches the client as "Unexpected error." with no stack; the log has it', async () => {
   const s = await serve({ adapter: { ...stub, title: () => { throw new Error('secret detail at /home/someone'); } } });
   try {

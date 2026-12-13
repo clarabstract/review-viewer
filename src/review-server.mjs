@@ -429,7 +429,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         cache = { key, html, model, lines, targets: adapter.targets(model), version: createHash('sha256').update(html).digest('base64url').slice(0, 16) };
         if (st.status === 'holding') heldLines = lines;
       } catch (e) {
-        cache = { key, error: adapter.isLoadError(e) ? e.message : String(e.stack ?? e) };
+        // what the page and the API say is the message; the stack is for the log alone
+        const expected = adapter.isLoadError(e);
+        cache = { key, error: expected ? e.message : String(e?.message ?? e), stack: expected ? null : String(e?.stack ?? e) };
       }
     }
     return cache;
@@ -462,7 +464,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 
   const report = () => {
     const c = current();
-    if (c.error) return log(`Render error: ${c.error}`);
+    if (c.error) return log(`Render error: ${c.stack ?? c.error}`);
     for (const line of c.lines) log(line);
     for (const s of staleAnswers(c.targets, answers)) log(`answers.yaml: kept an entry that no longer fits the plan (${s.reason}): ${JSON.stringify(s.entry)}`);
     for (const s of staleQuestions(c.targets, lastQuestions)) log(`questions.yaml: question ${s.id} points at something that no longer exists (${s.reason})`);
