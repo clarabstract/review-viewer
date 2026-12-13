@@ -1,5 +1,5 @@
 // The shared server's host and origin checks, as each folder's allowed
-// Tailscale names add to them.
+// Tailscale names add to them and take them away.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -40,6 +40,23 @@ test('the shared server\'s own page keeps other origins out: no framing, no open
     assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin');
     assert.equal(r.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  } finally {
+    await h.close();
+  }
+});
+
+test('a folder that leaves takes its allowed names with it, unless another folder still has them', async () => {
+  const h = await hub();
+  try {
+    h.api.mount('a', () => {}, { allowHosts: ['pc.example.ts.net', 'a.example.ts.net'] });
+    h.api.mount('b', () => {}, { allowHosts: ['pc.example.ts.net'] });
+    h.api.unmount('a');
+    assert.equal(h.api.hostAllowed('a.example.ts.net'), false);
+    assert.equal(h.api.originAllowed('https://a.example.ts.net', 'a.example.ts.net'), false);
+    assert.equal(h.api.hostAllowed('pc.example.ts.net'), true, 'b still has it');
+    h.api.unmount('b');
+    assert.equal(h.api.hostAllowed('pc.example.ts.net'), false);
+    assert.equal(h.api.hostAllowed(`127.0.0.1:${h.port}`), true);
   } finally {
     await h.close();
   }

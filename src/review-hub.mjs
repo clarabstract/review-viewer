@@ -102,7 +102,7 @@ const same = (a, b) => {
 export async function startHub({ start, port = 0, file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), importAdapter = (url) => import(url) } = {}) {
   const secret = randomBytes(24).toString('base64url');
   const folders = new Map(); // folder name -> { serve, info }
-  const extra = new Set();
+  let extra = new Set(); // the allowed Tailscale names of the folders served now
   const adapters = new Map(); // adapter url -> { adapter, hash }
   const leases = new Set(); // open registrations
   let actual = 0;
@@ -135,6 +135,7 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     },
     unmount(name) {
       folders.delete(name);
+      extra = new Set([...folders.values()].flatMap((f) => f.info.allowHosts ?? []));
     },
   };
 
@@ -287,6 +288,7 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     return folder.serve(req, res);
   });
   server.headersTimeout = 10000;
+  server.requestTimeout = 30000; // receiving a request; a registration's answer stays open
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
