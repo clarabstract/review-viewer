@@ -1,0 +1,346 @@
+// The review's GraphQL API: the schema, its resolvers over the review's
+// queries and commands (review-server.mjs), and the Yoga instance a folder's
+// server hands /graphql to once the request has passed its host, token,
+// origin and body checks. Nothing here checks who is asking: the caller has.
+//
+// Yoga's defaults that a local, token-guarded server must not have are off:
+// CORS, GraphiQL, the landing page, batching, multipart uploads. An error that
+// is not the review's own (a CommandError) reaches the page as "Unexpected
+// error." with no message or stack of its own; the server log has it.
+
+import { GraphQLError, GraphQLScalarType } from 'graphql';
+import { createSchema, createYoga, maskError } from 'graphql-yoga';
+import { CommandError } from './command-error.mjs';
+import { targetId } from './review-address.mjs';
+
+export const GRAPHQL_PATH = '/graphql';
+
+export const typeDefs = /* GraphQL */ `
+  "Data the page reads as the adapter shapes it. Output only."
+  scalar JSON
+
+  type Query {
+    review: Review!
+    reviewerSettings: ReviewerSettings!
+    "What the commits named on the page are; a ref the repository doesn't have is left out. At most 50."
+    commits(refs: [String!]!): [Commit!]!
+    changeSources: ChangeSources!
+    "A comparison for the 'what changed' view, as the adapter shapes it."
+    changes(source: String!): JSON!
+  }
+
+  type Mutation {
+    "Replaces the answer on input.target. seenVersion is Review.version as the page had it; a cases tick needs it to match."
+    answer(input: AnswerInput!, seenVersion: String): Answer!
+    ask(target: ID!, text: String!): Question!
+    "Adds read marks to the current reviewer's record. Marks only accumulate."
+    markSeen(marks: [SeenMarkInput!]!): Reviewer!
+    actOnProposal(question: ID!, action: ProposalAction!, fp: String!): ProposalActed!
+    "A factor correction from the attention popup, re-rated at once."
+    setFactor(target: ID!, factor: String!, value: String!): RatedAnswer!
+    "Asks the answerer where the reviewer already decided target; hint is where they think they said it."
+    findDecision(target: ID!, hint: String): DecisionAsked!
+    "Records the decision on target in the reviewer's own words."
+    sayDecision(target: ID!, text: String!): RatedAnswer!
+    chooseReviewer(name: String!): ReviewerSettings!
+    "hash is ReviewerSettings.profile.hash as the page read it."
+    saveProfile(text: String!, hash: String!): ReviewerSettings!
+  }
+
+  type Review {
+    "Changes whenever the page would."
+    version: String!
+    "The running code: a page served by other code is out of date."
+    build: String!
+    solution: String
+    revision: Revision
+    reviewer: Reviewer!
+    notes: [Note!]!
+    items: [Item!]!
+    walkthrough: JSON!
+    findings: [Finding!]!
+    answers: [Answer!]!
+    questions: [Question!]!
+    stale: Stale!
+    attention: Attention
+    problems: [String!]!
+  }
+
+  type Revision {
+    "holding, unfinished or finished"
+    status: String!
+    started: String
+    reason: String
+    newChecks: [String!]
+  }
+
+  "Whose read marks these are. id is the name, or _ when no reviewer is set."
+  type Reviewer {
+    id: ID!
+    name: String
+    seen: [SeenMark!]!
+  }
+  type SeenMark { id: ID!, value: String! }
+  input SeenMarkInput { id: ID!, value: String! }
+
+  type Note { note: ID!, kind: String, level: String, on: String, name: String, dom: String }
+  type Item { on: ID!, type: String, dom: String }
+  type Finding { finding: ID!, name: String, dom: String, level: String }
+
+  "A target is note:<key>, on:<ref>, at:<address> or finding:<id>."
+  input AnswerInput {
+    target: ID!
+    verdict: String
+    answer: String
+    comment: String
+    cases: String
+    missing: [String!]
+  }
+
+  type Answer {
+    target: ID!
+    note: String
+    on: String
+    at: String
+    finding: String
+    verdict: String
+    answer: String
+    comment: String
+    cases: String
+    missing: [String!]
+    outcome: String
+    outcomeHtml: String
+    resolved: String
+    "The question whose proposed answer this is, while unchanged."
+    proposedBy: ID
+    "changed or unrecorded: a cases tick that no longer counts."
+    casesChanged: String
+    factors: JSON
+    decision: Decision
+  }
+
+  type Decision { quote: String!, date: String, how: String, question: ID }
+
+  type Question {
+    id: ID!
+    target: ID!
+    note: String
+    on: String
+    at: String
+    finding: String
+    kind: String
+    text: String!
+    asked: String
+    "open or answered"
+    status: String!
+    answering: Boolean!
+    wakeFailed: Boolean!
+    reply: String
+    replied: String
+    replyHtml: String
+    replyHead: String
+    replyFoot: String
+    proposalDropped: String
+    proposalView: ProposalView
+  }
+
+  type ProposalView {
+    fp: String!
+    "decision for a found decision, else null"
+    kind: String
+    "open, used, changed, dismissed or stale"
+    status: String!
+    target: ID!
+    targetName: String
+    elsewhere: Boolean!
+    fields: ProposalFields!
+    recorded: ProposalFields!
+    replace: Boolean
+    used: String
+    reason: String
+    gone: Boolean
+  }
+  type ProposalFields { verdict: String, answer: String, comment: String, quote: String, date: String }
+
+  enum ProposalAction { use, dismiss, restore }
+  type ProposalActed { question: Question!, answer: Answer }
+  type RatedAnswer { answer: Answer!, rating: Rating }
+  type DecisionAsked { question: Question!, "The target the decision will be recorded on." on: ID! }
+
+  type Stale { answers: [StaleAnswer!]!, questions: [StaleQuestion!]! }
+  type StaleAnswer { entry: JSON!, reason: String! }
+  type StaleQuestion { id: ID!, reason: String! }
+
+  type Attention {
+    canCorrect: Boolean!
+    correctable: [String!]!
+    items: [Rating!]!
+  }
+  type Rating {
+    target: ID!
+    ref: String
+    level: String
+    page: String
+    route: String
+    step: Int
+    rated: RatedLevel
+    factors: JSON!
+    corrections: JSON
+    decision: Decision
+    specialist: String
+    specialistState: SpecialistState
+  }
+  type RatedLevel { level: String, route: String }
+  type SpecialistState { state: String!, specialist: String, decision: String, why: String, date: String }
+
+  type ReviewerSettings {
+    root: String
+    rootFrom: String
+    reviewer: String
+    reviewerFrom: String
+    problem: String
+    settingsFile: String
+    reviewers: [String!]!
+    ratedFor: String
+    profile: Profile
+    log: JSON
+    canEdit: Boolean!
+  }
+  type Profile { text: String, hash: String! }
+
+  type Commit { ref: String!, sha: String!, subject: String!, body: String!, author: String!, date: String! }
+  type ChangeSources { repo: Boolean!, custom: Boolean!, sources: [ChangeSource!]!, note: String }
+  type ChangeSource { id: ID!, label: String!, detail: String }
+`;
+
+const JSONScalar = new GraphQLScalarType({
+  name: 'JSON',
+  serialize: (v) => v,
+  parseValue: () => {
+    throw new GraphQLError('JSON is output only');
+  },
+  parseLiteral: () => {
+    throw new GraphQLError('JSON is output only');
+  },
+});
+
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const TARGET = /^(note|on|at|finding):(.+)$/s;
+const addressOfTarget = (id) => {
+  const m = TARGET.exec(id);
+  if (!m) throw new GraphQLError(`${String(id).slice(0, 60)} is not a target: it should be note:, on:, at: or finding: and a name`, { extensions: { code: 'BAD_INPUT' } });
+  return { [m[1]]: m[2] };
+};
+const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
+
+// The review's own refusals reach the page with their message and code;
+// anything else is masked by Yoga.
+const run = async (fn) => {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof CommandError) throw new GraphQLError(e.message, { extensions: { code: e.code } });
+    throw e;
+  }
+};
+
+// The rating the attention popup shows for `id` now, or null.
+const ratingOf = (review, id) => {
+  const items = review.attention?.items;
+  return items && isObject(items[id]) ? { target: id, ...items[id] } : null;
+};
+
+const resolvers = {
+  JSON: JSONScalar,
+  Query: {
+    review: (_, __, { review }) => run(() => review.queries.state()),
+    reviewerSettings: (_, __, { review }) => run(() => review.queries.reviewerSettings()),
+    commits: (_, { refs }, { review }) => run(async () => Object.entries(await review.queries.commits(refs)).map(([ref, c]) => ({ ref, ...c }))),
+    changeSources: (_, __, { review }) => run(() => review.queries.changeSources()),
+    changes: (_, { source }, { review }) => run(() => review.queries.changes(source)),
+  },
+  Mutation: {
+    answer: (_, { input, seenVersion }, { review }) => run(() => {
+      const { target, ...fields } = input;
+      const data = { ...addressOfTarget(target), ...defined(fields), ...(seenVersion != null ? { seen: seenVersion } : {}) };
+      return review.views.answer(review.commands.answer(data));
+    }),
+    ask: (_, { target, text }, { review }) => run(() => review.views.question(review.commands.ask({ ...addressOfTarget(target), text }))),
+    markSeen: (_, { marks }, { review }) => run(() => {
+      review.commands.markSeen({ marks: Object.fromEntries(marks.map((m) => [m.id, m.value])) });
+      return review.views.reviewer();
+    }),
+    actOnProposal: (_, args, { review }) => run(() => {
+      const r = review.commands.actOnProposal({ question: args.question, action: args.action, fp: args.fp });
+      return { question: r.question, answer: r.entry ? review.views.answer(r.entry) : null };
+    }),
+    setFactor: (_, { target, factor, value }, { review }) => run(() => {
+      const { entry } = review.commands.setFactor({ target, factor, value });
+      return { answer: review.views.answer(entry), rating: ratingOf(review.queries.state(), target) };
+    }),
+    findDecision: (_, { target, hint }, { review }) => run(() => {
+      const r = review.commands.findDecision(target, hint ?? '');
+      return { question: review.views.question(r.question), on: r.on };
+    }),
+    sayDecision: (_, { target, text }, { review }) => run(() => {
+      const entry = review.commands.sayDecision(target, text);
+      return { answer: review.views.answer(entry), rating: ratingOf(review.queries.state(), target) };
+    }),
+    chooseReviewer: (_, { name }, { review }) => run(() => review.commands.chooseReviewer(name)),
+    saveProfile: (_, { text, hash }, { review }) => run(() => review.commands.saveProfile(text, hash)),
+  },
+  Review: {
+    reviewer: (s) => ({ id: s.reviewer ?? '_', name: s.reviewer, seen: s.seen }),
+    answers: (s) => s.answers.filter(isObject),
+    questions: (s) => s.questions.filter(isObject),
+    attention: (s) => (s.attention ? { ...s.attention, items: Object.entries(s.attention.items).map(([target, r]) => ({ target, ...r })) } : null),
+  },
+  Reviewer: {
+    seen: (r) => Object.entries(isObject(r.seen) ? r.seen : {}).filter(([, v]) => typeof v === 'string').map(([id, value]) => ({ id, value })),
+  },
+  Answer: {
+    target: (a) => targetId(a),
+    proposedBy: (a) => a['proposed-by'] ?? null,
+    missing: (a) => (Array.isArray(a.missing) ? a.missing.map(String) : null),
+    decision: (a) => (isObject(a.decision) ? a.decision : null),
+    factors: (a) => (isObject(a.factors) ? a.factors : null),
+  },
+  Question: {
+    target: (q) => targetId(q),
+    text: (q) => String(q.text ?? ''),
+    status: (q) => String(q.status ?? 'open'),
+    answering: (q) => Boolean(q.answering),
+    wakeFailed: (q) => Boolean(q.wakeFailed),
+    proposalDropped: (q) => q['proposal-dropped'] ?? null,
+  },
+  ProposalView: {
+    target: (p) => targetId(p.target),
+  },
+};
+
+export const schema = createSchema({ typeDefs, resolvers });
+
+// A folder's Yoga instance. `log` takes the server's log lines. Each request
+// passes the folder's review ({ queries, commands, views, events }) as the
+// server context: yoga.fetch(request, { review }).
+export function createGraphql({ log, maxBodySize }) {
+  return createYoga({
+    schema,
+    graphqlEndpoint: GRAPHQL_PATH,
+    cors: false,
+    graphiql: false,
+    landingPage: false,
+    batching: false,
+    multipart: false,
+    maxRequestBodySize: maxBodySize,
+    logging: false,
+    maskedErrors: {
+      isDev: false,
+      maskError: (error, message) => {
+        const masked = maskError(error, message, false);
+        if (masked !== error) log(`GraphQL request failed: ${error?.originalError?.stack ?? error?.stack ?? error}`);
+        return masked;
+      },
+    },
+  });
+}

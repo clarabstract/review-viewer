@@ -48,6 +48,10 @@ import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mj
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
+import { CommandError, STATUS_OF } from './command-error.mjs';
+import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
+
+export { CommandError, STATUS_OF };
 import { HubTakenError, alive, hubFile, joinHub, readHub, startHub } from './review-hub.mjs';
 
 // Today on this machine's calendar, as YYYY-MM-DD.
@@ -57,6 +61,7 @@ const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() +
 export class StartError extends Error {}
 
 export const MAX_BODY = 64 * 1024;
+export const GRAPHQL_MAX_BODY = 1024 * 1024;
 const MAX_REFS = 50; // looked up in one request
 const DEBOUNCE_MS = 150;
 const HEARTBEAT_MS = 15000; // the page counts a stream silent for 40s as dead
@@ -83,17 +88,6 @@ class HttpError extends Error {
   }
 }
 
-// A command or query of the review refused, by its message and a `code`:
-// BAD_INPUT (what was sent is wrong), CONFLICT (what is on file stops it, or
-// changed since the page read it) or UNAVAILABLE (the plan can't be read).
-// The REST routes answer it with STATUS_OF[code].
-export class CommandError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
-export const STATUS_OF = { BAD_INPUT: 400, CONFLICT: 409, UNAVAILABLE: 503 };
 const badInput = (message) => new CommandError('BAD_INPUT', message);
 const conflict = (message) => new CommandError('CONFLICT', message);
 
@@ -485,7 +479,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     },
     reviewer: () => {
       const name = seenName();
-      return { name, seen: seenAll[name] && typeof seenAll[name] === 'object' ? seenAll[name] : {} };
+      return { id: name, name: name === NO_REVIEWER ? null : name, seen: seenAll[name] && typeof seenAll[name] === 'object' ? seenAll[name] : {} };
     },
   };
 
@@ -792,18 +786,18 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     return b.length === tokenBuf.length && timingSafeEqual(b, tokenBuf);
   };
 
-  const readBody = (req) =>
+  const readBody = (req, max = MAX_BODY) =>
     new Promise((resolve, reject) => {
       const declared = Number(req.headers['content-length']);
-      if (Number.isFinite(declared) && declared > MAX_BODY) return reject(new HttpError(413, `The body is over ${MAX_BODY} bytes`));
+      if (Number.isFinite(declared) && declared > max) return reject(new HttpError(413, `The body is over ${max} bytes`));
       const chunks = [];
       let size = 0;
       const onData = (c) => {
         size += c.length;
-        if (size > MAX_BODY) {
+        if (size > max) {
           req.off('data', onData);
           req.pause();
-          reject(new HttpError(413, `The body is over ${MAX_BODY} bytes`));
+          reject(new HttpError(413, `The body is over ${max} bytes`));
           return;
         }
         chunks.push(c);
@@ -829,6 +823,43 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (origin !== undefined && !(shared ? shared.originAllowed(origin) : origins.includes(origin))) throw new HttpError(403, 'Cross-origin writes are refused');
   };
 
+  // The GraphQL API (review-graphql.mjs), reached only past the host and
+  // token checks. A POST is a write as far as the checks go (JSON, and no
+  // other origin), whatever operation it carries; a GET can't carry a
+  // mutation (Yoga refuses one). The body is read here, within its limit,
+  // and every answer, a subscription's stream too, gets the security headers
+  // and none of Yoga's own CORS ones.
+  const graphql = createGraphql({ log, maxBodySize: GRAPHQL_MAX_BODY });
+  const review = { queries, commands, views };
+  async function serveGraphql(req, res) {
+    if (req.method !== 'GET' && req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+    let body;
+    if (req.method === 'POST') {
+      writeCheck(req);
+      body = await readBody(req, GRAPHQL_MAX_BODY);
+    }
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
+    const aborted = new AbortController();
+    res.on('close', () => aborted.abort());
+    const response = await graphql.fetch(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body, signal: aborted.signal }), { review });
+    const out = {};
+    response.headers.forEach((v, k) => {
+      if (/^(content-type|allow)$/i.test(k)) out[k] = v;
+    });
+    res.writeHead(response.status, { ...out, ...SECURITY_HEADERS, ...(/event-stream/.test(out['content-type'] ?? '') ? { Connection: 'keep-alive' } : {}) });
+    if (!response.body) return res.end();
+    try {
+      for await (const chunk of response.body) {
+        if (res.destroyed) break;
+        res.write(chunk);
+      }
+    } catch (e) {
+      if (!aborted.signal.aborted) throw e;
+    }
+    res.end();
+  }
+
   const json = (res, status, body) => {
     res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(body));
@@ -848,7 +879,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     // 2. The token on every request: in the URL only for the page itself
     const given = pathname === '/' && req.method === 'GET' && query.has('token') ? query.get('token') : req.headers[TOKEN_HEADER];
     if (!checkToken(given)) throw new HttpError(403, 'Missing or wrong token');
-    // 3. A fixed set of routes; nothing is looked up from the path
+    // 3. The GraphQL API, past the same checks
+    if (pathname === GRAPHQL_PATH) return serveGraphql(req, res);
+    // 4. A fixed set of routes; nothing is looked up from the path
     const route = `${req.method} ${pathname}`;
     switch (route) {
       case 'GET /': {
