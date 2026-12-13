@@ -107,7 +107,7 @@ test('urls: --name overrides the folder\'s own name, and must be a path segment 
 });
 
 test('urls: the server refuses to start with an --allow-host that isn\'t a Tailscale name, or a bind beyond this machine', async () => {
-  for (const h of ['review.example.net', 'ts.net', 'example.ts.net.evil.example', 'http://x.example.ts.net/']) {
+  for (const h of ['review.example.net', 'ts.net', 'example.ts.net', 'example.ts.net.evil.example', 'http://x.example.ts.net/']) {
     await assert.rejects(() => startServer(folder(), { allowHosts: [h] }), (e) => e instanceof StartError && /only takes a Tailscale name/.test(e.message) && /no token/.test(e.message), h);
   }
   for (const b of ['0.0.0.0', '::', '192.168.1.5', '100.64.0.1']) {

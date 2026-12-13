@@ -83,7 +83,7 @@ export const TAILSCALE_NAME = /\.ts\.net$/i;
 const LOOPBACK = ['127.0.0.1', 'localhost'];
 
 export function checkAllowHost(h) {
-  if (typeof h !== 'string' || !HOSTNAME.test(h) || !TAILSCALE_NAME.test(h) || h.split('.').length < 3) {
+  if (typeof h !== 'string' || !HOSTNAME.test(h) || !TAILSCALE_NAME.test(h) || h.split('.').length < 4) { // <machine>.<tailnet>.ts.net
     throw new StartError(`--allow-host only takes a Tailscale name, such as my-pc.example.ts.net, not "${h}". The review page has no token, so the server may only be reached from this machine, or from your own devices through tailscale serve on this machine.`);
   }
 }
