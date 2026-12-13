@@ -112,7 +112,9 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(h);
     return Boolean(m && extra.has(m[1].toLowerCase()));
   };
-  const originAllowed = (o) => hosts.some((h) => o === `http://${h}`) || [...extra].some((h) => o === `https://${h}`);
+  // this machine's origins, the https one of each allowed Tailscale name, and
+  // that name's on the port the request came in by (tailscale serve --https=<port>)
+  const originAllowed = (o, host) => hosts.some((h) => o === `http://${h}`) || [...extra].some((h) => o === `https://${h}`) || (typeof host === 'string' && hostAllowed(host) && !hosts.includes(host) && o === `https://${host.toLowerCase()}`);
   const api = {
     get port() {
       return actual;

@@ -1,0 +1,33 @@
+// The shared server's host and origin checks, as each folder's allowed
+// Tailscale names add to them.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { startHub } from '../src/review-hub.mjs';
+
+const temps = [];
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+async function hub() {
+  const d = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-hub-hosts-'));
+  temps.push(d);
+  return startHub({ start: async () => { throw new Error('not used'); }, file: path.join(d, 'hub.json'), log: () => {} });
+}
+
+test('a write may come from https://<name>, or https://<name>:<port> when that is the Host it came in by', async () => {
+  const h = await hub();
+  try {
+    h.api.mount('a', () => {}, { allowHosts: ['pc.example.ts.net'] });
+    const ok = (o, host) => h.api.originAllowed(o, host);
+    assert.equal(ok(`http://127.0.0.1:${h.port}`, `127.0.0.1:${h.port}`), true);
+    assert.equal(ok('https://pc.example.ts.net', 'pc.example.ts.net'), true);
+    assert.equal(ok('https://pc.example.ts.net:8443', 'pc.example.ts.net:8443'), true);
+    assert.equal(ok('https://pc.example.ts.net:8443', 'pc.example.ts.net'), false);
+    assert.equal(ok('https://pc.example.ts.net:9443', 'pc.example.ts.net:8443'), false);
+    assert.equal(ok('http://pc.example.ts.net:8443', 'pc.example.ts.net:8443'), false);
+    assert.equal(ok('https://other.example.ts.net:8443', 'other.example.ts.net:8443'), false);
+  } finally {
+    await h.close();
+  }
+});

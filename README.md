@@ -42,7 +42,7 @@ The page and its GraphQL API take no token, so the URL is readable (`http://127.
 - It listens on `127.0.0.1` only, and refuses to start with any other address (`--bind`), or with an `--allow-host` that isn't a Tailscale name (`*.ts.net`), saying why.
 - Host allow-list: a request whose `Host` isn't `127.0.0.1:<port>`, `localhost:<port>` or an allowed Tailscale name is refused (421), so a web page can't reach it through DNS rebinding.
 - Writes are POST only, as `application/json`, so a browser on another site has to send a preflight first; CORS is off, so the preflight fails. GraphQL takes mutations only over POST.
-- Origin allow-list on writes: a POST with an `Origin` other than this server's own (or `https://<allowed name>`) is refused.
+- Origin allow-list on writes: a POST with an `Origin` other than this server's own (or `https://<allowed name>`, with the port the request came in on when it has one) is refused.
 - GET routes change nothing.
 - The agent-side routes (`/hub/register`, `/<name>/api/watch`, its heartbeat and presence) need a secret that only the server's files hold (`hub.json`, `review/server.json`) and the wake command's environment (`REVIEW_SERVER_SECRET`).
 

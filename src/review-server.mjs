@@ -178,15 +178,15 @@ const conflict = (message) => new CommandError('CONFLICT', message);
 // folder is served at /<name>/, and on a server of its own at / too.
 // `allowHosts` are Tailscale names (*.ts.net) that `tailscale serve` on this
 // machine forwards to this port: a Host of that name, with or without a
-// port, passes the host check, and an Origin of https://<name> passes the
-// origin check. `bind` must be this machine (checkBind).
+// port, passes the host check, and an Origin of https://<name> (or
+// https://<name>:<port>, when that was the Host) passes the origin check. `bind` must be this machine (checkBind).
 // `wakeCommand` is run for a question asked while no watcher is present (see
 // review-wake.mjs), `wakeTimeoutMs` limits one run, `presenceMs` is how long
 // a watcher's heartbeat counts. `serverFile` writes review/server.json so
 // `watch` can find the server; the command line turns it on.
 // `adapter` is the feeding skill's (see review-adapter.mjs).
 // `host` mounts the folder on a shared server (review-hub.mjs) instead of a
-// port of its own: { port, hostAllowed(host), originAllowed(origin),
+// port of its own: { port, hostAllowed(host), originAllowed(origin, host),
 // taken(name), mount(name, serve, info), unmount(name) }. Requests reach
 // the folder by its path, /<name>/, which the shared server strips.
 export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
@@ -904,6 +904,14 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(h);
     return Boolean(m && extraHosts.includes(m[1].toLowerCase()));
   };
+  // a write's Origin: this machine's, or the https one of the allowed
+  // Tailscale name the request came in by, on the port it came in on
+  // (`tailscale serve --https=8443` makes the page https://<name>:8443)
+  const originAllowed = (o, h) => {
+    if (shared) return shared.originAllowed(o, h);
+    if (origins.includes(o)) return true;
+    return typeof h === 'string' && hostAllowed(h) && !hosts.includes(h) && o === `https://${h.toLowerCase()}`;
+  };
 
   const checkSecret = (given) => {
     const b = Buffer.from(String(given ?? ''));
@@ -935,7 +943,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const type = String(req.headers['content-type'] ?? '');
     if (!/^application\/json\s*(;.*)?$/i.test(type)) throw new HttpError(415, 'A write must be sent as application/json');
     const origin = req.headers.origin;
-    if (origin !== undefined && !(shared ? shared.originAllowed(origin) : origins.includes(origin))) throw new HttpError(403, 'Cross-origin writes are refused');
+    if (origin !== undefined && !originAllowed(origin, req.headers.host)) throw new HttpError(403, 'Cross-origin writes are refused');
   };
 
   // The GraphQL API (review-graphql.mjs), reached only past the host check.

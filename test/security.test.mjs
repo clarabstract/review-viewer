@@ -92,10 +92,16 @@ test('security: --allow-host lets a Tailscale name through, and nothing else', a
     for (const host of ['evil.example', 'review.example.ts.net.evil.example', 'xreview.example.ts.net', 'review.example.ts.net:443:1', 'example.ts.net']) {
       assert.equal((await get(host)).status, 421, host);
     }
-    const post = (origin) => raw({ port: s.port, method: 'POST', path: '/graphql', headers: { Host: 'review.example.ts.net', Origin: origin, 'Content-Type': 'application/json' }, body: answerBody({ target: 'note:first', verdict: 'accept' }) });
+    const post = (origin, host = 'review.example.ts.net') => raw({ port: s.port, method: 'POST', path: '/graphql', headers: { Host: host, Origin: origin, 'Content-Type': 'application/json' }, body: answerBody({ target: 'note:first', verdict: 'accept' }) });
     assert.equal((await post('https://review.example.ts.net')).status, 200);
     assert.equal((await post('http://review.example.ts.net')).status, 403, 'only https from tailscale serve');
     assert.equal((await post('https://evil.example')).status, 403);
+    // tailscale serve --https=8443: the page is https://<name>:8443, and so is its Origin
+    assert.equal((await post('https://review.example.ts.net:8443', 'review.example.ts.net:8443')).status, 200, 'the port the page came in on');
+    assert.equal((await post('https://review.example.ts.net:8443', 'Review.Example.ts.net:8443')).status, 200, 'any case in Host');
+    assert.equal((await post('https://review.example.ts.net:9443', 'review.example.ts.net:8443')).status, 403, 'not another port');
+    assert.equal((await post('http://review.example.ts.net:8443', 'review.example.ts.net:8443')).status, 403, 'only https');
+    assert.equal((await post('https://review.example.ts.net:8443')).status, 403, 'not a port the request did not come in on');
   } finally {
     await s.close();
   }
