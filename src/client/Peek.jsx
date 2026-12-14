@@ -134,7 +134,11 @@ export function Peek({ page }) {
     let openAtPress = null; // focus opens the preview mid-tap, before the click
     let lastPoint = null;
 
-    const triggerOf = (el) => (el && el.closest ? el.closest(TRIGGER) : null);
+    // an item's own title (a copy's, which links to the item) previews nothing: the card is already in view
+    const triggerOf = (el) => {
+      const t = el && el.closest ? el.closest(TRIGGER) : null;
+      return t && !t.closest('.doc-head > h4') ? t : null;
+    };
     // already showing where it is: the summary of an open fold, or a link inside what it names
     const inPlace = (t) => {
       const el = targetOf(t);

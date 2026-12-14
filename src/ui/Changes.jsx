@@ -19,7 +19,7 @@ import { doc } from '../client/apollo.mjs';
 import { CHANGE_SOURCES } from '../client/documents.mjs';
 import { CommitsContext, Refs, useLookUp, useTooltips } from './GitRefs.jsx';
 
-const SYMBOL = { added: '+', changed: '~', removed: '−' };
+const SYMBOL = { added: '+', changed: '•', removed: '−' };
 // breaking-change verdicts (doc-diff.mjs attachVerdicts), as the tag and the explanation say them
 const VERDICT = { major: 'breaking', check: 'check for callers' };
 const VERDICT_TEXT = { major: 'Breaks callers', check: 'May break callers', minor: 'Additive' };

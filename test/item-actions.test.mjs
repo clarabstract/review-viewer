@@ -47,12 +47,12 @@ test('every target the state has gets Ask and Comment in its head; copies and un
   assert.ok(a.parentElement.matches('[data-rv-mount][data-ia-host]'), 'in a host of its own');
   assert.equal(a.parentElement.parentElement, p.q('#note-a > [data-target-head]'));
   assert.deepEqual([...a.querySelectorAll('button')].map((b) => [b.className, b.getAttribute('data-ia'), b.getAttribute('aria-label')]), [
-    ['ia-act', 'ask', 'Ask about note Pick A'],
-    ['ia-act', 'comment', 'Comment on note Pick A'],
-    ['ia-mark', 'view', null],
-    ['ia-more', 'view', 'Ask or comment on note Pick A'],
+    ['ia-bubble ia-mark', 'view', 'Ask or comment on choice Pick A'],
+    ['ia-act', 'ask', 'Ask about choice Pick A'],
+    ['ia-act', 'comment', 'Comment on choice Pick A'],
   ]);
-  assert.equal(a.querySelector('.ia-mark').hidden, true, 'nothing said yet');
+  assert.equal(a.querySelector('.ia-mark').hidden, false, 'the bubble is always there');
+  assert.equal(a.querySelector('.ia-count'), null, 'nothing said yet');
   assert.ok(p.q('#note-a').classList.contains('ia-item'));
   assert.equal(p.panel().hidden, true);
 });
@@ -62,8 +62,8 @@ test('Ask opens the panel on the question box; the question goes to the server a
   p.acts('note:A').querySelector('[data-ia="ask"]').click();
   const panel = p.panel();
   assert.equal(panel.hidden, false);
-  assert.equal(panel.getAttribute('aria-label'), 'Ask about note Pick A');
-  assert.equal(panel.querySelector('.ia-p-title').textContent, 'note Pick A');
+  assert.equal(panel.getAttribute('aria-label'), 'Ask about choice Pick A');
+  assert.equal(panel.querySelector('.ia-p-title').textContent, 'choice Pick A');
   assert.equal(panel.querySelector('.ia-label').textContent, 'Ask the planner');
   assert.equal(panel.querySelector('.ia-submit').textContent, 'Send question');
   assert.equal(panel.querySelector('.ia-key').textContent, 'Ctrl+Enter to send');
@@ -84,7 +84,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
   const mark = p.acts('note:A').querySelector('.ia-mark');
   assert.equal(mark.hidden, false);
   assert.equal(mark.querySelector('.ia-count').textContent, '1');
-  assert.equal(mark.getAttribute('aria-label'), 'Show 1 question (1 waiting) on note Pick A');
+  assert.equal(mark.getAttribute('aria-label'), 'Show 1 question (1 waiting) on choice Pick A');
   // the server says who is answering
   p.server.state.questions[0].answering = 'watcher';
   await p.push();
@@ -97,7 +97,7 @@ test('Comment saves the whole entry, keeping its other fields; the marker counts
   const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule' }] } });
   p.acts('note:A').querySelector('[data-ia="comment"]').click();
   const panel = p.panel();
-  assert.equal(panel.getAttribute('aria-label'), 'Comment on note Pick A');
+  assert.equal(panel.getAttribute('aria-label'), 'Comment on choice Pick A');
   assert.equal(panel.querySelector('.ia-label').textContent, 'Your comment');
   assert.equal(panel.querySelector('.ia-key').textContent, 'Ctrl+Enter to save');
   p.type(panel.querySelector('.ia-text'), 'Say it plainly.');
@@ -107,7 +107,7 @@ test('Comment saves the whole entry, keeping its other fields; the marker counts
   assert.equal(panel.querySelector('.ia-done').textContent, 'Comment saved');
   assert.equal(panel.querySelector('.th-comment .th-text').textContent, 'Say it plainly.');
   assert.equal(panel.querySelector('[data-mode="comment"]').textContent, 'Edit comment');
-  assert.equal(p.acts('note:A').querySelector('.ia-mark').getAttribute('aria-label'), 'Show your comment on note Pick A');
+  assert.equal(p.acts('note:A').querySelector('.ia-mark').getAttribute('aria-label'), 'Show your comment on choice Pick A');
   // emptied: the comment goes, the verdict stays
   panel.querySelector('[data-mode="comment"]').click();
   assert.equal(panel.querySelector('.ia-text').value, 'Say it plainly.');
@@ -213,11 +213,11 @@ test('a reply is new until its thread is opened; the marker says so, and opening
   const mark = p.acts('note:A').querySelector('.ia-mark');
   assert.ok(mark.classList.contains('ia-new'));
   assert.equal(mark.querySelector('.ia-new-tag').textContent, 'new');
-  assert.equal(mark.getAttribute('aria-label'), 'Show 1 question, 1 new on note Pick A');
+  assert.equal(mark.getAttribute('aria-label'), 'Show 1 question, 1 new on choice Pick A');
   mark.click();
   await p.waitFor(() => p.server.posts.some(([u]) => u === 'markSeen') && !mark.classList.contains('ia-new'), 'the reply was never marked read');
   const panel = p.panel();
-  assert.equal(panel.getAttribute('aria-label'), 'What you said on note Pick A');
+  assert.equal(panel.getAttribute('aria-label'), 'What you said on choice Pick A');
   assert.equal(panel.querySelector('.th-reply .th-body').innerHTML, '<p>Because <code>HEAD</code>.</p>');
   assert.equal(panel.querySelector('.th-reply .th-new').textContent, 'new', 'still said while it is shown');
   assert.deepEqual(p.server.posts.filter(([u]) => u === 'markSeen'), [['markSeen', { marks: { q1: 'r1' } }]]);
@@ -258,7 +258,7 @@ test('an outcome under a note shows after its controls and counts as read once o
   // jsdom has no IntersectionObserver: read at once
   await p.waitFor(() => p.server.posts.some(([u]) => u === 'markSeen'), 'the outcome was never marked read');
   assert.deepEqual(p.server.posts.filter(([u]) => u === 'markSeen'), [['markSeen', { marks: { 'o:note:A': 't1' } }]]);
-  assert.equal(p.acts('note:A').querySelector('.ia-mark').getAttribute('aria-label'), 'Show the outcome on note Pick A');
+  assert.equal(p.acts('note:A').querySelector('.ia-mark').getAttribute('aria-label'), 'Show the outcome on choice Pick A');
 });
 
 test('a proposed answer: Use records it on the server; a refusal is said as it is; Edit first fills the comment box, recording nothing', async () => {

@@ -200,7 +200,7 @@ test('a question row on something on the page opens its thread there', async () 
   p.q('[data-id="q1"]').click();
   assert.deepEqual(jumped, ['note:A'], 'to its actions');
   assert.equal(p.q('.ia-panel').hidden, false);
-  assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'note Pick A');
+  assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'choice Pick A');
   await waitFor(() => p.posts.length, { message: 'the mark was never sent' });
   assert.deepEqual(p.posts, [['markSeen', { marks: { q1: 'r1' } }]], 'its reply is read now');
   await waitFor(() => p.q('.pw-new').hidden, { message: 'the pill still says new' });

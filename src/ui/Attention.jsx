@@ -28,6 +28,7 @@ import { errorText } from './error-text.mjs';
 import { useSendKeys } from './review-saves.mjs';
 import { Html, Refs } from './GitRefs.jsx';
 import { useReview } from './LiveRoot.jsx';
+import { Icon } from '../doc/icons.jsx';
 
 const LABEL = { review: 'Review', maybe: 'Maybe', skip: 'Skip' };
 const FACTORS = [
@@ -97,10 +98,14 @@ function dressMark(m, items) {
   m.parentNode.replaceChild(b, m);
 }
 
+// The rating as a chip: an eye (eye-off for Skip), its word, and an info
+// mark that says there is a why behind it (a phone has no tooltip).
 function Pill({ level }) {
   return (
     <button type="button" className="rv-att-pill" aria-haspopup="dialog" data-level={level || ''} title={`Attention: ${levelText(level)}. Click for why.`}>
-      {levelText(level) || '?'}
+      <Icon name={level === 'skip' ? 'skip' : 'review'} size={13} />
+      <span>{levelText(level) || '?'}</span>
+      <Icon name="info" size={12} className="rv-icon rv-att-info" />
     </button>
   );
 }

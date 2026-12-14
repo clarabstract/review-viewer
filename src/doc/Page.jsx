@@ -11,18 +11,35 @@ import { Fragment } from 'react';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 import { Sidebar } from './Sidebar.jsx';
 import { Gherkin, countCases } from './Gherkin.jsx';
+import { Icon } from './icons.jsx';
 
 // how many cases an item has: cases.count, else those in its body
 const casesCount = (c) => c.count ?? (c.body && !c.body.error ? countCases(c.body.items) : 0);
 
 const html = (h) => ({ __html: h });
 
-function Tags({ tags }) {
-  return (tags ?? []).map((tag, i) => (
-    <span key={i} className={`doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ''}`}>
+// A tag: a chip of text, coloured only when its tone means something; one
+// with an `icon` (a kind: library, service, requirement...) is the icon and
+// its word, no chip; one with a `dot` (a tone) leads with a dot of that colour.
+// `title` says more on hover.
+export function Tag({ tag }) {
+  if (tag.icon)
+    return (
+      <span className={`doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ''}`} title={tag.title ?? undefined}>
+        <Icon name={tag.icon} />
+        {tag.text ? <span>{tag.text}</span> : <span className="doc-sr-only">{tag.title ?? tag.icon}</span>}
+      </span>
+    );
+  return (
+    <span className={`doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ''}${tag.dot ? ' doc-tag-dotted' : ''}`} title={tag.title ?? undefined}>
+      {tag.dot && <span className={`doc-dot doc-dot-${tag.dot}`} aria-hidden="true" />}
       {tag.text}
     </span>
-  ));
+  );
+}
+
+function Tags({ tags }) {
+  return (tags ?? []).map((tag, i) => <Tag key={i} tag={tag} />);
 }
 
 // Prose as plain text, for a title attribute: code and references as their text.
@@ -349,33 +366,33 @@ const nounOf = (noun) => {
 // nothing else is beside them); the low ones in a closed fold, "N rated Skip".
 function LevelGroups({ entries, block, list }) {
   const level = (e) => e.item.level ?? 'normal';
+  // an entry the document keeps on show (entry.shown: the prose names it as central) is never folded as Skip
+  const skipped = (e) => level(e) === 'low' && !hasFlags(e.item) && !e.shown && !e.item.shown;
   const high = [...entries.filter((e) => level(e) === 'high'), ...entries.filter((e) => level(e) !== 'high' && hasFlags(e.item))];
-  const low = entries.filter((e) => level(e) === 'low' && !hasFlags(e.item));
-  const normal = entries.filter((e) => level(e) !== 'high' && level(e) !== 'low' && !hasFlags(e.item));
+  const low = entries.filter(skipped);
+  const normal = entries.filter((e) => level(e) !== 'high' && !hasFlags(e.item) && !skipped(e));
   const word = nounOf(block.noun);
   return (
     <div className="doc-level-groups">
+      {/* block.empty: what the group says when everything in it is rated Skip */}
+      {!high.length && !normal.length && block.empty ? <p className="doc-empty">{block.empty}</p> : null}
       {high.length > 0 && list(high)}
-      {normal.length > 0 &&
-        (high.length || low.length ? (
-          <details className="doc-level-fold" data-fold="normal" open>
-            <summary>
-              {normal.length}
-              {high.length ? ' more' : ''} {word(normal.length)}
-            </summary>
-            {list(normal)}
-          </details>
-        ) : (
-          <details className="doc-level-fold doc-level-quiet" data-fold="normal" open>
-            <summary>
-              {normal.length} {word(normal.length)}
-            </summary>
-            {list(normal)}
-          </details>
-        ))}
+      {/* the rest are on show: a fold of their own (its summary hidden) only so Review only can fold them */}
+      {normal.length > 0 && (
+        <details className="doc-level-fold doc-level-quiet" data-fold="normal" open>
+          <summary>
+            {normal.length}
+            {high.length ? ' more' : ''} {word(normal.length)}
+          </summary>
+          {list(normal)}
+        </details>
+      )}
       {low.length > 0 && (
         <details className="doc-level-fold" data-fold="low">
-          <summary>{`${low.length} ${word(low.length)} rated Skip`}</summary>
+          <summary>
+            <Icon name="skip" />
+            {`${low.length} ${word(low.length)} rated Skip`}
+          </summary>
           {list(low)}
         </details>
       )}
@@ -415,7 +432,7 @@ function Diagram({ drawn, caption, links }) {
       {drawn.key != null ? (
         // open in the markup (no script, wide screens); the browser bundle folds it below 700px
         drawn.legend && (
-          <details className="legend-key" open>
+          <details className="legend-key" open={drawn.keyOpen !== false}>
             <summary>{drawn.key}</summary>
             <ul className="legend" aria-label="Legend" dangerouslySetInnerHTML={html(drawn.legend)} />
           </details>
@@ -476,12 +493,15 @@ function FactsBlock({ block, links }) {
 }
 
 // A row of a `list` block: a tag, prose, a why under it, and lines of its own.
+// A row with a `target` says where that item stands (open, decided...), in a
+// marker the browser bundle fills from the review (data-state-of).
 function ListRow({ row, links }) {
   return (
-    <li>
+    <li data-state-row={row.target ?? undefined}>
+      {row.target != null && <span className="doc-state" data-state-of={row.target} />}
       {row.tag != null && (
         <>
-          <span className={`doc-tag${row.tone ? ` doc-tag-${row.tone}` : ''}`}>{row.tag}</span>{' '}
+          <Tag tag={{ text: row.tag, tone: row.tone, icon: row.icon }} />{' '}
         </>
       )}
       <InlineProse text={row.text} links={links} />
@@ -514,7 +534,13 @@ function ListBlock({ block, links }) {
       ))}
     </ul>
   );
-  const count = block.count != null && <span className="doc-list-count">{String(block.count)}</span>;
+  // with rows that name items, the browser bundle says how many of them are still open (data-open-count)
+  const states = (block.rows ?? []).some((r) => r.target != null);
+  const count = block.count != null && (
+    <span className="doc-list-count" data-open-count={states ? '' : undefined}>
+      {String(block.count)}
+    </span>
+  );
   if (block.callout)
     return (
       <section className="doc-callout" aria-label={block.title ?? undefined}>
@@ -672,16 +698,24 @@ export function Page({ doc, view }) {
   return (
     <div className="page">
       <header className="top" id="top">
-        {doc.kicker && <p className="kicker">{doc.kicker}</p>}
-        <h1>
-          {doc.titleCode ? <code>{doc.title}</code> : doc.title}
+        {doc.kicker && (
+          <p className="kicker">
+            {doc.kindIcon && <Icon name={doc.kindIcon} size={15} />}
+            {doc.kicker}
+          </p>
+        )}
+        {/* the title, the page's status, and (filled in by the browser bundle) how much is left to decide and the settings */}
+        <div className="doc-title-row">
+          <h1>{doc.titleCode ? <code>{doc.title}</code> : doc.title}</h1>
           {doc.status && (
-            <>
-              {' '}
-              <span className={`doc-status${doc.status.draft ? ' doc-status-draft' : ''}`}>{doc.status.text}</span>
-            </>
+            <span className={`doc-status${doc.status.draft ? ' doc-status-draft' : ''}`}>
+              <Icon name={doc.status.draft ? 'draft' : 'approved'} />
+              {doc.status.text}
+            </span>
           )}
-        </h1>
+          <span className="doc-left" data-left-count="" />
+          <span className="doc-tools" data-head-tools="" />
+        </div>
         {(doc.lines ?? []).map((l, i) => (
           <p key={i} className="doc-line">
             {l.label != null && <strong>{l.label}</strong>}

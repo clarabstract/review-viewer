@@ -82,6 +82,10 @@ export function renderMap(layout, ctx) {
         `${nameText('box-key', b.y + 23)}${sub}` +
         `<text class="box-kind" x="${cxm}" y="${fmt(b.y + b.h - 10)}" text-anchor="middle">${esc([c.kind, action].filter(Boolean).join(' · '))}</text></a>`,
     );
+    // rated Skip: an eye-off mark in the corner (lucide's eye-off), the box drawn as any other
+    if (lvl === 'low') {
+      badges.push(`<g class="skip-mark" transform="translate(${fmt(b.x + 5)} ${fmt(b.y + 5)}) scale(0.55)"><title>Rated Skip</title><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></g>`);
+    }
     if (lvl === 'high') {
       badges.push(`<g class="high-flag"><title>Rated Review</title><circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="9"/><text x="${fmt(b.x)}" y="${fmt(b.y + 4)}" text-anchor="middle">!</text></g>`);
     }

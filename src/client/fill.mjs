@@ -45,14 +45,16 @@ export function installFill(doc = document) {
   for (const d of doc.querySelectorAll('details[data-fill-from][open]')) fillCopy(d);
 }
 
-// A diagram's key (details.legend-key) is a fold only below 700px: closed
-// there, open wider (where its summary is hidden).
+// Diagram keys (details.legend-key) and code drawn open: closed below
+// 700px, as the page drew them wider.
 export function installLegendKeys(win = window) {
-  const keys = win.document.querySelectorAll('details.legend-key');
+  // diagram keys, and code drawn open (a finding's cited lines): folded on a narrow screen, as drawn on a wide one
+  const keys = [...win.document.querySelectorAll('details.legend-key, details.doc-code')];
   if (!keys.length || !win.matchMedia) return;
+  for (const k of keys) k.setAttribute('data-drawn', k.open ? 'open' : '');
   const wide = win.matchMedia('(min-width: 701px)');
   const fold = () => {
-    for (const k of keys) k.open = wide.matches;
+    for (const k of keys) k.open = wide.matches && k.getAttribute('data-drawn') === 'open';
   };
   fold();
   if (wide.addEventListener) wide.addEventListener('change', fold);

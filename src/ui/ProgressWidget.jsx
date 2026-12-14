@@ -19,12 +19,13 @@
 // nothing has to be cleared per device.
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
+import { Icon } from '../doc/icons.jsx';
 import { useLive } from '../live/live-context.mjs';
 import { Refs } from './GitRefs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
-import { stateOf } from './item-state.mjs';
+import { STATE_LABEL, stateOf } from './item-state.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
 const RANK = { high: 0, normal: 1, low: 2 };
@@ -493,5 +494,94 @@ export function ProgressWidget({ footRef }) {
         <span className="pw-bar" aria-hidden="true"><span className="pw-fill" style={{ width: v.fill }} /></span>
       </button>
     </div>
+  );
+}
+
+// ---- Where each item stands, on the page itself ----
+// The same reckoning as the widget's (item-state.mjs): the count in the
+// page's header (data-left-count), the state of each row of a list that
+// names items (data-state-of) and that list's count of those still open
+// (data-open-count), and a state icon on each card that has something to
+// decide (a note, a finding, a requirement whose cases are to be reviewed).
+
+const SKIP_COPIES = 'template, [data-preview], [data-copy]';
+const listOfFinding = (node) => {
+  const s = node && node.closest('[data-accepts][data-accepts~="verdict"][data-target^="at:"]');
+  return s ? s.getAttribute('data-target') : null;
+};
+
+function StateIcon({ state }) {
+  return (
+    <>
+      <Icon name={state} size={15} />
+      <span className="doc-sr-only">{STATE_LABEL[state]}</span>
+    </>
+  );
+}
+
+export function ItemStates() {
+  const { index } = useReviewShared();
+  const state = index ? index.review : null;
+  const [marks, setMarks] = useState({ rows: [], counts: [], cards: [], left: null });
+  const [hosts] = useState(() => new WeakMap()); // a card's head -> the host of its state icon
+  const view = state ? viewOf(state, index, index.words) : null;
+
+  useLayoutEffect(() => {
+    if (!state) return;
+    const answers = index.answers;
+    const cases = new Set(caseItems(state).map((c) => `on:${c.on}`));
+    const approved = (at) => Boolean(at) && ((answers[at] || {}).verdict === 'accept');
+    const anyApproved = (state.walkthrough || []).some((w) => (w.accepts || []).indexOf('verdict') >= 0 && approved(`at:${w.at}`));
+    const stateFor = (id, node) => stateOf(id, answers, { needsCases: cases.has(id), listApproved: node ? approved(listOfFinding(node)) : anyApproved });
+    const rows = [];
+    for (const el of document.querySelectorAll('[data-state-of]')) {
+      if (el.closest(SKIP_COPIES)) continue;
+      const st = stateFor(el.getAttribute('data-state-of'), null);
+      el.setAttribute('data-state', st);
+      const row = el.closest('[data-state-row]');
+      if (row) row.setAttribute('data-state', st);
+      rows.push({ el, st });
+    }
+    const counts = [];
+    for (const el of document.querySelectorAll('[data-open-count]')) {
+      if (el.closest(SKIP_COPIES)) continue;
+      // the server drew the whole count; from here it says how many are open
+      if (!el.hasAttribute('data-open-drawn')) { el.textContent = ''; el.setAttribute('data-open-drawn', ''); }
+      const list = el.closest('.doc-callout, .doc-list');
+      const all = list ? [...list.querySelectorAll('[data-state-row]')] : [];
+      counts.push({ el, open: all.filter((r) => r.getAttribute('data-state') === 'open').length, total: all.length });
+    }
+    const cards = [];
+    for (const node of document.querySelectorAll('[data-accepts][data-target]')) {
+      if (node.closest(SKIP_COPIES)) continue;
+      const id = node.getAttribute('data-target');
+      if (!/^(note|finding):/.test(id) && !cases.has(id)) continue;
+      const head = node.querySelector(':scope > [data-target-head]') || (node.hasAttribute('data-target-head') ? node : null);
+      if (!head) continue;
+      let host = hosts.get(head);
+      if (!host || host.parentNode !== head) {
+        for (const old of head.querySelectorAll(':scope > [data-state-host]')) old.remove();
+        host = document.createElement('span');
+        host.setAttribute('data-rv-mount', '');
+        host.setAttribute('data-state-host', '');
+        head.insertBefore(host, head.firstChild);
+        hosts.set(head, host);
+      }
+      cards.push({ host, st: stateFor(id, node) });
+    }
+    const left = document.querySelector('[data-left-count]');
+    setMarks({ rows, counts, cards, left });
+  }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!view) return null;
+  const done = !view.rows.length;
+  if (marks.left) { if (done) marks.left.setAttribute('data-done', ''); else marks.left.removeAttribute('data-done'); }
+  return (
+    <>
+      {marks.left ? createPortal(<>{done ? <Icon name="decided" /> : null}{view.pillText}</>, marks.left) : null}
+      {marks.rows.map((r, i) => createPortal(<StateIcon state={r.st} />, r.el, `row${i}`))}
+      {marks.cards.map((c, i) => createPortal(<span className="doc-state doc-card-state" data-state={c.st} title={STATE_LABEL[c.st]}><StateIcon state={c.st} /></span>, c.host, `card${i}`))}
+      {marks.counts.map((c, i) => createPortal(c.open ? `${c.open} of ${c.total} left` : <><Icon name="decided" />{' all decided'}</>, c.el, `count${i}`))}
+    </>
   );
 }

@@ -183,7 +183,7 @@ function legendKey(use, labels) {
     outside: sample('shape-plain').replace('rx="2"', 'rx="7"'),
     states: sample('shape-plain shape-state').replace('rx="2"', 'rx="7"'),
     high: dot('legend-flag', '<text x="9" y="13" text-anchor="middle">!</text>'),
-    low: sample('shape-build', '', ' class="legend-low"'),
+    low: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" class="legend-skip"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
     notes: dot('legend-note'),
     dim: sample('shape-build', '', ' class="legend-dim"'),
   };
@@ -289,11 +289,20 @@ export function docView(doc) {
   const levelOf = (k) => byId.get(k)?.item.level ?? null;
   // a block ready to draw: an items block's entries, code highlighted, a diagram drawn
   let n = 0;
+  // the first diagram's key is open; later ones keep theirs folded, a click away
+  let firstKey = true;
   const prep = (b, own, id) => {
     b = own ? { ...b, own } : b;
     if (b.block === 'items') return { ...b, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
     if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
-    if (b.block === 'diagram') return { ...b, drawn: diagramParts(b.diagram, own?.dom ?? id, { links, levelOf }) };
+    if (b.block === 'diagram') {
+      const drawn = diagramParts(b.diagram, own?.dom ?? id, { links, levelOf });
+      if (drawn.key != null) {
+        drawn.keyOpen = firstKey;
+        firstKey = false;
+      }
+      return { ...b, drawn };
+    }
     return b;
   };
   // an item's own blocks (item.blocks), worked out once, when first drawn
@@ -306,7 +315,7 @@ export function docView(doc) {
   };
   // an occurrence draws the entry of the item it names, without its id
   function entryOf(i) {
-    if (isOccurrence(i)) return byId.has(i.ref) ? { ...blocksOf(byId.get(i.ref)), copy: true, compact: Boolean(i.compact) } : null;
+    if (isOccurrence(i)) return byId.has(i.ref) ? { ...blocksOf(byId.get(i.ref)), copy: true, compact: Boolean(i.compact), shown: Boolean(i.shown) } : null;
     const e = byItem.get(i);
     return e ? blocksOf(e) : null;
   }
@@ -422,14 +431,15 @@ export const DOC_CSS = `
 :root {
   color-scheme: light dark;
   --bg: #faf9fc; --surface: #ffffff; --fg: #1e1c24; --muted: #5e5a69; --rule: #d9d5e0;
-  --accent: #5b34a8; --accent-tint: #efeaf8; --warn: #8a4b00; --warn-tint: #fbf1e3;
+  --accent: #5b34a8; --accent-tint: #efeaf8; --warn: #8a4b00; --warn-tint: #fbf1e3; --danger: #b3261e; --ok: #2e6b3a;
+  --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
   --bar1: 2.6rem; --bar2: 2.2rem;
   --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #16141a; --surface: #1e1b24; --fg: #e6e3ec; --muted: #a29db0; --rule: #3b3646; --accent: #b9a2f0; --accent-tint: #2b2440; --warn: #f0c07a; --warn-tint: #33291a; }
+  :root { --bg: #16141a; --surface: #1e1b24; --fg: #e6e3ec; --muted: #a29db0; --rule: #3b3646; --accent: #b9a2f0; --accent-tint: #2b2440; --warn: #f0c07a; --warn-tint: #33291a; --danger: #f2a49c; --ok: #8fd19e; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--sans); }
@@ -444,7 +454,7 @@ p { margin: 0.45rem 0; }
 ul { margin: 0.3rem 0; padding-left: 1.3rem; }
 .page { max-width: 1400px; margin: 0 auto; padding: 1.5rem 1rem 5rem; }
 .top { margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); }
-.kicker { margin: 0; font: 600 0.75rem/1.4 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.kicker { margin: 0 0 0.3rem; font: 600 0.8rem/1.4 var(--sans); color: var(--muted); }
 .top .summary p { font-size: 1.05rem; }
 .counts { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
 .toc { border: 1px solid var(--rule); background: var(--surface); padding: 0.5rem 0.9rem; margin-bottom: 1.5rem; font-size: 0.9rem; }
@@ -454,8 +464,7 @@ ul { margin: 0.3rem 0; padding-left: 1.3rem; }
 .toc li:not(:has(> details)) { display: flex; align-items: baseline; }
 .toc-sec > summary { display: flex; align-items: baseline; cursor: pointer; list-style: none; }
 .toc-sec > summary::-webkit-details-marker { display: none; }
-.toc-sec > summary::before { content: '▸'; color: var(--muted); font-size: 0.75em; width: 0.9em; flex: none; }
-.toc-sec[open] > summary::before { content: '▾'; }
+.toc-sec > summary::before { color: var(--muted); align-self: center; }
 .toc-sec ul { margin: 0 0 0.3rem 0.9rem; font-size: 0.85rem; }
 .toc-sec ul a { padding: 0.08rem 0.5rem; overflow-wrap: anywhere; }
 .toc-sec ul code { font-size: 0.95em; }
@@ -488,21 +497,24 @@ main h2 .num { color: inherit; }
 }
 .doc-items { display: grid; gap: 0.6rem; }
 .doc-item { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.6rem 0.8rem; scroll-margin-top: 1rem; }
-aside.doc-item { border-left: 3px solid var(--warn); }
+/* the left edge says one thing: rated Review */
 .doc-item[data-attention="high"] { border-left: 3px solid var(--accent); }
-/* an item's edge says what is done with it (item.edge) */
-.doc-item.doc-edge-build { border-left: 4px solid var(--accent); }
-.doc-item.doc-edge-modify { border-left: 6px double var(--accent); }
-.doc-item.doc-edge-reuse { border-left: 2px solid var(--muted); }
-.doc-item.doc-edge-external { border-left: 4px dashed var(--muted); }
 .doc-item:target { box-shadow: 0 0 0 2px var(--accent); }
-.doc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
+.doc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; }
 .doc-head h4 { margin-right: auto; }
 /* tags at the right edge of the head, after the review controls */
-.doc-head > .doc-tag, .doc-head > .chg-host > .chg-tag { order: 10; }
-.doc-tag { font: 600 0.7rem/1 var(--sans); letter-spacing: 0.05em; text-transform: uppercase; padding: 0.2rem 0.4rem; border-radius: 2px; border: 1px solid var(--rule); color: var(--muted); }
+.doc-head > .doc-tag, .doc-head > .doc-kind, .doc-head > .chg-host > .chg-tag { order: 10; }
+/* one chip style; colour only where it means something (warn: a problem to look at) */
+.doc-tag { display: inline-flex; align-items: center; gap: 0.3rem; font: 500 0.75rem/1.3 var(--sans); padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); white-space: nowrap; }
 .doc-tag-warn { border-color: var(--warn); color: var(--warn); background: var(--warn-tint); }
 .doc-tag-accent { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+.doc-kind { display: inline-flex; align-items: center; gap: 0.25rem; font: 0.8rem/1.3 var(--sans); color: var(--muted); white-space: nowrap; }
+.doc-kind + .doc-kind { margin-left: -0.2rem; }
+.doc-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); }
+.doc-dot-high { background: var(--danger); } .doc-dot-medium { background: var(--warn); } .doc-dot-low { background: var(--rule); border: 1px solid var(--muted); }
+.rv-icon { flex: none; vertical-align: -0.15em; }
+/* prose in a card keeps a readable measure on a wide screen */
+.doc-item p, .doc-item .doc-fields dd, .doc-item .doc-why-line { max-width: 75ch; }
 .doc-where { font: 0.8rem var(--mono); color: var(--muted); }
 .doc-fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.15rem 0.8rem; margin: 0.4rem 0 0; font-size: 0.92rem; }
 .doc-fields dt { color: var(--muted); }
@@ -526,6 +538,13 @@ aside.doc-item { border-left: 3px solid var(--warn); }
 .doc-peek-line { color: var(--muted); font-size: 0.9rem; }
 @media (max-width: 560px) { .doc-fields { grid-template-columns: 1fr; } .doc-fields dd { margin-bottom: 0.3rem; } }
 .doc-code summary, .doc-fold > summary, .doc-section-fold > summary { cursor: pointer; color: var(--accent); font-size: 0.9rem; margin-top: 0.4rem; }
+/* every fold opens with the same chevron, which turns */
+.doc-code > summary, .doc-fold > summary, .doc-section-fold > summary, .doc-cases > summary, .doc-body > summary.doc-brief, .doc-level-fold > summary, .doc-marker > summary, .legend-key > summary, .toc-sec > summary { list-style: none; }
+.doc-code > summary::-webkit-details-marker, .doc-fold > summary::-webkit-details-marker, .doc-section-fold > summary::-webkit-details-marker, .doc-cases > summary::-webkit-details-marker, .doc-marker > summary::-webkit-details-marker, .legend-key > summary::-webkit-details-marker { display: none; }
+.doc-code > summary::before, .doc-fold > summary::before, .doc-section-fold > summary::before, .doc-cases > summary::before, .doc-body > summary.doc-brief::before, .doc-level-fold > summary::before, .doc-marker > summary::before, .legend-key > summary::before, .toc-sec > summary::before {
+  content: ""; display: inline-block; flex: none; width: 0.85em; height: 0.85em; margin-right: 0.3em; vertical-align: -0.08em; background: currentColor; -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transition: transform 0.15s; }
+.doc-code[open] > summary::before, .doc-fold[open] > summary::before, .doc-section-fold[open] > summary::before, .doc-cases[open] > summary::before, .doc-body[open] > summary.doc-brief::before, .doc-level-fold[open] > summary::before, .doc-marker[open] > summary::before, .legend-key[open] > summary::before, .toc-sec[open] > summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { summary::before { transition: none !important; } }
 .doc-fold { margin-top: 0.6rem; }
 .doc-fold > .doc-items { margin-top: 0.6rem; }
 pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); padding: 0.5rem; margin: 0.4rem 0 0; font-size: 0.82rem; line-height: 1.45; }
@@ -571,8 +590,15 @@ html[data-view="high"] .doc-item[data-attention]:not([data-attention="high"]):no
 .doc-case-state { color: var(--muted); }
 .doc-case-state[hidden] { display: none; }
 .doc-block { scroll-margin-top: 1rem; }
-.doc-status { display: inline-block; font: 600 0.75rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; padding: 0.3rem 0.5rem; border: 1.5px solid var(--accent); color: var(--accent); vertical-align: middle; margin-left: 0.5rem; }
-.doc-status-draft { border-style: dashed; }
+.doc-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; margin: 0 0 0.5rem; }
+.doc-title-row h1 { margin: 0; }
+.doc-status, .doc-left { display: inline-flex; align-items: center; gap: 0.3rem; font: 600 0.8rem/1.3 var(--sans); padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); white-space: nowrap; }
+.doc-status-draft { border-color: var(--rule); color: var(--muted); }
+.doc-left:empty { display: none; }
+.doc-left[data-done] { border-color: var(--rule); color: var(--muted); }
+.doc-tools { margin-left: auto; display: inline-flex; gap: 0.3rem; }
+.doc-tools:empty { display: none; }
+.kicker { display: flex; align-items: center; gap: 0.35rem; }
 h1 code { font-size: 0.85em; }
 .doc-line { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
 .num { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 0.1rem; }
@@ -620,8 +646,7 @@ table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted
 .doc-body { margin-top: 0.3rem; }
 .doc-body > summary.doc-brief { list-style: none; display: block; padding: 0.1rem 0; cursor: pointer; }
 .doc-body > summary.doc-brief::-webkit-details-marker { display: none; }
-.doc-body > summary.doc-brief::before { content: "+"; display: inline-block; width: 1.1rem; color: var(--accent); font-weight: 700; }
-.doc-body[open] > summary.doc-brief::before { content: "-"; }
+.doc-body > summary.doc-brief::before { color: var(--accent); }
 .doc-brief-text { font-weight: 600; }
 .doc-brief-counts { display: block; margin-left: 1.1rem; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
 .doc-to-check { display: inline-block; margin-left: 1.1rem; font-size: 0.85rem; font-weight: 700; text-decoration: underline; }
@@ -641,17 +666,14 @@ table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted
 .doc-block-heading { margin: 1rem 0 0.5rem; }
 .doc-block-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0.9rem 0 0.3rem; }
 .doc-marker { display: block; margin: 0.4rem 0; font-size: 0.85rem; }
-.doc-marker > summary { display: inline-block; cursor: pointer; border: 1px solid var(--accent); color: var(--accent); padding: 0.05rem 0.5rem; border-radius: 1rem; list-style-position: inside; }
-.doc-marker[open] > summary { background: var(--accent-tint); }
+.doc-marker > summary { display: inline-flex; align-items: center; cursor: pointer; color: var(--accent); }
 .doc-marker-body { margin-top: 0.4rem; font-size: 1rem; }
 .doc-level-fold { margin: 0.5rem 0; }
 /* a fold's summary is a disclosure row, not a heading: a triangle that turns, over the items it hides or shows */
-.doc-level-fold > summary { display: block; list-style: none; cursor: pointer; padding: 0.35rem 0 0.35rem 1.3rem; border-top: 1px dashed var(--rule); font-size: 0.85rem; color: var(--muted); position: relative; }
+.doc-level-fold > summary { display: flex; align-items: center; gap: 0.3rem; list-style: none; cursor: pointer; padding: 0.35rem 0; font-size: 0.85rem; color: var(--muted); }
 .doc-level-fold > summary::-webkit-details-marker { display: none; }
-.doc-level-fold > summary::before { content: ""; position: absolute; left: 0.25rem; top: 0.72rem; border: 0.32rem solid transparent; border-left: 0.42rem solid currentColor; transform-origin: 0.14rem 0.32rem; transition: transform 0.15s; }
-.doc-level-fold[open] > summary::before { transform: rotate(90deg); }
-.doc-level-fold[open] > summary { color: var(--accent); }
-@media (prefers-reduced-motion: reduce) { .doc-level-fold > summary::before { transition: none; } }
+.doc-level-fold > summary::before { margin-right: 0; }
+.doc-level-fold[open] > summary { color: var(--fg); }
 .doc-level-fold > .doc-items { margin-top: 0.5rem; }
 .doc-level-groups > .doc-items + .doc-level-fold { margin-top: 0.6rem; }
 .doc-level-quiet { display: contents; }
@@ -674,26 +696,31 @@ svg.flow .edge-label { paint-order: stroke; stroke: var(--surface); stroke-width
 /* not in focus: faded, and drawn as a thin dotted outline with no fill, so it doesn't read as low attention (faded only) */
 svg .dim { opacity: 0.4; }
 svg .dim .shape, svg.legend-dim .shape { fill: none; stroke-width: 1; stroke-dasharray: 2 3; }
-svg .lvl-low { opacity: 0.6; }
+svg .skip-mark { fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+svg .skip-mark path { fill: none; }
+.legend-skip { fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 svg .lvl-high .shape { stroke-width: 3.5; }
 svg .high-flag circle { fill: var(--fg); }
 svg .high-flag text, .legend-flag text { font: 700 12px var(--sans); fill: var(--bg); }
 .legend-flag circle { fill: var(--fg); }
 .legend-note circle { fill: var(--accent); }
-.legend-low { opacity: 0.6; }
 .legend-dim { opacity: 0.4; }
 .legend-frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
 svg .badge { cursor: pointer; }
 svg .badge:focus-visible circle { stroke: var(--fg); stroke-width: 2.5; }
 svg .badge circle { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
 svg .badge text { font: 700 11px var(--sans); fill: var(--surface); }
-/* the key is a fold only below 700px (the browser bundle closes it there); wider, it is just the list */
+/* the key is a fold: the first diagram's open, the rest closed (and every one closed below 700px, by the browser bundle) */
 .legend-key { margin: 0 0 0.4rem; }
-.legend-key > summary { display: none; }
-@media (max-width: 700px) {
-  .legend-key > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--accent); font-size: 0.9rem; }
-  .legend-key[open] > summary { margin-bottom: 0.2rem; }
-}
+.legend-key > summary { display: flex; align-items: center; cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 0.15rem 0; }
+.legend-key[open] > summary { margin-bottom: 0.2rem; }
+@media (max-width: 700px) { .legend-key > summary { min-height: 44px; } }
+/* the list that names items says where each stands */
+.doc-state { display: inline-flex; vertical-align: -0.15em; margin-right: 0.3rem; color: var(--muted); }
+.doc-state:empty { display: none; }
+.doc-empty { color: var(--muted); margin: 0.4rem 0; }
+.doc-state[data-state="open"] { color: var(--accent); }
+li[data-state-row][data-state="decided"] > :not(.doc-state), li[data-state-row][data-state="fixed"] > :not(.doc-state), li[data-state-row][data-state="moot"] > :not(.doc-state) { opacity: 0.7; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;

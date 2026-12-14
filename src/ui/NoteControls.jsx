@@ -179,11 +179,11 @@ function NoteBox({ c, off, node, id, answerable }) {
     saving.then((ok) => {
       const note = ok && wrap.closest('[data-accepts]');
       const acts = note && [...note.querySelectorAll('.ia-acts')].find((x) => x.getAttribute('data-target') === id);
-      const open = acts && [...acts.querySelectorAll('[data-ia="comment"], [data-ia="view"].ia-more')].find((x) => x.offsetParent !== null);
+      const open = acts && [...acts.querySelectorAll('[data-ia="view"]')].find((x) => x.offsetParent !== null);
       if (!open) return;
       open.click();
-      // on a touch screen the panel opens on the thread: go on to its comment box
-      const write = open.classList.contains('ia-more') && document.querySelector('.ia-panel:not([hidden]) .ia-p-acts [data-mode="comment"]');
+      // the panel opens on the thread: go on to its comment box
+      const write = document.querySelector('.ia-panel:not([hidden]) .ia-p-acts [data-mode="comment"]');
       if (write) write.click();
     });
   };

@@ -99,14 +99,14 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   const strip = p.d.querySelector('main > [data-rv-mount] > .chg-strip#changes');
   assert.ok(strip, 'first in main');
   assert.equal(p.d.querySelector('main').firstElementChild.contains(strip), true);
-  assert.deepEqual([...strip.querySelectorAll('li')].map((li) => li.textContent), ['~ a', '+ c', '− gone', '~ API (section)']);
+  assert.deepEqual([...strip.querySelectorAll('li')].map((li) => li.textContent), ['• a', '+ c', '− gone', '• API (section)']);
   assert.equal(strip.querySelector('li a').getAttribute('href'), '#export-a');
   assert.match(strip.querySelector('.chg-meta').textContent, /^Uncommitted changes \(HEAD → Working tree\) · 1 added, 1 changed, 1 removed\.$/);
   assert.deepEqual([...strip.querySelectorAll('.git-ref')].map((n) => n.textContent), ['HEAD'], 'HEAD alone counts where commits are compared');
 
   const a = p.d.getElementById('export-a');
   assert.ok(a.classList.contains('chg') && a.classList.contains('chg-changed'));
-  assert.deepEqual(tagsOf(a), ['~ changed', 'breaking']);
+  assert.deepEqual(tagsOf(a), ['• changed', 'breaking']);
   assert.ok(a.querySelector('.doc-head').contains(a.querySelector('.chg-tag')), 'in the head');
   // with the item's own tags at the right edge, not between the title and the actions
   const tagHost = a.querySelector('.chg-tag').parentElement;
@@ -118,7 +118,7 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   assert.deepEqual(tagsOf(p.d.getElementById('export-b')), []);
   const section = p.d.getElementById('section-api');
   assert.ok(section.classList.contains('chg-changed') && section.classList.contains('chg-has'), 'the section is marked');
-  assert.deepEqual(tagsOf(section.querySelector('h2')), ['~ changed']);
+  assert.deepEqual(tagsOf(section.querySelector('h2')), ['• changed']);
 
   const box = () => a.querySelector('.chg-box');
   assert.equal(box().hidden, true);
@@ -169,7 +169,7 @@ test('a page opened with only=1 starts with the rest hidden', async () => {
 test('a static copy has the strip and the tags but no control and no server calls', async () => {
   const p = await open({ mode: 'static', source: 'x', comparison }, { served: false });
   assert.ok(p.d.querySelector('.chg-strip'));
-  assert.deepEqual(tagsOf(p.d.getElementById('export-a')), ['~ changed', 'breaking']);
+  assert.deepEqual(tagsOf(p.d.getElementById('export-a')), ['• changed', 'breaking']);
   assert.equal(p.d.querySelector('.chg-ctl'), null);
   assert.deepEqual(p.calls, []);
   assert.equal(p.d.querySelectorAll('.git-ref').length, 0, 'no commits are looked up without a server');
@@ -268,7 +268,7 @@ test('section rows have tag and box with nested entries, and are listed in the s
   await opened(p, section);
   assert.equal(section.querySelector('.chg-box ul.chg-sub li').textContent, 'in section');
   const lis = [...p.d.querySelectorAll('.chg-strip li')].map((li) => li.textContent);
-  assert.ok(lis.includes('~ Other (section)'));
+  assert.ok(lis.includes('• Other (section)'));
 });
 
 test('block rows mark the block, lead it with a tag, open a box, and are listed; a removed one is listed unlinked', async () => {
@@ -276,7 +276,7 @@ test('block rows mark the block, lead it with a tag, open a box, and are listed;
   const prose = p.d.getElementById('api-prose');
   assert.ok(prose.classList.contains('chg-block-changed') && prose.classList.contains('chg-has'));
   assert.ok(p.d.getElementById('section-api').classList.contains('chg-has'));
-  assert.equal(prose.firstElementChild.querySelector('.chg-tag').textContent, '~ changed', 'the tag leads the block');
+  assert.equal(prose.firstElementChild.querySelector('.chg-tag').textContent, '• changed', 'the tag leads the block');
   assert.equal(prose.querySelector('.chg-box').hidden, true);
   await opened(p, prose);
   assert.equal(prose.querySelector('.chg-box dd ul.chg-sub li').textContent, 'Line: added');
@@ -285,7 +285,7 @@ test('block rows mark the block, lead it with a tag, open a box, and are listed;
   assert.equal(added.querySelector('.chg-box'), null, 'an added block has no box');
   const lis = [...p.d.querySelectorAll('.chg-strip li')];
   const byText = (t) => lis.find((li) => li.textContent === t);
-  assert.equal(byText('~ The prose (block)').querySelector('a').getAttribute('href'), '#api-prose');
+  assert.equal(byText('• The prose (block)').querySelector('a').getAttribute('href'), '#api-prose');
   assert.equal(byText('+ A block (block)').querySelector('a').getAttribute('href'), '#api-map');
   assert.equal(byText('− Taken out (block)').querySelector('a'), null);
 });
@@ -310,7 +310,7 @@ test('rows say their kind and reason, and counts.text words the tally', async ()
   const li = p.d.querySelector('.chg-strip li');
   assert.equal(li.querySelector('.chg-type').textContent, 'export');
   assert.equal(li.querySelector('.chg-sum').textContent, ' steps changed');
-  assert.equal(li.textContent, '~ exporta steps changed');
+  assert.equal(li.textContent, '• exporta steps changed');
   assert.match(p.d.querySelector('.chg-strip .chg-meta').textContent, /^1 export changed, 1 story change\.$/);
 });
 
@@ -352,7 +352,7 @@ test('the summary row puts its tag beside the summary, not above the page title,
   const top = page.d.getElementById('top');
   const summary = top.querySelector('.summary');
   const tag = top.querySelector('.chg-tag');
-  assert.equal(tag.textContent, '~ changed');
+  assert.equal(tag.textContent, '• changed');
   assert.ok(summary.contains(tag), 'the tag is inside the summary');
   assert.ok(top.firstElementChild !== tag.closest('.chg-host'), 'nothing leads the header');
   assert.equal(top.querySelector('h1').previousElementSibling, null, 'no tag line above the title');

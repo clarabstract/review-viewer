@@ -57,7 +57,8 @@ export function indexReview(review, words) {
     const key = dom.indexOf(`${it.type}-`) === 0 ? dom.slice(it.type.length + 1) : it.on;
     names[`on:${it.on}`] = { kind: it.type, name: key };
   }
-  for (const n of review.notes || []) names[`note:${n.note}`] = { kind: 'note', name: n.name || n.note };
+  // a choice is called one (spec-component's provisional choices, the planner's choices); other notes are notes
+  for (const n of review.notes || []) names[`note:${n.note}`] = { kind: n.kind === 'choice' || n.kind === 'provisional' ? 'choice' : 'note', name: n.name || n.note };
   for (const f of review.findings || []) names[`finding:${f.finding}`] = { kind: 'finding', name: f.name || f.finding };
   for (const w of review.walkthrough || []) {
     walkAt[`at:${w.at}`] = true;

@@ -109,9 +109,15 @@ export const CHANGES_CSS = [
 
 // The level pills and their popup (Attention).
 export const ATTENTION_CSS = [
-  '.rv-att-pill { font: inherit; font-size: 0.75rem; line-height: 1.4; padding: 0 0.5em; margin-right: 0.5em; border-radius: 1em; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; opacity: 0.85; vertical-align: middle; }',
-  '.rv-att-pill[data-level="review"] { font-weight: 600; opacity: 1; }',
-  '.rv-att-pill[data-level="skip"] { opacity: 0.6; }',
+  // the rating chip: Review filled, Maybe plain, Skip muted; first in the head after the state icon
+  '.rv-att-pill { order: -1; display: inline-flex; align-items: center; gap: 0.25rem; font: 600 0.75rem/1.3 var(--sans); padding: 0.1rem 0.45rem; border-radius: 999px; border: 1px solid var(--rule); background: var(--surface); color: var(--fg); cursor: pointer; vertical-align: middle; white-space: nowrap; }',
+  '.rv-att-pill:hover { border-color: var(--accent); }',
+  '.rv-att-pill[data-level="review"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
+  '.rv-att-pill[data-level="skip"] { color: var(--muted); font-weight: 500; }',
+  '.rv-att-info { opacity: 0.7; }',
+  '.doc-head > [data-rv-mount] > .doc-card-state { order: -2; display: inline-flex; margin: 0; }',
+  '.rv-rs-gear { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }',
+  '.rv-rs-gear:hover { color: var(--accent); border-color: var(--rule); }',
   '.rv-att-mark { border: 0; cursor: pointer; }',
   '.rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }',
   '.rv-att-pop p { margin: 0 0 0.4rem; }',
@@ -200,6 +206,16 @@ export const PROGRESS_CSS = [
   '  .pw { left: calc(12px + env(safe-area-inset-left, 0px)); }',
   '  .pw-panel { width: 100%; max-height: min(65vh, 34rem); }',
   '}',
+  // with the phone menu's bar, the count sits in the bar, at its right, and the panel opens below it: nothing on the page is covered
+  '@media not all and (min-width: 61em) {',
+  'html.menu-on .pw { top: calc(var(--conn-h, 0px) + 4px); bottom: auto; flex-direction: column-reverse; z-index: 6; }',
+  'html.menu-on body { padding-bottom: 0; }',
+  'html.menu-on .pw-pill { min-height: 36px; padding: 2px 10px; gap: 2px; box-shadow: none; border-radius: 18px; }',
+  'html.menu-on .pw-pill-row { font-size: 0.8rem; }',
+  'html.menu-on .pw-bar { height: 2px; }',
+  'html.menu-on .menu-where { padding-right: 9.5rem; }',
+  'html.menu-on .pw.pw-away { transform: translateY(-120%); }',
+  '}',
 ].join('\n');
 
 // A thread: a comment, an outcome, questions and replies, proposed answers (ThreadView).
@@ -256,30 +272,16 @@ export const ITEM_ACTIONS_CSS = [
   '.ia-acts.ia-flex { order: 9; margin-left: auto; flex: none; display: inline-flex; align-items: center; }',
   '.ia-acts.ia-row { display: flex; justify-content: flex-end; align-items: center; min-height: 1.6rem; margin: 0 0 0.2rem; }',
   '.ia-acts button { font: inherit; line-height: 1.4; vertical-align: middle; cursor: pointer; margin-left: 0.25rem; }',
-  '.ia-act, .ia-more { padding: 0 0.45rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); color: var(--accent); }',
-  '.ia-act:hover, .ia-more:hover, .ia-mark:hover { border-color: var(--accent); }',
-  '.ia-mark { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.45rem; border: 1px solid var(--accent); border-radius: 1rem; background: var(--surface); color: var(--accent); font-weight: 600; }',
-  '.ia-mark[hidden] { display: none; }',
-  '.ia-mark.ia-new { background: var(--accent); color: var(--bg); }',
+  // one speech bubble per item, always there: quiet with nothing said, accent with a count, filled when something is new
+  '.ia-bubble { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; min-width: 28px; min-height: 28px; box-sizing: border-box; padding: 0 0.35rem; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--muted); }',
+  '.ia-bubble:hover { color: var(--accent); border-color: var(--rule); }',
+  '.ia-bubble.ia-has { color: var(--accent); border-color: var(--accent); font-weight: 600; }',
+  '.ia-bubble.ia-new { background: var(--accent); color: var(--bg); }',
   '.ia-new-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }',
   '.ia-acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }',
-  // a device that hovers: the two actions show on hover or focus, in space kept for them
-  '@media (hover: hover) {',
-  '  .ia-more { display: none; }',
-  '  .ia-act { opacity: 0; transition: opacity 0.12s; }',
-  '  .ia-acts.ia-show .ia-act, .ia-acts.ia-showf .ia-act, .ia-acts:focus-within .ia-act, [data-preview] .ia-act { opacity: 1; }',
-  '}',
-  // touch: one "more" button on each item opens the panel with the two actions; in a preview they show at once
   '@media (hover: none) {',
   '  :root { --bar1: 44px; --bar2: 44px; }',
-  '  .ia-act { display: none; }',
-  '  [data-preview] .ia-act { display: inline-flex; }',
-  '  [data-preview] .ia-more { display: none; }',
-  '  .ia-acts button { min-height: 44px; min-width: 44px; box-sizing: border-box; align-items: center; justify-content: center; }',
-  '  .ia-more { display: inline-flex; font-size: 1.1rem; line-height: 1; }',
-  '  .ia-acts.ia-row { min-height: 44px; }',
   '}',
-  '@media (prefers-reduced-motion: reduce) { .ia-act { transition: none; } }',
   // the panel
   '.ia-panel { position: absolute; z-index: 21; box-sizing: border-box; max-width: calc(100vw - 16px); background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.2rem 0.7rem 0.6rem; font-size: 0.9rem; }',
   '.ia-panel[hidden], .ia-panel [hidden] { display: none; }',

@@ -34,9 +34,9 @@ const doc = {
 
 test('chrome: status, code title, lines, counts link, blocks under the summary', () => {
   const html = renderDoc(doc);
-  assert.match(html, /<h1><code>thing-maker<\/code> <span class="doc-status doc-status-draft">Draft<\/span><\/h1><p class="doc-line"><strong>Second look<\/strong> from <code>other\.yaml<\/code><\/p><div class="summary">/);
+  assert.match(html, /<h1><code>thing-maker<\/code><\/h1><span class="doc-status doc-status-draft"><svg[^]*?<\/svg>Draft<\/span><span class="doc-left" data-left-count=""><\/span><span class="doc-tools" data-head-tools=""><\/span><\/div><p class="doc-line"><strong>Second look<\/strong> from <code>other\.yaml<\/code><\/p><div class="summary">/);
   assert.match(html, /<\/div><section class="doc-callout" aria-label="First"><p class="doc-callout-title">First <span class="doc-list-count">2<\/span><\/p><ul><li><span class="doc-tag">part<\/span> <a class="ref" href="#part-p1"><code>p1<\/code><\/a> <span class="doc-why">Because\.<\/span><ul class="doc-sublines"><li><span class="doc-tag">owns<\/span> a line <span class="doc-why">Unclear\.<\/span><\/li><\/ul><\/li><li><span class="doc-tag doc-tag-accent">note<\/span> Something said<\/li><\/ul><\/section><p class="counts" data-progress-after="">1 part · <a href="#folded">2 items folded<\/a><\/p>/);
-  assert.match(renderDoc({ title: 'x', status: { text: 'Approved' }, sections: [] }), /<h1>x <span class="doc-status">Approved<\/span><\/h1>/);
+  assert.match(renderDoc({ title: 'x', status: { text: 'Approved' }, sections: [] }), /<h1>x<\/h1><span class="doc-status"><svg[^]*?<\/svg>Approved<\/span>/);
 });
 
 test('blocks: fields, steps with a caption, a list, a prose block with an id', () => {

@@ -32,7 +32,7 @@ import { NoteControls } from '../ui/NoteControls.jsx';
 import { ReviewShared } from '../ui/ReviewShared.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
-import { ProgressWidget } from '../ui/ProgressWidget.jsx';
+import { ItemStates, ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createApollo, doc } from './apollo.mjs';
@@ -47,10 +47,13 @@ const page = claimPage();
 // the widget draws its foot, then the settings button goes in it
 function ReviewTools() {
   const [foot, setFoot] = useState(null);
+  // a page with a header place for tools gets the settings there, as a gear
+  const [head] = useState(() => document.querySelector('[data-head-tools]'));
   return (
     <>
       <ProgressWidget footRef={setFoot} />
-      <ReviewerSettings foot={foot} />
+      <ItemStates />
+      <ReviewerSettings foot={foot} head={head} />
     </>
   );
 }

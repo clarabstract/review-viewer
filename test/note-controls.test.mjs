@@ -100,7 +100,7 @@ test('an overrule with no comment yet opens the note\'s comment box; with one it
   assert.equal(wrap(p, 'note:A').querySelector('[data-rv-state]').textContent, 'Overruled');
   const panel = p.panel();
   assert.equal(panel.hidden, false);
-  assert.equal(panel.getAttribute('aria-label'), 'Comment on note Pick A');
+  assert.equal(panel.getAttribute('aria-label'), 'Comment on choice Pick A');
   assert.equal(p.d.activeElement, panel.querySelector('.ia-text'));
   const q = await page({ before: shown, state: { ...STATE, answers: [{ note: 'A', comment: 'Why not B.' }] } });
   wrap(q, 'note:A').querySelector('[data-verdict="overrule"]').click();

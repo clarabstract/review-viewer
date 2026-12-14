@@ -6,6 +6,7 @@
 // saveProfile (see reviewer.mjs). The settings are the cache's; what the
 // dialog keeps itself is what is typed and which controls are drawn afresh.
 
+import { Icon } from '../doc/icons.jsx';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -139,7 +140,8 @@ function Calibration({ v }) {
 }
 
 // `foot`: the element the entry button goes in, or null for a button that floats.
-export function ReviewerSettings({ foot }) {
+// `head`: a place in the page's header for a gear button instead, when the page has one.
+export function ReviewerSettings({ foot, head = null }) {
   const dlg = useRef(null);
   const opener = useRef(null); // what had focus when the dialog opened: it has it again when the dialog closes
   const [asked, setAsked] = useState(false); // the dialog has been opened: the settings are read from then on
@@ -175,12 +177,14 @@ export function ReviewerSettings({ foot }) {
     return () => { delete window.reviewerSettings; };
   });
 
-  const button = (
+  const button = head ? (
+    <button type="button" className="rv-rs-gear" aria-label="Reviewer settings" title="Reviewer settings" onClick={open}><Icon name="settings" size={18} /></button>
+  ) : (
     <button type="button" className={`rv-rs-open${foot ? '' : ' rv-rs-float'}`} onClick={open}>Reviewer settings</button>
   );
   return (
     <>
-      {foot ? createPortal(button, foot) : button}
+      {head ? createPortal(button, head) : foot ? createPortal(button, foot) : button}
       <dialog
         ref={dlg}
         className="rv-rs"

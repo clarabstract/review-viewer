@@ -38,6 +38,7 @@ import { drafts, useSessionDraft } from './session-draft.mjs';
 import { revealTop, scrollPlan } from './thread-plan.mjs';
 import { ThreadView } from './ThreadView.jsx';
 import { whyNot } from './words.mjs';
+import { Icon } from '../doc/icons.jsx';
 
 // what the page copies (data-copy, templates) and the panel's own context get no actions
 const DEAD = 'template, [data-copy], .ia-panel';
@@ -72,9 +73,6 @@ function counts(index, id) {
   };
 }
 
-const BUBBLE = (
-  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3 3v-3h-.5A1.5 1.5 0 0 1 2 9.5z" fill="currentColor" /></svg>
-);
 
 function Acts({ index, target, how }) {
   const name = index.label(target);
@@ -85,17 +83,25 @@ function Acts({ index, target, how }) {
   if (c.hasOutcome) parts.push('the outcome');
   if (c.questions) parts.push(`${c.questions} question${c.questions === 1 ? '' : 's'}${c.waiting ? ` (${c.waiting} waiting)` : ''}`);
   if (c.fresh) parts.push(`${c.fresh} new`);
+  // one speech bubble, always there, with how much is said on the item: it
+  // opens the panel, which shows the thread and offers a question or a comment
   return (
     <span className={`ia-acts ${how === 'row' ? 'ia-row' : how === 'flex' ? 'ia-flex' : 'ia-head'}`} data-target={target}>
-      <button type="button" className="ia-act" data-ia="ask" aria-label={`Ask about ${name}`}>Ask</button>
-      <button type="button" className="ia-act" data-ia="comment" aria-label={`Comment on ${name}`}>Comment</button>
-      <button type="button" className={`ia-mark${c.fresh ? ' ia-new' : ''}`} data-ia="view" hidden={!total} aria-label={total ? `Show ${parts.join(', ')} on ${name}` : undefined}>
-        {BUBBLE}
-        <span className="ia-count">{String(total)}</span>
+      <button
+        type="button"
+        className={`ia-bubble ia-mark${total ? ' ia-has' : ''}${c.fresh ? ' ia-new' : ''}`}
+        data-ia="view"
+        aria-haspopup="dialog"
+        aria-label={total ? `Show ${parts.join(', ')} on ${name}` : `Ask or comment on ${name}`}
+        title={total ? undefined : 'Ask or comment'}
+      >
+        <Icon name="comment" size={15} />
+        {total ? <span className="ia-count">{String(total)}</span> : null}
         {c.fresh ? <span className="ia-new-tag">new</span> : null}
       </button>
-      {/* touch only: opens the panel, which holds the two actions (a pinned heading has no room for them) */}
-      <button type="button" className="ia-more" data-ia="view" aria-haspopup="dialog" aria-label={`Ask or comment on ${name}`}>⋯</button>
+      {/* the panel's two choices, straight to their box: kept for what opens one directly (a note's overrule, a preview) */}
+      <button type="button" className="ia-act" data-ia="ask" hidden aria-label={`Ask about ${name}`}>Ask</button>
+      <button type="button" className="ia-act" data-ia="comment" hidden aria-label={`Comment on ${name}`}>Comment</button>
     </span>
   );
 }
