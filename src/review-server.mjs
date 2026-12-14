@@ -46,7 +46,7 @@ import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
-import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
+import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
@@ -1544,6 +1544,16 @@ export async function runCli(argv, { adapter, commands = {} }) {
     console.error('--port must be a number from 0 to 65535');
     return 2;
   }
+  const own_ = flags['own-server'] === true || process.env[OWN_SERVER_ENV] === '1';
+  let sharedPort;
+  if (!own_) {
+    try {
+      sharedPort = resolveSharedPort({ flag: flags.port });
+    } catch (e) {
+      console.error(e.message);
+      return 2;
+    }
+  }
   const wakeCommand = flags['wake-command'] ?? (process.env[WAKE_ENV] || null);
   const wakeTimeout = flags['wake-timeout'] === undefined ? WAKE_TIMEOUT_MS / 1000 : Number(flags['wake-timeout']);
   if (!(wakeTimeout > 0)) {
@@ -1558,7 +1568,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
     console.error(e.message);
     return 2;
   }
-  const opts = { adapter, port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, name: flags.name ?? null, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
+  const opts = { adapter, port, sharedPort, flagPort: flags.port === undefined ? null : port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, name: flags.name ?? null, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
   const own = async () => {
     try {
       const s = await startServer(dir, opts);
@@ -1569,13 +1579,39 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 1;
     }
   };
-  if (flags['own-server'] === true || process.env[OWN_SERVER_ENV] === '1') return own();
+  if (own_) return own();
   return serveShared(dir, opts, own);
 }
 
 // ---- The shared server (review-hub.mjs) --------------------------------------
 
 export const OWN_SERVER_ENV = 'REVIEW_VIEWER_OWN_SERVER';
+export const PORT_ENV = 'REVIEW_VIEWER_PORT';
+export const DEFAULT_SHARED_PORT = 8787;
+
+// The port the shared server listens on: the --port flag, REVIEW_VIEWER_PORT,
+// the settings file's `port`, then 8787. Never 0.
+export function resolveSharedPort({ flag, env = process.env, settings = null } = {}) {
+  const [value, from] = flag !== undefined ? [flag, '--port'] : env[PORT_ENV] ? [env[PORT_ENV], PORT_ENV] : [null, null];
+  let v = value;
+  let where = from;
+  if (v === null) {
+    let s = settings;
+    if (!s) {
+      try {
+        s = readSettings(settingsFile(env));
+      } catch (e) {
+        throw new Error(e.message);
+      }
+    }
+    if (s.port !== undefined && s.port !== null) [v, where] = [s.port, `the "port" in ${settingsFile(env)}`];
+  }
+  if (v === null) return DEFAULT_SHARED_PORT;
+  const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${where} must be a port number from 1 to 65535 for the shared review server (got ${JSON.stringify(v)})`);
+  return n;
+}
+const BUSY_TRIES = 15; // about three seconds for a just-stopped server to let go of its port
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Serves `dir` on the shared server: registers with a running one, or becomes
@@ -1583,7 +1619,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Resolves to null while serving, or an exit code.
 async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), preferPort = null, lease = { stopping: false, stop: null, watched: false } } = {}) {
   dir = path.resolve(dir);
-  const { adapter, port, ...rest } = opts;
+  const { adapter, port, sharedPort, flagPort, ...rest } = opts;
+  const wantPort = sharedPort ?? DEFAULT_SHARED_PORT;
+  let busy = 0;
   const options = { allowHosts: rest.allowHosts, wakeCommand: rest.wakeCommand, wakeTimeoutMs: rest.wakeTimeoutMs, name: rest.name, reviewersRoot: rest.reviewersRoot, reviewer: rest.reviewer };
   // how this process stops serving the folder now; stopOn is set up once
   const watchStop = () => {
@@ -1599,7 +1637,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
     if (hub && alive(hub.pid) && hub.pid !== process.pid) {
       const r = await joinHub(hub, { dir, adapterUrl: adapter.url, env: { ...process.env, ...rest.wakeEnv }, options, log });
       if (r.status === 'joined') {
-        if (port && port !== hub.port) log(`--port ${port} is ignored: the shared review server is on port ${hub.port}`);
+        if (flagPort && flagPort !== hub.port) log(`--port ${flagPort} is ignored: the shared review server is on port ${hub.port}`);
         log(`On the shared review server; every folder it serves is listed at ${hub.url ?? `port ${hub.port}`}`);
         lease.stop = async () => r.leave();
         watchStop();
@@ -1629,8 +1667,12 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
     }
     let h;
     try {
-      h = await startHub({ start: startServer, port: attempt < 10 ? (preferPort ?? port) : port, file, log });
+      h = await startHub({ start: startServer, port: preferPort ?? wantPort, file, log });
     } catch (e) {
+      if (e.code === 'EADDRINUSE' && ++busy > BUSY_TRIES) {
+        console.error(`Port ${preferPort ?? wantPort} is in use by something other than a shared review server, so the shared review server can't start. Free it, or choose another port with --port, ${PORT_ENV}, or "port" in ${settingsFile()}.`);
+        return 1;
+      }
       if (e.code === 'EADDRINUSE' || e instanceof HubTakenError) {
         await sleep(100 + Math.random() * 200);
         continue;
@@ -1652,6 +1694,6 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
       return 1;
     }
   }
-  log('Could not reach or start the shared review server. Starting a server of its own.');
-  return own();
+  console.error(`Could not reach or start the shared review server on port ${preferPort ?? wantPort}. Choose another port with --port, ${PORT_ENV}, or "port" in ${settingsFile()}, or use --own-server.`);
+  return 1;
 }

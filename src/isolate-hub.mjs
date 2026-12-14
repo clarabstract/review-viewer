@@ -3,8 +3,19 @@
 // test starts from the command line share the shared server (review-hub.mjs)
 // only with that file's other servers, never with another test file's or a
 // shared review server running on this machine for real.
+// It sets REVIEW_VIEWER_PORT too.
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 process.env.REVIEW_VIEWER_HUB = path.join(mkdtempSync(path.join(os.tmpdir(), 'review-viewer-tests-')), 'hub.json');
+
+// ...and a free port of its own as the shared server's port, so a server it
+// starts without --port never takes the real default (8787).
+if (!process.env.REVIEW_VIEWER_PORT) {
+  const { createServer } = await import('node:net');
+  const probe = createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  process.env.REVIEW_VIEWER_PORT = String(probe.address().port);
+  await new Promise((resolve) => probe.close(resolve));
+}

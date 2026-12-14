@@ -5,12 +5,14 @@
 // takes over on the same port.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compatible, joinHub, readHub } from '../src/review-hub.mjs';
+import { resolveSharedPort } from '../src/review-server.mjs';
 import { query } from './gql.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -207,4 +209,102 @@ test('a folder the shared server cannot serve falls back to a server of its own'
   assert.equal(again.status, 'refused');
   for (const x of [ra, rb, rc]) x.child.stdin.end();
   await Promise.all([ra, rb, rc].map((x) => exited(x.child)));
+});
+
+// ---- the shared server's port is configured, never random --------------------
+
+const freePort = async () => {
+  const s = net.createServer();
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const { port } = s.address();
+  await new Promise((r) => s.close(r));
+  return port;
+};
+
+test('resolveSharedPort: --port, then REVIEW_VIEWER_PORT, then settings.json, then 8787; never 0', () => {
+  const none = { env: { REVIEW_VIEWER_SETTINGS: path.join(temp(), 'none.json') } };
+  assert.equal(resolveSharedPort(none), 8787);
+  const file = path.join(temp(), 'settings.json');
+  writeFileSync(file, JSON.stringify({ port: 9101 }));
+  assert.equal(resolveSharedPort({ env: { REVIEW_VIEWER_SETTINGS: file } }), 9101);
+  assert.equal(resolveSharedPort({ env: { REVIEW_VIEWER_SETTINGS: file, REVIEW_VIEWER_PORT: '9102' } }), 9102);
+  assert.equal(resolveSharedPort({ flag: '9103', env: { REVIEW_VIEWER_SETTINGS: file, REVIEW_VIEWER_PORT: '9102' } }), 9103);
+  for (const bad of ['0', 'abc', '70000', '1.5']) assert.throws(() => resolveSharedPort({ flag: bad, env: {} }), /--port must be a port number/);
+  assert.throws(() => resolveSharedPort({ env: { REVIEW_VIEWER_PORT: '0', REVIEW_VIEWER_SETTINGS: file } }), /REVIEW_VIEWER_PORT/);
+});
+
+test('no --port: the shared server listens on the configured port, from the environment or settings.json', async () => {
+  const fromEnv = await freePort();
+  const a = copyFixture();
+  const ra = run(a, path.join(temp(), 'hub.json'), [], { REVIEW_VIEWER_PORT: String(fromEnv) });
+  await ra.serving;
+  assert.equal(serverFile(a).port, fromEnv);
+
+  const fromSettings = await freePort();
+  const settings = path.join(temp(), 'settings.json');
+  writeFileSync(settings, JSON.stringify({ port: fromSettings }));
+  const b = copyFixture();
+  const rb = run(b, path.join(temp(), 'hub.json'), [], { REVIEW_VIEWER_PORT: '', REVIEW_VIEWER_SETTINGS: settings });
+  await rb.serving;
+  assert.equal(serverFile(b).port, fromSettings);
+  for (const x of [ra, rb]) x.child.stdin.end();
+  await Promise.all([ra, rb].map((x) => exited(x.child)));
+});
+
+test('a --port other than the running server\'s is ignored, and the folder joins', async () => {
+  const hub = path.join(temp(), 'hub.json');
+  const port = await freePort();
+  const other = await freePort();
+  const ra = run(copyFixture(), hub, [], { REVIEW_VIEWER_PORT: String(port) });
+  await ra.serving;
+  const b = copyFixture();
+  const rb = run(b, hub, ['--port', String(other)]);
+  await rb.serving;
+  await rb.wait(new RegExp(`--port ${other} is ignored: the shared review server is on port ${port}`));
+  assert.equal(serverFile(b).port, port);
+  for (const x of [ra, rb]) x.child.stdin.end();
+  await Promise.all([ra, rb].map((x) => exited(x.child)));
+});
+
+test('the configured port held by something else: exits with a message naming it, on no other port', async () => {
+  const blocker = net.createServer();
+  await new Promise((r) => blocker.listen(0, '127.0.0.1', r));
+  const port = blocker.address().port;
+  try {
+    const hub = path.join(temp(), 'hub.json');
+    const dir = copyFixture();
+    const r = run(dir, hub, [], { REVIEW_VIEWER_PORT: String(port) });
+    r.serving.catch(() => {});
+    await exited(r.child);
+    const code = r.child.exitCode;
+    assert.equal(code, 1);
+    const err = r.lines.err.join('\n');
+    assert.match(err, new RegExp(`Port ${port} is in use`));
+    assert.match(err, /--port/);
+    assert.match(err, /REVIEW_VIEWER_PORT/);
+    assert.equal(r.lines.out.some((l) => l.startsWith('SERVING')), false, 'serves nothing');
+    assert.equal(existsSync(path.join(dir, 'review', 'server.json')), false);
+    assert.equal(existsSync(hub), false);
+  } finally {
+    await new Promise((r) => blocker.close(r));
+  }
+});
+
+test('the shared server stopping: the next folder re-hosts on the same configured port', async () => {
+  const hub = path.join(temp(), 'hub.json');
+  const port = await freePort();
+  const env = { REVIEW_VIEWER_PORT: String(port) };
+  const ra = run(copyFixture(), hub, [], env);
+  await ra.serving;
+  const b = copyFixture();
+  const rb = run(b, hub, [], env);
+  await rb.serving;
+  assert.equal(serverFile(b).port, port);
+  ra.child.stdin.end();
+  await exited(ra.child);
+  await rb.wait(/^Shared review server: /);
+  assert.equal(serverFile(b).port, port);
+  assert.equal(readHub(hub).port, port);
+  rb.child.stdin.end();
+  await exited(rb.child);
 });
