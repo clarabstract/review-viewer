@@ -499,7 +499,7 @@ aside.doc-item { border-left: 3px solid var(--warn); }
 .doc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
 .doc-head h4 { margin-right: auto; }
 /* tags at the right edge of the head, after the review controls */
-.doc-head > .doc-tag { order: 10; }
+.doc-head > .doc-tag, .doc-head > .chg-host > .chg-tag { order: 10; }
 .doc-tag { font: 600 0.7rem/1 var(--sans); letter-spacing: 0.05em; text-transform: uppercase; padding: 0.2rem 0.4rem; border-radius: 2px; border: 1px solid var(--rule); color: var(--muted); }
 .doc-tag-warn { border-color: var(--warn); color: var(--warn); background: var(--warn-tint); }
 .doc-tag-accent { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }

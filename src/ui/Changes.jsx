@@ -386,6 +386,7 @@ function marksOf(cmp) {
     const section = node.closest('.doc-section');
     if (section) section.classList.add('chg-has');
     const tagHost = host('span');
+    tagHost.className = 'chg-host';
     let boxHost = null;
     if (block) node.insertBefore(tagHost, node.firstChild); // a block has no head of its own: the tag leads it
     else head.appendChild(tagHost);

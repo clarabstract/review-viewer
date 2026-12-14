@@ -108,6 +108,11 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   assert.ok(a.classList.contains('chg') && a.classList.contains('chg-changed'));
   assert.deepEqual(tagsOf(a), ['~ changed', 'breaking']);
   assert.ok(a.querySelector('.doc-head').contains(a.querySelector('.chg-tag')), 'in the head');
+  // with the item's own tags at the right edge, not between the title and the actions
+  const tagHost = a.querySelector('.chg-tag').parentElement;
+  assert.ok(tagHost.matches('.doc-head > .chg-host'));
+  // the host is display: contents, so the tags themselves take the order
+  for (const t of a.querySelectorAll('.chg-tag')) assert.equal(p.w.getComputedStyle(t).order, '10');
   assert.deepEqual(tagsOf(p.d.getElementById('export-c')), ['+ added']);
   assert.ok(p.d.getElementById('export-c').classList.contains('chg-added'));
   assert.deepEqual(tagsOf(p.d.getElementById('export-b')), []);
