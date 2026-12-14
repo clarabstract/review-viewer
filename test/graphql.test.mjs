@@ -458,6 +458,36 @@ test('graphql: through the shared server, a folder\'s path reaches only its own 
   }
 });
 
+test('graphql: through the shared server, a Tailscale name on its https port is accepted by Host and Origin, and another port refused', async () => {
+  const { startHub } = await import('../src/review-hub.mjs');
+  const hubFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'review-viewer-gql-hub-')), 'hub.json');
+  temps.push(path.dirname(hubFile));
+  const hub = await startHub({ file: hubFile, start: startServer, log: () => {} });
+  try {
+    const a = await serve({ host: hub.api, allowHosts: ['name.tailnet.ts.net'] });
+    try {
+      const post = (origin) => raw({
+        port: hub.port,
+        method: 'POST',
+        path: `/${a.name}/graphql`,
+        headers: { Host: 'name.tailnet.ts.net:8443', Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'mutation { answer(input: { target: "note:first", verdict: "accept" }) { target } }' }),
+      });
+      const refused = await post('https://name.tailnet.ts.net:8444');
+      assert.equal(refused.status, 403);
+      assert.equal(existsSync(path.join(a.dir, 'review', 'answers.yaml')), false, 'nothing written');
+      const ok = await post('https://name.tailnet.ts.net:8443');
+      assert.equal(ok.status, 200, ok.body);
+      assert.deepEqual(JSON.parse(ok.body).data, { answer: { target: 'note:first' } });
+      assert.deepEqual(yamlIn(a, 'answers.yaml').answers, [{ note: 'first', verdict: 'accept' }]);
+    } finally {
+      await a.close();
+    }
+  } finally {
+    await hub.close();
+  }
+});
+
 // ---- The events subscription ----
 
 const EVENTS = `subscription { events {
