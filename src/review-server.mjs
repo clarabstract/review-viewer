@@ -465,8 +465,27 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       return { comparison: await adapter.compare(dir, source, readerNow()), error: null };
     } catch (e) {
       if (e instanceof SourceError || adapter.isLoadError(e)) return { comparison: null, error: e.message };
-      throw e;
+      // anything else is said on the page too, which stays: the source is in its address, so a reload would fail again
+      log(`Comparison with ${source} failed: ${e?.stack ?? e}`);
+      return { comparison: null, error: `Couldn't compare with ${source}: ${String(e?.message ?? e)}` };
     }
+  };
+  // The sources to offer: those listed, less a comparison that can't be
+  // made (a folder whose files were never committed has no last commit to
+  // compare with), each tried once per listing.
+  const tried = new Map(); // source id + label (the label names the commits) -> error or null
+  const changeSources = async () => {
+    const listed = await listSources(dir, adapter.files, readerNow());
+    const ok = [];
+    const failed = [];
+    for (const s of listed.sources) {
+      const key = `${s.id}|${s.label}`;
+      if (!tried.has(key)) tried.set(key, s.id === 'draft' || s.id === 'uncommitted' ? null : (await comparisonFor(s.id)).error);
+      if (tried.get(key)) failed.push(s.label); else ok.push(s);
+    }
+    if (!failed.length) return listed;
+    const why = `${failed.join(' and ')} can't be compared: the files weren't in that commit.`;
+    return { ...listed, sources: ok, note: ok.length ? why : `${why}${listed.custom ? ' A range such as git:A..B still works.' : ''}` };
   };
   const plan = () => {
     const c = current();
@@ -577,7 +596,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const queries = {
     state,
     reviewerSettings: () => reviewerView(),
-    changeSources: () => listSources(dir, adapter.files, readerNow()),
+    changeSources,
     // what the commits named on the page are; one the repository doesn't have is left out
     async commits(refs) {
       if (refs.length > MAX_REFS) throw badInput(`At most ${MAX_REFS} refs at a time`);

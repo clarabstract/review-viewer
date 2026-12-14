@@ -96,6 +96,10 @@ function Sidebar({ nav, live = false, indexHref = null }) {
     for (const d of document.querySelectorAll("details[data-body]")) d.open = d.getAttribute("data-body") === "high" || view === "all";
     for (const d of document.querySelectorAll('details[data-fold="low"]')) d.open = view === "all";
     for (const d of document.querySelectorAll('details[data-fold="normal"]')) d.open = view !== "high";
+    for (const d of document.querySelectorAll("main details.doc-marker, main details.doc-fold, main details.doc-section-fold")) {
+      if (!d.hasAttribute("data-drawn-open")) d.setAttribute("data-drawn-open", String(d.open));
+      d.open = view === "all" || d.getAttribute("data-drawn-open") === "true";
+    }
   }, [live, nav.view, view]);
   useEffect(() => {
     if (!live) return void 0;
@@ -871,7 +875,11 @@ var CONTROLS_CSS = [
   "  .rv-text { font-size: 16px; padding: 0.5rem; max-width: 100%; }",
   "}"
 ].join("\n");
-var CSS2 = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join("\n");
+var STATE_CSS = [
+  ".doc-item[data-rv-finished]:not(.rv-open):not(:target) > :not(.doc-head):not([data-ia-outcome]):not([data-rv-host]):not(template) { display: none; }",
+  ".doc-item[data-rv-finished]:not(.rv-open):not(:target) > .doc-head { cursor: pointer; }"
+].join("\n");
+var CSS2 = [MOUNT_CSS, STATE_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join("\n");
 
 // src/ui/Attention.jsx
 import { useMutation as useMutation2 } from "@apollo/client/react";
@@ -1339,7 +1347,15 @@ function Attention() {
     // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
     correct(id, factor, value, setStatus) {
       setStatus(" Saving…");
-      setFactor({ variables: { target: id, factor, value } }).then(() => {
+      const before = items[id] ? items[id].page : null;
+      setFactor({ variables: { target: id, factor, value } }).then((r) => {
+        const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
+        if (rating && rating.page !== before) {
+          setStatus(" Saved. Regrouping the page…");
+          if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
+          setTimeout(() => window.location.reload(), 400);
+          return;
+        }
         if (open && open.id === id) redraw();
       }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
@@ -1397,6 +1413,25 @@ import { jsx as jsx8 } from "react/jsx-runtime";
 var ReviewSharedContext = createContext3(null);
 var useReviewShared = () => useContext3(ReviewSharedContext);
 
+// src/ui/item-state.mjs
+var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
+function finishedFinding(a) {
+  if (!a || !a.outcome || a.verdict) return null;
+  return /^\s*moot\b/i.test(String(a.outcome)) ? "moot" : "fixed";
+}
+function stateOf(id, answers, { needsCases = false, listApproved = false } = {}) {
+  const a = answers[id] || null;
+  const kind = id.slice(0, id.indexOf(":"));
+  if (kind === "note") return a && (a.verdict || a.answer || a.outcome) ? "decided" : "open";
+  if (kind === "finding") {
+    const done = finishedFinding(a);
+    if (done) return done;
+    return a && a.verdict || listApproved ? "decided" : "open";
+  }
+  if (kind === "on") return needsCases && !reviewedNow(a) ? "open" : "decided";
+  return "decided";
+}
+
 // src/ui/ProgressWidget.jsx
 import { jsx as jsx9, jsxs as jsxs5 } from "react/jsx-runtime";
 var KIND = { choice: "Choice", inferred: "Inferred", provisional: "Provisional", unresolved: "Unresolved", "left-out": "Left out" };
@@ -1445,7 +1480,8 @@ function viewOf(state, index, words) {
     return a.cases !== "reviewed" || c.again;
   });
   const first = open.filter((n) => n.level === "high");
-  const lists = (state.findings || []).length ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf("verdict") >= 0 && w.dom) : [];
+  const openFindings = (state.findings || []).filter((f) => stateOf(`finding:${f.finding}`, answers) === "open").length;
+  const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf("verdict") >= 0 && w.dom) : [];
   const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
   const rows = unapproved.concat(first, unread, open.slice(first.length));
   const total = notes.length + cases.length + lists.length;
@@ -1474,7 +1510,7 @@ function viewOf(state, index, words) {
   const pillText = rows.length ? `${rows.length} left to decide` : "All decided";
   return {
     rows,
-    findings: (state.findings || []).length,
+    findings: openFindings,
     pillText,
     fill: `${total ? Math.round((total - rows.length) / total * 100) : 100}%`,
     title: rows.length ? `${rows.length} still to decide${highOpen ? `, ${highOpen} to review` : ""}` : "Nothing left to decide",

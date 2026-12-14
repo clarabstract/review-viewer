@@ -125,6 +125,10 @@ function Sidebar({ nav, live = false, indexHref = null }) {
     for (const d of document.querySelectorAll("details[data-body]")) d.open = d.getAttribute("data-body") === "high" || view === "all";
     for (const d of document.querySelectorAll('details[data-fold="low"]')) d.open = view === "all";
     for (const d of document.querySelectorAll('details[data-fold="normal"]')) d.open = view !== "high";
+    for (const d of document.querySelectorAll("main details.doc-marker, main details.doc-fold, main details.doc-section-fold")) {
+      if (!d.hasAttribute("data-drawn-open")) d.setAttribute("data-drawn-open", String(d.open));
+      d.open = view === "all" || d.getAttribute("data-drawn-open") === "true";
+    }
   }, [live, nav.view, view]);
   useEffect(() => {
     if (!live) return void 0;
@@ -374,7 +378,7 @@ function Item({ entry, view, inCopy = false }) {
   const dom = entry.dom;
   const compact = copy && entry.compact;
   const Tag = target && (target.startsWith("note:") || target.startsWith("finding:")) ? "aside" : "article";
-  const level = item.level && item.level !== "normal" ? item.level : void 0;
+  const level = item.level ?? void 0;
   const title = item.code ? /* @__PURE__ */ jsx4("code", { children: item.title }) : item.title;
   const children = entry.blocks ?? [];
   const lead = children.filter((b) => b.lead);

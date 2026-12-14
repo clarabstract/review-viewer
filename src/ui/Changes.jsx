@@ -52,9 +52,9 @@ function Control({ cfg, hasComparison, only, onOnly }) {
 
   const sources = (listed && listed.sources) || [];
   const options = [{ value: '', text: 'Off', title: '' }];
-  sources.forEach((s, i) => options.push({ value: s.id, text: i === 0 ? `${s.label} (default)` : s.label, title: tooltip(s.label) || s.detail || '' }));
+  sources.forEach((s) => options.push({ value: s.id, text: s.label, title: tooltip(s.label) || s.detail || '' }));
   if (listed && cfg.source && !sources.some((x) => x.id === cfg.source)) options.push({ value: cfg.source, text: cfg.source, title: tooltip(cfg.source) });
-  useLookUp(options.map((o) => o.text.replace(/ \(default\)$/, '')));
+  useLookUp(options.map((o) => o.text));
   const chosen = options.find((o) => o.value === choice);
   const tip = chosen && chosen.value ? chosen.title : options.filter((o) => o.value && o.title).map((o) => o.title).join('\n\n');
 
@@ -79,6 +79,8 @@ function Control({ cfg, hasComparison, only, onOnly }) {
       </select>
       {hasComparison ? <button type="button" aria-pressed={String(only)} onClick={() => onOnly(!only)}>Changed only</button> : null}
       {listed !== null ? <p className="chg-note" aria-live="polite">{note}</p> : null}
+      {/* a comparison that failed says so here too, where it was asked for (the strip may be out of view) */}
+      {cfg.error ? <p className="chg-problem" role="alert"><Refs text={cfg.error} compared /></p> : null}
       {listed && listed.custom ? (
         <>
           <input

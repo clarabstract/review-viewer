@@ -66,7 +66,7 @@ test('the control is in the sidebar, lists what to compare with, and names the c
   assert.deepEqual([...ctl.children].map((n) => n.tagName + (n.id ? `#${n.id}` : '')), ['LABEL', 'SELECT#chg-source', 'BUTTON', 'P', 'INPUT#chg-custom', 'BUTTON']);
   assert.equal(ctl.querySelector('label').textContent, 'Changes');
   const sel = ctl.querySelector('select');
-  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Off', 'Last commit (HEAD~1 → working tree) (default)'], 'the first source is the default');
+  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Off', 'Last commit (HEAD~1 → working tree)'], 'no option is marked default: only the selected one is in use');
   assert.equal(sel.value, 'git:HEAD~1');
   assert.match(sel.options[1].title, /^HEAD~1: Say one\nAnn, /, 'the commit named in the label');
   assert.equal(sel.title, sel.options[1].title);
