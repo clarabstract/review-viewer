@@ -198,7 +198,7 @@ function Brief({ brief, links }) {
 
 // What a preview of the item shows under its head (item.peek), kept in a
 // template the preview takes it from: `tags` join the head, then `text`
-// (prose, in bold), `fields` and `lines` (prose, a paragraph each).
+// (prose, in bold), `body` (prose), `fields` and `lines` (prose, a paragraph each).
 function PeekBody({ peek, links }) {
   return (
     <template data-peek-body="">
@@ -212,6 +212,7 @@ function PeekBody({ peek, links }) {
           <InlineProse text={peek.text} links={links} />
         </p>
       )}
+      {peek.body != null && <Prose text={peek.body} links={links} />}
       <Fields fields={peek.fields} links={links} />
       {(peek.lines ?? []).map((l, i) => (
         <p key={i} className="doc-peek-line">
@@ -566,6 +567,13 @@ function Block({ block, view, inCopy = false }) {
       <Caption block={block} links={view.links} />
     </>
   );
+  if (block.heading != null)
+    inner = (
+      <>
+        <h4 className="doc-block-heading">{block.heading}</h4>
+        {inner}
+      </>
+    );
   if (block.label != null)
     inner = (
       <div className="doc-labelled">

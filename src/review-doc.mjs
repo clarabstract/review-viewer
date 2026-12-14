@@ -627,6 +627,7 @@ table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted
 .doc-line-routine { color: var(--muted); position: relative; }
 .doc-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .doc-empty { color: var(--muted); font-style: italic; }
+.doc-block-heading { margin: 1rem 0 0.5rem; }
 .doc-block-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0.9rem 0 0.3rem; }
 .doc-marker { display: block; margin: 0.4rem 0; font-size: 0.85rem; }
 .doc-marker > summary { display: inline-block; cursor: pointer; border: 1px solid var(--accent); color: var(--accent); padding: 0.05rem 0.5rem; border-radius: 1rem; list-style-position: inside; }

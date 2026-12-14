@@ -359,6 +359,7 @@ function PeekBody({ peek, links }) {
   return /* @__PURE__ */ jsxs3("template", { "data-peek-body": "", children: [
     (peek.tags ?? []).length > 0 && /* @__PURE__ */ jsx4("span", { className: "doc-peek-tags", children: /* @__PURE__ */ jsx4(Tags2, { tags: peek.tags }) }),
     peek.text != null && /* @__PURE__ */ jsx4("p", { className: "doc-peek-text", children: /* @__PURE__ */ jsx4(InlineProse, { text: peek.text, links }) }),
+    peek.body != null && /* @__PURE__ */ jsx4(Prose, { text: peek.body, links }),
     /* @__PURE__ */ jsx4(Fields, { fields: peek.fields, links }),
     (peek.lines ?? []).map((l, i) => /* @__PURE__ */ jsx4("p", { className: "doc-peek-line", children: /* @__PURE__ */ jsx4(InlineProse, { text: l, links }) }, i))
   ] });
@@ -567,6 +568,11 @@ function Block({ block, view, inCopy = false }) {
     /* @__PURE__ */ jsx4(BlockBody, { block, view, inCopy }),
     /* @__PURE__ */ jsx4(Caption, { block, links: view.links })
   ] });
+  if (block.heading != null)
+    inner = /* @__PURE__ */ jsxs3(Fragment6, { children: [
+      /* @__PURE__ */ jsx4("h4", { className: "doc-block-heading", children: block.heading }),
+      inner
+    ] });
   if (block.label != null)
     inner = /* @__PURE__ */ jsxs3("div", { className: "doc-labelled", children: [
       /* @__PURE__ */ jsx4("h5", { className: "doc-block-label", children: block.label }),

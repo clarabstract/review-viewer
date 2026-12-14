@@ -20,8 +20,8 @@ const doc = (extra = {}) => ({
     { key: 'r-components', group: 'Reference', title: 'Components', count: 1, blocks: [{ block: 'items', items: [{
       id: 'c1', kind: 'component', title: 'c1', edge: 'build', target: { on: 'components.c1' },
       fields: [{ label: 'Owns', value: ['a'], col: true }, { label: 'Does not', value: ['b'], col: true }, { label: 'Why separate', value: 'Because.' }],
-      blocks: [{ block: 'fields', cols: true, fields: [{ label: 'Calls', value: ['x'] }, { label: 'Called by', value: 'nothing' }] }, { block: 'items', items: [low('inner')] }],
-      peek: { tags: [{ text: 'service' }], text: 'Serves things.', fields: [{ label: 'Owns', value: ['a'], col: true }], lines: ['3 cases'] },
+      blocks: [{ block: 'prose', text: 'Grouped.', heading: 'auth' }, { block: 'fields', cols: true, fields: [{ label: 'Calls', value: ['x'] }, { label: 'Called by', value: 'nothing' }] }, { block: 'items', items: [low('inner')] }],
+      peek: { tags: [{ text: 'service' }], text: 'Serves things.', body: 'It *serves*.', fields: [{ label: 'Owns', value: ['a'], col: true }], lines: ['3 cases'] },
     }] }] },
     { key: 'r-links', group: 'Reference', title: 'Links', count: 2, blocks: [{ block: 'items', items: [low('l1'), low('l2')] }] },
     { key: 'checks', group: 'Checks', title: 'Check results', blocks: [{ block: 'prose', text: 'No problems.' }] },
@@ -44,6 +44,7 @@ test('fields with col and a fields block with cols are drawn side by side; an it
   assert.match(html, /<dl class="doc-fields"><dt>Why separate<\/dt>/);
   assert.match(html, /<div class="doc-cols"><div class="doc-col"><h5>Calls<\/h5>/);
   assert.match(html, /class="doc-item doc-component doc-edge-build"/);
+  assert.match(html, /<h4 class="doc-block-heading">auth<\/h4><p>Grouped\.<\/p>/);
 });
 
 test('levels without collapse: no "show", and a low item keeps its body in every view', () => {
@@ -64,6 +65,7 @@ test('an item with a peek previews as its head, the peek\'s tags in it, and the 
   assert.equal(copy.querySelector('.doc-peek-text').textContent, 'Serves things.');
   assert.equal(copy.querySelector('.doc-col h5').textContent, 'Owns');
   assert.equal(copy.querySelector('.doc-peek-line').textContent, '3 cases');
+  assert.match(copy.querySelector('.doc-peek-text + p').textContent, /It \*serves\*\./);
   assert.equal(copy.querySelectorAll('.doc-item').length, 0, 'no items inside');
   assert.equal(copy.querySelectorAll('details').length, 0, 'no folds');
   assert.doesNotMatch(copy.textContent, /Why separate|Calls/);

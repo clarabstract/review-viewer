@@ -118,14 +118,14 @@ Items with more structure:
 
 - `item.tags[].tone`: `warn`, `accent` or `strong` (a dark outline).
 - `item.edge`: `build`, `modify`, `reuse` or `external`, drawn as the item's left edge (solid, double, thin or dashed).
-- `item.peek`: `{ tags?, text?, fields?, lines? }`, what a preview of the item shows under its head instead of the whole item: `tags` join the head, then `text` (prose, bold), `fields` and `lines` (prose, a paragraph each). Kept in a `template[data-peek-body]` in the item.
+- `item.peek`: `{ tags?, text?, fields?, lines? }`, what a preview of the item shows under its head instead of the whole item: `tags` join the head, then `text` (prose, bold), `body` (prose), `fields` and `lines` (prose, a paragraph each). Kept in a `template[data-peek-body]` in the item.
 - A field with `col`: a run of such fields is drawn side by side, each under its label in small capitals; a `fields` block with `cols` draws all its fields that way.
 - `item.why`: prose in a ruled line, under the body (with a brief, under the head): why the item needs a look.
 - `item.brief`: `{ text, counts?, flag? }`. The item's body (prose, fields, its blocks, code) folds under a line of `text` (prose), `counts` (plain, under it) and `flag` (plain, emphasised, such as how many lines to check); the fold (`details[data-body]`) is open when the item is high, and the detail control opens every one for Everything and closes the rest again for the other views. The lines to check in its fields are listed again beneath the fold, each with its field's label, and hidden while it is open.
 - A field value can be a link, `{ href, text? }` (only an http or https address becomes a link; anything else is drawn as code), and a list value's lines can be marked: `{ text, mark: 'check' | 'routine', why?, label? }`. A line to check is labelled (`label`, else "Check") and bold, its why under it; a routine line is dimmed, says its label to a screen reader, and its why is only in its title. `field.empty`: text for an empty list.
 - `item.blocks`: blocks drawn inside the item, at the end of its body (`lead: true`: right after the head, before the body). Items in them are items of their own (`itemsOf` lists them after the item, with `parent`; they are rated and targeted like any other; the sidebar leaves them out). Inside a copy everything is drawn as a copy, without ids.
 - An items block with `group: 'level'` draws its items in three groups, as a page with attention levels wants them: the high ones, and any with a line to check, on show; the normal ones in a fold (`details[data-fold="normal"]`, open; "N more <noun>" after high ones, and a quiet fold whose summary only shows in the Review only view when nothing else is beside them); the low ones in a closed fold "N <noun> rated Skip" (`data-fold="low"`). `noun` is `[one, many]` or a plural (default `items`). The detail control closes the normal folds for Review only and opens the low ones for Everything; items in the groups don't fold away on their own (no "show").
-- Any block: `label` puts a small heading over it; `folded` puts it in a closed fold with that summary (such as "2 notes").
+- Any block: `heading` puts a heading (`h4`) over it; `label` puts a small heading over it; `folded` puts it in a closed fold with that summary (such as "2 notes").
 
 Diagrams:
 
