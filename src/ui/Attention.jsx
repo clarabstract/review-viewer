@@ -373,7 +373,16 @@ export function Attention() {
     // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
     correct(id, factor, value, setStatus) {
       setStatus(' Saving…');
-      setFactor({ variables: { target: id, factor, value } }).then(() => {
+      const before = items[id] ? items[id].page : null;
+      setFactor({ variables: { target: id, factor, value } }).then((r) => {
+        const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
+        // a new level regroups the page (folds, filters, counts): the server draws it so, and the page reloads in place
+        if (rating && rating.page !== before) {
+          setStatus(' Saved. Regrouping the page…');
+          if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
+          setTimeout(() => window.location.reload(), 400);
+          return;
+        }
         if (open && open.id === id) redraw();
       }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },

@@ -42,12 +42,13 @@ import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
 } from './review-files.mjs';
-import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
+import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
+import { folderReader } from './readers.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
 import { Repeater, SlidingBuffer, createPubSub } from 'graphql-yoga';
@@ -418,15 +419,24 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     return st;
   };
   const readerNow = () => (checkRevision().status === 'holding' ? heldReader(dir) : undefined);
+  // What the page is drawn from: the files (the held copy while a revision
+  // holds), with the ratings as the reviewer's factor corrections leave them,
+  // so every level the page draws (folds, filters, counts) follows them.
+  const pageReader = (st) => {
+    const base = st.status === 'holding' ? heldReader(dir) : folderReader(dir);
+    return att && rater ? correctedReader(base, att.file, () => answers, { targetOf: att.targetOf, rate: rater.rate }) : base;
+  };
+  // the corrections the page was drawn with: a new one draws it again
+  const correctionsKey = () => JSON.stringify((answers ?? []).filter((a) => a && typeof a === 'object' && a.factors).map((a) => [targetIdOf(a), a.factors]));
 
   // The plan, rendered once per change to the files.
   let cache = null;
   const current = () => {
     const st = checkRevision();
-    const key = modeKey(st);
+    const key = `${modeKey(st)}|${correctionsKey()}`;
     if (!cache || cache.key !== key) {
       try {
-        const { model, lines } = adapter.load(dir, st.status === 'holding' ? heldReader(dir) : undefined);
+        const { model, lines } = adapter.load(dir, pageReader(st));
         const html = adapter.render(model, { bodyEnd: CLIENT_MARK, bundle: BUNDLE_MARK });
         cache = { key, html, model, lines, targets: adapter.targets(model), version: createHash('sha256').update(html).digest('base64url').slice(0, 16) };
         if (st.status === 'holding') heldLines = lines;

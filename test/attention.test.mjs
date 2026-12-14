@@ -343,3 +343,43 @@ test('reviewer settings: who the review is for, picked on the page and saved for
   assert.equal(resolveReviewer({ flags: { reviewersRoot: root }, env }).reviewer, 'bo');
   assert.equal(resolveReviewer({ flags: { reviewersRoot: root }, env }).reviewerFrom, 'settings');
 });
+
+test('the ratings a page is drawn from follow the reviewer\'s corrections: correctRatings and correctedReader', async () => {
+  const { correctRatings, correctedReader } = await import('../src/attention.mjs');
+  const { rate } = await import('./fake-rater.mjs');
+  const answers = [{ on: 'doc', factors: { impact: 'low' } }];
+  const r = correctRatings(RATINGS, answers, { rate });
+  assert.equal(r.items.doc.level, 'maybe');
+  assert.equal(r.items.doc.ratedLevel, 'review');
+  assert.equal(r.items.gone, RATINGS.items.gone, 'an uncorrected item is left as it is');
+  assert.equal(correctRatings(RATINGS, answers, {}), RATINGS, 'no rule: nothing re-rated');
+  assert.equal(correctRatings(RATINGS, [], { rate }), RATINGS);
+  const files = new Map([['review/attention.json', JSON.stringify(RATINGS)], ['spec/x', 'x']]);
+  const base = { describe: (f) => f, exists: (f) => files.has(f), read: (f) => files.get(f), list: () => [] };
+  const reader = correctedReader(base, 'review/attention.json', () => answers, { rate });
+  assert.equal(JSON.parse(reader.read('review/attention.json')).items.doc.level, 'maybe');
+  assert.equal(reader.read('spec/x'), 'x');
+});
+
+test('a correction that changes an item\'s level draws the page again with the new level, so filters, folds and counts follow it', async () => {
+  const { docAdapter } = await import('../src/review-doc.mjs');
+  const dir = folder();
+  const doc = { title: 'T', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', group: 'level', items: [{ id: 'doc', kind: 'part', title: 'doc', target: { on: 'doc' } }] }] }] };
+  const docPage = docAdapter({
+    ...adapter,
+    doc: () => doc,
+    load: () => ({ model: {}, lines: [] }),
+    targets: undefined,
+    render: undefined,
+  });
+  const s = await startServer(dir, { adapter: docPage, out: () => {}, log: () => {}, watchFiles: false });
+  try {
+    const page = () => fetch(s.url).then((x) => x.text());
+    assert.match(await page(), /data-target="on:doc"[^>]*data-attention="high"/);
+    const r = await query(s, 'mutation { setFactor(target: "on:doc", factor: "impact", value: "low") { rating { page } } }');
+    assert.equal(r.data.setFactor.rating.page, 'normal');
+    assert.match(await page(), /data-target="on:doc"[^>]*data-attention="normal"/);
+  } finally {
+    await s.close();
+  }
+});

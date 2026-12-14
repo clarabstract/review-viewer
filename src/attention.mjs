@@ -196,6 +196,49 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
   return out;
 }
 
+// The ratings as the reviewer's factor corrections leave them: each corrected
+// item's level re-rated with the rater's rule (`rate`), its rating as the
+// rater gave it kept as `ratedLevel`. Unchanged without a rule or corrections.
+export function correctRatings(ratings, answers, { targetOf = (ref) => `on:${ref}`, rate = null } = {}) {
+  if (!rate || !isObject(ratings?.items)) return ratings;
+  const byId = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.factors) && Object.keys(a.factors).length).map((a) => [answerId(a), a.factors]));
+  if (!byId.size) return ratings;
+  const items = {};
+  for (const [ref, item] of Object.entries(ratings.items)) {
+    const ids = isObject(item) ? [].concat(targetOf(ref)).filter(Boolean) : [];
+    const corrections = ids.map((id) => byId.get(id)).find(Boolean);
+    let level = null;
+    if (corrections) {
+      try {
+        level = rerate(item, corrections, rate).level;
+      } catch {} // a correction the rule can't take leaves the rating as it was
+    }
+    items[ref] = level && level !== item.level ? { ...item, level, ratedLevel: item.level } : item;
+  }
+  return { ...ratings, items };
+}
+
+// A reader (readers.mjs) whose ratings file (`file`) reads as the
+// corrections leave it (correctRatings with `opts`), so an adapter that
+// draws levels from the ratings draws the corrected ones; `answers()` gives
+// the answers now. Every other file reads as `base` has it.
+export function correctedReader(base, file, answers, opts) {
+  return {
+    ...base,
+    read(rel) {
+      const text = base.read(rel);
+      if (rel !== file) return text;
+      let r;
+      try {
+        r = JSON.parse(text);
+      } catch {
+        return text; // readRatings says what is wrong with it
+      }
+      return JSON.stringify(correctRatings(r, answers(), opts));
+    },
+  };
+}
+
 const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
 
 // ---- A told decision -------------------------------------------------------------
