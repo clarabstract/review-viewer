@@ -30,6 +30,8 @@ function targetOf(t) {
 }
 
 export function peekContent(target) {
+  const tpl = target.querySelector(':scope > template[data-peek-body]');
+  if (tpl) return summaryOf(target, tpl);
   const c = target.cloneNode(true);
   c.removeAttribute('id');
   for (const el of c.querySelectorAll('[id]')) el.removeAttribute('id');
@@ -47,6 +49,32 @@ export function peekContent(target) {
     // the head and the body: the cases and the declaration are on the item
     for (const el of c.querySelectorAll(':scope > details.doc-cases, :scope > details.doc-code, :scope > .doc-flags')) el.remove();
   }
+  return c;
+}
+
+// An item that says what its preview shows (a template[data-peek-body], from
+// item.peek): its own element and head, then that, with the template's tags
+// in the head. Nothing else of the item comes along, so the preview has one
+// set of controls and no folds.
+function summaryOf(target, tpl) {
+  const c = target.cloneNode(false);
+  c.removeAttribute('id');
+  c.classList.add('rv-open', 'doc-peeked');
+  const head = target.querySelector(':scope > .doc-head');
+  const h = head ? head.cloneNode(true) : null;
+  if (h) {
+    for (const el of h.querySelectorAll('[data-rv-mount], [data-rv-root], [data-ia-host], [data-att-host], .doc-show, .ia-acts, .rv-att-pill')) el.remove();
+    for (const el of h.querySelectorAll('[id]')) el.removeAttribute('id');
+    c.appendChild(h);
+  }
+  const body = tpl.content.cloneNode(true);
+  const tags = body.querySelector('.doc-peek-tags');
+  if (tags) {
+    if (h) while (tags.firstChild) h.appendChild(tags.firstChild);
+    tags.remove();
+  }
+  c.appendChild(body);
+  for (const el of c.querySelectorAll('[data-peek]')) el.removeAttribute('data-peek');
   return c;
 }
 

@@ -312,11 +312,16 @@ export function docView(doc) {
   }
   // with doc.numbered, the sections outside a group are numbered 1, 2, ...
   let num = 0;
-  const sections = (doc.sections ?? []).map((section) => ({
+  // a group named in doc.groupHeads ({ [group]: element id }) gets a heading before its first section, and its sections are parts under it
+  const heads = doc.groupHeads ?? {};
+  const headed = (section) => section.group != null && heads[section.group] != null;
+  const sections = (doc.sections ?? []).map((section, i, all) => ({
     section,
     dom: sectionDom(section),
     at: sectionAt(section),
     num: doc.numbered && section.group == null ? ++num : null,
+    headed: headed(section),
+    groupHead: headed(section) && (i === 0 || all[i - 1].group !== section.group) ? { title: section.group, dom: heads[section.group] } : null,
     blocks: (section.blocks ?? []).map((b, i) => prep(b, ownsElement(b) ? { dom: blockDom(section, i), at: b.target ?? null } : null, `${sectionDom(section)}-d${++n}`)),
   }));
   // blocks in the header, under the summary (no addresses of their own)
@@ -335,7 +340,8 @@ export function docView(doc) {
         })),
       }
     : null;
-  return { entries, links, sections, topBlocks, nav, hasLevels };
+  // doc.collapse false: items outside the level groups never fold away to their heads
+  return { entries, links, sections, topBlocks, nav, hasLevels, collapse: doc.collapse !== false };
 }
 
 // The page: the document drawn with the React components in src/doc (built
@@ -348,7 +354,7 @@ export function renderDoc(doc, { bodyEnd = '', bundle } = {}) {
   const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(doc.title)}</title>
+<title>${esc(doc.pageTitle ?? doc.title)}</title>
 <style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
 </head><body>${view.nav ? MENU_BAR : ''}${body}
 ${nav}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
@@ -466,13 +472,35 @@ ul { margin: 0.3rem 0; padding-left: 1.3rem; }
 }
 .doc-count { color: var(--muted); }
 .doc-section { margin: 0 0 2.2rem; scroll-margin-top: 1rem; }
+.doc-group-head { margin: 0 0 1rem; scroll-margin-top: 1rem; }
+.doc-section > h3 { font: 700 1.2rem/1.25 var(--serif); margin: 0 0 0.6rem; }
+.doc-section > h3 small { font: 400 0.8rem var(--sans); color: var(--muted); }
+main h2 .num { color: inherit; }
+/* wide: the heading of the section being read stays at the top of the window, and a jump lands below it */
+@media (min-width: 61em) {
+  main .doc-section > h2, main .doc-section > h3 { position: sticky; top: var(--conn-h, 0px); z-index: 4; background: var(--bg); border-bottom: 1px solid var(--rule); padding: 0.45rem 0; }
+  main [id] { scroll-margin-top: calc(var(--conn-h, 0px) + 3.4rem); }
+  main .doc-section[id] { scroll-margin-top: var(--conn-h, 0px); }
+}
+@media (max-width: 40em) {
+  h1 { font-size: 1.6rem; }
+  main h2 { font-size: 1.1rem; }
+  .doc-section > h3 { font-size: 1rem; }
+}
 .doc-items { display: grid; gap: 0.6rem; }
 .doc-item { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.6rem 0.8rem; scroll-margin-top: 1rem; }
 aside.doc-item { border-left: 3px solid var(--warn); }
 .doc-item[data-attention="high"] { border-left: 3px solid var(--accent); }
+/* an item's edge says what is done with it (item.edge) */
+.doc-item.doc-edge-build { border-left: 4px solid var(--accent); }
+.doc-item.doc-edge-modify { border-left: 6px double var(--accent); }
+.doc-item.doc-edge-reuse { border-left: 2px solid var(--muted); }
+.doc-item.doc-edge-external { border-left: 4px dashed var(--muted); }
 .doc-item:target { box-shadow: 0 0 0 2px var(--accent); }
 .doc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; }
 .doc-head h4 { margin-right: auto; }
+/* tags at the right edge of the head, after the review controls */
+.doc-head > .doc-tag { order: 10; }
 .doc-tag { font: 600 0.7rem/1 var(--sans); letter-spacing: 0.05em; text-transform: uppercase; padding: 0.2rem 0.4rem; border-radius: 2px; border: 1px solid var(--rule); color: var(--muted); }
 .doc-tag-warn { border-color: var(--warn); color: var(--warn); background: var(--warn-tint); }
 .doc-tag-accent { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
@@ -481,6 +509,13 @@ aside.doc-item { border-left: 3px solid var(--warn); }
 .doc-fields dt { color: var(--muted); }
 .doc-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .doc-fields ul { margin: 0; padding-left: 1.1rem; }
+.doc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0 1.5rem; margin: 0.4rem 0 0; font-size: 0.92rem; }
+.doc-col { min-width: 0; overflow-wrap: anywhere; }
+.doc-col h5 { font: 600 0.72rem/1.4 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0.5rem 0 0.15rem; }
+.doc-col ul { margin: 0; padding-left: 1.1rem; }
+.doc-col p { margin: 0; }
+.doc-peek-text { font-weight: 600; }
+.doc-peek-line { color: var(--muted); font-size: 0.9rem; }
 @media (max-width: 560px) { .doc-fields { grid-template-columns: 1fr; } .doc-fields dd { margin-bottom: 0.3rem; } }
 .doc-code summary, .doc-fold > summary, .doc-section-fold > summary { cursor: pointer; color: var(--accent); font-size: 0.9rem; margin-top: 0.4rem; }
 .doc-fold { margin-top: 0.6rem; }
@@ -502,7 +537,7 @@ svg .plain-name { font: 13px var(--sans); fill: currentColor; }
 svg .box-sub { font: 11.5px var(--sans); fill: var(--muted); }
 svg .edge path { stroke: currentColor; stroke-width: 1.4; }
 svg .head { fill: currentColor; }
-svg .edge-label { font: 12px var(--mono); fill: currentColor; }
+svg .edge-label { font: 12px var(--sans); fill: currentColor; }
 svg .label-bg { fill: var(--surface); stroke: var(--rule); stroke-width: 0.8; }
 svg .frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
 svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; fill: var(--muted); }

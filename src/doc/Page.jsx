@@ -7,6 +7,7 @@
 // item with its element id), links for {references}, each item's and code
 // block's highlighted code, each diagram drawn, and the sidebar's `nav`.
 
+import { Fragment } from 'react';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 import { Sidebar } from './Sidebar.jsx';
 import { Gherkin, countCases } from './Gherkin.jsx';
@@ -78,31 +79,56 @@ function FieldLine({ v, links }) {
   return <li>{isLink(v) ? <LinkValue v={v} /> : <InlineProse text={v !== null && typeof v === 'object' ? v.text : v} links={links} />}</li>;
 }
 
+function FieldValue({ f, links }) {
+  if (Array.isArray(f.value))
+    return !f.value.length && f.empty != null ? (
+      <span className="doc-empty">{f.empty}</span>
+    ) : (
+      <ul>
+        {f.value.map((v, j) => (
+          <FieldLine key={j} v={v} links={links} />
+        ))}
+      </ul>
+    );
+  return isLink(f.value) ? <LinkValue v={f.value} /> : <InlineProse text={f.value} links={links} />;
+}
+
+// Fields side by side, each under its label.
+function Cols({ fields, links }) {
+  return (
+    <div className="doc-cols">
+      {fields.map((f, i) => (
+        <div key={i} className="doc-col">
+          <h5>{f.label}</h5>
+          <FieldValue f={f} links={links} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Fields as labels and values; a run of fields with `col` is drawn side by side instead.
 function Fields({ fields, links }) {
   if (!(fields ?? []).length) return null;
-  return (
-    <dl className="doc-fields">
-      {fields.map((f, i) => [
-        <dt key={`t${i}`}>{f.label}</dt>,
-        <dd key={`d${i}`}>
-          {Array.isArray(f.value) ? (
-            !f.value.length && f.empty != null ? (
-              <span className="doc-empty">{f.empty}</span>
-            ) : (
-              <ul>
-                {f.value.map((v, j) => (
-                  <FieldLine key={j} v={v} links={links} />
-                ))}
-              </ul>
-            )
-          ) : isLink(f.value) ? (
-            <LinkValue v={f.value} />
-          ) : (
-            <InlineProse text={f.value} links={links} />
-          )}
-        </dd>,
-      ])}
-    </dl>
+  const runs = [];
+  for (const f of fields) {
+    const col = Boolean(f.col);
+    if (!runs.length || runs[runs.length - 1].col !== col) runs.push({ col, fields: [] });
+    runs[runs.length - 1].fields.push(f);
+  }
+  return runs.map((r, k) =>
+    r.col ? (
+      <Cols key={k} fields={r.fields} links={links} />
+    ) : (
+      <dl key={k} className="doc-fields">
+        {r.fields.map((f, i) => [
+          <dt key={`t${i}`}>{f.label}</dt>,
+          <dd key={`d${i}`}>
+            <FieldValue f={f} links={links} />
+          </dd>,
+        ])}
+      </dl>
+    ),
   );
 }
 
@@ -170,6 +196,32 @@ function Brief({ brief, links }) {
   );
 }
 
+// What a preview of the item shows under its head (item.peek), kept in a
+// template the preview takes it from: `tags` join the head, then `text`
+// (prose, in bold), `fields` and `lines` (prose, a paragraph each).
+function PeekBody({ peek, links }) {
+  return (
+    <template data-peek-body="">
+      {(peek.tags ?? []).length > 0 && (
+        <span className="doc-peek-tags">
+          <Tags tags={peek.tags} />
+        </span>
+      )}
+      {peek.text != null && (
+        <p className="doc-peek-text">
+          <InlineProse text={peek.text} links={links} />
+        </p>
+      )}
+      <Fields fields={peek.fields} links={links} />
+      {(peek.lines ?? []).map((l, i) => (
+        <p key={i} className="doc-peek-line">
+          <InlineProse text={l} links={links} />
+        </p>
+      ))}
+    </template>
+  );
+}
+
 function Item({ entry, view, inCopy = false }) {
   const { item, target, accepts, code } = entry;
   // inside a copy, everything is a copy: no ids twice on the page
@@ -197,9 +249,11 @@ function Item({ entry, view, inCopy = false }) {
     </details>
   );
   const flagged = item.brief ? flaggedLines(item) : [];
+  // outside the level groups an item folds away to its head in the views that hide its level, unless the document says not to
+  const collapsible = view.hasLevels && view.collapse && !entry.grouped;
   return (
     <Tag
-      className={`doc-item doc-${entry.kindSlug}${copy ? ' doc-occurrence' : ''}${entry.grouped ? ' doc-lv' : ''}`}
+      className={`doc-item doc-${entry.kindSlug}${copy ? ' doc-occurrence' : ''}${entry.grouped || (view.hasLevels && !view.collapse) ? ' doc-lv' : ''}${item.edge ? ` doc-edge-${item.edge}` : ''}`}
       id={copy ? undefined : dom}
       data-target={target ?? undefined}
       data-accepts={target ? accepts.join(' ') : undefined}
@@ -216,12 +270,13 @@ function Item({ entry, view, inCopy = false }) {
           </span>
         )}
         {item.where && <span className="doc-where">{item.where}</span>}
-        {view.hasLevels && !entry.grouped && (
+        {collapsible && (
           <button type="button" className="doc-show">
             show
           </button>
         )}
       </div>
+      {item.peek && !copy && <PeekBody peek={item.peek} links={view.links} />}
       {item.brief ? (
         <>
           {why}
@@ -396,6 +451,7 @@ function FactValue({ value, links }) {
 function FactsBlock({ block, links }) {
   const fields = (block.fields ?? []).filter((f) => f.value !== undefined);
   if (!fields.length) return null;
+  if (block.cols) return <Cols fields={fields} links={links} />;
   return (
     <dl className="doc-facts">
       {fields.map((f, i) => [
@@ -564,16 +620,24 @@ function Section({ s, view }) {
       ))}
     </>
   );
+  // a section in a group with a heading of its own is a part under that heading
+  const H = s.headed ? 'h3' : 'h2';
   return (
     <section className="doc-section" id={s.dom} data-target={s.at != null ? `at:${s.at}` : undefined} data-accepts={s.at != null ? (s.section.accepts ?? ['comment']).join(' ') : undefined}>
-      <h2 data-target-head={s.at != null ? '' : undefined}>
+      <H data-target-head={s.at != null ? '' : undefined}>
         {s.num != null && (
           <>
             <span className="num">{s.num}.</span>{' '}
           </>
         )}
         {s.section.title}
-      </h2>
+        {s.headed && s.section.count != null && (
+          <>
+            {' '}
+            <small className="doc-count">{String(s.section.count)}</small>
+          </>
+        )}
+      </H>
       {s.section.fold ? (
         <details className="doc-section-fold">
           <summary>{s.section.fold}</summary>
@@ -640,7 +704,14 @@ export function Page({ doc, view }) {
         )}
         <main>
           {view.sections.map((s) => (
-            <Section key={s.dom} s={s} view={view} />
+            <Fragment key={s.dom}>
+              {s.groupHead && (
+                <h2 className="doc-group-head" id={s.groupHead.dom}>
+                  {s.groupHead.title}
+                </h2>
+              )}
+              <Section s={s} view={view} />
+            </Fragment>
           ))}
         </main>
       </div>
