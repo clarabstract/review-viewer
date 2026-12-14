@@ -15,9 +15,9 @@
 // shows the files as they are and says the revision didn't finish cleanly.
 // `revised` removes the mark, then the copy.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { folderReader } from './readers.mjs';
+import { filesReader, folderReader } from './readers.mjs';
 import { atomicWrite } from './review-files.mjs';
 
 export const MARK = 'revising.json';
@@ -75,6 +75,28 @@ export function revisionStatus(dir, now = Date.now()) {
 // the folder, so the page is the same as one rendered from those files.
 export function heldReader(dir) {
   return folderReader(snapshotDir(dir), { describe: (rel) => path.join(dir, rel) });
+}
+
+// The copy's files read into memory, as a reader naming each by its place in
+// the folder: what the server keeps of the version from before a revision
+// once `revised` has removed the copy. Null when there is no copy.
+export function heldInMemory(dir) {
+  const root = snapshotDir(dir);
+  if (!existsSync(root)) return null;
+  const files = new Map();
+  const walk = (rel) => {
+    for (const d of readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${d.name}` : d.name;
+      if (d.isDirectory()) walk(r);
+      else files.set(r, readFileSync(path.join(root, r), 'utf8'));
+    }
+  };
+  try {
+    walk('');
+  } catch {
+    return null; // removed while being read: the revision has ended
+  }
+  return filesReader(files, { describe: (rel) => path.join(dir, rel) });
 }
 
 // The reader for what the reviewer sees now: the copy while holding, else the disk.

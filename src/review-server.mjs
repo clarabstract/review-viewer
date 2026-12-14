@@ -45,7 +45,7 @@ import {
 import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mjs';
-import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
+import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
@@ -401,6 +401,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   let revision = revisionStatus(dir);
   let heldLines = null;
   let finished = null;
+  // the held copy, read into memory while the hold lasts, so "what changed"
+  // can compare against the version the reader had once `revised` removes it
+  let heldBefore = revision.status === 'holding' ? heldInMemory(dir) : null;
   const checkRevision = () => {
     const st = revisionStatus(dir);
     const was = revision;
@@ -408,9 +411,11 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     revision = st;
     if (st.status === 'holding') {
       finished = null;
+      heldBefore = heldInMemory(dir);
       log(`Revision in progress: showing the plan as it was at ${st.started} until it ends`);
     } else if (was.status === 'holding') {
-      finished = st.status === 'none' ? { lines: heldLines ?? [] } : null;
+      finished = st.status === 'none' ? { lines: heldLines ?? [], before: heldBefore } : null;
+      heldBefore = null;
       log(st.status === 'none' ? 'The revision has ended: showing the files' : `The revision didn't finish cleanly (${st.reason}): showing the files as they are`);
     } else if (st.status === 'unfinished') log(`A revision didn't finish cleanly (${st.reason}): showing the files as they are`);
     if (modeKey(st) !== modeKey(was)) {
@@ -429,6 +434,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   };
   // the corrections the page was drawn with: a new one draws it again
   const correctionsKey = () => JSON.stringify((answers ?? []).filter((a) => a && typeof a === 'object' && a.factors).map((a) => [targetIdOf(a), a.factors]));
+  // What "what changed" compares from: as readerNow, and once a revision has
+  // ended, the files now carrying the version from before it (see diff-sources.mjs).
+  const compareReader = () => {
+    const r = readerNow();
+    if (r || !finished?.before) return r;
+    return Object.assign(folderReader(dir), { before: { reader: finished.before, label: 'The version from before the revision' } });
+  };
 
   // The plan, rendered once per change to the files.
   let cache = null;
@@ -484,7 +496,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // message, not a failure, so the page can say what was wrong.
   const comparisonFor = async (source) => {
     try {
-      return { comparison: await adapter.compare(dir, source, readerNow()), error: null };
+      return { comparison: await adapter.compare(dir, source, compareReader()), error: null };
     } catch (e) {
       if (e instanceof SourceError || adapter.isLoadError(e)) return { comparison: null, error: e.message };
       // anything else is said on the page too, which stays: the source is in its address, so a reload would fail again
@@ -619,6 +631,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     state,
     reviewerSettings: () => reviewerView(),
     changeSources,
+    changeSources: () => listSources(dir, adapter.files, compareReader()),
     // what the commits named on the page are; one the repository doesn't have is left out
     async commits(refs) {
       if (refs.length > MAX_REFS) throw badInput(`At most ${MAX_REFS} refs at a time`);

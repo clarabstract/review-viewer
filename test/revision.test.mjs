@@ -269,3 +269,35 @@ test('answerers are pointed at the held version while it holds', () => {
   endRevision(dir);
   assert.equal(revisionNote(dir, adapter), null);
 });
+
+test('after revised, what changed compares the version from before the revision with the files now, whatever git holds', async () => {
+  const { resolveSides } = await import('../src/diff-sources.mjs');
+  const s = await serve();
+  try {
+    const sources = async () => (await query(s, '{ changeSources { sources { id } } }')).data.changeSources.sources.map((x) => x.id);
+    assert.ok(!(await sources()).includes('revision'));
+    const before = readFileSync(notes(s.dir), 'utf8');
+    startRevision(s.dir, adapter);
+    await wait(200);
+    writeFileSync(notes(s.dir), `${before.trimEnd()}\nadded: One new note.\n`);
+    const { opened, done } = events(s, (e) => e.event === 'reload');
+    await opened;
+    assert.equal(markRevised(s.dir, { err: () => {} }), 0);
+    await done;
+    assert.equal((await sources())[0], 'revision');
+    // the two sides: the held copy, from memory now that the copy is gone, and the files
+    const r = await query(s, '{ changeSources { sources { id label detail } } }');
+    assert.match(r.data.changeSources.sources[0].label, /last revision/);
+    await assert.rejects(resolveSides(s.dir, 'revision', adapter.files), /no revision to compare with/);
+    const { heldInMemory } = await import('../src/review-revision.mjs');
+    const { folderReader } = await import('../src/readers.mjs');
+    assert.equal(heldInMemory(s.dir), null);
+    const copy = new Map([['doc/notes.txt', before]]);
+    const { filesReader } = await import('../src/readers.mjs');
+    const sides = await resolveSides(s.dir, 'revision', adapter.files, Object.assign(folderReader(s.dir), { before: { reader: filesReader(copy), label: 'x' } }));
+    assert.equal(sides.old.reader.read('doc/notes.txt'), before);
+    assert.match(sides.new.reader.read('doc/notes.txt'), /One new note/);
+  } finally {
+    await s.close();
+  }
+});

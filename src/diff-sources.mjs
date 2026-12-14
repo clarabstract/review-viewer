@@ -198,6 +198,7 @@ function workingTreeDiffers(disk, commit, files) {
 // ---- the API -------------------------------------------------------------
 
 const LABELS = {
+  revision: () => 'What the last revision changed',
   draft: () => 'Drafts against approved files',
   uncommitted: () => 'Uncommitted changes (HEAD → working tree)',
   'last-commit': (a, b) => `Last commit (${SHORT(a)} → ${SHORT(b)})`,
@@ -208,8 +209,15 @@ const LABELS = {
 // approved ones. `reader` (see readers.mjs) is the folder's own files: the
 // disk unless the review server holds a copy while a revision is in
 // progress. Git is always the folder's.
+//
+// A reader may carry `before` ({ reader, label }): the version the page
+// showed before the agent's last revision, which the review server keeps
+// once a revision ends (review-revision.mjs). Then the first source is
+// 'revision', from that version to the files now: what the revision changed,
+// whatever git holds.
 export async function listSources(dir, files, reader = folderReader(dir)) {
   const sources = [];
+  if (reader.before) sources.push({ id: 'revision', label: LABELS.revision(), detail: `${reader.before.label} → the files now` });
   const drafts = files.drafts ? files.drafts(reader) : [];
   if (drafts.length) {
     sources.push({ id: 'draft', label: LABELS.draft(), detail: `Drafts beside approved files: ${drafts.join(', ')}` });
@@ -252,6 +260,14 @@ export async function listSources(dir, files, reader = folderReader(dir)) {
 // to compare). A new side with no commit is the folder itself (`reader`).
 export async function resolveSides(dir, sourceId, files, reader = folderReader(dir)) {
   if (typeof sourceId !== 'string' || !sourceId) throw new SourceError('No source named');
+
+  if (sourceId === 'revision') {
+    if (!reader.before) throw new SourceError('There is no revision to compare with: the version from before one is kept only from its end until the review server stops');
+    return {
+      id: 'revision', label: LABELS.revision(), oldLabel: 'Before the revision', newLabel: 'Now',
+      old: { reader: reader.before.reader, label: reader.before.label }, new: { reader, label: 'Now' },
+    };
+  }
 
   if (sourceId === 'draft') {
     return {
