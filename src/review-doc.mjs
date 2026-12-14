@@ -720,7 +720,7 @@ svg .badge text { font: 700 11px var(--sans); fill: var(--surface); }
 .doc-state:empty { display: none; }
 .doc-empty { color: var(--muted); margin: 0.4rem 0; }
 .doc-state[data-state="open"] { color: var(--accent); }
-li[data-state-row][data-state="decided"] > :not(.doc-state), li[data-state-row][data-state="fixed"] > :not(.doc-state), li[data-state-row][data-state="moot"] > :not(.doc-state) { opacity: 0.7; }
+li[data-state-row][data-state="decided"] > :not(.doc-state), li[data-state-row][data-state="fixed"] > :not(.doc-state), li[data-state-row][data-state="moot"] > :not(.doc-state), li[data-state-row][data-state="skip"] > :not(.doc-state) { opacity: 0.7; }
 [data-rv-done] { opacity: 0.75; }
 html.rv-open-only [data-rv-done] { display: none; }
 `;

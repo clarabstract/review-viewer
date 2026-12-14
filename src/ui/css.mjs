@@ -334,6 +334,7 @@ export const CONTROLS_CSS = [
   '.rv-btn:hover { border-color: var(--accent); }',
   '.rv-small { padding: 0 0.4rem; font-size: 0.8rem; }',
   '.rv-state { display: inline-block; min-width: 7em; color: var(--muted); }',
+  '.rv-skip { margin: 0 0 0.3rem; font-size: 0.85rem; color: var(--muted); }',
   '.rv-status { color: var(--muted); }',
   // its space is kept, so nothing moves when a box takes focus
   '.rv-hint { color: var(--muted); font-size: 0.8rem; visibility: hidden; }',

@@ -25,7 +25,7 @@ import { useLive } from '../live/live-context.mjs';
 import { Refs } from './GitRefs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
-import { STATE_LABEL, stateOf } from './item-state.mjs';
+import { STATE_LABEL, isSkip, stateOf } from './item-state.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
 const RANK = { high: 0, normal: 1, low: 2 };
@@ -78,7 +78,8 @@ function viewOf(state, index, words) {
   const notes = state.notes || [];
   const open = notes
     .map((n, i) => ({ n, i }))
-    .filter((x) => !settled(answers[`note:${x.n.note}`]))
+    // a note rated Skip goes ahead without her: not waiting, not counted (she can still open and decide it)
+    .filter((x) => !isSkip(x.n) && !settled(answers[`note:${x.n.note}`]))
     .sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i)
     .map((x) => x.n);
   const cases = caseItems(state);
@@ -92,7 +93,7 @@ function viewOf(state, index, words) {
   const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0 && w.dom) : [];
   const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
   const rows = unapproved.concat(first, unread, open.slice(first.length));
-  const total = notes.length + cases.length + lists.length;
+  const total = notes.filter((n) => !isSkip(n)).length + cases.length + lists.length;
   const highOpen = first.length + unread.length;
 
   // questions: waiting or with an unread reply first, then the rest, each in the order asked
@@ -532,7 +533,8 @@ export function ItemStates() {
     const cases = new Set(caseItems(state).map((c) => `on:${c.on}`));
     const approved = (at) => Boolean(at) && ((answers[at] || {}).verdict === 'accept');
     const anyApproved = (state.walkthrough || []).some((w) => (w.accepts || []).indexOf('verdict') >= 0 && approved(`at:${w.at}`));
-    const stateFor = (id, node) => stateOf(id, answers, { needsCases: cases.has(id), listApproved: node ? approved(listOfFinding(node)) : anyApproved });
+    const skipped = new Set((state.notes || []).filter(isSkip).map((n) => `note:${n.note}`));
+    const stateFor = (id, node) => stateOf(id, answers, { needsCases: cases.has(id), listApproved: node ? approved(listOfFinding(node)) : anyApproved, skip: skipped.has(id) });
     const rows = [];
     for (const el of document.querySelectorAll('[data-state-of]')) {
       if (el.closest(SKIP_COPIES)) continue;
@@ -548,7 +550,8 @@ export function ItemStates() {
       // the server drew the whole count; from here it says how many are open
       if (!el.hasAttribute('data-open-drawn')) { el.textContent = ''; el.setAttribute('data-open-drawn', ''); }
       const list = el.closest('.doc-callout, .doc-list');
-      const all = list ? [...list.querySelectorAll('[data-state-row]')] : [];
+      // rows rated Skip wait for nothing, so they are neither open nor in the total
+      const all = list ? [...list.querySelectorAll('[data-state-row]')].filter((r) => r.getAttribute('data-state') !== 'skip') : [];
       counts.push({ el, open: all.filter((r) => r.getAttribute('data-state') === 'open').length, total: all.length });
     }
     const cards = [];
@@ -568,6 +571,13 @@ export function ItemStates() {
         hosts.set(head, host);
       }
       cards.push({ host, st: stateFor(id, node) });
+    }
+    // a line about notes still to decide (doc.summaryLive): counts those not rated Skip and not decided
+    for (const el of document.querySelectorAll('[data-live-left]')) {
+      const lvl = new Map((state.notes || []).map((n) => [`note:${n.note}`, n]));
+      const n = (el.getAttribute('data-targets') || '').split(' ').filter((t) => lvl.has(t) && !isSkip(lvl.get(t)) && !settled(answers[t])).length;
+      el.hidden = !n;
+      el.textContent = n ? (el.getAttribute(n === 1 ? 'data-one' : 'data-many') || '').replace('{n}', String(n)) : '';
     }
     const left = document.querySelector('[data-left-count]');
     setMarks({ rows, counts, cards, left });

@@ -62,6 +62,7 @@ test('each target the state has gets its controls at its end, Approve list under
     ['at:findings', 'rv rv-approve'],
     ['finding:F1', 'rv rv-finding'],
     ['finding:F2', 'rv rv-finding'],
+    ['at:findings', 'rv rv-approve'],
   ]);
   assert.equal(p.q('[data-cases-fold] > [data-rv-host] > [data-rv="on:req"]').className, 'rv rv-req', 'the card row has the entry\'s controls, in its fold');
   assert.equal(p.q('template').content.querySelector('.rv'), null);
@@ -198,6 +199,26 @@ test('findings are agreed unless dismissed: Dismiss, and Approve list for the re
   assert.match(p.q('.rv-progress-text').textContent, /2 findings, 1 dismissed, list approved$/);
 });
 
+test('Approve list is also at the end of the findings: one box drawn twice, so pressing either shows in both', async () => {
+  const p = await page();
+  const both = () => [...p.d.querySelectorAll('[data-rv="at:findings"]')];
+  assert.equal(both().length, 2);
+  const [top, end] = both();
+  assert.equal(top.parentElement.previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
+  assert.equal(end.parentElement.parentElement, p.q('[data-target="at:findings"]'));
+  assert.equal(p.q('[data-target="at:findings"]').lastElementChild, end.parentElement);
+  const state = (w) => [w.querySelector('[data-verdict="accept"]').getAttribute('aria-pressed'), w.querySelector('[data-rv-state]').textContent];
+  assert.deepEqual(state(top), state(end));
+  end.querySelector('[data-verdict="accept"]').click();
+  await p.waitFor(() => state(top)[0] === 'true', 'the top button never showed the bottom one\'s approval');
+  assert.deepEqual(state(top), state(end));
+  assert.equal(state(top)[1], 'Approved: every finding not dismissed is agreed');
+  assert.equal(posts(p).filter((b) => b.at === 'findings').length, 1);
+  top.querySelector('[data-verdict="accept"]').click();
+  await p.waitFor(() => state(end)[0] === 'false', 'the bottom button never showed the top one\'s take-back');
+  assert.deepEqual(state(top), state(end));
+});
+
 test('a proposed answer used in the panel replaces what was typed in the answer box, and its draft', async () => {
   const pv = { fp: 'f1', status: 'open', kind: 'answer', replace: false, elsewhere: false, targetName: 'the note “Who owns it?”', fields: { answer: 'The data team' }, recorded: {}, target: { note: 'Q' } };
   const q = { id: 'q1', note: 'Q', text: 'Who?', status: 'answered', replied: 'r1', replyHtml: '<p>Them.</p>', proposalView: pv };
@@ -231,4 +252,33 @@ test('while the server can\'t be reached the senders are off and say why; the bo
   // the hint is for keyboards, and keeps its place
   assert.match(CONTROLS_CSS, /@media \(hover: none\), \(pointer: coarse\) \{ \.rv-hint \{ display: none; \} \}/);
   assert.match(CONTROLS_CSS, /\.rv-field:focus-within \.rv-hint \{ visibility: visible; \}/);
+});
+
+test('a choice rated Skip is not left to decide and does not block All decided, but can still be decided; a normal one counts', async () => {
+  const notes = [{ note: 'A', kind: 'choice', name: 'Pick A', level: 'low' }, { note: 'B', kind: 'choice', name: 'Pick B', level: 'normal' }];
+  const body = '<div class="layout"><header data-progress-after></header>'
+    + '<aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>'
+    + '<aside id="note-b" data-target="note:B" data-accepts="verdict comment"><p data-target-head>Pick B</p></aside>'
+    + '<span data-left-count></span><p data-live-left data-targets="note:A note:B" data-one="{n} choice was made here: tick it first." data-many="{n} choices were made here: tick them first." hidden></p></div>';
+  const p = await page({ state: { ...STATE, notes, items: [], findings: [], walkthrough: [] }, body });
+  assert.deepEqual(p.errors, []);
+  const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
+  const pill = () => p.q('.pw-pill-text').textContent;
+  const live = () => p.q('[data-live-left]');
+  assert.equal(pill(), '1 left to decide');
+  assert.match(p.q('.rv-progress-text').textContent, /^0 of 1 notes in all/);
+  assert.equal(live().hidden, false);
+  assert.equal(live().textContent, '1 choice was made here: tick it first.');
+  assert.equal(wrap(p, 'note:A').querySelector('[data-rv-skip]').textContent, 'Rated Skip: goes ahead as chosen unless you overrule it');
+  assert.equal(wrap(p, 'note:B').querySelector('[data-rv-skip]'), null);
+  // the Skip one is still decidable, and her answer is recorded
+  wrap(p, 'note:A').querySelector('[data-verdict="overrule"]').click();
+  await p.waitFor(() => text('note:A') === 'Overruled', 'the overrule never showed');
+  assert.deepEqual(posts(p).at(-1), { note: 'A', verdict: 'overrule' });
+  assert.equal(wrap(p, 'note:A').querySelector('[data-rv-skip]'), null);
+  assert.equal(pill(), '1 left to decide');
+  // only the normal one stands between her and All decided
+  wrap(p, 'note:B').querySelector('[data-verdict="accept"]').click();
+  await p.waitFor(() => pill() === 'All decided', 'All decided never showed');
+  assert.equal(live().hidden, true);
 });

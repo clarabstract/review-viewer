@@ -26,7 +26,7 @@ import { useSaveAnswer } from './review-saves.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
 import { drafts, useSessionDraft } from './session-draft.mjs';
 import { whyNot } from './words.mjs';
-import { finishedFinding, reviewedNow } from './item-state.mjs';
+import { finishedFinding, isSkip, reviewedNow } from './item-state.mjs';
 
 const SKIP = '[data-preview], template, [data-copy]';
 const OURS = '[data-rv-mount], [data-rv-root], .ia-panel';
@@ -34,6 +34,7 @@ const HOSTS = '[data-rv-host]';
 // on the DOM nodes: a host we made (its portal key), and the host a place has
 const KEY = Symbol('rv-key');
 const HOST = Symbol('rv-host');
+const HOST_END = Symbol('rv-host-end');
 let made = 0;
 
 // what a target's element says an answer on it can hold (data-accepts)
@@ -187,8 +188,10 @@ function NoteBox({ c, off, node, id, answerable }) {
       if (write) write.click();
     });
   };
+  const skipped = isSkip((c.review.notes || []).find((n) => `note:${n.note}` === id)) && !a.verdict;
   return (
     <Wrap c={c} id={id} cls="rv-note">
+      {skipped ? <p className="rv-skip" data-rv-skip="">Rated Skip: goes ahead as chosen unless you overrule it</p> : null}
       <div className="rv-row" role="group" aria-label="Verdict">
         <Sender off={off} data-verdict="accept" aria-pressed={String(a.verdict === 'accept')} onClick={(e) => verdict('accept', e.currentTarget)}>Accept</Sender>
         <Sender off={off} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={(e) => verdict('overrule', e.currentTarget)}>Overrule</Sender>
@@ -307,7 +310,8 @@ function ProgressLine({ c }) {
   const [, redraw] = useState(0);
   const state = c.review;
   const words = c.words;
-  const notes = state.notes || [];
+  // notes rated Skip go ahead without her: not in the counts
+  const notes = (state.notes || []).filter((n) => !isSkip(n));
   const decided = (n) => { const a = c.answer(`note:${n.note}`) || {}; return Boolean(a.verdict || a.answer); };
   const high = notes.filter((n) => n.level === 'high');
   const waiting = (state.questions || []).filter((q) => q.status !== 'answered').length;
@@ -392,14 +396,14 @@ export function NoteControls() {
     const next = [];
     const used = new Set();
     // `where`: the element the host goes in; `after`: put it after this child instead of at the end
-    const want = (node, where, props, after = null) => {
-      if (used.has(where)) return;
-      used.add(where);
-      let host = where[HOST];
+    const want = (node, where, props, after = null, slot = HOST) => {
+      let host = where[slot];
+      if (host && used.has(host)) return;
       if (!host) {
         host = makeHost();
-        where[HOST] = host;
+        where[slot] = host;
       }
+      used.add(host);
       // at the end, but before the outcome under a note, which goes after its controls
       const out = after ? null : where.querySelector(':scope > [data-ia-outcome]');
       if (after ? host.previousSibling !== after : host.parentNode !== where || (out && host.nextSibling !== out)) {
@@ -438,9 +442,11 @@ export function NoteControls() {
       if (!walk.has(at) || node.closest(SKIP) || !accepts(node, 'verdict')) continue;
       const h = node.hasAttribute('data-target-head') ? null : node.querySelector(':scope > [data-target-head]');
       want(node, node, { kind: 'approve', id: `at:${at}` }, h);
+      // and again at the end of the list, so the reviewer needn't scroll back up; the same box, from the same answer
+      if (h) want(node, node, { kind: 'approve', id: `at:${at}` }, null, HOST_END);
     }
     // hosts no longer wanted go (the progress line's stays)
-    const kept = new Set([...used].map((w) => w[HOST]));
+    const kept = used;
     for (const h of document.querySelectorAll(HOSTS)) if (h !== line && !kept.has(h)) h.remove();
     setBoxes((old) => (sameList(old, next) ? old : next));
     // "unreviewed" goes from a cases marker, wherever it is, once they are marked reviewed

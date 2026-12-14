@@ -104,6 +104,7 @@ export default { /* ... */ attention: { rater: () => loadRater([process.env.ATTE
 
 For a page that keeps element ids and addresses of its own, and draws levels and cases itself, a document can also say:
 
+- `doc.summaryLive`: `{ targets: [note key], one, many }`, a line under the summary the browser bundle keeps up to date: it counts the listed notes that are not rated Skip and not yet decided, says `one` (or `many`) with `{n}` replaced by the count, and is hidden when none are left.
 - `doc.summaryTarget`: the summary's address; it then takes a comment (`at:<summaryTarget>`, found by the selector `.top > .summary`).
 - `section.dom`: the section's element id (else `section-<key>`). `section.target`: its address (else its key); `null` when the section takes no answers.
 - `block.dom`, `block.target` (and `block.title`, `block.accepts`): a block with either is drawn in an element of its own with that id (else `<section id>-b<n>`); with a target it takes a comment as `at:<target>`, named by its title.

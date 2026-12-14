@@ -855,6 +855,7 @@ var CONTROLS_CSS = [
   ".rv-btn:hover { border-color: var(--accent); }",
   ".rv-small { padding: 0 0.4rem; font-size: 0.8rem; }",
   ".rv-state { display: inline-block; min-width: 7em; color: var(--muted); }",
+  ".rv-skip { margin: 0 0 0.3rem; font-size: 0.85rem; color: var(--muted); }",
   ".rv-status { color: var(--muted); }",
   // its space is kept, so nothing moves when a box takes focus
   ".rv-hint { color: var(--muted); font-size: 0.8rem; visibility: hidden; }",
@@ -1501,15 +1502,16 @@ var ReviewSharedContext = createContext3(null);
 var useReviewShared = () => useContext3(ReviewSharedContext);
 
 // src/ui/item-state.mjs
+var isSkip = (n) => Boolean(n) && n.level === "low";
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
 function finishedFinding(a) {
   if (!a || !a.outcome || a.verdict) return null;
   return /^\s*moot\b/i.test(String(a.outcome)) ? "moot" : "fixed";
 }
-function stateOf(id, answers, { needsCases = false, listApproved = false } = {}) {
+function stateOf(id, answers, { needsCases = false, listApproved = false, skip: skip2 = false } = {}) {
   const a = answers[id] || null;
   const kind = id.slice(0, id.indexOf(":"));
-  if (kind === "note") return a && (a.verdict || a.answer || a.outcome) ? "decided" : "open";
+  if (kind === "note") return a && (a.verdict || a.answer || a.outcome) ? "decided" : skip2 ? "skip" : "open";
   if (kind === "finding") {
     const done = finishedFinding(a);
     if (done) return done;
@@ -1559,7 +1561,7 @@ function viewOf(state, index, words) {
   const answers = {};
   for (const e of state.answers || []) if (e && typeof e === "object") answers[e.target || tid(e)] = e;
   const notes = state.notes || [];
-  const open = notes.map((n, i) => ({ n, i })).filter((x) => !settled(answers[`note:${x.n.note}`])).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
+  const open = notes.map((n, i) => ({ n, i })).filter((x) => !isSkip(x.n) && !settled(answers[`note:${x.n.note}`])).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
   const cases = caseItems(state);
   const unread = cases.filter((c) => {
     const a = answers[`on:${c.on}`] || {};
@@ -1571,7 +1573,7 @@ function viewOf(state, index, words) {
   const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf("verdict") >= 0 && w.dom) : [];
   const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
   const rows = unapproved.concat(first, unread, open.slice(first.length));
-  const total = notes.length + cases.length + lists.length;
+  const total = notes.filter((n) => !isSkip(n)).length + cases.length + lists.length;
   const highOpen = first.length + unread.length;
   const { isNew } = index;
   const gone = {};

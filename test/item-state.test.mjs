@@ -46,3 +46,12 @@ test('leftOf counts open notes, unticked cases and an unapproved list only while
   assert.equal(leftOf(state, ['on:r1', 'on:r2']), 1 + 1 + 1); // note b, r2, the list
   assert.equal(leftOf({ ...state, answers: [...state.answers, { finding: 'f', outcome: 'Fixed.' }] }, ['on:r1', 'on:r2']), 2, 'a fixed finding leaves no list to approve');
 });
+
+test('a note rated Skip is not left to decide, and an undecided one is in the skip state; a decided one is decided', () => {
+  assert.equal(stateOf('note:n', {}, { skip: true }), 'skip');
+  assert.equal(stateOf('note:n', { 'note:n': { verdict: 'overrule' } }, { skip: true }), 'decided');
+  const state = { notes: [{ note: 'a', level: 'low' }, { note: 'b', level: 'normal' }, { note: 'c', level: 'high' }], answers: [] };
+  assert.equal(leftOf(state), 2, 'only the notes not rated Skip count');
+  assert.equal(leftOf({ ...state, answers: [{ note: 'a', verdict: 'accept' }] }), 2);
+  assert.equal(leftOf({ notes: [{ note: 'a', level: 'low' }], answers: [] }), 0);
+});
