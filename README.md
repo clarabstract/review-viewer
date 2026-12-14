@@ -175,6 +175,8 @@ The review UI (`src/ui/`) finds things on the page only by these markers, so a r
 
 `npm test` runs the package's own tests against a stub adapter (`test/stub-adapter.mjs`, a folder of notes, where a `key?:` note is an open question and a note saying TODO is a check result): serving and its security checks, readable URLs and old token links, answers, questions, replies, proposals and outcomes, revisions, reload and state events, waking an answerer (with stand-in `claude` commands, `fake-claude.mjs` and `fake-claude-stream.mjs`, and the warm answerer), the watch command, the shared server, attention and "already decided", the connection state and thread markup, ReviewDoc, and that the review UI finds things by markers alone. The solution planner's suite (`npm test` in its `scripts/`) still runs the same server on a real plan, as an integration test.
 
+`npm run test:browser` runs a small suite in a real browser (`test-browser/`, with `@playwright/test`): the Chrome installed on the machine (channel `chrome`; nothing is downloaded), at desktop and phone sizes. It serves two ReviewDoc pages on free ports, one shaped like the solution planner's and one like spec-component's, and checks the Review only / Default / Everything filter, a rating correction taking effect, the counts of what is left to decide in the header and in Look at these first, and the comment bubble. It is kept out of `npm test`, which runs in jsdom.
+
 ## License
 
 MIT

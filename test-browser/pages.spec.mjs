@@ -1,0 +1,115 @@
+// Both page kinds in a real browser: the Review only / Default / Everything
+// filter, a rating correction taking effect, and the counts of what is left
+// to decide (header, Look at these first), which follow the open items only.
+import { expect, test } from '@playwright/test';
+import { CONTRACT, PLAN, closeAll, gql, serve } from './serve.mjs';
+
+test.afterEach(closeAll);
+
+// the detail control: in the sidebar, or on a phone in the menu
+const VIEW = { 'Review only': 'high', Default: 'default', Everything: 'all' };
+const view = (page, name) => ({
+  async click() {
+    const v = VIEW[name];
+    const shown = page.locator(`.view-ctl:visible button[data-view="${v}"]`);
+    const menu = !(await shown.count());
+    if (menu) await page.locator('.menu-btn').click();
+    await page.locator(`.view-ctl:visible button[data-view="${v}"]`).first().click();
+    if (menu) await page.keyboard.press('Escape');
+    await expect(page.locator('html')).toHaveAttribute('data-view', v);
+  },
+});
+const item = (page, target) => page.locator(`.doc-item[data-target="${target}"]:not(.doc-occurrence)`).first();
+const visibleBody = (page, target) => item(page, target).locator(':scope > :not(.doc-head)').first();
+
+test('planner page: the filter shows rated Review alone, the default, or everything opened', async ({ page }) => {
+  const s = await serve(PLAN);
+  await page.goto(s.url);
+  await expect(page.locator('.pw-pill')).toBeVisible();
+  // Default: Review and Maybe on show, Skip folded
+  await expect(item(page, 'on:normal-one')).toBeVisible();
+  await expect(item(page, 'on:skipped-one')).toBeHidden();
+  await expect(page.locator('details[data-fold="low"] > summary').first()).toContainText('rated Skip');
+  // Review only: the normal ones fold away
+  await view(page, 'Review only').click();
+  await expect(page.locator('html')).toHaveAttribute('data-view', 'high');
+  await expect(item(page, 'on:doc')).toBeVisible();
+  await expect(item(page, 'on:normal-one')).toBeHidden();
+  // Everything: every fold open, Skip included
+  await view(page, 'Everything').click();
+  await expect(page.locator('html')).toHaveAttribute('data-view', 'all');
+  await expect(item(page, 'on:skipped-one')).toBeVisible();
+  await expect(item(page, 'note:b')).toBeVisible();
+});
+
+test('contract page: unrated findings show in full in every view; a fixed one needs no decision', async ({ page }) => {
+  const s = await serve(CONTRACT, { answers: [{ finding: 'fixed-one', outcome: 'Fixed: it says so now.' }] });
+  await page.goto(s.url);
+  await expect(page.locator('.pw-pill')).toBeVisible();
+  for (const mode of ['Review only', 'Default', 'Everything']) {
+    await view(page, mode).click();
+    await expect(item(page, 'finding:open-one')).toBeVisible();
+    await expect(item(page, 'finding:open-one').locator('p').filter({ hasText: 'Something is wrong.' })).toBeVisible();
+  }
+  await expect(item(page, 'finding:fixed-one')).toHaveAttribute('data-rv-finished', /.*/);
+  await expect(item(page, 'finding:fixed-one')).toContainText('nothing to decide');
+  await expect(item(page, 'finding:fixed-one').locator('[data-state="fixed"]')).toHaveCount(1);
+  await expect(item(page, 'finding:open-one').locator('[data-state="open"]')).toHaveCount(1);
+  // the header counts the open finding's list only: one thing to decide (approving the list)
+  await expect(page.locator('[data-left-count]')).toHaveText('1 left to decide');
+  // dismissed, the open one is decided: no list left to approve
+  await gql(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input: { target: 'finding:open-one', verdict: 'overrule' } });
+  await expect(page.locator('[data-left-count]')).toHaveText(/All decided/);
+});
+
+test('planner page: counts come from the open items, in the header and in Look at these first', async ({ page }) => {
+  const s = await serve(PLAN);
+  await page.goto(s.url);
+  const left = page.locator('[data-left-count]');
+  // note a (high) and the cases of doc (rated Review, 2 cases) are open; note b is a note too
+  await expect(left).toHaveText(/^\d+ left to decide$/);
+  const before = Number((await left.textContent()).match(/\d+/)[0]);
+  const strip = page.locator('.doc-callout');
+  await expect(strip.locator('[data-open-count]')).toHaveText('2 of 2 left');
+  await expect(strip.locator('li[data-state-row="note:a"]')).toHaveAttribute('data-state', 'open');
+  await gql(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input: { target: 'note:a', verdict: 'accept' } });
+  await expect(strip.locator('li[data-state-row="note:a"]')).toHaveAttribute('data-state', 'decided');
+  await expect(strip.locator('[data-open-count]')).toHaveText('1 of 2 left');
+  await expect(left).toHaveText(`${before - 1} left to decide`);
+  // the progress pill says the same
+  await expect(page.locator('.pw-pill')).toContainText(`${before - 1} left to decide`);
+});
+
+test('a correction that changes a rating moves the item: out of Review, its fold and counts follow', async ({ page }) => {
+  const s = await serve(PLAN);
+  await page.goto(s.url);
+  await expect(item(page, 'on:doc')).toHaveAttribute('data-attention', 'high');
+  await expect(page.locator('.doc-callout [data-open-count]')).toHaveText('2 of 2 left');
+  const r = await gql(s, 'mutation { setFactor(target: "on:doc", factor: "decided", value: "yes") { rating { page } } }');
+  expect(r.data.setFactor.rating.page).toBe('low');
+  await page.reload();
+  await expect(item(page, 'on:doc')).toHaveAttribute('data-attention', 'low');
+  await expect(item(page, 'on:doc')).toBeHidden(); // in the Skip fold now
+  await expect(item(page, 'on:doc').locator('xpath=ancestor::details[@data-fold="low"]')).toHaveCount(1);
+  await view(page, 'Review only').click();
+  await expect(item(page, 'on:doc')).toBeHidden();
+  // its cases are no longer to be reviewed: one fewer left
+  await expect(page.locator('.doc-callout li[data-state-row="on:doc"]')).toHaveAttribute('data-state', 'decided');
+});
+
+test('when nothing in a notes group needs a decision it says so', async ({ page }) => {
+  const s = await serve({ ...PLAN, sections: [PLAN.sections[1]].map((sec) => ({ ...sec, blocks: [{ ...sec.blocks[0], items: sec.blocks[0].items.map((n) => ({ ...n, level: 'low' })) }] })) });
+  await page.goto(s.url);
+  await expect(page.locator('.doc-empty')).toHaveText('Nothing needs your decision');
+});
+
+test('the comment bubble opens the panel with a question or a comment to choose', async ({ page }) => {
+  const s = await serve(PLAN);
+  await page.goto(s.url);
+  const bubble = item(page, 'note:a').locator('.ia-bubble').first();
+  await expect(bubble).toBeVisible();
+  await bubble.click();
+  const panel = page.locator('.ia-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.ia-p-acts button')).toHaveCount(2);
+});

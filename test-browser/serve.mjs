@@ -1,0 +1,96 @@
+// Review servers for the browser suite: a ReviewDoc page in a temp folder,
+// drawn by docAdapter over the stub adapter (whose rater stands in for the
+// attention-rater skill), on a free port. Two documents: one shaped like
+// the solution planner's page, one like spec-component's.
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-browser-'));
+// the shared hub's file in a temp folder: these servers never join a running hub
+process.env.REVIEW_VIEWER_HUB = path.join(tmp, 'hub.json');
+process.env.REVIEW_VIEWER_SETTINGS = path.join(tmp, 'settings.json');
+delete process.env.REVIEWERS_ROOT;
+delete process.env.REVIEWER;
+
+const { startServer } = await import('../src/review-server.mjs');
+const { docAdapter } = await import('../src/review-doc.mjs');
+const { RATINGS } = await import('../test/fake-rater.mjs');
+const { default: stub } = await import('../test/stub-adapter.mjs');
+
+const req = (key, level, over = {}) => ({ id: `requirement:${key}`, kind: 'requirement', title: key, code: true, body: `What ${key} asks for.`, target: { on: key }, accepts: ['cases', 'comment'], ...(level ? { level } : {}), ...over });
+const note = (key, level, over = {}) => ({ id: `note:${key}`, kind: 'choice', title: `Choice ${key}`, body: `Why ${key}.`, target: { note: key }, accepts: ['verdict', 'comment'], ...(level ? { level } : {}), ...over });
+const cases = (n) => ({ count: n, text: `${n} cases.` });
+
+// Shaped like the planner's page: a callout naming items, requirements in level groups (one rated by the ratings file: "doc"), notes.
+export const PLAN = {
+  title: 'plan-fixture',
+  kicker: 'Solution plan',
+  kindIcon: 'workflow',
+  status: { text: 'Draft', draft: true },
+  summary: 'A plan to try the page with.',
+  summaryTarget: 'summary',
+  topBlocks: [{ block: 'list', callout: true, title: 'Look at these first', count: 2, rows: [
+    { tag: 'requirement', icon: 'requirement', text: 'doc', target: 'on:doc' },
+    { tag: 'choice', icon: 'note', text: 'Choice a', target: 'note:a' },
+  ] }],
+  sections: [
+    { key: 'reqs', title: 'Requirements', blocks: [{ block: 'items', group: 'level', noun: 'requirements', items: [
+      req('doc', undefined, { cases: cases(2) }),
+      req('normal-one', 'normal'),
+      req('skipped-one', 'low', { cases: cases(1) }),
+    ] }] },
+    { key: 'notes', title: 'What needs your decision', blocks: [{ block: 'items', group: 'level', noun: 'notes', empty: 'Nothing needs your decision', items: [
+      note('a', 'high'),
+      note('b', 'low'),
+    ] }] },
+  ],
+};
+
+// Shaped like spec-component's page: unrated findings in a list that takes a verdict, one already fixed.
+export const CONTRACT = {
+  title: 'contract-fixture',
+  kicker: 'Library contract',
+  kindIcon: 'library',
+  status: { text: 'Draft', draft: true },
+  summary: 'A contract to try the page with.',
+  sections: [
+    { key: 'findings', title: 'Findings', target: 'findings', accepts: ['verdict', 'comment'], blocks: [{ block: 'items', items: [
+      { id: 'finding:open-one', kind: 'finding', title: 'open-one', code: true, body: 'Something is wrong.', tags: [{ icon: 'finding', text: 'contract' }, { text: 'high', dot: 'high' }], target: { finding: 'open-one' } },
+      { id: 'finding:fixed-one', kind: 'finding', title: 'fixed-one', code: true, body: 'Something was wrong.', target: { finding: 'fixed-one' } },
+    ] }] },
+    { key: 'exports', title: 'Exports', blocks: [{ block: 'items', group: 'level', noun: 'exports', items: [
+      { id: 'doc', kind: 'export', title: 'doc', code: true, body: 'The main export.', target: { on: 'doc' } },
+      { id: 'helper', kind: 'export', title: 'helper', code: true, body: 'A helper.', level: 'low', target: { on: 'helper' } },
+    ] }] },
+  ],
+};
+
+const servers = [];
+const dirs = [];
+
+// A server for `doc`; `answers`: entries written to review/answers.yaml first.
+export async function serve(doc, { answers = [] } = {}) {
+  const dir = mkdtempSync(path.join(tmp, 'folder-'));
+  dirs.push(dir);
+  cpSync(path.join(HERE, '..', 'test', 'fixture'), dir, { recursive: true });
+  mkdirSync(path.join(dir, 'review'), { recursive: true });
+  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(RATINGS));
+  if (answers.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${answers.map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
+  const adapter = docAdapter({ ...stub, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
+  const s = await startServer(dir, { adapter, port: 0, out: () => {}, log: () => {}, watchFiles: false });
+  servers.push(s);
+  return s;
+}
+
+export async function closeAll() {
+  for (const s of servers.splice(0)) await s.close();
+  for (const d of dirs.splice(0).reverse()) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+}
+
+export async function gql(s, query, variables = {}) {
+  const r = await fetch(new URL('graphql', s.url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+  return r.json();
+}
