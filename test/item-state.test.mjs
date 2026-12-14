@@ -2,7 +2,7 @@
 // findings that an outcome has finished.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishedFinding, stateOf } from '../src/ui/item-state.mjs';
+import { finishedFinding, stateOf, leftOf } from '../src/ui/item-state.mjs';
 
 test('a finding with an outcome is finished: fixed, or moot when the outcome says so', () => {
   assert.equal(finishedFinding({ outcome: 'Fixed: the constructors are declared.' }), 'fixed');
@@ -34,4 +34,15 @@ test('an item is open only while its cases wait for a tick that still holds; wit
   assert.equal(stateOf('on:r', { 'on:r': { cases: 'reviewed' } }, { needsCases: true }), 'decided');
   assert.equal(stateOf('on:r', { 'on:r': { cases: 'reviewed', casesChanged: 'changed' } }, { needsCases: true }), 'open');
   assert.equal(stateOf('on:c', {}), 'decided');
+});
+
+test('leftOf counts open notes, unticked cases and an unapproved list only while a finding is open', () => {
+  const state = {
+    notes: [{ note: 'a' }, { note: 'b' }],
+    findings: [{ finding: 'f' }],
+    walkthrough: [{ at: 'findings', dom: 'findings', accepts: ['verdict'] }],
+    answers: [{ note: 'a', verdict: 'accept' }, { on: 'r1', cases: 'reviewed' }],
+  };
+  assert.equal(leftOf(state, ['on:r1', 'on:r2']), 1 + 1 + 1); // note b, r2, the list
+  assert.equal(leftOf({ ...state, answers: [...state.answers, { finding: 'f', outcome: 'Fixed.' }] }, ['on:r1', 'on:r2']), 2, 'a fixed finding leaves no list to approve');
 });

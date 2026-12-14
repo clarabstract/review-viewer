@@ -34,3 +34,20 @@ export function stateOf(id, answers, { needsCases = false, listApproved = false 
 }
 
 export const STATE_LABEL = { open: 'Open', decided: 'Decided', fixed: 'Fixed', moot: 'Moot' };
+
+// How many things are left to decide in a review's state (the GraphQL
+// review: notes, findings, walkthrough, answers), as the progress widget
+// counts them: unapproved lists of findings (while any finding is open),
+// open notes, and items whose cases are still to be reviewed. `caseTargets`:
+// the `on:` ids whose cases are to be reviewed (the page marks them).
+export function leftOf(state, caseTargets = []) {
+  const answers = {};
+  for (const e of state.answers || []) if (e && typeof e === 'object' && e.target) answers[e.target] = e;
+  for (const e of state.answers || []) if (e && typeof e === 'object' && !e.target) answers[e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`] = e;
+  const settled = (a) => Boolean(a && (a.verdict || a.answer || a.outcome));
+  const notes = (state.notes || []).filter((n) => !settled(answers[`note:${n.note}`])).length;
+  const openFindings = (state.findings || []).some((f) => stateOf(`finding:${f.finding}`, answers) === 'open');
+  const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0 && w.dom && !settled(answers[`at:${w.at}`])).length : 0;
+  const cases = caseTargets.filter((id) => !reviewedNow(answers[id])).length;
+  return lists + notes + cases;
+}

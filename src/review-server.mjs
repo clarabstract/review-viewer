@@ -49,6 +49,7 @@ import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldR
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
+import { leftOf } from './ui/item-state.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
 import { Repeater, SlidingBuffer, createPubSub } from 'graphql-yoga';
@@ -447,6 +448,27 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       }
     }
     return cache;
+  };
+  // What the list of reviews says of this one, read from the page as drawn:
+  // its kind, its status, and how much is left to decide (as the page's own count).
+  const pageSummary = () => {
+    const c = current();
+    if (c.error || !c.html) return null;
+    const text = (h) => (h ?? '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').trim();
+    const kicker = /<p class="kicker">([\s\S]*?)<\/p>/.exec(c.html);
+    const status = /<span class="doc-status( doc-status-draft)?">([\s\S]*?)<\/span>/.exec(c.html);
+    // the items whose cases are to be reviewed: rated Review, with cases
+    const cases = [];
+    for (const m of c.html.matchAll(/<article\b[^>]*>/g)) {
+      const tag = m[0];
+      const target = /\bdata-target="(on:[^"]+)"/.exec(tag);
+      if (target && /\bdata-attention="high"/.test(tag) && /\bdata-cases="[1-9]/.test(tag)) cases.push(target[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    }
+    let left = null;
+    try {
+      left = leftOf(state(), cases);
+    } catch {}
+    return { kind: kicker ? text(kicker[1]) : null, status: status ? { text: text(status[2]), draft: Boolean(status[1]) } : null, left };
   };
   // What the page is told of the revision; see src/ui/words.mjs.
   const revisionView = (c) => {
@@ -1173,6 +1195,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         }
       },
       open: () => loadQuestions().filter((x) => x && typeof x === 'object' && x.status !== 'answered').length,
+      summary: () => pageSummary(),
     });
   } else {
     server = http.createServer(serve);

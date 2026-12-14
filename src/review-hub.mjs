@@ -28,10 +28,39 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
 import { modulesHash } from './build-id.mjs';
 import { settingsFile } from './reviewer.mjs';
 import { SECRET_HEADER } from './review-watch.mjs';
 import { esc } from './util.mjs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BadgeCheck, Package, PencilLine, Server, Workflow } from 'lucide-react';
+
+const icon = (C) => renderToStaticMarkup(createElement(C, { size: 15, 'aria-hidden': 'true', focusable: 'false' }));
+const ICON = { library: icon(Package), service: icon(Server), plan: icon(Workflow), approved: icon(BadgeCheck), draft: icon(PencilLine) };
+
+// When a folder's files last changed: the newest of the folder's own files
+// and those one level down (spec/, review/...), as a short local time.
+function updatedAt(dir) {
+  if (!dir) return '';
+  let newest = 0;
+  const look = (d, deeper) => {
+    let names = [];
+    try { names = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of names) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (deeper) look(p, false); continue; }
+      try { newest = Math.max(newest, statSync(p).mtimeMs); } catch {}
+    }
+  };
+  look(dir, true);
+  if (!newest) return '';
+  const t = new Date(newest);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
 
 export const HUB_ENV = 'REVIEW_VIEWER_HUB';
 export const hubFile = (env = process.env) => env[HUB_ENV] || path.join(path.dirname(settingsFile(env)), 'hub.json');
@@ -227,20 +256,31 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     }
   }
 
+  // One card per review: what kind it is, its title, its status, how much is
+  // left to decide, open questions, and when its files last changed; the
+  // folder is in a details line (and the card's tooltip).
   const page = () => {
     const rows = [...folders.entries()].map(([name, f]) => {
       let title = path.basename(f.info.dir ?? '');
       let open = 0;
+      let sum = null;
       try {
         title = f.info.title?.() ?? title;
         open = f.info.open?.() ?? 0;
+        sum = f.info.summary?.() ?? null;
       } catch {}
-      return `<li><a href="/${encodeURIComponent(name)}/">${esc(title)}</a> <span class="path">/${esc(name)}/</span> <span class="dir">${esc(f.info.dir ?? '')}</span>${open ? ` <span class="open">${open} open question${open === 1 ? '' : 's'}</span>` : ''}</li>`;
+      const kind = sum?.kind ?? '';
+      const icon = /library/i.test(kind) ? ICON.library : /service/i.test(kind) ? ICON.service : ICON.plan;
+      const status = sum?.status ? `<span class="chip${sum.status.draft ? ' draft' : ''}">${sum.status.draft ? ICON.draft : ICON.approved}${esc(sum.status.text)}</span>` : '';
+      const left = sum && sum.left != null ? `<span class="chip${sum.left ? ' left' : ''}">${sum.left ? `${sum.left} left to decide` : 'All decided'}</span>` : '';
+      const qs = open ? `<span class="chip">${open} open question${open === 1 ? '' : 's'}</span>` : '';
+      const when = updatedAt(f.info.dir);
+      return `<li class="card" title="${esc(f.info.dir ?? '')}"><a class="card-link" href="/${encodeURIComponent(name)}/"><span class="kind">${icon}${esc(kind)}</span><span class="title">${esc(title)}</span></a><span class="chips">${status}${left}${qs}</span><span class="meta">${when ? `Updated ${esc(when)}` : ''}<span class="dir">${esc(f.info.dir ?? '')}</span></span></li>`;
     });
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15">
 <title>Reviews</title>
-<style>:root{color-scheme:light dark;--bg:#faf9fc;--fg:#1e1c24;--muted:#6b6478;--accent:#5b3fb5}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--fg:#e6e3ec;--muted:#9a93a8;--accent:#b7a3f0}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}a{color:var(--accent)}li{margin:.5rem 0}.dir{color:var(--muted);font-size:.85em;display:block}.open{font-weight:600}.path{color:var(--muted);font-family:ui-monospace,monospace;font-size:.85em}</style>
+<style>:root{color-scheme:light dark;--bg:#faf9fc;--surface:#fff;--fg:#1e1c24;--muted:#6b6478;--rule:#d9d5e0;--accent:#5b3fb5}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--surface:#1f1c25;--fg:#e6e3ec;--muted:#9a93a8;--rule:#3a3544;--accent:#b7a3f0}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}ul{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.card{position:relative;display:grid;gap:.35rem;padding:.8rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:8px}.card:hover{border-color:var(--accent)}.card-link{display:grid;gap:.1rem;color:var(--fg);text-decoration:none}.card-link::after{content:"";position:absolute;inset:0}.card-link:focus-visible{outline:none}.card:focus-within{outline:2px solid var(--accent);outline-offset:2px}.kind{display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.85rem}.title{font:600 1.15rem/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:.4rem}.chip{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--rule);color:var(--muted)}.chip:not(.draft):first-child,.chip.left{border-color:var(--accent);color:var(--accent)}.meta{color:var(--muted);font-size:.8rem}.dir{display:block;overflow-wrap:anywhere;opacity:.85}svg{flex:none}</style>
 </head><body><main><h1>Reviews</h1>${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No folder is being reviewed.</p>'}</main></body></html>`;
   };
 
