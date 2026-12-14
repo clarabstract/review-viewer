@@ -795,6 +795,7 @@ var ITEM_ACTIONS_CSS = [
   ".ia-bubble:hover { color: var(--accent); border-color: var(--rule); }",
   ".ia-bubble.ia-has { color: var(--accent); border-color: var(--accent); font-weight: 600; }",
   ".ia-bubble.ia-new { background: var(--accent); color: var(--bg); }",
+  ".ia-carry { display: flex; align-items: center; gap: 0.3rem; margin: 0.2rem 0 0.4rem; font-weight: 600; }",
   ".ia-new-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }",
   ".ia-acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }",
   "@media (hover: none) {",

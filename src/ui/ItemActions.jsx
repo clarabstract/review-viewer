@@ -233,14 +233,21 @@ function Panel() {
   const [draft, setDraft] = useSessionDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null);
   const a = (view.open && index.answer(view.target)) || {};
   const text = view.mode === 'comment' ? (draft != null ? draft : a.comment || '') : draft || '';
+  // a verdict Edit first brought with a proposal: saved with the comment unless the reviewer unticks it
+  const [carry, setCarry] = useState(null); // { target, verdict, on }
+  const carried = carry && view.open && view.mode === 'comment' && carry.target === view.target ? carry : null;
 
   // ---- Sending (Ask and Comment) ----
   const [sent, dispatchSend] = useActionState(async (_prev, s) => {
     let msg;
     try {
       if (s.mode === 'comment') {
-        const saved = await saveAnswer(s.id, { comment: s.text.trim() });
+        const saved = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict } : { comment: s.text.trim() });
         msg = saved && saved.comment ? 'Comment saved' : 'Comment removed';
+        if (s.verdict) {
+          msg = `${msg}, with the verdict ${s.verdict === 'accept' ? 'Accept' : 'Overrule'}`;
+          setCarry((c) => (c && c.target === s.id ? null : c));
+        }
       } else {
         const q = await ask(s.id, s.text, s.key);
         sendKeys.done(`${s.id}|${s.text}`);
@@ -275,7 +282,8 @@ function Panel() {
       setSendingKey(key);
     });
     const sendKey = mode === 'ask' ? sendKeys.keyFor(`${id}|${text}`) : null;
-    startTransition(() => dispatchSend({ id, mode, text, turn, key: sendKey }));
+    const verdict = mode === 'comment' && carried && carried.on ? carried.verdict : null;
+    startTransition(() => dispatchSend({ id, mode, text, turn, key: sendKey, verdict }));
   }
 
   function setMode(mode, focus, hint = '') {
@@ -508,8 +516,10 @@ function Panel() {
       if (here && view.mode === 'comment') setDraft(f.comment);
       else drafts.set(`ia:${target}|comment`, f.comment);
     }
+    // a proposed verdict comes along, ticked, and is saved with the comment
+    setCarry(f.verdict ? { target, verdict: f.verdict, on: true } : null);
     const hint = f.verdict
-      ? `Proposed verdict: ${f.verdict === 'accept' ? 'Accept' : 'Overrule'}. Nothing is recorded yet: choose it with Accept or Overrule under the note${f.comment ? ', and save the comment here.' : '.'}`
+      ? `Proposed verdict: ${f.verdict === 'accept' ? 'Accept' : 'Overrule'}. Nothing is recorded yet: Save comment records it with the comment.`
       : 'The proposed comment, not saved yet.';
     if (here) setMode('comment', true, hint);
     else if (!openThread(index, target, 'comment', null, hint)) sayProp(qid, { text: "What it is on isn't on this page." });
@@ -723,6 +733,12 @@ function Panel() {
       </button>
       <div className="ia-form" hidden={view.mode === 'view'}>
         <p className="ia-hint" role="note" hidden={!view.hint}>{view.hint}</p>
+        {carried ? (
+          <label className="ia-carry">
+            <input type="checkbox" checked={carried.on} onChange={(e) => setCarry({ ...carried, on: e.target.checked })} />
+            {` Also record the verdict: ${carried.verdict === 'accept' ? 'Accept' : 'Overrule'}`}
+          </label>
+        ) : null}
         <label className="ia-label" htmlFor={boxId}>{view.mode === 'comment' ? 'Your comment' : `Ask the ${words.agent}`}</label>
         <textarea
           className="ia-text"

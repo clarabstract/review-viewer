@@ -284,8 +284,15 @@ test('a proposed answer: Use records it on the server; a refusal is said as it i
   p2.acts('note:A').querySelector('.ia-mark').click();
   p2.panel().querySelector('[data-prop="edit"]').click();
   assert.equal(p2.panel().querySelector('.ia-text').value, 'A template is enough.');
-  assert.equal(p2.panel().querySelector('.ia-hint').textContent, 'Proposed verdict: Overrule. Nothing is recorded yet: choose it with Accept or Overrule under the note, and save the comment here.');
+  assert.equal(p2.panel().querySelector('.ia-hint').textContent, 'Proposed verdict: Overrule. Nothing is recorded yet: Save comment records it with the comment.');
+  const carry = p2.panel().querySelector('.ia-carry input');
+  assert.equal(carry.checked, true, 'the proposed verdict comes along, ticked');
+  assert.match(p2.panel().querySelector('.ia-carry').textContent, /Also record the verdict: Overrule/);
   assert.equal(p2.server.posts.filter(([u]) => u !== 'markSeen').length, 0, 'nothing recorded');
+  // Save records the comment and the verdict together
+  p2.panel().querySelector('.ia-submit').click();
+  await p2.waitFor(() => /^Comment saved, with the verdict Overrule/.test(p2.panel().querySelector('.ia-done')?.textContent ?? ''), 'the save never said the verdict went with it');
+  assert.deepEqual(p2.server.posts.filter(([u]) => u !== 'markSeen').at(-1), ['answer', { note: 'A', comment: 'A template is enough.', verdict: 'overrule' }]);
 });
 
 test('the progress widget opens a question on something gone by its pill, to read only', async () => {
