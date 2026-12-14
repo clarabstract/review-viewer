@@ -559,12 +559,12 @@ svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-trans
 .view-ctl button:last-child { border-right: 0; }
 .view-ctl button[aria-checked="true"] { background: var(--accent); color: var(--bg); font-weight: 700; }
 html[data-view="default"] .doc-item[data-attention="low"]:not(.doc-lv):not(.rv-open):not(:target) > :not(.doc-head),
-html[data-view="high"] .doc-item:not([data-attention="high"]):not(.doc-lv):not(.rv-open):not(:target) > :not(.doc-head) { display: none; }
+html[data-view="high"] .doc-item[data-attention]:not([data-attention="high"]):not(.doc-lv):not(.rv-open):not(:target) > :not(.doc-head) { display: none; }
 .doc-show { display: none; font: inherit; font-size: 0.8rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
 html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) .doc-show,
-html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-show { display: inline; }
+html[data-view="high"] .doc-item[data-attention]:not([data-attention="high"]):not(.rv-open):not(:target) .doc-show { display: inline; }
 html[data-view="default"] .doc-item[data-attention="low"]:not(.rv-open):not(:target) .doc-head,
-html[data-view="high"] .doc-item:not([data-attention="high"]):not(.rv-open):not(:target) .doc-head { cursor: pointer; }
+html[data-view="high"] .doc-item[data-attention]:not([data-attention="high"]):not(.rv-open):not(:target) .doc-head { cursor: pointer; }
 .doc-level-mark { display: inline-block; font: 700 0.68rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent); color: var(--bg); padding: 0.22rem 0.4rem; border-radius: 2px; }
 .doc-cases > summary { cursor: pointer; color: var(--accent); font-size: 0.88rem; margin-top: 0.4rem; }
 .doc-cases[open] > summary { margin-bottom: 0.4rem; }

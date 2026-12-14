@@ -239,7 +239,8 @@ function Item({ entry, view, inCopy = false }) {
   const dom = entry.dom;
   const compact = copy && entry.compact;
   const Tag = target && (target.startsWith('note:') || target.startsWith('finding:')) ? 'aside' : 'article';
-  const level = item.level && item.level !== 'normal' ? item.level : undefined;
+  // an item with no level is unrated: every view shows it (a finding, say)
+  const level = item.level ?? undefined;
   const title = item.code ? <code>{item.title}</code> : item.title;
   const children = entry.blocks ?? [];
   const lead = children.filter((b) => b.lead);
