@@ -6,8 +6,8 @@
 // the phone menu's hooks (menu-hooks.mjs), and a folded item that opens on
 // a click on its head.
 //
-// A page that brings its own window.reviewPage (the planner's classic page,
-// defined before the bundle runs) keeps it, and none of this is added:
+// A page that brings its own window.reviewPage (defined before the bundle
+// runs, as some tests do) keeps it, and none of this is added:
 // claimPage() says so before anything else in the bundle touches
 // window.reviewPage.
 

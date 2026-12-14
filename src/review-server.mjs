@@ -1081,8 +1081,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const { comparison, error } = await comparisonFor(source);
         return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + clientTags(false, files, c.html), bundle: BUNDLE_MARK })));
       }
-      case 'GET /api/changes/sources':
-        return json(res, 200, await queries.changeSources());
       // `review-server.mjs watch`: the open questions now, then each new one
       case 'GET /api/watch': {
         res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });
@@ -1106,7 +1104,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         commands.heartbeat();
         return json(res, 200, { ok: true });
       default:
-        if (['/', '/api/changes/sources', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
+        if (['/', '/api/watch', '/api/watch/heartbeat', '/api/watch/presence'].includes(pathname)) throw new HttpError(405, 'Method not allowed');
         throw new HttpError(404, 'Not found');
     }
   }

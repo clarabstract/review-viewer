@@ -185,7 +185,7 @@ test('a list of sources that could not be read says so, and the control stays', 
   assert.deepEqual([...p.d.querySelector('#chg-source').options].map((o) => o.value), ['']);
 });
 
-test('the planner\'s changes data (no kind) is left to its own script', async () => {
+test('changes data of another kind (no kind) is left alone', async () => {
   const html = renderDoc(now, { bodyEnd: '<script type="application/json" id="changes-data">{"mode":"server","source":null,"error":null,"comparison":null}</script>' });
   const page = loadPage(html, { fetch: async () => reply({}), before: (w) => { w.REVIEW_SERVER = { error: false }; } });
   windows.push(page.w);

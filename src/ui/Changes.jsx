@@ -1,8 +1,7 @@
 // The "what changed" view for a page drawn from a ReviewDoc. The server puts
 // its configuration in <script id="changes-data">: { kind: 'doc', mode,
 // source, error, comparison } (see doc-diff.mjs for the comparison). Only
-// that kind is drawn here: the planner's page keeps the same id for its own
-// script. With no comparison the page only gets the control that turns the
+// that kind is drawn here. With no comparison the page only gets the control that turns the
 // view on. Each changed item gets a tag in its head; the tag opens what
 // changed. Items that are gone are listed at the top. Section rows (cmp.sections)
 // and block rows (cmp.blocks, for blocks with an element id) are marked the same
@@ -431,7 +430,7 @@ function marksOf(cmp) {
   return marks;
 }
 
-// Draws the view when the page carries a ReviewDoc's changes data; otherwise (no data, or the planner's) does nothing.
+// Draws the view when the page carries a ReviewDoc's changes data; otherwise (no data, or data of another kind) does nothing.
 // `commits`: the commits named (GitRefs), null when the page isn't served.
 // With the control (mode server) it is drawn inside the page's Apollo provider.
 export function mountChanges(mounts, { commits }) {

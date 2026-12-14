@@ -6,9 +6,7 @@
 // controls keep one state; what React draws in it (the live sidebar, the What
 // changed control) is in hosts of its own inside the nav, which go with it.
 //
-// A page that runs MENU_SCRIPT (menu.mjs) has a menu already: this mounts
-// only where that hasn't claimed the bar. Hooks on window.reviewPage, as
-// MENU_SCRIPT has them: beforeMenu() runs as the panel opens; menuEffect()
+// Hooks on window.reviewPage: beforeMenu() runs as the panel opens; menuEffect()
 // returns a line saying what the panel's controls did. openMenu, closeMenu and
 // keepMenu (call before a reload that should bring the panel back) are added.
 
@@ -159,11 +157,11 @@ function Menu({ nav, dialogHost }) {
 
 // Draws the menu into the page's .menu-bar, now (the page's scripts after the
 // bundle may open it), unless the page has no bar or contents, the browser
-// has no modal dialogs, or MENU_SCRIPT has claimed the bar already.
+// has no modal dialogs, or the menu is drawn already.
 export function mountMenu(mounts) {
   const bar = document.querySelector('.menu-bar');
   const nav = document.querySelector('nav.toc-nav');
-  const claimed = (window.reviewPage && window.reviewPage.openMenu) || document.documentElement.classList.contains('menu-on');
+  const claimed = document.documentElement.classList.contains('menu-on');
   if (!bar || !nav || !nav.parentNode || claimed || typeof document.createElement('dialog').showModal !== 'function') return false;
   // the dialog goes in a host of its own at the end of the page
   const dialogHost = document.createElement('div');

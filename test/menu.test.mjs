@@ -1,10 +1,8 @@
 // The phone menu of a ReviewDoc page (src/ui/Menu.jsx, in the browser
 // bundle), in jsdom: narrow, the contents move into the panel the menu
-// button opens, and stay live there; wide, they stay put. A page whose own
-// menu script (MENU_SCRIPT) has the bar gets no second menu.
+// button opens, and stay live there; wide, they stay put.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { MENU_BAR, MENU_DIALOG, MENU_SCRIPT } from '../src/menu.mjs';
 import { renderDoc } from '../src/review-doc.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 
@@ -106,14 +104,4 @@ test('kept open across a reload, the panel comes back open; wide, the contents s
   wide.btn().click();
   await settle(30); // it should stay shut: nothing to wait for
   assert.equal(wide.dialog().open, false);
-});
-
-test('a page whose own menu script has the bar gets no second menu', async () => {
-  const bundle = renderDoc({ title: 'x', sections: [] }).match(/<script data-review-client>[\s\S]*?<\/script>/)[0];
-  const p = await open(`<!doctype html><body>${MENU_BAR}<div class="layout"><nav class="toc-nav"><details class="toc"><summary>Contents</summary><ul><li><a href="#a">A</a></li></ul></details></nav></div>${MENU_DIALOG}<script>${MENU_SCRIPT}</script>${bundle}</body>`);
-  assert.deepEqual(p.errors, []);
-  assert.equal(p.d.querySelectorAll('.menu-btn').length, 1);
-  assert.equal(p.d.querySelectorAll('dialog.menu-dialog').length, 1);
-  p.btn().click();
-  assert.equal(p.dialog().open, true, 'the page\'s own menu opens');
 });

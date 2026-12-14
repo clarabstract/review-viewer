@@ -408,8 +408,7 @@ const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\
 
 // What goes before </body> for the "what changed" view: its configuration
 // ({ mode, source, comparison, error }), which the browser bundle draws
-// (src/ui/Changes.jsx). `kind` says whose it is: the planner's page keeps the
-// same element id for its own.
+// (src/ui/Changes.jsx), which draws only data of its own kind ('doc').
 export function changesTags({ mode, source = null, comparison = null, error = null } = {}) {
   if (mode === 'static' && !comparison) return '';
   return `

@@ -7,8 +7,7 @@
 // them, so no id appears twice on the page. Copies inside a copy fill in
 // turn. Without script the link stays.
 //
-// Runs on any page: one without such folds (the planner's classic page,
-// which fills its own) has nothing for it to do.
+// Runs on any page: one without such folds has nothing for it to do.
 
 let seq = 0;
 
