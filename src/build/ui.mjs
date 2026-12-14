@@ -1580,14 +1580,15 @@ function ProgressWidget({ footRef }) {
     setFocused(null);
     (ul.querySelector(".pw-item") || closeBtn.current).focus({ preventScroll: true });
   });
+  const dialogOpen = () => Boolean(document.querySelector("dialog[open]"));
   const onKey = useEffectEvent((e) => {
-    if (e.key === "Escape" && open) {
+    if (e.key === "Escape" && open && !dialogOpen()) {
       e.preventDefault();
       closePanel(true);
     }
   });
   const onDown = useEffectEvent((e) => {
-    if (open && root.current && !root.current.contains(e.target)) closePanel(false);
+    if (open && root.current && !root.current.contains(e.target) && !dialogOpen()) closePanel(false);
   });
   const onAway = useEffectEvent((isAway) => {
     setAway(isAway);

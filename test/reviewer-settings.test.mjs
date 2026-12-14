@@ -237,3 +237,32 @@ test('on a real server: the dialog reads the settings, and picking someone and s
     await s.close();
   }
 });
+
+test('over the progress panel, Escape closes the settings first and then the panel, and each gives focus back to what opened it', async () => {
+  const p = await open();
+  const key = (n) => n.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const panel = () => p.d.querySelector('.pw-panel');
+  const pill = p.d.querySelector('.pw-pill');
+  await click(pill);
+  assert.equal(panel().hidden, false);
+  const btn = p.d.querySelector('.rv-rs-open');
+  btn.focus();
+  await click(btn);
+  assert.equal(p.dialog().open, true);
+  // a click in the dialog is not a click away from the panel
+  p.dialog().dispatchEvent(new p.w.PointerEvent('pointerdown', { bubbles: true }));
+  await idle();
+  assert.equal(panel().hidden, false, 'a click in the settings leaves the panel open');
+  key(p.dialog());
+  await idle();
+  assert.equal(panel().hidden, false, 'the first Escape is the settings\'');
+  // the browser closes the dialog on that Escape and says so
+  p.dialog().close();
+  p.dialog().dispatchEvent(new p.w.Event('close'));
+  await idle();
+  assert.equal(p.d.activeElement, btn, 'focus is back on the Reviewer settings button');
+  key(p.d.activeElement);
+  await idle();
+  assert.equal(panel().hidden, true, 'the second Escape closes the panel');
+  assert.equal(p.d.activeElement, pill, 'and focus is back on the pill');
+});

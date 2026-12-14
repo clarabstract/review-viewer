@@ -141,6 +141,7 @@ function Calibration({ v }) {
 // `foot`: the element the entry button goes in, or null for a button that floats.
 export function ReviewerSettings({ foot }) {
   const dlg = useRef(null);
+  const opener = useRef(null); // what had focus when the dialog opened: it has it again when the dialog closes
   const [asked, setAsked] = useState(false); // the dialog has been opened: the settings are read from then on
   const settings = useQuery(doc(REVIEWER_SETTINGS), { skip: !asked, fetchPolicy: 'network-only', notifyOnNetworkStatusChange: true });
   const view = (!settings.loading && !settings.error && settings.data && settings.data.reviewerSettings) || null;
@@ -161,7 +162,10 @@ export function ReviewerSettings({ foot }) {
   const dirty = () => Boolean(hasEditor && text !== (view.profile.text || ''));
 
   const open = () => {
-    if (!dlg.current.open) dlg.current.showModal();
+    if (!dlg.current.open) {
+      opener.current = document.activeElement;
+      dlg.current.showModal();
+    }
     setOpens((n) => n + 1);
     if (asked) settings.refetch().catch(() => {}); // the error shows through settings.error
     else setAsked(true);
@@ -181,6 +185,11 @@ export function ReviewerSettings({ foot }) {
         ref={dlg}
         className="rv-rs"
         aria-label="Reviewer settings"
+        onClose={() => {
+          const was = opener.current;
+          opener.current = null;
+          if (was && was !== document.body && was.isConnected) was.focus({ preventScroll: true });
+        }}
         onCancel={(e) => { if (dirty() && !window.confirm('Close without saving your profile changes?')) e.preventDefault(); }}
       >
         <div className="rv-rs-head">

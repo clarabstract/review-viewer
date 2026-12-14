@@ -251,11 +251,13 @@ export function ProgressWidget({ footRef }) {
     (ul.querySelector('.pw-item') || closeBtn.current).focus({ preventScroll: true });
   });
 
+  // a dialog over the panel (Reviewer settings) is the topmost: Escape and a click in it belong to it
+  const dialogOpen = () => Boolean(document.querySelector('dialog[open]'));
   const onKey = useEffectEvent((e) => {
-    if (e.key === 'Escape' && open) { e.preventDefault(); closePanel(true); }
+    if (e.key === 'Escape' && open && !dialogOpen()) { e.preventDefault(); closePanel(true); }
   });
   // a click or tap anywhere else closes it
-  const onDown = useEffectEvent((e) => { if (open && root.current && !root.current.contains(e.target)) closePanel(false); });
+  const onDown = useEffectEvent((e) => { if (open && root.current && !root.current.contains(e.target) && !dialogOpen()) closePanel(false); });
   const onAway = useEffectEvent((isAway) => {
     setAway(isAway);
     if (isAway && open) closePanel(false);
