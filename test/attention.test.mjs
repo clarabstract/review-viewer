@@ -242,6 +242,65 @@ test('already decided: the reviewer can type the decision; bad input is refused'
   }
 });
 
+test('already decided on a specialist-decided item keeps the specialist decision beside the told one, and touches nothing else', async () => {
+  const dir = folder();
+  const file = path.join(dir, 'review', 'provenance.yaml');
+  const long = 'x'.repeat(30) + ' a quote long enough that re-printing the file would fold it onto a second line, which it must not';
+  const text = `# kept\nother:\n  origin: told\n  quote: "${long}"\n  date: 2026-12-01\ndoc:\n  origin: specialist\n  specialist: security\n  decision: run only allowlisted commands\n  why: injection\n  conditions:\n    - R1 no shell\n    - S1 audit log\n  checked:\n    - other\n    - src/run.mjs:12\n  date: 2026-12-06\nlast:   {origin: own}\n`;
+  writeFileSync(file, text);
+  const s = await serve(dir);
+  try {
+    const say = (t) => query(s, 'mutation($text: String!) { sayDecision(target: "on:doc", text: $text) { answer { target } } }', { text: t });
+    let r = await say('only allowlisted commands run');
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
+    const after = readFileSync(file, 'utf8');
+    const p = parse(after);
+    assert.deepEqual(p.doc, {
+      origin: 'told', quote: 'only allowlisted commands run', date: p.doc.date,
+      'specialist-review': { specialist: 'security', outcome: 'decided', decision: 'run only allowlisted commands', why: 'injection', conditions: ['R1 no shell', 'S1 audit log'], checked: ['other', 'src/run.mjs:12'], date: '2026-12-06' },
+    });
+    // every other byte is as it was: no re-wrapped quotes, no re-spaced entries
+    const cut = (t) => [t.slice(0, t.indexOf('doc:\n')), t.slice(t.indexOf('last:'))];
+    assert.deepEqual(cut(after), cut(text));
+    // the popup still shows the specialist's decision
+    const st = (await query(s, `{ review { attention { items { target specialistState { state specialist decision } } } } }`)).data.review.attention.items.find((i) => i.target === 'on:doc').specialistState;
+    assert.deepEqual(st, { state: 'decided', specialist: 'security', decision: 'run only allowlisted commands' });
+    // the same words again change nothing; other words are refused, and nothing is written
+    r = await say('only allowlisted commands run');
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
+    assert.equal(readFileSync(file, 'utf8'), after);
+    const answers = readFileSync(path.join(dir, 'review', 'answers.yaml'), 'utf8');
+    r = await say('something else');
+    assert.equal(code(r), 'CONFLICT');
+    assert.match(r.errors[0].message, /already records your decision/);
+    assert.equal(readFileSync(file, 'utf8'), after);
+    assert.equal(readFileSync(path.join(dir, 'review', 'answers.yaml'), 'utf8'), answers);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a told decision never guesses at an entry it does not understand', async () => {
+  const { writeTold } = await import('../src/attention.mjs');
+  const dir = temp();
+  const file = path.join(dir, 'p.yaml');
+  for (const text of ['a:\n  origin: invented\n  decision: d\n', 'a: just text\n', 'a:\n  origin: specialist\n  decision: d\n  specialist-review:\n    outcome: agrees\n']) {
+    writeFileSync(file, text);
+    assert.throws(() => writeTold(dir, 'p.yaml', 'a', { quote: 'q', date: '2026-12-14' }), /left as it is/);
+    assert.equal(readFileSync(file, 'utf8'), text);
+  }
+  // an agent's own account is replaced; a needs-approval decision and unknown fields stay
+  writeFileSync(file, 'a:\n  origin: built-on\n  on: b\n  added: more\n  note: keep me\n  specialist-review:\n    specialist: security\n    outcome: needs-approval\n    decision: d\n');
+  writeTold(dir, 'p.yaml', 'a', { quote: 'q', date: '2026-12-14' });
+  assert.deepEqual(parse(readFileSync(file, 'utf8')).a, { origin: 'told', quote: 'q', date: '2026-12-14', note: 'keep me', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' } });
+  // a flow-style file, or none, still gets the entry
+  writeFileSync(file, '{b: {origin: own}}\n');
+  writeTold(dir, 'p.yaml', 'a', { quote: 'q', date: '2026-12-14' });
+  assert.deepEqual(parse(readFileSync(file, 'utf8')), { b: { origin: 'own' }, a: { origin: 'told', quote: 'q', date: '2026-12-14' } });
+  writeTold(dir, 'none.yaml', 'a', { quote: 'q', date: '2026-12-14' });
+  assert.deepEqual(parse(readFileSync(path.join(dir, 'none.yaml'), 'utf8')), { a: { origin: 'told', quote: 'q', date: '2026-12-14' } });
+});
+
 test('reviewer settings: who the review is for, picked on the page and saved for next time; the profile is edited there', async () => {
   const dir = folder();
   const root = temp();

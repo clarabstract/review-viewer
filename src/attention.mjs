@@ -103,7 +103,8 @@ export function readProvenance(dir, file = PROVENANCE_FILE) {
 //   waiting         it is routed to one, and no review by it is on record
 //   needs-approval  the specialist decided, and the reviewer hasn't approved it
 //   cant-decide     the specialist handed it back to the reviewer
-//   decided/agreed  the specialist is done
+//   decided/agreed  the specialist is done (decided: also its block on a told
+//                   entry, kept when the reviewer recorded their own decision)
 // `entry` is the item's provenance entry, which is written as soon as the
 // specialist answers; the ratings file only catches up at the next rating.
 // Formats: attention-rater's references/provenance-format.md.
@@ -112,7 +113,7 @@ export function specialistState(item, entry) {
   const pick = (x) => Object.fromEntries(['decision', 'why', 'date'].filter((k) => x[k] != null).map((k) => [k, String(x[k])]));
   if (isObject(entry) && entry.origin === 'specialist') return { state: 'decided', specialist: who(entry.specialist), ...pick(entry) };
   const sr = isObject(entry) && isObject(entry['specialist-review']) ? entry['specialist-review'] : item.specialistReview;
-  const state = isObject(sr) && { 'needs-approval': 'needs-approval', 'cant-decide': 'cant-decide', agrees: 'agreed' }[sr.outcome];
+  const state = isObject(sr) && { 'needs-approval': 'needs-approval', 'cant-decide': 'cant-decide', agrees: 'agreed', decided: 'decided' }[sr.outcome];
   if (state) return { state, specialist: who(sr.specialist), ...pick(sr) };
   if (item.factors?.decided?.origin === 'specialist') return { state: 'decided', specialist: who(null) };
   return item.specialist ? { state: 'waiting', specialist: item.specialist } : null;
@@ -199,27 +200,100 @@ const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ?
 
 // ---- A told decision -------------------------------------------------------------
 
+// The entry `ref` gets when the reviewer records a told decision on the page,
+// given the entry on file (`old`, or undefined). A decision already on
+// record is never dropped:
+//   - a specialist's entry becomes the `specialist-review` block of the
+//     told entry, with outcome `decided` and every field it had (decision,
+//     why, checked, conditions, date...), so the specialist's record stays
+//     beside the reviewer's
+//   - a told entry with the same quote is left as it is; one with another
+//     quote is refused, so the reviewer's earlier words aren't replaced
+//   - a `specialist-review` block is kept, except a cant-decide one, which
+//     holds no decision and which the reviewer's decision settles
+//   - `own`, `built-on` and `from-solution` are the writing agent's account
+//     of where the item came from; told replaces it (their on, added and
+//     requirements go), and any other field is kept
+//   - an origin this doesn't know is refused rather than guessed at
+// Returns { entry, changed }. Format: attention-rater's references/provenance-format.md.
+const AGENT_ORIGINS = { own: [], 'built-on': ['on', 'added'], 'from-solution': ['requirements'] };
+export function toldEntry(old, { quote, date }, ref = 'the item') {
+  const told = { origin: 'told', quote, date };
+  if (old === undefined || old === null) return { entry: told, changed: true };
+  if (!isObject(old)) throw new AttentionError(`the provenance entry for ${ref} isn't a mapping, so it was left as it is`);
+  const { origin, quote: _q, date: _d, 'specialist-review': sr, ...rest } = old;
+  if (sr !== undefined && !isObject(sr)) throw new AttentionError(`the specialist-review block of ${ref} isn't a mapping, so it was left as it is`);
+  if (origin === 'told') {
+    if (String(old.quote ?? '').trim() === quote.trim()) return { entry: old, changed: false };
+    throw new AttentionError(`${ref} already records your decision ("${old.quote}"${old.date ? `, ${old.date}` : ''}). It was not replaced: change it in the provenance record itself`);
+  }
+  if (origin === 'specialist') {
+    if (sr !== undefined) throw new AttentionError(`${ref} holds a specialist's decision and a specialist-review block, so it was left as it is`);
+    const { specialist, ...fields } = { ...rest, ...(_d !== undefined ? { date: _d } : {}), ...(_q !== undefined ? { quote: _q } : {}) };
+    return { entry: { ...told, 'specialist-review': { ...(specialist !== undefined ? { specialist } : {}), outcome: 'decided', ...fields } }, changed: true };
+  }
+  if (!Object.hasOwn(AGENT_ORIGINS, origin)) throw new AttentionError(`${ref} has origin ${origin === undefined ? 'missing' : JSON.stringify(origin)}, which the review page doesn't know, so it was left as it is`);
+  for (const k of AGENT_ORIGINS[origin]) delete rest[k];
+  const keep = sr && sr.outcome !== 'cant-decide' ? { 'specialist-review': sr } : {};
+  return { entry: { ...told, ...rest, ...keep }, changed: true };
+}
+
+// Replaces (or adds) one top-level entry in a YAML mapping's text, leaving
+// every other byte as it was: re-printing the whole file would re-wrap long
+// quotes and re-space entries nobody touched. Null when the text isn't laid
+// out so that can be done safely (the caller then re-prints the document).
+function spliceEntry(text, doc, ref, entry) {
+  const map = doc.contents;
+  if (!isMap(map) || map.flow) return null;
+  const rendered = new Document({ [ref]: entry }).toString({ lineWidth: 0 }).replace(/\n+$/, '');
+  const pair = map.items.find((p) => String(p.key?.value ?? p.key) === ref);
+  if (!pair) {
+    return `${text}${text && !text.endsWith('\n') ? '\n' : ''}${rendered}\n`;
+  }
+  const start = pair.key?.range?.[0];
+  const end = pair.value?.range?.[1];
+  if (!Number.isInteger(start) || !Number.isInteger(end) || !(start === 0 || text[start - 1] === '\n')) return null;
+  const tail = text.slice(start, end).endsWith('\n') ? '\n' : '';
+  return text.slice(0, start) + rendered + tail + text.slice(end);
+}
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const parsedOr = (text, fallback) => {
+  try {
+    return parse(text) ?? {};
+  } catch {
+    return fallback;
+  }
+};
+
 // Writes `ref`'s entry in the provenance record (`file`, relative to `dir`) as
-// `told`, with the reviewer's quote and the day: what the attention popup
-// does when the reviewer confirms where they decided an item, or types the
-// decision. The rest of the file, comments included, is kept as it is. An
-// entry's `specialist-review` block goes: a decision settles it. Returns the
-// entry written.
+// `told`, with the reviewer's quote and the day (see toldEntry for what an
+// entry already on file keeps): what the attention popup does when the
+// reviewer confirms where they decided an item, or types the decision. Only
+// that entry's text changes; the rest of the file, comments included, stays
+// byte for byte, and the write is checked to have left every other entry as
+// it was before it replaces the file. Returns the entry as it now stands.
 export function writeTold(dir, file, ref, { quote, date }) {
   if (typeof ref !== 'string' || !ref) throw new AttentionError('the item has no reference');
   const full = path.resolve(dir, file);
   const rel = path.relative(path.resolve(dir), full);
   if (rel.startsWith('..') || path.isAbsolute(rel)) throw new AttentionError(`the provenance record ${file} is outside the folder under review`);
-  let doc;
-  if (existsSync(full)) {
-    doc = parseDocument(readFileSync(full, 'utf8'));
-    if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
+  const text = existsSync(full) ? readFileSync(full, 'utf8') : '';
+  const doc = parseDocument(text);
+  if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
+  if (doc.contents !== null && !isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
+  const before = doc.toJSON() ?? {};
+  const { entry, changed } = toldEntry(before[ref], { quote, date }, ref);
+  if (!changed) return entry;
+  const want = { ...before, [ref]: entry };
+  let out = spliceEntry(text, doc, ref, entry);
+  if (out === null || !sameJson(parsedOr(out, null), want)) {
     if (doc.contents === null) doc.contents = doc.createNode({});
-    if (!isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
-  } else doc = new Document({});
-  const entry = { origin: 'told', quote, date };
-  doc.set(ref, doc.createNode(entry));
-  atomicWrite(full, doc.toString({ lineWidth: 0 }));
+    doc.set(ref, doc.createNode(entry));
+    out = doc.toString({ lineWidth: 0 });
+  }
+  if (!sameJson(parsedOr(out, null), want)) throw new AttentionError(`${file} could not be updated without changing other entries, so it was left as it is`);
+  atomicWrite(full, out);
   return entry;
 }
 

@@ -160,7 +160,12 @@ The popup shows the quote with **That's it** and **Not this** (the thread view s
 
 Recording a decision does three things:
 
-1. Writes the item's entry in the skill's provenance record (`review/provenance.yaml` unless the adapter's `attention.provenance` says otherwise), as `origin: told` with `quote` and `date` (the day it was said, else today), keeping the rest of the file and its comments. A `specialist-review` block on that entry goes with it.
+1. Writes the item's entry in the skill's provenance record (`review/provenance.yaml` unless the adapter's `attention.provenance` says otherwise), as `origin: told` with `quote` and `date` (the day it was said, else today), changing only that entry's text (the rest of the file stays byte for byte). A decision already on record is never dropped:
+   - a `specialist` entry becomes the told entry's `specialist-review` block, with `outcome: decided` and every field it had (decision, why, checked, conditions, date), so the popup still shows the specialist's decision
+   - a `told` entry with the same quote is left as it is, and one with a different quote is refused with a message naming it, so the reviewer's earlier words aren't replaced
+   - a `specialist-review` block is kept, except a `cant-decide` one, which holds no decision and which the reviewer's decision settles
+   - `own`, `built-on` and `from-solution` are replaced (their `on`, `added` and `requirements` go); any other field is kept
+   - an origin the page doesn't know, or an entry that isn't a mapping, is refused and left as it is
 2. Corrects already decided to yes, as a `factors` answer, so the item re-rates to Skip and `calibrate` logs that the rater missed it.
 3. Keeps the decision on the answer, so the popup shows it until the answers are applied:
 
