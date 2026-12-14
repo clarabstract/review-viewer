@@ -2,7 +2,7 @@
 // presentation's prose, nor the reviewer's own text). Everything is escaped
 // first, so raw HTML shows as text. Rendered: paragraphs, **bold**, *italic*,
 // _italic_, `code`, fenced code blocks, headings (as bold lines), > quotes,
-// -/* and 1. lists with one level of nesting, and [text](http(s) url) links.
+// -/* and 1. lists with one level of nesting, and [text](http(s) url or #in-page anchor) links.
 // The plain text between them goes through `richText`, the adapter's, which
 // escapes it and may link its {references} (never inside code); by default it
 // is only escaped. `rich.code(text)`, if it has one, may return a link for a
@@ -16,6 +16,7 @@ import { esc } from './util.mjs';
 
 const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+?)\*\*|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_\n]*?)_(?!\w)/g;
 const SAFE_URL = /^https?:\/\/[^\s<>"']+$/i;
+const PAGE_LINK = /^#[\w.:-]+$/; // an anchor on this page
 
 function inline(rich, s, depth = 0) {
   let out = '';
@@ -27,7 +28,7 @@ function inline(rich, s, depth = 0) {
     else if (t[2] !== undefined) {
       out += SAFE_URL.test(t[3])
         ? `<a href="${esc(t[3])}" target="_blank" rel="noopener noreferrer">${esc(t[2])}</a>`
-        : esc(t[0]);
+        : PAGE_LINK.test(t[3]) ? `<a href="${esc(t[3])}">${esc(t[2])}</a>` : esc(t[0]);
     } else if (depth > 4) out += esc(t[0]);
     else if (t[4] !== undefined) out += `<strong>${inline(rich, t[4], depth + 1)}</strong>`;
     else out += `<em>${inline(rich, t[5] ?? t[6], depth + 1)}</em>`;

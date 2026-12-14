@@ -150,3 +150,11 @@ test('revealTop: moves as little as it can, lines up an entry taller than the bo
   assert.equal(r(300, 700, 0, 200), 296, 'taller than the box: its start');
   assert.equal(r(0, 20, 50, 200), 0, 'never negative');
 });
+
+test('markdown: a #anchor link is a link on this page, in the same tab; nothing else is', () => {
+  assert.equal(md('See [the case](#requirement-r1) and [docs](https://example.com).'), '<p>See <a href="#requirement-r1">the case</a> and <a href="https://example.com" target="_blank" rel="noopener noreferrer">docs</a>.</p>');
+  for (const bad of ['#', '#a"onclick=1', '#a b', '#<x>', '/relative', 'mailto:a@b.c']) {
+    const out = md(`[go](${bad})`);
+    assert.doesNotMatch(out, /<a /, bad);
+  }
+});
