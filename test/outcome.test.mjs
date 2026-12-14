@@ -119,3 +119,12 @@ test('round trip: the command writes, a running server pushes it, and a save fro
     await s.close();
   }
 });
+
+test('a save from the page keeps every field on file it does not set itself', async () => {
+  const { carryOutcome } = await import('../src/review-files.mjs');
+  const onFile = [{ on: 'x', verdict: 'accept', outcome: 'done', resolved: 't', factors: { impact: 'low' }, decision: { quote: 'q' }, 'applied-by': 'planner', extra: { a: 1 } }];
+  const saved = carryOutcome(onFile, { on: 'x', comment: 'new words' });
+  assert.deepEqual(saved, { on: 'x', comment: 'new words', outcome: 'done', resolved: 't', factors: { impact: 'low' }, decision: { quote: 'q' }, 'applied-by': 'planner', extra: { a: 1 } });
+  // what the page sets is the page's: a verdict it leaves out is gone
+  assert.equal('verdict' in saved, false);
+});

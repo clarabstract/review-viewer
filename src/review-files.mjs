@@ -212,9 +212,15 @@ export function setAnswer(entries, entry) {
   return next;
 }
 
-// A save from the page never drops the planner's outcome or the reviewer's
-// factor corrections: they are copied over from the entry on file for the
-// same target.
+// What a save from the page sets on an entry (normalizeAnswer); every other
+// field on file is someone else's.
+const PAGE_FIELDS = ['verdict', 'answer', 'cases', 'missing', 'comment'];
+
+// A save from the page never drops the planner's outcome, the reviewer's
+// factor corrections or told decision, or any field it doesn't know (one a
+// newer server or the planner wrote): they are copied over from the entry
+// on file for the same target. Server and derived fields are handled by
+// their own steps.
 export function carryOutcome(entries, entry) {
   const id = targetId(entry);
   const old = entries.find((e) => isObject(e) && targetId(e) === id);
@@ -226,6 +232,8 @@ export function carryOutcome(entries, entry) {
     if (isObject(old[k])) out[k] = old[k];
     else delete out[k];
   }
+  const handled = [...ADDRESS_FIELDS, ...PAGE_FIELDS, ...PLANNER_FIELDS, ...SERVER_FIELDS, ...DERIVED_FIELDS, ...ATTENTION_FIELDS];
+  for (const [k, v] of Object.entries(old)) if (!handled.includes(k) && !(k in out)) out[k] = v;
   return out;
 }
 
