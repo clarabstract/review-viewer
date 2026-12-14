@@ -70,6 +70,23 @@ test('touch: the first tap on a link previews, the second follows it; a badge pr
   assert.equal(p.w.location.hash, '#component-web', 'a badge only previews');
 });
 
+test('touch: a link to an item inside a closed fold opens the fold and goes there on the first tap', async () => {
+  const doc = { title: 'Fold', sections: [{ key: 's', title: 'S', blocks: [
+    { block: 'items', items: [{ id: 'a', kind: 'part', title: 'a', dom: 'part-a', body: 'Uses {b}.' }] },
+    { block: 'items', fold: { after: 0, label: '1 helper' }, items: [{ id: 'b', kind: 'part', title: 'b', dom: 'part-b', body: 'A helper.' }] },
+  ] }] };
+  const p = await docPage(renderDoc(doc));
+  const ref = p.q('#part-a a.ref[href="#part-b"]');
+  assert.ok(ref, 'the fixture links a to b');
+  assert.equal(p.q('#part-b').closest('details').open, false);
+  pointer(p, 'pointerdown', ref, 'touch');
+  click(p, ref);
+  await settle(50);
+  assert.equal(p.w.location.hash, '#part-b', 'the first tap goes there');
+  assert.equal(p.q('#part-b').closest('details').open, true, 'and opens the fold');
+  assert.equal(pop(p).hidden, true);
+});
+
 test('nothing to preview: a link inside what it names, or to nothing on the page', async () => {
   const doc = { title: 'Self', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'x', kind: 'part', title: 'x', dom: 'part-x', body: 'Itself: {x}.' }] }] }] };
   const p = await docPage(renderDoc(doc));

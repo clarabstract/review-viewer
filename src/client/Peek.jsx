@@ -6,7 +6,8 @@
 // controls drawn into the page with them (ItemActions draws its own into
 // the popover, data-preview).
 //
-// On touch, the first tap on a link previews and the second follows it; a
+// On touch, the first tap on a link previews and the second follows it,
+// except a link to something inside a closed fold, which goes there at once; a
 // note badge on a map previews on every tap. Escape closes it and puts focus
 // back on what opened it. It stays in the window, beside what opened it
 // where there is room.
@@ -139,6 +140,12 @@ export function Peek({ page }) {
       const t = el && el.closest ? el.closest(TRIGGER) : null;
       return t && !t.closest('.doc-head > h4') ? t : null;
     };
+    // what it names is inside a closed fold: on touch, the tap goes straight
+    // there (the page opens the fold on the way), with no preview first
+    const inClosedFold = (t) => {
+      const el = targetOf(t);
+      return Boolean(el && el.parentElement && el.parentElement.closest('details:not([open])'));
+    };
     // already showing where it is: the summary of an open fold, or a link inside what it names
     const inPlace = (t) => {
       const el = targetOf(t);
@@ -216,7 +223,7 @@ export function Peek({ page }) {
           e.preventDefault();
           if (popFor === t && pointer !== 'mouse') hide();
           else show(t);
-        } else if (t && !p.contains(t) && t.tagName.toLowerCase() === 'a' && pointer !== 'mouse' && openAtPress !== t && !inPlace(t)) {
+        } else if (t && !p.contains(t) && t.tagName.toLowerCase() === 'a' && pointer !== 'mouse' && openAtPress !== t && !inPlace(t) && !inClosedFold(t)) {
           e.preventDefault(); // the first tap previews, the second follows the link
           show(t);
         } else if (!p.contains(e.target)) {
