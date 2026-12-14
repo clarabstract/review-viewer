@@ -26,6 +26,7 @@ import { useSaveAnswer } from './review-saves.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
 import { drafts, useSessionDraft } from './session-draft.mjs';
 import { whyNot } from './words.mjs';
+import { finishedFinding, reviewedNow } from './item-state.mjs';
 
 const SKIP = '[data-preview], template, [data-copy]';
 const OURS = '[data-rv-mount], [data-rv-root], .ia-panel';
@@ -38,7 +39,6 @@ let made = 0;
 // what a target's element says an answer on it can hold (data-accepts)
 const accepts = (node, field) => ` ${node.getAttribute('data-accepts') || ''} `.indexOf(` ${field} `) >= 0;
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
-const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.casesChanged);
 const changedText = (a) => (a.casesChanged === 'unrecorded'
   ? 'Marked reviewed before the page recorded what was read. Read the cases again, then tick the box.'
   : 'Changed since you marked the cases reviewed. Read them again, then tick the box.');
@@ -52,6 +52,9 @@ function findingState(c, id, node) {
   const a = c.answer(id) || {};
   if (a.verdict === 'overrule') return { text: 'Dismissed', done: true };
   if (a.verdict === 'accept') return { text: 'Agreed', done: true };
+  // fixed or moot, by its outcome: nothing left to decide, so nothing to dismiss
+  const finished = finishedFinding(a);
+  if (finished) return { text: finished === 'moot' ? 'Moot: nothing to decide' : 'Fixed: nothing to decide', done: true, finished };
   const list = listOf(node);
   if (list && (c.answer(list) || {}).verdict === 'accept') return { text: 'Agreed with the list', done: true };
   return { text: 'Agreed when you approve the list', done: false };
@@ -202,12 +205,16 @@ function NoteBox({ c, off, node, id, answerable }) {
 function FindingBox({ c, off, node, id }) {
   const a = c.answer(id) || {};
   const fs = findingState(c, id, node);
-  useLayoutEffect(() => toggleDone(node, fs.done));
+  useLayoutEffect(() => {
+    toggleDone(node, fs.done);
+    // a finished finding folds to its head and outcome (the page's CSS)
+    if (fs.finished) node.setAttribute('data-rv-finished', fs.finished); else node.removeAttribute('data-rv-finished');
+  });
   return (
     <Wrap c={c} id={id} cls="rv-finding">
       <div className="rv-row" role="group" aria-label="Finding">
-        {/* pressing it again takes the dismissal back */}
-        <Sender off={off} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => c.save(id, { verdict: (c.answer(id) || {}).verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
+        {/* pressing it again takes the dismissal back; a finished finding has nothing to dismiss */}
+        <Sender off={off || (fs.finished ? 'Fixed or moot: there is nothing to dismiss' : '')} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => c.save(id, { verdict: (c.answer(id) || {}).verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{fs.text}</span>
       </div>
     </Wrap>

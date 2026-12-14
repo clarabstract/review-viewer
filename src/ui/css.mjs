@@ -360,4 +360,10 @@ export const CONTROLS_CSS = [
   '}',
 ].join('\n');
 
-export const CSS = [MOUNT_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');
+// Item states (item-state.mjs): a finished finding folds to its head, its outcome and its controls; a click on the head opens it.
+export const STATE_CSS = [
+  '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > :not(.doc-head):not([data-ia-outcome]):not([data-rv-host]):not(template) { display: none; }',
+  '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > .doc-head { cursor: pointer; }',
+].join('\n');
+
+export const CSS = [MOUNT_CSS, STATE_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');

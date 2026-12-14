@@ -24,6 +24,7 @@ import { useLive } from '../live/live-context.mjs';
 import { Refs } from './GitRefs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
+import { stateOf } from './item-state.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
 const RANK = { high: 0, normal: 1, low: 2 };
@@ -85,7 +86,9 @@ function viewOf(state, index, words) {
   // high notes, then the cases (all high), then the other notes
   const first = open.filter((n) => n.level === 'high');
   // lists of findings (sections that take a verdict) not yet approved come first
-  const lists = (state.findings || []).length ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0 && w.dom) : [];
+  // fixed and moot findings wait for nothing; a list with none open needs no approval
+  const openFindings = (state.findings || []).filter((f) => stateOf(`finding:${f.finding}`, answers) === 'open').length;
+  const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0 && w.dom) : [];
   const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
   const rows = unapproved.concat(first, unread, open.slice(first.length));
   const total = notes.length + cases.length + lists.length;
@@ -118,7 +121,7 @@ function viewOf(state, index, words) {
   const pillText = rows.length ? `${rows.length} left to decide` : 'All decided';
   return {
     rows,
-    findings: (state.findings || []).length,
+    findings: openFindings,
     pillText,
     fill: `${total ? Math.round(((total - rows.length) / total) * 100) : 100}%`,
     title: rows.length ? `${rows.length} still to decide${highOpen ? `, ${highOpen} to review` : ''}` : 'Nothing left to decide',
