@@ -12,6 +12,7 @@ import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { endRevision, startRevision } from '../src/review-revision.mjs';
+import { changesTags as docChangesTags } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { faultyFetch } from './fault-fetch.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
@@ -314,6 +315,24 @@ test('with something to compare with, the notice offers "Reload and show changes
   assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 1);
   changes().click();
   assert.equal(p.navigations(), 1);
+});
+
+test('a page whose "what changed" control listed nothing at load still offers "Reload and show changes" once there is something', async () => {
+  // the control asks for the sources at load, when the work is all committed; the notice asks again, of the server
+  const withControl = {
+    ...adapter,
+    render: (m, o) => adapter.render(m, o).replace('<main>', '<header class="top"></header><main>'),
+    changesTags: (cfg) => docChangesTags(cfg),
+  };
+  const s = await serve({ git: true, adapter: withControl });
+  const p = await load(s);
+  await waitFor(() => p.d.querySelector('.chg-ctl .chg-note'), { message: 'the control never listed its sources' });
+  assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 1);
+  edit(s.dir, 'The first note', 'The first note, changed');
+  await waitFor(() => p.notice(), { timeout: 5000, message: 'the notice never showed' });
+  const changes = () => p.d.querySelector('.rv-update-changes');
+  await waitFor(() => !changes().hidden, { timeout: 5000, message: 'the offer never showed' });
+  assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 2, 'asked again, not taken from the cache');
 });
 
 test('the revision shows in the banner while the agent holds the work, beside the connection', async () => {

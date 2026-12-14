@@ -32,8 +32,10 @@ function useNow(on, ms = 1000) {
 }
 
 // The default comparison's id, asked for once the notice says the work changed; null until known or when there is none.
+// Asked of the server, never the cache: the "what changed" control asked at load, before
+// the change, when there may have been nothing to compare with.
 function useChangesSource(notice) {
-  const { data } = useQuery(doc(CHANGE_SOURCES), { skip: !notice.content || notice.dismissed });
+  const { data } = useQuery(doc(CHANGE_SOURCES), { skip: !notice.content || notice.dismissed, fetchPolicy: 'network-only' });
   const first = data && data.changeSources.sources[0];
   return first ? first.id : null;
 }
