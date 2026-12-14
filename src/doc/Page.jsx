@@ -686,7 +686,10 @@ export function Page({ doc, view }) {
             data-accepts={doc.summaryTarget != null ? 'comment' : undefined}
             data-target-head={doc.summaryTarget != null ? '' : undefined}
           >
-            <Prose text={doc.summary} links={view.links} />
+            <div className="summary-text">
+              <Prose text={doc.summary} links={view.links} />
+            </div>
+            {doc.summaryTarget != null && <span className="summary-tags" data-chg-slot="" />}
           </div>
         )}
         {view.topBlocks.map((b, i) => (

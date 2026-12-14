@@ -342,3 +342,21 @@ test('a changed item whose cases changed opens on them: the changed case shown w
   assert.deepEqual(lines, [['op-same', '  | v |'], ['op-del', '− | 1 |'], ['op-add', '+ | 3 |'], ['op-same', '  | 2 |']]);
   assert.match(r.querySelector('.chg-box .chg-case p').textContent, /Scenario Outline: three/);
 });
+
+test('the summary row puts its tag beside the summary, not above the page title, and its box after it', async () => {
+  const withSummary = { ...rich, summary: 'The gist.', summaryTarget: 'summary' };
+  const cmp = richCmp({ blocks: [{ key: 'summary', dom: 'top', title: 'Summary', change: 'changed', fields: [{ label: 'Text', sub: [{ t: 'Line', words: [['+', 'added']] }] }] }] });
+  const page = loadPage(renderDoc(withSummary, { bodyEnd: changesTags({ mode: 'static', source: 'x', comparison: cmp }) }), { url: 'http://127.0.0.1:1/' });
+  windows.push(page.w);
+  await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
+  const top = page.d.getElementById('top');
+  const summary = top.querySelector('.summary');
+  const tag = top.querySelector('.chg-tag');
+  assert.equal(tag.textContent, '~ changed');
+  assert.ok(summary.contains(tag), 'the tag is inside the summary');
+  assert.ok(top.firstElementChild !== tag.closest('.chg-host'), 'nothing leads the header');
+  assert.equal(top.querySelector('h1').previousElementSibling, null, 'no tag line above the title');
+  assert.equal(summary.nextElementSibling.querySelector('.chg-box').hidden, true, 'the box follows the summary');
+  tag.click();
+  await waitFor(() => !summary.nextElementSibling.querySelector('.chg-box').hidden, { message: 'the box never opened' });
+});

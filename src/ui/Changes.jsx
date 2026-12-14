@@ -388,11 +388,14 @@ function marksOf(cmp) {
     const tagHost = host('span');
     tagHost.className = 'chg-host';
     let boxHost = null;
-    if (block) node.insertBefore(tagHost, node.firstChild); // a block has no head of its own: the tag leads it
+    const slot = block && node.querySelector('[data-chg-slot]'); // the summary: its tag goes beside it
+    if (slot) slot.appendChild(tagHost);
+    else if (block) node.insertBefore(tagHost, node.firstChild); // a block has no head of its own: the tag leads it
     else head.appendChild(tagHost);
     if (row.change === 'changed') {
       boxHost = host();
-      if (block) tagHost.insertAdjacentElement('afterend', boxHost);
+      if (slot) slot.parentElement.insertAdjacentElement('afterend', boxHost);
+      else if (block) tagHost.insertAdjacentElement('afterend', boxHost);
       else head.insertAdjacentElement('afterend', boxHost);
     }
     marks.push({ row, tagHost, boxHost, block });

@@ -513,6 +513,9 @@ aside.doc-item { border-left: 3px solid var(--warn); }
 .doc-col h5 { font: 600 0.72rem/1.4 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0.5rem 0 0.15rem; }
 .doc-col ul { margin: 0; padding-left: 1.1rem; }
 .doc-col p { margin: 0; }
+.top .summary { display: flex; gap: 0.5rem; align-items: flex-start; }
+.top .summary-text { flex: 1; min-width: 0; }
+.summary-tags { order: 10; }
 .doc-peek-text { font-weight: 600; }
 .doc-peek-line { color: var(--muted); font-size: 0.9rem; }
 @media (max-width: 560px) { .doc-fields { grid-template-columns: 1fr; } .doc-fields dd { margin-bottom: 0.3rem; } }

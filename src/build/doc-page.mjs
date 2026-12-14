@@ -651,14 +651,17 @@ function Page({ doc, view }) {
         l.label != null && l.text ? " " : null,
         l.text != null && /* @__PURE__ */ jsx4(InlineProse, { text: l.text, links: view.links })
       ] }, i)),
-      doc.summary && /* @__PURE__ */ jsx4(
+      doc.summary && /* @__PURE__ */ jsxs3(
         "div",
         {
           className: "summary",
           "data-target": doc.summaryTarget != null ? `at:${doc.summaryTarget}` : void 0,
           "data-accepts": doc.summaryTarget != null ? "comment" : void 0,
           "data-target-head": doc.summaryTarget != null ? "" : void 0,
-          children: /* @__PURE__ */ jsx4(Prose, { text: doc.summary, links: view.links })
+          children: [
+            /* @__PURE__ */ jsx4("div", { className: "summary-text", children: /* @__PURE__ */ jsx4(Prose, { text: doc.summary, links: view.links }) }),
+            doc.summaryTarget != null && /* @__PURE__ */ jsx4("span", { className: "summary-tags", "data-chg-slot": "" })
+          ]
         }
       ),
       view.topBlocks.map((b, i) => /* @__PURE__ */ jsx4(Block, { block: b, view }, i)),
