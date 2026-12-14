@@ -142,6 +142,9 @@ export function Peek({ page }) {
     };
     // what it names is inside a closed fold: on touch, the tap goes straight
     // there (the page opens the fold on the way), with no preview first
+    // a box in the full-screen diagram viewer (DiagramViewer.jsx): a tap
+    // follows it at once, leaving the viewer, as a click does on a desktop
+    const inViewer = (t) => Boolean(t.closest('.rv-viewer'));
     const inClosedFold = (t) => {
       const el = targetOf(t);
       return Boolean(el && el.parentElement && el.parentElement.closest('details:not([open])'));
@@ -200,7 +203,7 @@ export function Peek({ page }) {
       on(document, 'focusin', (e) => {
         if (refocusing) return;
         const t = triggerOf(e.target);
-        if (t && !p.contains(t) && !inPlace(t)) show(t);
+        if (t && !p.contains(t) && !inPlace(t) && !inViewer(t)) show(t);
         else if (!p.contains(e.target)) hide();
       }),
       on(document, 'focusout', (e) => {
@@ -223,7 +226,7 @@ export function Peek({ page }) {
           e.preventDefault();
           if (popFor === t && pointer !== 'mouse') hide();
           else show(t);
-        } else if (t && !p.contains(t) && t.tagName.toLowerCase() === 'a' && pointer !== 'mouse' && openAtPress !== t && !inPlace(t) && !inClosedFold(t)) {
+        } else if (t && !p.contains(t) && t.tagName.toLowerCase() === 'a' && pointer !== 'mouse' && openAtPress !== t && !inPlace(t) && !inClosedFold(t) && !inViewer(t)) {
           e.preventDefault(); // the first tap previews, the second follows the link
           show(t);
         } else if (!p.contains(e.target)) {

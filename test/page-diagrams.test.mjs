@@ -57,6 +57,18 @@ test('narrow: Escape closes it; a box\'s link in it leaves the viewer and goes t
   assert.equal(p.q('details[data-fold="low"]').open, true, 'and the jump opened the fold around the item');
 });
 
+test('narrow, on touch: a tap on a box in the viewer follows its link at once, with no preview behind the viewer', async () => {
+  const p = await docPage(renderDoc(pageDoc), { narrow: true });
+  p.q('#s1-map .diagram').click();
+  await waitFor(() => !viewer(p).hidden, { message: 'the viewer never opened' });
+  const box = viewer(p).querySelector('a.box[href="#component-db"]');
+  box.dispatchEvent(new p.w.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }));
+  box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+  await waitFor(() => viewer(p).hidden, { message: 'the tap left the viewer open' });
+  assert.equal(p.w.location.hash, '#component-db', 'the first tap goes to the item');
+  assert.equal(p.q('[data-preview]').hidden, true, 'and shows no preview');
+});
+
 test('wide: a tap is the box\'s link, no viewer', async () => {
   const p = await docPage(renderDoc(pageDoc), { narrow: false });
   p.q('#s1-map a.box[href="#component-api"]').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
