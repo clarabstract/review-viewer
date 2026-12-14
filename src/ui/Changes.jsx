@@ -14,7 +14,7 @@
 // a changed item are set on the item itself.
 
 import { useQuery } from '@apollo/client/react';
-import { Fragment, useLayoutEffect, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { doc } from '../client/apollo.mjs';
 import { CHANGE_SOURCES } from '../client/documents.mjs';
@@ -53,9 +53,9 @@ function Control({ cfg, hasComparison, only, onOnly }) {
 
   const sources = (listed && listed.sources) || [];
   const options = [{ value: '', text: 'Off', title: '' }];
-  for (const s of sources) options.push({ value: s.id, text: s.label, title: tooltip(s.label) || s.detail || '' });
+  sources.forEach((s, i) => options.push({ value: s.id, text: i === 0 ? `${s.label} (default)` : s.label, title: tooltip(s.label) || s.detail || '' }));
   if (listed && cfg.source && !sources.some((x) => x.id === cfg.source)) options.push({ value: cfg.source, text: cfg.source, title: tooltip(cfg.source) });
-  useLookUp(options.map((o) => o.text));
+  useLookUp(options.map((o) => o.text.replace(/ \(default\)$/, '')));
   const chosen = options.find((o) => o.value === choice);
   const tip = chosen && chosen.value ? chosen.title : options.filter((o) => o.value && o.title).map((o) => o.title).join('\n\n');
 
@@ -68,7 +68,7 @@ function Control({ cfg, hasComparison, only, onOnly }) {
 
   return (
     <div className="chg-ctl" role="group" aria-label="Changes">
-      <label htmlFor="chg-source">What changed</label>
+      <label htmlFor="chg-source">Changes</label>
       <select
         id="chg-source"
         value={choice}
@@ -79,6 +79,7 @@ function Control({ cfg, hasComparison, only, onOnly }) {
         {options.map((o) => <option key={o.value} value={o.value} title={o.value ? o.title : undefined}>{o.text}</option>)}
       </select>
       {hasComparison ? <button type="button" aria-pressed={String(only)} onClick={() => onOnly(!only)}>Changed only</button> : null}
+      {listed !== null ? <p className="chg-note" aria-live="polite">{note}</p> : null}
       {listed && listed.custom ? (
         <>
           <input
@@ -95,7 +96,6 @@ function Control({ cfg, hasComparison, only, onOnly }) {
           <button type="button" onClick={submit}>Compare</button>
         </>
       ) : null}
-      {listed !== null ? <p className="chg-note" aria-live="polite">{note}</p> : null}
     </div>
   );
 }
@@ -130,6 +130,40 @@ function Entries({ list }) {
   );
 }
 
+// Lines of a diff: [op, text or cells], op '+', '-' or '='; unchanged ones only when `all`.
+function Lines({ list, all }) {
+  return (
+    <ul className="chg-lines">
+      {(list || []).filter((l) => all || l[0] !== '=').map((l, i) => (
+        <li key={i} className={l[0] === '+' ? 'op-add' : l[0] === '-' ? 'op-del' : 'op-same'}>
+          {`${l[0] === '=' ? '  ' : l[0] === '+' ? '+ ' : '− '}${Array.isArray(l[1]) ? `| ${l[1].join(' | ')} |` : l[1]}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// The cases that changed (row.cases): each case's label and what changed in it, its tables row by row.
+function CaseChanges({ cases }) {
+  return cases.map((c, i) => (
+    <div key={i} className="chg-case">
+      <p>
+        <span className={`chg-mark chg-mark-${c.change}`}>{SYMBOL[c.change]}</span> {c.label}
+        {c.oldLabel ? ` (was ${c.oldLabel})` : ''}
+        <span className="chg-why">{` ${c.change}`}</span>
+      </p>
+      {c.description ? <Words list={c.description} /> : null}
+      {c.steps ? <Lines list={c.steps} all={c.change === 'changed'} /> : null}
+      {(c.tables || []).map((t, j) => (
+        <Fragment key={j}>
+          <p className="chg-table">{t.label}</p>
+          <Lines list={t.rows} all />
+        </Fragment>
+      ))}
+    </div>
+  ));
+}
+
 function ChangeBox({ row, open }) {
   return (
     <div className="chg-box" hidden={!open}>
@@ -150,6 +184,7 @@ function ChangeBox({ row, open }) {
           </Fragment>
         ))}
       </dl>
+      {row.cases && row.cases.length ? <CaseChanges cases={row.cases} /> : null}
     </div>
   );
 }
@@ -157,14 +192,27 @@ function ChangeBox({ row, open }) {
 // One marked item or section: its tags go in `tagHost` (in its head), what changed in `boxHost` (after it).
 function Mark({ row, tagHost, boxHost }) {
   const [open, setOpen] = useState(false);
+  const tag = useRef(null);
   const changed = row.change === 'changed';
   const toggle = changed ? () => setOpen((o) => !o) : undefined;
+  // Escape closes an open box and puts focus back on its tag
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      setOpen(false);
+      if (tag.current) tag.current.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   const verdict = row.breaking && row.breaking.verdict !== 'minor' ? row.breaking : null;
   return (
     <>
       {createPortal(
         <>
-          <button type="button" className={`chg-tag chg-tag-${row.change}`} aria-expanded={String(open)} title={row.change === 'added' ? 'New since the comparison' : 'What changed?'} onClick={toggle}>
+          <button type="button" ref={tag} className={`chg-tag chg-tag-${row.change}`} aria-expanded={String(open)} aria-label={`${row.change}: ${row.change === 'added' ? 'new since the comparison' : 'what changed?'}`} title={row.change === 'added' ? 'New since the comparison' : 'What changed?'} onClick={toggle}>
             {`${SYMBOL[row.change]} ${row.change}`}
           </button>
           {verdict ? <button type="button" className={`chg-tag chg-tag-${verdict.verdict}`} aria-expanded="false" title={verdict.why} onClick={toggle}>{VERDICT[verdict.verdict]}</button> : null}
@@ -189,6 +237,27 @@ function PartLink({ row, noun }) {
   return row.change === 'removed' || !row.dom ? name : <a href={`#${row.dom}`}>{name}</a>;
 }
 
+// A row of the strip: its kind (row.kind) before it, its one-line reason (row.summary) after it.
+function Said({ row, children }) {
+  return (
+    <span>
+      {row.kind ? <span className="chg-type">{row.kind}</span> : null}
+      {children}
+      {row.summary ? <span className="chg-sum">{` ${row.summary}`}</span> : null}
+    </span>
+  );
+}
+
+// What was compared, said once: "Uncommitted changes (HEAD → working tree)" and "517e538 → Working tree" make
+// "Uncommitted changes · 517e538 → Working tree"; a label without a range in brackets is followed by the pair.
+function sourceText(src) {
+  const label = String(src.label || '');
+  const pair = src.oldLabel ? `${src.oldLabel} → ${src.newLabel}` : '';
+  if (!pair) return label;
+  if (/\s*\([^()]*→[^()]*\)\s*$/.test(label)) return `${label.replace(/\s*\([^()]*\)\s*$/, '')} · ${pair}`;
+  return label ? `${label} (${pair})` : pair;
+}
+
 function Strip({ cfg }) {
   const cmp = cfg.comparison;
   if (cfg.error) {
@@ -200,14 +269,14 @@ function Strip({ cfg }) {
     );
   }
   const rows = [
-    ...(cmp.items || []).map((r) => [r.change, <ItemLink row={r} />]),
-    ...(cmp.gone || []).map((r) => ['removed', r.breaking ? (
+    ...(cmp.items || []).map((r) => [r.change, <Said row={r}><ItemLink row={r} /></Said>]),
+    ...(cmp.gone || []).map((r) => ['removed', <Said row={r}>{r.breaking ? (
       <span>
         <ItemLink row={r} gone />
         {' '}
         <span className="chg-why"><Refs text={`${VERDICT_TEXT[r.breaking.verdict]}: ${r.breaking.why}`} compared /></span>
       </span>
-    ) : <ItemLink row={r} gone />]),
+    ) : <ItemLink row={r} gone />}</Said>]),
     ...(cmp.verdictsElsewhere || []).filter((v) => v.verdict !== 'minor').map((v) => ['changed', (
       <span>
         <code><Refs text={v.ref} compared /></code>
@@ -215,11 +284,13 @@ function Strip({ cfg }) {
         <span className="chg-why"><Refs text={`${VERDICT_TEXT[v.verdict]}: ${v.why}`} compared /></span>
       </span>
     )]),
-    ...(cmp.sections || []).map((r) => [r.change, <PartLink row={r} noun="section" />]),
-    ...(cmp.blocks || []).map((r) => [r.change, <PartLink row={r} noun="block" />]),
+    ...(cmp.sections || []).map((r) => [r.change, <Said row={r}><PartLink row={r} noun="section" /></Said>]),
+    ...(cmp.blocks || []).map((r) => [r.change, <Said row={r}><PartLink row={r} noun="block" /></Said>]),
   ];
   const c = cmp.counts || {};
-  const meta = `${cmp.source ? `${cmp.source.label} (${cmp.source.oldLabel} → ${cmp.source.newLabel}). ` : ''}${[`${c.added} added`, `${c.changed} changed`, `${c.removed} removed`].join(', ')}.${cmp.notice ? ` ${cmp.notice}` : ''}`;
+  // counts.text, when the comparison words its own tally, else the numbers
+  const tally = c.text || [`${c.added} added`, `${c.changed} changed`, `${c.removed} removed`].join(', ');
+  const meta = `${cmp.source ? `${sourceText(cmp.source)} · ` : ''}${tally}.${cmp.notice ? ` ${cmp.notice}` : ''}`;
   return (
     <section className="chg-strip" id="changes" aria-label="What changed">
       <h2>What changed</h2>
@@ -277,6 +348,36 @@ function unfold(node) {
   for (let p = node.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
 }
 
+// A changed item whose cases changed (row.cases) opens on them: its cases fold is open, and the
+// cases that didn't change fold away, each run of them behind "N unchanged cases".
+function openOnCases(node, row) {
+  const fold = node.querySelector(':scope > details[data-cases-fold]');
+  if (!fold || fold.hasAttribute('data-fill-from') || fold.querySelector('.chg-unchanged')) return;
+  const shown = new Set(row.cases.map((c) => c.label));
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const d = document.createElement('details');
+    d.className = 'chg-unchanged';
+    const sum = document.createElement('summary');
+    sum.textContent = `${run.length} unchanged case${run.length === 1 ? '' : 's'}`;
+    d.appendChild(sum);
+    run[0].parentNode.insertBefore(d, run[0]);
+    for (const n of run) d.appendChild(n);
+    run = [];
+  };
+  for (const sec of fold.querySelectorAll('section.gk-case')) {
+    const h = sec.querySelector(':scope > h5');
+    if (shown.has(h ? h.textContent : '')) flush();
+    else {
+      if (run.length && run[run.length - 1].nextElementSibling !== sec) flush();
+      run.push(sec);
+    }
+  }
+  flush();
+  fold.open = true;
+}
+
 // Marks the changed items and sections on the page and makes the hosts their tags and boxes go in.
 function marksOf(cmp) {
   const marks = [];
@@ -302,6 +403,7 @@ function marksOf(cmp) {
     const head = node.querySelector('[data-target-head]') || node.firstElementChild;
     if (head) mark(node, head, row);
     unfold(node);
+    if (row.change === 'changed' && row.cases && row.cases.length) openOnCases(node, row);
   }
   for (const row of cmp.sections || []) {
     const node = document.getElementById(row.dom);

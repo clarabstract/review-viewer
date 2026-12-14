@@ -63,9 +63,10 @@ test('the control is in the sidebar, lists what to compare with, and names the c
   assert.deepEqual(p.errors.filter((e) => !/navigation/i.test(String(e.message))), []);
   const ctl = p.d.querySelector('.chg-slot .chg-ctl');
   assert.equal(ctl.getAttribute('aria-label'), 'Changes');
-  assert.deepEqual([...ctl.children].map((n) => n.tagName + (n.id ? `#${n.id}` : '')), ['LABEL', 'SELECT#chg-source', 'BUTTON', 'INPUT#chg-custom', 'BUTTON', 'P']);
+  assert.deepEqual([...ctl.children].map((n) => n.tagName + (n.id ? `#${n.id}` : '')), ['LABEL', 'SELECT#chg-source', 'BUTTON', 'P', 'INPUT#chg-custom', 'BUTTON']);
+  assert.equal(ctl.querySelector('label').textContent, 'Changes');
   const sel = ctl.querySelector('select');
-  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Off', 'Last commit (HEAD~1 → working tree)']);
+  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Off', 'Last commit (HEAD~1 → working tree) (default)'], 'the first source is the default');
   assert.equal(sel.value, 'git:HEAD~1');
   assert.match(sel.options[1].title, /^HEAD~1: Say one\nAnn, /, 'the commit named in the label');
   assert.equal(sel.title, sel.options[1].title);
@@ -100,7 +101,7 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   assert.equal(p.d.querySelector('main').firstElementChild.contains(strip), true);
   assert.deepEqual([...strip.querySelectorAll('li')].map((li) => li.textContent), ['~ a', '+ c', '− gone', '~ API (section)']);
   assert.equal(strip.querySelector('li a').getAttribute('href'), '#export-a');
-  assert.match(strip.querySelector('.chg-meta').textContent, /^Uncommitted changes \(HEAD → Working tree\)\. 1 added, 1 changed, 1 removed\.$/);
+  assert.match(strip.querySelector('.chg-meta').textContent, /^Uncommitted changes \(HEAD → Working tree\) · 1 added, 1 changed, 1 removed\.$/);
   assert.deepEqual([...strip.querySelectorAll('.git-ref')].map((n) => n.textContent), ['HEAD'], 'HEAD alone counts where commits are compared');
 
   const a = p.d.getElementById('export-a');
@@ -126,9 +127,15 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   assert.equal(box().querySelector('dd .git-ref').textContent, 'a1b2c3d', 'commits in the text are marked too');
   assert.equal(box().querySelector('ins.chg-ins').textContent, 'many commands.');
   assert.equal(box().querySelector('del.chg-del').textContent, 'one command.');
+  assert.equal(tag.getAttribute('aria-label'), 'changed: what changed?');
   verdict.click();
   await waitFor(() => box().hidden, { message: 'the box never closed' });
   assert.equal(box().hidden, true, 'the verdict tag opens and closes it too');
+  tag.click();
+  await waitFor(() => !box().hidden, { message: 'the box never opened again' });
+  p.d.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await waitFor(() => box().hidden, { message: 'Escape never closed the box' });
+  assert.equal(p.d.activeElement, tag, 'focus back on the tag');
 });
 
 test('Changed only hides the rest and keeps itself in the address', async () => {
@@ -288,4 +295,45 @@ test('cmp.maps[dom] hides the diagram in that element and draws the given one af
   assert.ok(copy.classList.contains('chg-ghostmap') && copy.classList.contains('diagram'));
   assert.equal(copy.querySelector('#redrawn text').textContent, 'gone box');
   assert.equal(p.d.querySelectorAll('.chg-ghostmap').length, 1, 'a dom with no element is skipped');
+});
+
+test('rows say their kind and reason, and counts.text words the tally', async () => {
+  const cmp = richCmp({ counts: { added: 0, changed: 1, removed: 0, text: '1 export changed, 1 story change' } });
+  cmp.items[0].kind = 'export';
+  cmp.items[0].summary = 'steps changed';
+  const p = await openRich(cmp);
+  const li = p.d.querySelector('.chg-strip li');
+  assert.equal(li.querySelector('.chg-type').textContent, 'export');
+  assert.equal(li.querySelector('.chg-sum').textContent, ' steps changed');
+  assert.equal(li.textContent, '~ exporta steps changed');
+  assert.match(p.d.querySelector('.chg-strip .chg-meta').textContent, /^1 export changed, 1 story change\.$/);
+});
+
+test('a changed item whose cases changed opens on them: the changed case shown with its rows, the rest folded', async () => {
+  const gk = (name, rows) => ({ kind: 'case', keyword: 'Scenario', name, steps: [{ keyword: 'Given ', text: 'x' }], ...(rows ? { keyword: 'Scenario Outline', examples: [{ header: ['v'], rows }] } : {}) });
+  const withCases = {
+    title: 'T',
+    sections: [{ key: 'api', title: 'API', blocks: [{ block: 'items', items: [item('r', { body: 'Says.', cases: { body: { items: [gk('one'), gk('two'), gk('three', [['1'], ['2']]), gk('four')] } } })] }] }],
+  };
+  const comparison = {
+    items: [{
+      key: 'export:r', id: 'r', dom: 'export-r', title: 'r', change: 'changed', fields: [{ label: 'case changed', words: [['=', 'three']] }],
+      cases: [{ change: 'changed', label: 'Scenario Outline: three', tables: [{ label: 'Examples', rows: [['=', ['v']], ['-', ['1']], ['+', ['3']], ['=', ['2']]] }] }],
+    }],
+    gone: [], sections: [], counts: { added: 0, changed: 1, removed: 0 },
+  };
+  const page = loadPage(renderDoc(withCases, { bodyEnd: changesTags({ mode: 'static', source: 'x', comparison }) }), { url: 'http://127.0.0.1:1/' });
+  windows.push(page.w);
+  await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
+  const r = page.d.getElementById('export-r');
+  const fold = r.querySelector(':scope > details[data-cases-fold]');
+  assert.equal(fold.open, true, 'the cases fold is open');
+  const folds = [...fold.querySelectorAll('details.chg-unchanged')];
+  assert.deepEqual(folds.map((d) => d.querySelector('summary').textContent), ['2 unchanged cases', '1 unchanged case']);
+  const shown = [...fold.querySelectorAll('section.gk-case')].filter((s) => !s.closest('.chg-unchanged'));
+  assert.deepEqual(shown.map((s) => s.querySelector('h5').textContent), ['Scenario Outline: three']);
+  await opened(page, r);
+  const lines = [...r.querySelectorAll('.chg-box .chg-case .chg-lines li')].map((li) => [li.className, li.textContent]);
+  assert.deepEqual(lines, [['op-same', '  | v |'], ['op-del', '− | 1 |'], ['op-add', '+ | 3 |'], ['op-same', '  | 2 |']]);
+  assert.match(r.querySelector('.chg-box .chg-case p').textContent, /Scenario Outline: three/);
 });
