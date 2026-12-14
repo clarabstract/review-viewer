@@ -199,6 +199,12 @@ test('revision: the banner while held or unfinished, beside the connection; the 
   assert.equal(cs.revisionBanner({ status: 'holding' }).text, 'The planner is revising the plan. You are seeing the version from before the revision.');
   assert.match(cs.revisionBanner({ status: 'unfinished', reason: 'nothing renewed it for 30 minutes' }).text, /^The planner's revision didn't finish cleanly \(nothing renewed it for 30 minutes\)\. You are seeing the files as they are now/);
   assert.equal(cs.revisionBanner({ status: 'finished', newChecks: [] }), null);
+  // while it holds, one consistent state: a change to the plan is the banner's to say, never a second bar's
+  const changed = cs.noticeReduce(cs.noticeInitial, { type: 'content', target: 'v2', detail: 'x' });
+  assert.equal(words.noticeText(changed, W, { holding: true }), null);
+  assert.equal(words.noticeText(cs.noticeReduce(changed, { type: 'build', target: 'b2' }), W, { holding: true }), 'The page has been updated. What you have typed is kept when you reload.');
+  assert.doesNotMatch(words.revisionBanner({ status: 'holding' }, W, { stale: true }).text, /You are seeing the version from before/);
+  assert.match(words.revisionBanner({ status: 'holding' }, W, { stale: true }).text, /newer than this page/);
   assert.equal(cs.bannerWith(cs.initial, 0, { status: 'holding' }).tone, 'info');
   const lost = cs.bannerWith(cs.reduce(cs.initial, { type: 'drop' }, 0), 1000, { status: 'holding' });
   assert.match(lost.text, /^Lost contact .* The planner is revising the plan\./);

@@ -32,8 +32,11 @@ const connectionText = (words) => ({
 export const banner = (s, now, words) => bannerText(s, now, connectionText(words));
 
 // What the out-of-date notice says, or null when it doesn't show. A change
-// to the work, alone or with a code change, has the work's wording.
-export function noticeText(n, words) {
+// to the work, alone or with a code change, has the work's wording. While a
+// revision holds (`holding`), a change to the work is left to the banner
+// (see revisionBanner): only a change to the page's code shows.
+export function noticeText(n, words, { holding = false } = {}) {
+  if (holding && n && n.content) n = { ...n, content: null, detail: undefined };
   if (!noticeShows(n)) return null;
   return n.content ? `The ${words.work} has changed.${n.detail ? ` ${n.detail}` : ''}` : 'The page has been updated. What you have typed is kept when you reload.';
 }
@@ -43,9 +46,18 @@ export function noticeText(n, words) {
 // 'finished', newChecks: [...] }. revisionBanner is the line the banner shows
 // for it ({ role, text, tone }, or null); revisionDetail the sentence the
 // "plan has changed" notice adds, in the words' name for the work.
-export function revisionBanner(r, words) {
+// `stale`: the page is older than the version the server holds (the notice
+// would say the work changed), which while holding is said here instead, so
+// the page never shows both "you're seeing the version from before" and
+// "it has changed".
+export function revisionBanner(r, words, { stale = false } = {}) {
   if (!r) return null;
-  if (r.status === 'holding') return { role: 'status', text: `The ${words.agent} is revising the ${words.work}. You are seeing the version from before the revision.`, tone: 'info' };
+  if (r.status === 'holding') {
+    const text = stale
+      ? `The ${words.agent} is revising the ${words.work}. Reloading shows the last version from before the revision, which is newer than this page; the revised one comes when it is done.`
+      : `The ${words.agent} is revising the ${words.work}. You are seeing the version from before the revision.`;
+    return { role: 'status', text, tone: 'info' };
+  }
   if (r.status === 'unfinished') return { role: 'status', text: `The ${words.agent}'s revision didn't finish cleanly${r.reason ? ` (${r.reason})` : ''}. You are seeing the files as they are now, which may be half-revised.`, tone: 'bad' };
   return null;
 }
@@ -55,9 +67,9 @@ export function revisionDetail(r, words = wordsOf()) {
   return `The revised ${words.work} has ${n} new check result${n === 1 ? '' : 's'}: ${r.newChecks.slice(0, 3).join('; ')}${n > 3 ? '; …' : ''}`;
 }
 // The banner for both: the connection's comes first, since it says whether anything is saved.
-export function bannerWith(s, now, r, words) {
+export function bannerWith(s, now, r, words, opts = {}) {
   const a = banner(s, now, words);
-  const b = revisionBanner(r, words);
+  const b = revisionBanner(r, words, opts);
   if (!a || !b) return a || b;
   return { role: a.role === 'alert' || b.role === 'alert' ? 'alert' : 'status', text: `${a.text} ${b.text}`, tone: a.tone === 'ok' ? b.tone : a.tone };
 }

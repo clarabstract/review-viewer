@@ -49,8 +49,9 @@ export function ReviewBars() {
   const revision = unreadable ? null : (review && review.revision) || null;
   const losing = conn.status !== 'connected' && conn.status !== 'expired';
   const now = useNow(losing);
-  const b = bannerWith(conn, now, revision, words);
-  const text = noticeText(notice, words);
+  const holding = Boolean(revision && revision.status === 'holding');
+  const b = bannerWith(conn, now, revision, words, { stale: holding && Boolean(notice.content) });
+  const text = noticeText(notice, words, { holding });
   const source = useChangesSource(notice);
   const bars = [
     { key: 'banner', show: Boolean(b), className: b ? `rv-conn rv-conn-${b.tone}` : 'rv-conn', role: b ? b.role : 'status', children: b ? b.text : '' },
@@ -64,7 +65,7 @@ export function ReviewBars() {
           text={text || ''}
           actions={[
             { label: 'Reload', onClick: () => reload() },
-            { label: 'Reload and show changes', className: 'rv-update-changes', hidden: !(notice.content && source), onClick: () => reload({ changes: source }) },
+            { label: 'Reload and show changes', className: 'rv-update-changes', hidden: holding || !(notice.content && source), onClick: () => reload({ changes: source }) },
             { label: 'Dismiss', ariaLabel: 'Dismiss this notice', onClick: () => dismiss() },
           ]}
         />

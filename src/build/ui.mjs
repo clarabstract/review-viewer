@@ -466,19 +466,23 @@ var connectionText = (words) => ({
   since: (ago2) => ` (lost ${ago2} ago)`
 });
 var banner = (s, now, words) => bannerText(s, now, connectionText(words));
-function noticeText(n, words) {
+function noticeText(n, words, { holding = false } = {}) {
+  if (holding && n && n.content) n = { ...n, content: null, detail: void 0 };
   if (!noticeShows(n)) return null;
   return n.content ? `The ${words.work} has changed.${n.detail ? ` ${n.detail}` : ""}` : "The page has been updated. What you have typed is kept when you reload.";
 }
-function revisionBanner(r, words) {
+function revisionBanner(r, words, { stale = false } = {}) {
   if (!r) return null;
-  if (r.status === "holding") return { role: "status", text: `The ${words.agent} is revising the ${words.work}. You are seeing the version from before the revision.`, tone: "info" };
+  if (r.status === "holding") {
+    const text = stale ? `The ${words.agent} is revising the ${words.work}. Reloading shows the last version from before the revision, which is newer than this page; the revised one comes when it is done.` : `The ${words.agent} is revising the ${words.work}. You are seeing the version from before the revision.`;
+    return { role: "status", text, tone: "info" };
+  }
   if (r.status === "unfinished") return { role: "status", text: `The ${words.agent}'s revision didn't finish cleanly${r.reason ? ` (${r.reason})` : ""}. You are seeing the files as they are now, which may be half-revised.`, tone: "bad" };
   return null;
 }
-function bannerWith(s, now, r, words) {
+function bannerWith(s, now, r, words, opts = {}) {
   const a = banner(s, now, words);
-  const b = revisionBanner(r, words);
+  const b = revisionBanner(r, words, opts);
   if (!a || !b) return a || b;
   return { role: a.role === "alert" || b.role === "alert" ? "alert" : "status", text: `${a.text} ${b.text}`, tone: a.tone === "ok" ? b.tone : a.tone };
 }
@@ -509,8 +513,9 @@ function ReviewBars() {
   const revision = unreadable ? null : review && review.revision || null;
   const losing = conn.status !== "connected" && conn.status !== "expired";
   const now = useNow(losing);
-  const b = bannerWith(conn, now, revision, words);
-  const text = noticeText(notice, words);
+  const holding = Boolean(revision && revision.status === "holding");
+  const b = bannerWith(conn, now, revision, words, { stale: holding && Boolean(notice.content) });
+  const text = noticeText(notice, words, { holding });
   const source = useChangesSource(notice);
   const bars = [
     { key: "banner", show: Boolean(b), className: b ? `rv-conn rv-conn-${b.tone}` : "rv-conn", role: b ? b.role : "status", children: b ? b.text : "" },
@@ -525,7 +530,7 @@ function ReviewBars() {
           text: text || "",
           actions: [
             { label: "Reload", onClick: () => reload() },
-            { label: "Reload and show changes", className: "rv-update-changes", hidden: !(notice.content && source), onClick: () => reload({ changes: source }) },
+            { label: "Reload and show changes", className: "rv-update-changes", hidden: holding || !(notice.content && source), onClick: () => reload({ changes: source }) },
             { label: "Dismiss", ariaLabel: "Dismiss this notice", onClick: () => dismiss() }
           ]
         }

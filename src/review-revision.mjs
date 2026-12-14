@@ -66,7 +66,7 @@ export function revisionStatus(dir, now = Date.now()) {
   if (!Number.isFinite(touched) || !(minutes > 0)) return { status: 'unfinished', reason: "its mark can't be read" };
   const base = { started: mark.started, touched: mark.touched };
   const expires = touched + minutes * 60000;
-  if (now >= expires) return { status: 'unfinished', reason: `nothing renewed it for ${minutes} minutes`, ...base };
+  if (now >= expires) return { status: 'unfinished', reason: `nothing renewed it for ${minutes} minute${minutes === 1 ? '' : 's'}`, ...base };
   if (!existsSync(snapshotDir(dir))) return { status: 'unfinished', reason: 'its copy of the plan from before the revision is missing', ...base };
   return { status: 'holding', ...base, expires: new Date(expires).toISOString() };
 }
