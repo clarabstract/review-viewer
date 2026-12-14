@@ -92,7 +92,7 @@ async function open({ current = view(), error = false } = {}) {
   });
   windows.push(page.w);
   await waitFor(() => ready, { message: 'the first state was never drawn' });
-  return { ...page, posted, asked, dialog: () => page.d.querySelector('dialog.rv-rs'), body: () => page.d.querySelector('.rv-rs-body') };
+  return { ...page, posted, asked, setNow: (v) => { now = v; }, dialog: () => page.d.querySelector('dialog.rv-rs'), body: () => page.d.querySelector('.rv-rs-body') };
 }
 const click = async (n) => { n.click(); await idle(); };
 const type = async (w, n, value) => {
@@ -180,6 +180,22 @@ test('with no reviewers folder it says how to set one; the error page has no set
   await settle(50);
   assert.equal(page.d.querySelector('.rv-rs-open'), null);
   assert.equal(page.d.querySelector('.pw'), null, 'nor a progress widget');
+});
+
+test('a reviewer chosen on another page shows when this page is back in view, but not over unsaved edits', async () => {
+  const p = await open();
+  await click(p.d.querySelector('.rv-rs-open'));
+  assert.equal(p.body().querySelector('select').value, 'clara');
+  p.setNow(view({ reviewer: 'sam', profile: { text: 'Sam reads it all', hash: 'h3' } }));
+  p.w.dispatchEvent(new p.w.Event('focus'));
+  await idle();
+  assert.equal(p.body().querySelector('select').value, 'sam');
+  assert.equal(p.body().querySelector('textarea').value, 'Sam reads it all');
+  await type(p.w, p.body().querySelector('textarea'), 'Half typed');
+  p.setNow(view({ reviewer: 'clara' }));
+  p.w.dispatchEvent(new p.w.Event('focus'));
+  await idle();
+  assert.equal(p.body().querySelector('textarea').value, 'Half typed', 'what was typed stays');
 });
 
 test('opening it again reads the settings again and starts the profile afresh', async () => {

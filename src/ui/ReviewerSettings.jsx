@@ -172,6 +172,20 @@ export function ReviewerSettings({ foot, head = null }) {
     if (asked) settings.refetch().catch(() => {}); // the error shows through settings.error
     else setAsked(true);
   };
+  // the settings are shared by every review: chosen on another page, they are read again when this one is back in view (not over unsaved edits)
+  useEffect(() => {
+    if (!asked) return undefined;
+    const again = () => {
+      if (document.visibilityState === 'hidden' || !dlg.current || !dlg.current.open || dirty()) return;
+      settings.refetch().catch(() => {});
+    };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  });
   useEffect(() => {
     window.reviewerSettings = { open };
     return () => { delete window.reviewerSettings; };
