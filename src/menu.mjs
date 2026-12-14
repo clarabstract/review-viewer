@@ -34,6 +34,7 @@ html.menu-open { overflow: hidden; scrollbar-gutter: stable; }
   .menu-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.75rem 1rem 1.5rem; }
   .menu-body .toc { border: 0; background: transparent; padding: 0; margin: 0; }
   .menu-body .toc > summary { display: none; }
+  .menu-body .toc-index a { min-height: 44px; display: inline-flex; align-items: center; box-sizing: border-box; }
   .menu-body .toc a { min-height: 44px; display: flex; align-items: center; box-sizing: border-box; }
   .menu-body .view-ctl button, .menu-body .chg-ctl select, .menu-body .chg-ctl input, .menu-body .chg-ctl button { min-height: 44px; }
   .menu-body .chg-ctl input, .menu-body .chg-ctl select { font-size: 16px; }

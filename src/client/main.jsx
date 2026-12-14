@@ -72,7 +72,8 @@ const data = document.getElementById('review-doc-nav');
 if (island && data) {
   const nav = JSON.parse(data.textContent);
   island.textContent = '';
-  mounts.add('sidebar', <Sidebar nav={nav} live />, island, { sync: true });
+  // the server's settings come in a script after this one, so the link to the shared server's index waits for them
+  whenReady(() => mounts.add('sidebar', <Sidebar nav={nav} live indexHref={window.REVIEW_SERVER?.hub ? '/' : null} />, island, { sync: true }));
 }
 // the phone menu around the contents, unless the page's own menu script has it
 mountMenu(mounts);

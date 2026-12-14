@@ -77,7 +77,7 @@ var savedView = () => {
   }
   return "default";
 };
-function Sidebar({ nav, live = false }) {
+function Sidebar({ nav, live = false, indexHref = null }) {
   const [view, setView] = useState(() => live ? savedView() : "default");
   const [where, setWhere] = useState({ section: null, item: null });
   const [opened, setOpened] = useState({});
@@ -127,6 +127,7 @@ function Sidebar({ nav, live = false }) {
   }, [where.section]);
   const onToggle = (dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen });
   return /* @__PURE__ */ jsxs(Fragment2, { children: [
+    indexHref && /* @__PURE__ */ jsx("p", { className: "toc-index", children: /* @__PURE__ */ jsx("a", { href: indexHref, children: "← All reviews" }) }),
     nav.view === "ctl" ? /* @__PURE__ */ jsx(ViewControl, { live, view, choose }) : /* @__PURE__ */ jsx("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
     /* @__PURE__ */ jsx("div", { className: "chg-slot" }),
     /* @__PURE__ */ jsxs("details", { className: "toc", open: true, ref: listRef, children: [

@@ -218,7 +218,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // the code that is running, as it was at start-up: the viewer's and the adapter's
   const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], adapter.codeFiles ?? []);
   // the page's own markup says whether it brings the browser bundle (a ReviewDoc page does)
-  const clientTags = (errorMode, files, page) => clientTagsFor(errorMode, files, modules, adapter.words, !hasClientBundle(page));
+  const clientTags = (errorMode, files, page) => clientTagsFor(errorMode, files, modules, adapter.words, !hasClientBundle(page), Boolean(host));
   // the page's token from before pages were reached by path: a link with it is sent on to /<name>/
   const oldToken = readOldToken(reviewDir);
   // the agent-side routes' secret, for this run: `watch` and a wake read it from review/server.json or the environment
@@ -1207,9 +1207,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 // `words` ({ agent, work }) is what the page calls the agent that answers and
 // the thing under review; the controls say "planner" and "plan" without it.
 // `bundle`: the page lacks the browser bundle (client-tag.mjs), so it goes
-// here; a ReviewDoc page has it already.
-function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null, bundle = true) {
-  const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}) };
+// here; a ReviewDoc page has it already. `hub`: the page is on the shared
+// server, whose index at / lists every folder (the sidebar links to it).
+function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null, bundle = true, hub = false) {
+  const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), ...(words ? { words } : {}), ...(hub ? { hub: true } : {}) };
   // the bundle draws the controls only where there is something to act on, not on the error page
   return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}`;
 }

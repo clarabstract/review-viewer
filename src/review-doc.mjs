@@ -551,6 +551,9 @@ svg .frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
 svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; fill: var(--muted); }
 .view-ctl { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 0.8rem; font-size: 0.8rem; }
 .view-ctl[hidden] { display: none; }
+.toc-index { margin: 0 0 0.6rem; font-size: 0.8rem; }
+.toc-index a { color: var(--muted); text-decoration: none; padding: 0.15rem 0.5rem 0.15rem 0; }
+.toc-index a:hover { color: var(--accent); text-decoration: underline; }
 .view-none { margin: 0 0 0.8rem; padding: 0.4rem 0.5rem; font-size: 0.8rem; color: var(--muted); border: 1px dashed var(--rule); border-radius: 6px; }
 .view-ctl button { flex: 1; background: var(--surface); color: var(--fg); border: 0; border-right: 1px solid var(--rule); padding: 0.4rem 0.3rem; font: inherit; cursor: pointer; }
 .view-ctl button:last-child { border-right: 0; }

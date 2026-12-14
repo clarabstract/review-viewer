@@ -115,7 +115,9 @@ const savedView = () => {
   return 'default';
 };
 
-export function Sidebar({ nav, live = false }) {
+// `indexHref`: where the shared server's list of reviews is (null when the
+// page has no such list, as in a static copy), linked at the top.
+export function Sidebar({ nav, live = false, indexHref = null }) {
   const [view, setView] = useState(() => (live ? savedView() : 'default'));
   const [where, setWhere] = useState({ section: null, item: null });
   // which sections are open: the one being read opens (and stays open), and
@@ -180,6 +182,11 @@ export function Sidebar({ nav, live = false }) {
 
   return (
     <>
+      {indexHref && (
+        <p className="toc-index">
+          <a href={indexHref}>← All reviews</a>
+        </p>
+      )}
       {nav.view === 'ctl' ? (
         <ViewControl live={live} view={view} choose={choose} />
       ) : (
