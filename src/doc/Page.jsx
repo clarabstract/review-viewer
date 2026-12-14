@@ -112,12 +112,21 @@ function Fields({ fields, links }) {
   if (!(fields ?? []).length) return null;
   const runs = [];
   for (const f of fields) {
-    const col = Boolean(f.col);
+    const col = f.heading ? 'heading' : f.col ? 'col' : 'dl';
     if (!runs.length || runs[runs.length - 1].col !== col) runs.push({ col, fields: [] });
     runs[runs.length - 1].fields.push(f);
   }
   return runs.map((r, k) =>
-    r.col ? (
+    r.col === 'heading' ? (
+      <div key={k} className="doc-headed">
+        {r.fields.map((f, i) => (
+          <div key={i} className="doc-col">
+            <h5>{f.label}</h5>
+            <FieldValue f={f} links={links} />
+          </div>
+        ))}
+      </div>
+    ) : r.col === 'col' ? (
       <Cols key={k} fields={r.fields} links={links} />
     ) : (
       <dl key={k} className="doc-fields">
@@ -377,7 +386,7 @@ function Items({ block, view, inCopy }) {
   const { entries, fold } = block;
   const grouped = block.group === 'level';
   const list = (es) => (
-    <div className="doc-items">
+    <div className={block.ruled ? 'doc-items doc-ruled' : 'doc-items'}>
       {es.map((e, i) => (
         <Item key={e.copy || inCopy ? `copy${i}` : e.dom} entry={grouped ? { ...e, grouped: true } : e} view={view} inCopy={inCopy} />
       ))}

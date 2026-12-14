@@ -513,6 +513,11 @@ aside.doc-item { border-left: 3px solid var(--warn); }
 .doc-col h5 { font: 600 0.72rem/1.4 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0.5rem 0 0.15rem; }
 .doc-col ul { margin: 0; padding-left: 1.1rem; }
 .doc-col p { margin: 0; }
+.doc-headed { margin: 0.4rem 0 0; font-size: 0.92rem; }
+.doc-ruled { gap: 0; }
+.doc-ruled > .doc-item { border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0.5rem 0; }
+.doc-ruled > .doc-item + .doc-item { border-top: 1px solid var(--rule); }
+.doc-ruled > .doc-item[data-attention="high"] { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
 .top .summary { display: flex; gap: 0.5rem; align-items: flex-start; }
 .top .summary-text { flex: 1; min-width: 0; }
 .summary-tags { order: 10; }

@@ -315,12 +315,15 @@ function Fields({ fields, links }) {
   if (!(fields ?? []).length) return null;
   const runs = [];
   for (const f of fields) {
-    const col = Boolean(f.col);
+    const col = f.heading ? "heading" : f.col ? "col" : "dl";
     if (!runs.length || runs[runs.length - 1].col !== col) runs.push({ col, fields: [] });
     runs[runs.length - 1].fields.push(f);
   }
   return runs.map(
-    (r, k) => r.col ? /* @__PURE__ */ jsx4(Cols, { fields: r.fields, links }, k) : /* @__PURE__ */ jsx4("dl", { className: "doc-fields", children: r.fields.map((f, i) => [
+    (r, k) => r.col === "heading" ? /* @__PURE__ */ jsx4("div", { className: "doc-headed", children: r.fields.map((f, i) => /* @__PURE__ */ jsxs3("div", { className: "doc-col", children: [
+      /* @__PURE__ */ jsx4("h5", { children: f.label }),
+      /* @__PURE__ */ jsx4(FieldValue, { f, links })
+    ] }, i)) }, k) : r.col === "col" ? /* @__PURE__ */ jsx4(Cols, { fields: r.fields, links }, k) : /* @__PURE__ */ jsx4("dl", { className: "doc-fields", children: r.fields.map((f, i) => [
       /* @__PURE__ */ jsx4("dt", { children: f.label }, `t${i}`),
       /* @__PURE__ */ jsx4("dd", { children: /* @__PURE__ */ jsx4(FieldValue, { f, links }) }, `d${i}`)
     ]) }, k)
@@ -468,7 +471,7 @@ function LevelGroups({ entries, block, list }) {
 function Items2({ block, view, inCopy }) {
   const { entries, fold } = block;
   const grouped = block.group === "level";
-  const list = (es) => /* @__PURE__ */ jsx4("div", { className: "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx4(Item, { entry: grouped ? { ...e, grouped: true } : e, view, inCopy }, e.copy || inCopy ? `copy${i}` : e.dom)) });
+  const list = (es) => /* @__PURE__ */ jsx4("div", { className: block.ruled ? "doc-items doc-ruled" : "doc-items", children: es.map((e, i) => /* @__PURE__ */ jsx4(Item, { entry: grouped ? { ...e, grouped: true } : e, view, inCopy }, e.copy || inCopy ? `copy${i}` : e.dom)) });
   if (grouped) return /* @__PURE__ */ jsx4(LevelGroups, { entries, block, list });
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];

@@ -50,3 +50,14 @@ test('live: Review only closes the normal fold, Everything opens the low one', a
   ctl.querySelector('[data-view="default"]').click();
   await waitFor(() => normal.open && !low.open, { message: 'Default is as drawn' });
 });
+
+test('a ruled block is a plain list with rules between, and a heading field is a small-caps label over its text', () => {
+  const html = main(renderDoc(doc([it('a1', 'high'), it('a2', 'normal')], { ruled: true })));
+  assert.match(html, /<div class="doc-items doc-ruled"><article class="doc-item doc-need doc-lv" id="need-a1"/);
+  assert.match(html, /<div class="doc-items doc-ruled"><article class="doc-item doc-need doc-lv" id="need-a2"/);
+  assert.doesNotMatch(main(renderDoc(doc([it('a1', 'high')]))), /doc-ruled/, 'only a block that asks is ruled');
+  const fields = [{ label: 'Owns', value: ['x'], col: true }, { label: 'Why separate', value: 'Because.', heading: true }, { label: 'Breaking', value: 'No' }];
+  const item = renderDoc({ title: 'T', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'c', kind: 'component', title: 'c', fields }] }] }] });
+  assert.match(item, /<div class="doc-headed"><div class="doc-col"><h5>Why separate<\/h5>Because\.<\/div><\/div>/);
+  assert.match(item, /<dl class="doc-fields"><dt>Breaking<\/dt>/, 'other fields keep their label beside the value');
+});
