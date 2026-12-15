@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import envPaths from 'env-paths';
-import { atomicWrite } from './review-files.mjs';
+import { updateFile, writeFileAtomically as atomicWrite } from './file-update.mjs';
 import { isObject } from './util.mjs';
 
 export class ReviewerError extends Error {}
@@ -31,10 +31,14 @@ export const settingsFile = (env = process.env) =>
 
 // The settings file's { reviewersRoot?, reviewer? }; {} when there is none.
 export function readSettings(file = settingsFile()) {
-  if (!existsSync(file)) return {};
+  return parseSettings(existsSync(file) ? readFileSync(file, 'utf8') : null, file);
+}
+
+function parseSettings(text, file) {
+  if (text === null) return {};
   let s;
   try {
-    s = JSON.parse(readFileSync(file, 'utf8'));
+    s = JSON.parse(text);
   } catch (e) {
     throw new ReviewerError(`${file} is not JSON: ${e.message}`);
   }
@@ -42,12 +46,15 @@ export function readSettings(file = settingsFile()) {
   return s;
 }
 
-// Merges `patch` into the settings file; a key set to null goes.
+// Merges `patch` into the settings file as it is on disk, under its lock
+// (file-update.mjs); a key set to null goes.
 export function writeSettings(patch, file = settingsFile()) {
-  const next = { ...readSettings(file), ...patch };
-  for (const [k, v] of Object.entries(next)) if (v === null || v === undefined) delete next[k];
-  mkdirSync(path.dirname(file), { recursive: true });
-  atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`);
+  let next;
+  updateFile(file, (text) => {
+    next = { ...parseSettings(text, file), ...patch };
+    for (const [k, v] of Object.entries(next)) if (v === null || v === undefined) delete next[k];
+    return `${JSON.stringify(next, null, 2)}\n`;
+  });
   return next;
 }
 

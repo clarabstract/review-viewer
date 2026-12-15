@@ -1,12 +1,14 @@
 // The review server's two working files, review/answers.yaml and
-// review/questions.yaml: reading, checking, and writing them atomically.
+// review/questions.yaml (and seen.yaml): reading, checking, and changing them
+// under a lock, so the server and the commands can't lose each other's writes.
 // See references/review-answers-format.md.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Document, parse } from 'yaml';
 import { ADDRESS_FIELDS, addressOf, findTarget, targetId } from './review-address.mjs';
+import { updateFile, writeFileAtomically } from './file-update.mjs';
 import { isObject } from './util.mjs';
 
 export const ANSWERS = 'answers.yaml';
@@ -25,38 +27,55 @@ const HEADER = {
 
 // ---- Writing ---------------------------------------------------------------
 
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// Replaces a file whole, so a reader never sees half of it (file-update.mjs).
+// For a file another process may also change, use updateFile or one of the
+// update functions below instead: they hold the file's lock while they read
+// it afresh and write the change.
+export const atomicWrite = writeFileAtomically;
 
-// Writes beside the file, then renames over it, so a reader never sees half a
-// file (making its folder, such as review/, when there is none yet). Windows
-// can refuse the rename for a moment while something else has
-// the file open, so it tries again briefly.
-export function atomicWrite(file, text) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  writeFileSync(tmp, text, 'utf8');
-  for (let i = 0; ; i++) {
-    try {
-      renameSync(tmp, file);
-      return;
-    } catch (e) {
-      if (i >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) {
-        try { unlinkSync(tmp); } catch {}
-        throw e;
-      }
-      pause(25);
-    }
-  }
-}
-
-function writeList(reviewDir, name, key, list) {
+const listText = (name, key, list) => {
   const doc = new Document({ [key]: list });
   doc.commentBefore = HEADER[name];
-  atomicWrite(path.join(reviewDir, name), doc.toString({ lineWidth: 70 }));
+  return doc.toString({ lineWidth: 70 });
+};
+
+// Replaces the whole list, under the file's lock. To change it, use
+// updateAnswers or updateQuestions, which apply the change to the list as it
+// is on disk when the lock is taken.
+function writeList(reviewDir, name, key, list) {
+  updateFile(path.join(reviewDir, name), () => listText(name, key, list));
+}
+
+// Locks the file, reads its list afresh and calls fn(list); a list fn returns
+// is written in its place (the same list, or undefined, writes nothing).
+// Returns the list as it now stands. A file that can't be read is left alone:
+// the FileError from reading it is thrown, with `unreadable` set.
+function updateList(reviewDir, name, key, fn) {
+  const file = path.join(reviewDir, name);
+  let now;
+  updateFile(file, (text) => {
+    let list;
+    try {
+      list = parseList(text, file, key);
+    } catch (e) {
+      if (e instanceof FileError) e.unreadable = true;
+      throw e;
+    }
+    const next = fn(list);
+    if (next === undefined || next === list) {
+      now = list;
+      return undefined;
+    }
+    now = next;
+    return listText(name, key, next);
+  });
+  return now;
 }
 
 export const writeAnswers = (reviewDir, entries) => writeList(reviewDir, ANSWERS, 'answers', entries);
 export const writeQuestions = (reviewDir, questions) => writeList(reviewDir, QUESTIONS, 'questions', questions);
+export const updateAnswers = (reviewDir, fn) => updateList(reviewDir, ANSWERS, 'answers', fn);
+export const updateQuestions = (reviewDir, fn) => updateList(reviewDir, QUESTIONS, 'questions', fn);
 
 // ---- What each reviewer has read -------------------------------------------
 // review/seen.yaml: for each reviewer, which replies and outcomes they have
@@ -73,10 +92,14 @@ export const NO_REVIEWER = '_';
 
 export function readSeen(reviewDir) {
   const file = path.join(reviewDir, SEEN);
-  if (!existsSync(file)) return {};
+  return parseSeen(existsSync(file) ? readFileSync(file, 'utf8') : null, file);
+}
+
+function parseSeen(text, file) {
+  if (text === null) return {};
   let doc;
   try {
-    doc = parse(readFileSync(file, 'utf8'));
+    doc = parse(text);
   } catch (e) {
     throw new FileError(`Cannot parse ${file}: ${String(e.message).split('\n')[0]}`);
   }
@@ -97,15 +120,21 @@ export function checkSeenMarks(raw) {
   return out;
 }
 
-// Adds marks for one reviewer and writes the file; returns what is now stored.
+// Adds marks for one reviewer to the file as it is on disk, under its lock.
+// Returns { mine, all }: what is now stored for them, and for everyone.
 export function addSeen(reviewDir, reviewer, marks) {
-  const all = readSeen(reviewDir);
-  const mine = { ...(isObject(all[reviewer]) ? all[reviewer] : {}), ...marks };
-  if (Object.keys(mine).length > MAX_SEEN) throw new FileError(`more than ${MAX_SEEN} marks for one reviewer`);
-  const doc = new Document({ seen: { ...all, [reviewer]: mine } });
-  doc.commentBefore = ' Which replies and outcomes each reviewer has read, kept by the review server so\n every device shows the same "new" badges. Never check it in.';
-  atomicWrite(path.join(reviewDir, SEEN), doc.toString({ lineWidth: 70 }));
-  return mine;
+  const file = path.join(reviewDir, SEEN);
+  let out;
+  updateFile(file, (text) => {
+    const all = parseSeen(text, file);
+    const mine = { ...(isObject(all[reviewer]) ? all[reviewer] : {}), ...marks };
+    if (Object.keys(mine).length > MAX_SEEN) throw new FileError(`more than ${MAX_SEEN} marks for one reviewer`);
+    out = { mine, all: { ...all, [reviewer]: mine } };
+    const doc = new Document({ seen: out.all });
+    doc.commentBefore = ' Which replies and outcomes each reviewer has read, kept by the review server so\n every device shows the same "new" badges. Never check it in.';
+    return doc.toString({ lineWidth: 70 });
+  });
+  return out;
 }
 
 // ---- Reading ---------------------------------------------------------------
@@ -114,10 +143,14 @@ export function addSeen(reviewDir, reviewer, marks) {
 // under its key, is an error: overwriting it would lose what's in it.
 function readList(reviewDir, name, key) {
   const file = path.join(reviewDir, name);
-  if (!existsSync(file)) return [];
+  return parseList(existsSync(file) ? readFileSync(file, 'utf8') : null, file, key);
+}
+
+function parseList(text, file, key) {
+  if (text === null) return [];
   let doc;
   try {
-    doc = parse(readFileSync(file, 'utf8'));
+    doc = parse(text);
   } catch (e) {
     throw new FileError(`Cannot parse ${file}: ${String(e.message).split('\n')[0]}`);
   }

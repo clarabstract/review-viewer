@@ -11,7 +11,7 @@ import { Document, isMap, parse, parseDocument } from 'yaml';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { folderReader } from './readers.mjs';
-import { atomicWrite } from './review-files.mjs';
+import { updateFile } from './file-update.mjs';
 import { isObject } from './util.mjs';
 
 export const RATINGS_FILE = 'review/attention.json';
@@ -315,29 +315,34 @@ const parsedOr = (text, fallback) => {
 // reviewer confirms where they decided an item, or types the decision. Only
 // that entry's text changes; the rest of the file, comments included, stays
 // byte for byte, and the write is checked to have left every other entry as
-// it was before it replaces the file. Returns the entry as it now stands.
+// it was before it replaces the file, all under the file's lock
+// (file-update.mjs). Returns the entry as it now stands.
 export function writeTold(dir, file, ref, { quote, date }) {
   if (typeof ref !== 'string' || !ref) throw new AttentionError('the item has no reference');
   const full = path.resolve(dir, file);
   const rel = path.relative(path.resolve(dir), full);
   if (rel.startsWith('..') || path.isAbsolute(rel)) throw new AttentionError(`the provenance record ${file} is outside the folder under review`);
-  const text = existsSync(full) ? readFileSync(full, 'utf8') : '';
-  const doc = parseDocument(text);
-  if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
-  if (doc.contents !== null && !isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
-  const before = doc.toJSON() ?? {};
-  const { entry, changed } = toldEntry(before[ref], { quote, date }, ref);
-  if (!changed) return entry;
-  const want = { ...before, [ref]: entry };
-  let out = spliceEntry(text, doc, ref, entry);
-  if (out === null || !sameJson(parsedOr(out, null), want)) {
-    if (doc.contents === null) doc.contents = doc.createNode({});
-    doc.set(ref, doc.createNode(entry));
-    out = doc.toString({ lineWidth: 0 });
-  }
-  if (!sameJson(parsedOr(out, null), want)) throw new AttentionError(`${file} could not be updated without changing other entries, so it was left as it is`);
-  atomicWrite(full, out);
-  return entry;
+  let result;
+  updateFile(full, (onDisk) => {
+    const text = onDisk ?? '';
+    const doc = parseDocument(text);
+    if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
+    if (doc.contents !== null && !isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
+    const before = doc.toJSON() ?? {};
+    const { entry, changed } = toldEntry(before[ref], { quote, date }, ref);
+    result = entry;
+    if (!changed) return undefined;
+    const want = { ...before, [ref]: entry };
+    let out = spliceEntry(text, doc, ref, entry);
+    if (out === null || !sameJson(parsedOr(out, null), want)) {
+      if (doc.contents === null) doc.contents = doc.createNode({});
+      doc.set(ref, doc.createNode(entry));
+      out = doc.toString({ lineWidth: 0 });
+    }
+    if (!sameJson(parsedOr(out, null), want)) throw new AttentionError(`${file} could not be updated without changing other entries, so it was left as it is`);
+    return out;
+  });
+  return result;
 }
 
 // ---- The calibrate command -----------------------------------------------------
