@@ -163,6 +163,7 @@ const Sender = ({ off, ...props }) => <button type="button" className="rv-btn" d
 // A note takes an answer (when it asks a question) or a verdict.
 function NoteBox({ c, off, node, id, answerable }) {
   const a = c.answer(id) || {};
+  const [asking, setAsking] = useState(false); // Overrule pressed with no comment yet: its comment box shows
   useLayoutEffect(() => toggleDone(node, Boolean(a.verdict || a.answer)));
   if (answerable) {
     return (
@@ -171,21 +172,21 @@ function NoteBox({ c, off, node, id, answerable }) {
       </Wrap>
     );
   }
-  const verdict = (v, wrap) => {
+  const verdict = (v) => {
     const now = c.answer(id) || {};
     const same = now.verdict === v;
-    const saving = c.save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
-    // an overrule says what instead: with no comment yet, its comment box opens, by the note
-    if (v !== 'overrule' || same || now.comment) return;
-    saving.then((ok) => {
-      const note = ok && wrap.closest('[data-accepts]');
-      const acts = note && [...note.querySelectorAll('.ia-acts')].find((x) => x.getAttribute('data-target') === id);
-      const open = acts && [...acts.querySelectorAll('[data-ia="view"]')].find((x) => x.offsetParent !== null);
-      if (!open) return;
-      open.click();
-      // the panel opens on the thread: go on to its comment box
-      const write = document.querySelector('.ia-panel:not([hidden]) .ia-p-acts [data-mode="comment"]');
-      if (write) write.click();
+    // an overrule says what instead: with no comment yet, nothing is saved until one is written in the box that opens
+    if (v === 'overrule' && !same && !now.comment) { setAsking(true); return; }
+    setAsking(false);
+    c.save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
+  };
+  const overrule = (text, status) => {
+    const comment = text.trim();
+    if (!comment) { status(' Say what to do instead first: an overrule needs it.'); return false; }
+    return Promise.resolve(c.save(id, { verdict: 'overrule', comment }, status)).then((ok) => {
+      if (ok === false) return false;
+      setAsking(false);
+      return ok;
     });
   };
   const skipped = isSkip((c.review.notes || []).find((n) => `note:${n.note}` === id)) && !a.verdict;
@@ -197,6 +198,12 @@ function NoteBox({ c, off, node, id, answerable }) {
         <Sender off={off} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={(e) => verdict('overrule', e.currentTarget)}>Overrule</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{a.verdict === 'accept' ? 'Accepted' : a.verdict === 'overrule' ? 'Overruled' : 'Not decided'}</span>
       </div>
+      {asking && a.verdict !== 'overrule' ? (
+        <div className="rv-overrule" data-rv-overrule="">
+          <TextBox off={off} label="To overrule, say what to do instead" button="Overrule" clear draft={`${id}|overrule`} onSave={overrule} />
+          <button type="button" className="rv-btn rv-small" onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      ) : null}
     </Wrap>
   );
 }

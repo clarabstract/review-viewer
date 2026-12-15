@@ -93,21 +93,36 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
   assert.equal(p.q('#note-a').hasAttribute('data-rv-done'), false);
 });
 
-test('an overrule with no comment yet opens the note\'s comment box; with one it does not', async () => {
+test('an overrule needs a comment: with none yet, nothing is saved until one is written in the box that opens; with one it saves at once', async () => {
   const p = await page({ before: shown });
-  wrap(p, 'note:A').querySelector('[data-verdict="overrule"]').click();
-  await p.waitFor(() => wrap(p, 'note:A').querySelector('[data-rv-state]').textContent === 'Overruled' && !p.panel().hidden, 'the overrule never showed');
-  assert.deepEqual(posts(p), [{ note: 'A', verdict: 'overrule' }]);
-  assert.equal(wrap(p, 'note:A').querySelector('[data-rv-state]').textContent, 'Overruled');
-  const panel = p.panel();
-  assert.equal(panel.hidden, false);
-  assert.equal(panel.getAttribute('aria-label'), 'Comment on choice Pick A');
-  assert.equal(p.d.activeElement, panel.querySelector('.ia-text'));
+  const w = () => wrap(p, 'note:A');
+  w().querySelector('[data-verdict="overrule"]').click();
+  await p.waitFor(() => w().querySelector('[data-rv-overrule]'), 'the overrule box never opened');
+  assert.deepEqual(posts(p), [], 'nothing saved yet');
+  assert.equal(w().querySelector('[data-rv-state]').textContent, 'Not decided');
+  const box = w().querySelector('[data-rv-overrule] textarea');
+  assert.equal(w().querySelector('[data-rv-overrule] label').textContent, 'To overrule, say what to do instead');
+  const send = [...w().querySelectorAll('[data-rv-overrule] button')].find((b) => b.textContent === 'Overrule');
+  send.click();
+  await p.waitFor(() => /Say what to do instead first/.test(w().querySelector('[data-rv-overrule] .rv-status').textContent), 'no prompt for the missing comment');
+  assert.deepEqual(posts(p), []);
+  p.type(box, 'Pick B: it is cheaper.');
+  send.click();
+  await p.waitFor(() => w().querySelector('[data-rv-state]').textContent === 'Overruled', 'the overrule never showed');
+  assert.deepEqual(posts(p), [{ note: 'A', verdict: 'overrule', comment: 'Pick B: it is cheaper.' }]);
+  assert.equal(w().querySelector('[data-rv-overrule]'), null, 'the box goes once it is saved');
+  // Cancel closes the box with nothing saved
+  const r = await page({ before: shown });
+  wrap(r, 'note:A').querySelector('[data-verdict="overrule"]').click();
+  await r.waitFor(() => wrap(r, 'note:A').querySelector('[data-rv-overrule]'), 'the overrule box never opened');
+  [...wrap(r, 'note:A').querySelectorAll('[data-rv-overrule] button')].find((b) => b.textContent === 'Cancel').click();
+  await r.waitFor(() => !wrap(r, 'note:A').querySelector('[data-rv-overrule]'), 'Cancel never closed it');
+  assert.deepEqual(posts(r), []);
   const q = await page({ before: shown, state: { ...STATE, answers: [{ note: 'A', comment: 'Why not B.' }] } });
   wrap(q, 'note:A').querySelector('[data-verdict="overrule"]').click();
   await q.waitFor(() => wrap(q, 'note:A').querySelector('[data-rv-state]').textContent === 'Overruled', 'the overrule never showed');
   assert.deepEqual(posts(q), [{ note: 'A', comment: 'Why not B.', verdict: 'overrule' }]);
-  assert.equal(q.panel().hidden, true);
+  assert.equal(wrap(q, 'note:A').querySelector('[data-rv-overrule]'), null);
 });
 
 test('an answer: kept in the tab while typed, saved by Ctrl+Enter once, and not overwritten by a state that comes back meanwhile', async () => {
@@ -272,9 +287,9 @@ test('a choice rated Skip is not left to decide and does not block All decided, 
   assert.equal(wrap(p, 'note:A').querySelector('[data-rv-skip]').textContent, 'Rated Skip: goes ahead as chosen unless you overrule it');
   assert.equal(wrap(p, 'note:B').querySelector('[data-rv-skip]'), null);
   // the Skip one is still decidable, and her answer is recorded
-  wrap(p, 'note:A').querySelector('[data-verdict="overrule"]').click();
-  await p.waitFor(() => text('note:A') === 'Overruled', 'the overrule never showed');
-  assert.deepEqual(posts(p).at(-1), { note: 'A', verdict: 'overrule' });
+  wrap(p, 'note:A').querySelector('[data-verdict="accept"]').click();
+  await p.waitFor(() => text('note:A') === 'Accepted', 'the accept never showed');
+  assert.deepEqual(posts(p).at(-1), { note: 'A', verdict: 'accept' });
   assert.equal(wrap(p, 'note:A').querySelector('[data-rv-skip]'), null);
   assert.equal(pill(), '1 left to decide');
   // only the normal one stands between her and All decided

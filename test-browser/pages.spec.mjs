@@ -113,3 +113,24 @@ test('the comment bubble opens the panel with a question or a comment to choose'
   await expect(panel).toBeVisible();
   await expect(panel.locator('.ia-p-acts button')).toHaveCount(2);
 });
+
+test('the attention popup stays inside the window: it opens above a pill near the bottom', async ({ page }) => {
+  const s = await serve(PLAN);
+  await page.goto(s.url);
+  const pill = item(page, 'on:doc').locator('.rv-att-pill').first();
+  await expect(pill).toBeVisible();
+  // a short window, so the pill sits near its bottom
+  const pb = await pill.boundingBox();
+  await page.setViewportSize({ width: page.viewportSize().width, height: Math.round(pb.y + pb.height + 50) });
+  const before = await pill.boundingBox();
+  expect(before.y).toBeGreaterThan(page.viewportSize().height - 120);
+  await pill.click();
+  const pop = page.locator('.rv-att-pop');
+  await expect(pop).toBeVisible();
+  const box = await pop.boundingBox();
+  const vh = page.viewportSize().height;
+  const p = await pill.boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(vh);
+  expect(box.y + box.height).toBeLessThanOrEqual(p.y + 1); // above the pill
+});

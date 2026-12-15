@@ -137,7 +137,7 @@ function Factor({ f, id, v, editable, finding, act }) {
       <dt>{f.name}</dt>
       <dd>
         {value}
-        {corr[f.key] ? <span className="rv-att-was">{` corrected from ${rated.value}`}</span> : null}
+        {corr[f.key] && now === corr[f.key] ? <span className="rv-att-was">{` corrected from ${rated.value}`}</span> : null}
         <span className="rv-att-status" aria-live="polite">{status}</span>
         {rated.why ? <div className="rv-att-why"><Refs text={rated.why} /></div> : null}
         {f.key === 'decided' && d ? (
@@ -333,14 +333,35 @@ export function Attention() {
     if (items[open.id] || open.mark) redraw(); else close(false);
   }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // placed under its pill when it opens
+  // placed under its pill, or above it when it doesn't fit below; taller
+  // than both, it goes on the roomier side and scrolls inside. Placed again
+  // whenever it is drawn, since what it shows can change its height.
   useLayoutEffect(() => {
     if (!open || !popRef.current) return;
     const pop = popRef.current;
     const r = open.pill.getBoundingClientRect();
-    pop.style.top = `${window.scrollY + r.bottom + 6}px`;
+    const gap = 6;
+    const margin = 8;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    pop.style.maxHeight = '';
+    pop.style.overflowY = '';
+    const h = pop.offsetHeight;
+    const below = vh - r.bottom - gap - margin;
+    const above = r.top - gap - margin;
+    let top;
+    if (h <= below || below >= above) {
+      top = r.bottom + gap;
+      if (h > below) { pop.style.maxHeight = `${Math.max(120, below)}px`; pop.style.overflowY = 'auto'; }
+    } else if (h <= above) {
+      top = r.top - gap - h;
+    } else {
+      pop.style.maxHeight = `${Math.max(120, above)}px`;
+      pop.style.overflowY = 'auto';
+      top = r.top - gap - pop.offsetHeight;
+    }
+    pop.style.top = `${window.scrollY + top}px`;
     pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8))}px`;
-  }, [open]);
+  }, [open, draws]);
 
   useEffect(() => {
     document.body.appendChild(popHost);

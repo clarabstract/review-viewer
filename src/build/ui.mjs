@@ -862,6 +862,7 @@ var CONTROLS_CSS = [
   ".rv-field:focus-within .rv-hint { visibility: visible; }",
   "@media (hover: none), (pointer: coarse) { .rv-hint { display: none; } }",
   ".rv-field { margin: 0.3rem 0; }",
+  ".rv-overrule { margin: 0.3rem 0; } .rv-overrule .rv-field label { color: inherit; font-weight: 600; }",
   ".rv-field label { display: block; color: var(--muted); }",
   ".rv-text { font: inherit; width: 100%; max-width: 40rem; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 3px; padding: 0.3rem; }",
   ".rv-more > summary { cursor: pointer; color: var(--accent); display: inline-block; }",
@@ -1218,7 +1219,7 @@ function Factor({ f, id, v, editable, finding, act }) {
     /* @__PURE__ */ jsx8("dt", { children: f.name }),
     /* @__PURE__ */ jsxs4("dd", { children: [
       value,
-      corr[f.key] ? /* @__PURE__ */ jsx8("span", { className: "rv-att-was", children: ` corrected from ${rated.value}` }) : null,
+      corr[f.key] && now === corr[f.key] ? /* @__PURE__ */ jsx8("span", { className: "rv-att-was", children: ` corrected from ${rated.value}` }) : null,
       /* @__PURE__ */ jsx8("span", { className: "rv-att-status", "aria-live": "polite", children: status }),
       rated.why ? /* @__PURE__ */ jsx8("div", { className: "rv-att-why", children: /* @__PURE__ */ jsx8(Refs, { text: rated.why }) }) : null,
       f.key === "decided" && d ? /* @__PURE__ */ jsxs4(Fragment5, { children: [
@@ -1398,9 +1399,31 @@ function Attention() {
     if (!open || !popRef.current) return;
     const pop = popRef.current;
     const r = open.pill.getBoundingClientRect();
-    pop.style.top = `${window.scrollY + r.bottom + 6}px`;
+    const gap = 6;
+    const margin = 8;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    pop.style.maxHeight = "";
+    pop.style.overflowY = "";
+    const h = pop.offsetHeight;
+    const below = vh - r.bottom - gap - margin;
+    const above = r.top - gap - margin;
+    let top;
+    if (h <= below || below >= above) {
+      top = r.bottom + gap;
+      if (h > below) {
+        pop.style.maxHeight = `${Math.max(120, below)}px`;
+        pop.style.overflowY = "auto";
+      }
+    } else if (h <= above) {
+      top = r.top - gap - h;
+    } else {
+      pop.style.maxHeight = `${Math.max(120, above)}px`;
+      pop.style.overflowY = "auto";
+      top = r.top - gap - pop.offsetHeight;
+    }
+    pop.style.top = `${window.scrollY + top}px`;
     pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8))}px`;
-  }, [open]);
+  }, [open, draws]);
   useEffect6(() => {
     document.body.appendChild(popHost);
     return () => popHost.remove();

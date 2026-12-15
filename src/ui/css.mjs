@@ -341,6 +341,7 @@ export const CONTROLS_CSS = [
   '.rv-field:focus-within .rv-hint { visibility: visible; }',
   '@media (hover: none), (pointer: coarse) { .rv-hint { display: none; } }',
   '.rv-field { margin: 0.3rem 0; }',
+  '.rv-overrule { margin: 0.3rem 0; } .rv-overrule .rv-field label { color: inherit; font-weight: 600; }',
   '.rv-field label { display: block; color: var(--muted); }',
   '.rv-text { font: inherit; width: 100%; max-width: 40rem; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 3px; padding: 0.3rem; }',
   '.rv-more > summary { cursor: pointer; color: var(--accent); display: inline-block; }',

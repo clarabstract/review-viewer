@@ -192,6 +192,19 @@ const decide = async (p) => {
   await waitFor(() => p.pop().querySelector('.rv-att-find'), { message: 'the panel never showed' });
 };
 
+test('"corrected from" shows only beside a value that is saved: not while already decided waits on finding where it was said', async () => {
+  const corrected = { ...ITEM, factors: { ...ITEM.factors, decided: f('partly', 'Half of it') }, corrections: { decided: 'no' } };
+  const p = await page({ canCorrect: true, correctable: ['decided', 'impact', 'leverage'], items: { 'on:parts.runner': corrected } });
+  p.at('on:parts.runner').querySelector('.rv-att-pill').click();
+  assert.match(p.pop().textContent, /no corrected from partly/);
+  const s = p.pop().querySelector('select[aria-label="Already decided"]');
+  s.value = 'yes';
+  s.dispatchEvent(new p.window.Event('change', { bubbles: true }));
+  await waitFor(() => p.pop().querySelector('.rv-att-find'), { message: 'the question was never asked' });
+  assert.equal(p.pop().querySelector('select[aria-label="Already decided"]').value, 'yes');
+  assert.doesNotMatch(p.pop().textContent, /corrected from/, 'nothing is saved yet');
+});
+
 test('the decision typed in the panel is saved, and the popup then shows it as decided', async () => {
   const p = await page(undefined, {
     sayDecision: (now, target, text) => {
