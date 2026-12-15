@@ -4,7 +4,7 @@
 // saves and a lost connection, links and Back reach into closed folds, and
 // previews and copies are the items drawn again, with no element id twice.
 import { renderDoc } from '../src/review-doc.mjs';
-import { devBundle, expect, test } from './page.mjs';
+import { devBundle, expect, openAll, test } from './page.mjs';
 import { KINDS, gql, kind as fixture, serveKind } from './serve.mjs';
 
 const ANSWER = 'mutation($input: AnswerInput!) { answer(input: $input) { target } }';
@@ -14,18 +14,6 @@ const said = async (s, target) => (await review(s)).answers.find((a) => a.target
 const own = (page, target) => page.locator(`main [data-target="${target}"]:not(.doc-occurrence)`).first();
 const controls = (page, target) => page.locator(`main .rv[data-rv="${target}"]`).first();
 
-// every fold and every item folded to its head open, those inside copies too as they are drawn
-async function openAll(page) {
-  for (let left = 1, i = 0; left && i < 10; i++) {
-    left = await page.evaluate(async () => {
-      const closed = [...document.querySelectorAll('main details:not([open])')];
-      for (const d of closed) d.open = true;
-      for (const b of document.querySelectorAll('main .doc-show')) if (b.getClientRects().length) b.click();
-      await new Promise((r) => { setTimeout(r, 50); });
-      return document.querySelectorAll('main details:not([open])').length;
-    });
-  }
-}
 const repeated = (page) => page.evaluate(() => {
   const ids = [...document.querySelectorAll('[id]')].map((n) => n.id);
   return ids.filter((id, i) => ids.indexOf(id) !== i);
@@ -225,7 +213,7 @@ for (const kind of KINDS) {
       const bubbles = page.locator(`main [data-target="${target}"] > .doc-head .ia-bubble`);
       const n = await bubbles.count();
       for (let i = 0; i < n; i++) await expect(bubbles.nth(i)).toHaveClass(/ia-has/);
-      if (kind === 'plan') expect(await page.locator('main .doc-occurrence [data-filled]').count(), 'copies drawn as they opened').toBeGreaterThan(0);
+      if (kind === 'plan') expect(await page.locator('main .doc-occurrence .doc-level-groups, main .doc-occurrence .doc-fields').count(), 'copies drawn as they opened').toBeGreaterThan(0);
       expect(await repeated(page)).toEqual([]);
     });
   });
@@ -237,7 +225,7 @@ test('a static copy, with no server: the folds, previews and copies work from th
   await page.goto('http://static.test/');
   await expect(page.locator('[data-preview]')).toBeAttached();
   await openAll(page);
-  expect(await page.locator('main .doc-occurrence [data-filled]').count()).toBeGreaterThan(0);
+  expect(await page.locator('main .doc-occurrence .doc-level-groups, main .doc-occurrence .doc-fields').count()).toBeGreaterThan(0);
   await page.locator('main a.ref[href^="#"]:visible').first().focus();
   await expect(page.locator('[data-preview]')).toBeVisible();
   await expect(page.locator('.ia-bubble, .rv, .pw')).toHaveCount(0);

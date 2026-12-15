@@ -13,8 +13,8 @@ const view = (page, name) => ({
     const menu = !(await shown.count());
     if (menu) await page.locator('.menu-btn').click();
     await page.locator(`.view-ctl:visible button[data-view="${v}"]`).first().click();
+    await expect(page.locator(`.view-ctl:visible button[data-view="${v}"]`).first()).toHaveAttribute('aria-checked', 'true');
     if (menu) await page.keyboard.press('Escape');
-    await expect(page.locator('html')).toHaveAttribute('data-view', v);
   },
 });
 const item = (page, target) => page.locator(`.doc-item[data-target="${target}"]:not(.doc-occurrence)`).first();
@@ -30,12 +30,10 @@ test('planner page: the filter shows rated Look alone, the default, or everythin
   await expect(page.locator('details[data-fold="low"] > summary').first()).toContainText('rated Skip');
   // Must look: the normal ones fold away
   await view(page, 'Must look').click();
-  await expect(page.locator('html')).toHaveAttribute('data-view', 'high');
   await expect(item(page, 'on:doc')).toBeVisible();
   await expect(item(page, 'on:normal-one')).toBeHidden();
   // All: every fold open, Skip included
   await view(page, 'All').click();
-  await expect(page.locator('html')).toHaveAttribute('data-view', 'all');
   await expect(item(page, 'on:skipped-one')).toBeVisible();
   await expect(item(page, 'note:b')).toBeVisible();
 });

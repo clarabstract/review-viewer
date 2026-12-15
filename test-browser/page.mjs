@@ -34,3 +34,16 @@ export const test = base.extend({
     expect(heard, 'the console stays empty').toEqual([]);
   },
 });
+
+// every fold and every item folded to its head open, those inside copies too as they are drawn
+export async function openAll(page) {
+  for (let left = 1, i = 0; left && i < 10; i++) {
+    left = await page.evaluate(async () => {
+      const closed = [...document.querySelectorAll('main details:not([open])')];
+      for (const d of closed) d.open = true;
+      for (const b of document.querySelectorAll('main .doc-show')) if (b.getClientRects().length) b.click();
+      await new Promise((r) => { setTimeout(r, 50); });
+      return document.querySelectorAll('main details:not([open])').length;
+    });
+  }
+}

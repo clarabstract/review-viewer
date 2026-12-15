@@ -45,7 +45,7 @@ const idle = async () => {
   await settle(0);
 };
 
-async function open({ current = view(), error = false } = {}) {
+async function open({ current = view(), error = false, wait = null } = {}) {
   const posted = [];
   let now = current;
   const refuse = () => { if (error) throw new CommandError('CONFLICT', 'Not saved: it changed'); };
@@ -73,6 +73,7 @@ async function open({ current = view(), error = false } = {}) {
     }
     busy++;
     try {
+      if (wait && /SaveProfile/.test(opts.body)) await wait;
       return await gql.answer(opts);
     } finally {
       busy--;
@@ -172,6 +173,34 @@ test('saving the profile sends its hash; closing or switching with edits asks fi
   await click(p.d.querySelector('.rv-rs-close'));
   assert.equal(p.asked.length, 2, 'nothing unsaved: no question');
   assert.equal(p.dialog().open, false);
+});
+
+test('what is typed in the profile while it saves stays, unsaved, and is saved next', async () => {
+  let letGo;
+  const p = await open({ wait: new Promise((r) => { letGo = r; }) });
+  await click(p.d.querySelector('.rv-rs-gear'));
+  const box = () => p.body().querySelector('textarea');
+  const save = () => [...p.body().querySelectorAll('button')].find((b) => b.textContent === 'Save profile');
+  const type1 = (value) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box()), 'value').set.call(box(), value);
+    box().dispatchEvent(new p.w.Event('input', { bubbles: true }));
+  };
+  type1('Mine: schemas');
+  await settle(0);
+  save().click();
+  await settle(20);
+  type1('Mine: schemas, and the API');
+  letGo();
+  await waitFor(() => p.posted.length === 1, { message: 'the save never arrived' });
+  await idle();
+  assert.equal(p.posted[0].text, 'Mine: schemas');
+  assert.equal(box().value, 'Mine: schemas, and the API');
+  assert.equal(p.body().querySelector('.rv-newer'), null, 'what was saved is their own');
+  await click(p.d.querySelector('.rv-rs-close'));
+  assert.deepEqual(p.asked, ['Close without saving your profile changes?']);
+  await click(save());
+  await waitFor(() => p.posted.length === 2, { message: 'the rest was never saved' });
+  assert.deepEqual([p.posted[1].text, p.posted[1].hash], ['Mine: schemas, and the API', 'h2']);
 });
 
 test('a refused save says why beside the button and keeps what was typed', async () => {

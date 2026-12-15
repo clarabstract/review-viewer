@@ -1,6 +1,6 @@
 // The browser bundle (src/build/client.js): inlined exactly once in every
 // page, served or not; within its size budget; and when
-// it runs, the contents are live and window.reviewPage is there.
+// it runs, the contents are live, and the bundle puts nothing on window.
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
