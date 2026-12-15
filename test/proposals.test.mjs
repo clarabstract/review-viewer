@@ -13,6 +13,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parse } from 'yaml';
 import { ThreadView } from '../src/build/ui.mjs';
+import { REVIEW } from '../src/client/documents.mjs';
 import { actOnProposal, carryProposedBy, checkProposal, normalizeAnswer, proposalView } from '../src/review-files.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { proposalFlags, takeProposal } from '../src/wake-claude-code.mjs';
@@ -198,6 +199,9 @@ test('reply --propose-*: stored beside the reply; an invalid one is refused, or 
     const st = (await s.stateWhen((x) => x.questions[0]?.reply === 'Again.')).questions[0];
     assert.equal(st.proposalView, null);
     assert.match(st.proposalDropped, /nope/);
+    // the page draws it from what the client's own query gets back from the real schema
+    const got = (await query(s, REVIEW)).data.review.questions[0];
+    assert.match(renderToStaticMarkup(createElement(ThreadView, { questions: [{ q: got }] })), /left out: [^<]*nope/);
 
     replyCmd(dir, 'q1', '--text', 'Plain.');
     assert.equal(questionsOf(dir)[0]['proposal-dropped'], undefined, 'a plain reply drops both');

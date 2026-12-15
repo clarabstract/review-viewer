@@ -2089,7 +2089,7 @@ function Question({ item, now, readOnly, off, words }) {
         /* @__PURE__ */ jsx11(Html, { className: "th-body", html: q.replyHtml }),
         /* @__PURE__ */ jsx11(Meta, { text: q.replyFoot })
       ] }),
-      q.proposalView ? /* @__PURE__ */ jsx11(Proposal, { item, now, readOnly, off }) : q["proposal-dropped"] ? /* @__PURE__ */ jsx11("p", { className: "th-prop-note", children: `A proposed answer came with this reply and was left out: ${q["proposal-dropped"]}.` }) : null
+      q.proposalView ? /* @__PURE__ */ jsx11(Proposal, { item, now, readOnly, off }) : q.proposalDropped ? /* @__PURE__ */ jsx11("p", { className: "th-prop-note", children: `A proposed answer came with this reply and was left out: ${q.proposalDropped}.` }) : null
     ] }) : /* @__PURE__ */ jsx11("p", { className: "th-wait", role: "status", children: item.waiting || "Waiting for a reply" })
   ] });
 }

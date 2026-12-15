@@ -153,7 +153,7 @@ function Question({ item, now, readOnly, off, words }) {
             <Meta text={q.replyFoot} />
           </section>
           {q.proposalView ? <Proposal item={item} now={now} readOnly={readOnly} off={off} />
-            : q['proposal-dropped'] ? <p className="th-prop-note">{`A proposed answer came with this reply and was left out: ${q['proposal-dropped']}.`}</p> : null}
+            : q.proposalDropped ? <p className="th-prop-note">{`A proposed answer came with this reply and was left out: ${q.proposalDropped}.`}</p> : null}
         </>
       ) : (
         <p className="th-wait" role="status">{item.waiting || 'Waiting for a reply'}</p>
