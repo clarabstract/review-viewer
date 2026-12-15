@@ -172,8 +172,22 @@ The review UI (`src/ui/`) finds things on the page only by these markers, so a r
 | `data-level-mark` | A label saying a level the page set itself, not the rater. Hidden where the rating pill is shown, else a button for the popup |
 | `data-about` (`on:<reference>`) | On a target with a level mark: the item whose rating the mark's popup shows |
 | `data-cases="<n>"`, `data-case-state`, `data-cases-fold` | A target that takes `cases`: how many, where its state is written, and the fold that holds them. A target shown outside its own entry gets its "Cases checked" box inside the fold |
-| `data-progress-after` | The element the progress line goes after |
+| `data-left-count` | An empty element that gets how much is left to decide |
+| `data-state-of="<target>"`, `data-state-row` | In a list whose rows name items: the empty element that gets an item's state icon, and the row around it |
+| `data-open-count="<key>"` | That list's count: the page writes how many of its items are still open. The key is the list's in `lists` (below) |
+| `data-live-left` | The element for the line of `summaryLive` (below), hidden when nothing in it is open |
+| `data-card="#<element id>"` | An item with no `data-target`, so Hide finished items can leave it out |
 | `data-preview`, `data-copy` | A preview popup and a copy of the page's content (such as a diagram viewer), which get no controls of their own |
+
+The markers say where things go and which target each is for. No count or state is read back from them (nor from text or classes): where an item stands and what is left to decide come from `selectReview` (`src/select-review.mjs`), on the page, in the phone menu and in the shared server's list of reviews. What it needs of the document travels as data: `renderDoc` puts an index in the page (`<script type="application/json" id="review-doc-index">`, `src/doc-index.mjs`), and the server adds it to the adapter's targets, so an adapter that draws with `renderDoc` has nothing to do. One that draws its own HTML puts these on its `targets` instead:
+
+- on an item, `level` (`high`, `normal` or `low`) and `casesCount` (how many cases wait for a tick; leave it out when the item takes none). Without both, its cases are never counted as left to decide;
+- on a finding, `listId`: the address (`at:<address>`) of the part whose approval settles it. Without one, the finding waits for a verdict of its own;
+- `cards`: `[{ target, holds: [target] }]`, the items that hold others, so Hide finished items keeps one with something open inside;
+- `lists`: `[{ key, targets: [target] }]`, the lists marked with `data-open-count`;
+- `summaryLive`: `{ targets: [target], one, many }`.
+
+The rules: a note is decided by a verdict, an answer or an outcome, and one rated Skip and undecided is neither open nor counted. An item rated Look with cases waits for its tick, and a tick made before the cases changed counts as none. A finding is settled by its own verdict, by an outcome whose status is `fixed` or `moot`, or by Approve list (`accept`) on its own list. Hide finished items keeps what is open and what holds something open.
 
 ## Tests
 

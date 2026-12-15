@@ -34,7 +34,7 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 
 | | Holds |
 | --- | --- |
-| `Query.review` | Everything the page draws from: `version`, `build`, `reviewer` (with its `seen` marks), `notes`, `items`, `walkthrough`, `findings`, `answers`, `questions`, `stale`, `attention`, `problems` |
+| `Query.review` | Everything the page draws from: `version`, `build`, `reviewer` (with its `seen` marks), `notes`, `items` (with `level` and `casesCount`), `walkthrough`, `findings` (with `listId`), `cards`, `lists`, `summaryLive`, `answers`, `questions`, `stale`, `attention`, `problems` |
 | `Query.reviewerSettings`, `commits(refs)`, `changeSources`, `versions`, `changes(source, page)` | The settings box, commits named on the page, and the changes view's sources, commits to pick from and comparison |
 | `Mutation.visit(page)` | Records that the reviewer is here, for "Since my last visit"; answers `{ since, changed, first }` |
 | `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
