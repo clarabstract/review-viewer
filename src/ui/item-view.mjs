@@ -22,7 +22,7 @@ export function viewOf(review, target) {
     name: index.label(target),
     answer,
     state, level, listId,
-    done: Boolean(selection.targets[target]?.done), // nothing in it is open, so Hide finished items leaves it out
+    done: Boolean(selection.targets[target]?.done), // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
     rating: rating ? rating.level : null,
     page: rating ? rating.page : null, // the level the rating gives it on the page, over the document's

@@ -78,6 +78,18 @@ export const TWO_LISTS = {
   sections: ['first', 'second'].map((k) => ({ key: `findings-${k}`, title: `Findings, ${k}`, accepts: ['verdict', 'comment'], blocks: [{ block: 'items', items: [finding(k)] }] })),
 };
 
+// A list of three findings long enough to scroll through, between other lists, and one more list.
+export const FINDINGS = {
+  title: 'findings',
+  kicker: 'Library contract',
+  summary: 'A list of findings, and what they are on.',
+  sections: [
+    { key: 'before', title: 'Before', blocks: [{ block: 'items', items: [note('settled', 'high'), note('waiting', 'high')] }] },
+    { key: 'findings', title: 'Findings', count: 3, accepts: ['verdict', 'comment'], text: 'Each is agreed unless you dismiss it.', blocks: [{ block: 'items', items: ['one', 'two', 'three'].map((k) => finding(k, { body: Array.from({ length: 12 }, (_, i) => `What ${k} says, part ${i + 1}.`).join('\n\n') })) }] },
+    { key: 'after', title: 'After', blocks: [{ block: 'items', items: Array.from({ length: 12 }, (_, i) => note(`later-${i}`, 'high')) }] },
+  ],
+};
+
 // Items with nothing to decide, alone and around one that has: an export with a choice about it inside, one with no address holding nothing, and a copy.
 export const NESTED = {
   title: 'nested',

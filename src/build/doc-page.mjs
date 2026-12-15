@@ -1,7 +1,7 @@
 // Built by scripts/build.mjs (npm run build). Do not edit.
 
 // src/doc/App.jsx
-import { useCallback as useCallback4, useContext as useContext15, useMemo as useMemo5, useState as useState8 } from "react";
+import { useCallback as useCallback5, useContext as useContext17, useMemo as useMemo5, useState as useState8 } from "react";
 import useLocalStorageState2 from "use-local-storage-state";
 
 // src/ui/Menu.jsx
@@ -126,7 +126,10 @@ function Menu({ inMenu = false, where = "", view = null, first = null, changes =
 }
 
 // src/doc/Contents.jsx
-import { Fragment as Fragment2, useContext as useContext2, useEffect as useEffect2, useRef as useRef2, useState as useState2 } from "react";
+import { Fragment as Fragment2, useContext as useContext3, useEffect as useEffect2, useRef as useRef2, useState as useState2 } from "react";
+
+// src/doc/hidden.mjs
+import { useCallback, useContext as useContext2 } from "react";
 
 // src/doc/context.mjs
 import { createContext, useContext } from "react";
@@ -222,6 +225,49 @@ var ChangesContext = createContext(null);
 var JumpContext = createContext(nothing);
 var DraftsContext = createContext(null);
 
+// src/doc/folds.mjs
+var FOLLOWS = /* @__PURE__ */ new Set(["shown", "body", "normal", "low", "more", "marker", "section"]);
+var within = (scope, name) => `${scope} > ${name}`;
+var domOf = (scope) => scope.split(" ")[0];
+var foldId = (scope, kind) => `${scope}|${kind}`;
+var kindOf = (id) => id.slice(id.lastIndexOf("|") + 1);
+function openInView(kind, view, { drawn = false, high = false } = {}) {
+  if (kind === "body") return high || view === "all";
+  if (kind === "low") return view === "all";
+  if (kind === "normal") return view !== "high";
+  return drawn || view === "all" && FOLLOWS.has(kind);
+}
+var hiddenInView = (view, level) => view === "default" ? level === "low" : view === "high" ? Boolean(level) && level !== "high" : false;
+var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) => !FOLLOWS.has(kindOf(id))).map(([id, { open }]) => [id, { open }]));
+
+// src/doc/hidden.mjs
+function useHidden() {
+  const { document: document2, holders } = useContext2(DocumentContext);
+  const review = useContext2(ReviewContext);
+  const { openOnly } = useContext2(FiltersContext);
+  const target = useContext2(TargetContext);
+  const landed = useContext2(LandedContext);
+  const selection = review?.selection;
+  return useCallback((dom) => {
+    if (!openOnly || !selection) return false;
+    const item = document2.items[dom];
+    if (!selection.get(item.target ?? `#${dom}`).done) return false;
+    return ![target, landed && domOf(landed)].some((to) => to && (to === dom || holders.get(to)?.items.includes(dom)));
+  }, [openOnly, selection, document2, holders, target, landed]);
+}
+function listed(blocks) {
+  const items = [];
+  let other = false;
+  for (const b of blocks ?? []) {
+    if (b.block !== "items") other = true;
+    else for (const e of b.items) {
+      if (isOwn(e)) items.push(e);
+      else other = true;
+    }
+  }
+  return { items, other };
+}
+
 // src/doc/Contents.jsx
 import { Fragment as Fragment3, jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
 var VIEWS = [
@@ -235,7 +281,7 @@ var HIDES = {
   all: "Hides nothing: every fold of items and notes is open."
 };
 function ViewControl({ live, view }) {
-  const { chooseView: choose } = useContext2(FiltersContext);
+  const { chooseView: choose } = useContext3(FiltersContext);
   const ref = useRef2(null);
   const onKeyDown = (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -250,6 +296,8 @@ function ViewControl({ live, view }) {
 }
 var Title = ({ item }) => item.code ? /* @__PURE__ */ jsx2("code", { children: item.title }) : item.title;
 function Section({ s, current, item, open, onToggle }) {
+  const isHidden = useHidden();
+  const items = s.items.filter((it) => !isHidden(it.dom));
   const head = /* @__PURE__ */ jsxs2(Fragment3, { children: [
     /* @__PURE__ */ jsxs2("a", { href: `#${s.dom}`, "aria-current": current ? "location" : void 0, children: [
       s.num != null && /* @__PURE__ */ jsxs2(Fragment3, { children: [
@@ -266,10 +314,10 @@ function Section({ s, current, item, open, onToggle }) {
       /* @__PURE__ */ jsx2("span", { className: "doc-count", children: String(s.count) })
     ] })
   ] });
-  if (!s.items.length) return /* @__PURE__ */ jsx2("li", { children: head });
+  if (!items.length) return /* @__PURE__ */ jsx2("li", { children: head });
   return /* @__PURE__ */ jsx2("li", { children: /* @__PURE__ */ jsxs2("details", { suppressHydrationWarning: true, className: "toc-sec", open, onToggle: (e) => onToggle(s.dom, e.currentTarget.open), children: [
     /* @__PURE__ */ jsx2("summary", { children: head }),
-    /* @__PURE__ */ jsx2("ul", { children: s.items.map((it) => /* @__PURE__ */ jsx2("li", { children: /* @__PURE__ */ jsx2("a", { href: `#${it.dom}`, "aria-current": it.dom === item ? "true" : void 0, children: /* @__PURE__ */ jsx2(Title, { item: it }) }) }, it.dom)) })
+    /* @__PURE__ */ jsx2("ul", { children: items.map((it) => /* @__PURE__ */ jsx2("li", { children: /* @__PURE__ */ jsx2("a", { href: `#${it.dom}`, "aria-current": it.dom === item ? "true" : void 0, children: /* @__PURE__ */ jsx2(Title, { item: it }) }) }, it.dom)) })
   ] }) });
 }
 function whereNow(sections) {
@@ -326,8 +374,8 @@ function useContents(nav) {
 }
 function Contents({ nav, contents, indexHref = null }) {
   const { where, opened, onToggle, listOpen, setListOpen } = contents;
-  const detail = useContext2(ViewContext);
-  const changes = useContext2(ChangesContext);
+  const detail = useContext3(ViewContext);
+  const changes = useContext3(ChangesContext);
   const live = detail !== null;
   const view = detail ?? "default";
   const listRef = useRef2(null);
@@ -370,23 +418,6 @@ function Contents({ nav, contents, indexHref = null }) {
 
 // src/doc/Folds.jsx
 import { useMemo as useMemo2, useState as useState3 } from "react";
-
-// src/doc/folds.mjs
-var FOLLOWS = /* @__PURE__ */ new Set(["shown", "body", "normal", "low", "more", "marker", "section"]);
-var within = (scope, name) => `${scope} > ${name}`;
-var domOf = (scope) => scope.split(" ")[0];
-var foldId = (scope, kind) => `${scope}|${kind}`;
-var kindOf = (id) => id.slice(id.lastIndexOf("|") + 1);
-function openInView(kind, view, { drawn = false, high = false } = {}) {
-  if (kind === "body") return high || view === "all";
-  if (kind === "low") return view === "all";
-  if (kind === "normal") return view !== "high";
-  return drawn || view === "all" && FOLLOWS.has(kind);
-}
-var hiddenInView = (view, level) => view === "default" ? level === "low" : view === "high" ? Boolean(level) && level !== "high" : false;
-var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) => !FOLLOWS.has(kindOf(id))).map(([id, { open }]) => [id, { open }]));
-
-// src/doc/Folds.jsx
 import { jsx as jsx3 } from "react/jsx-runtime";
 var changeAll = (folds, change) => Object.fromEntries(Object.entries(folds).map(([id, f]) => [id, change(f)]));
 function Folds({ view, children }) {
@@ -410,10 +441,10 @@ function Folds({ view, children }) {
 }
 
 // src/doc/Page.jsx
-import { Fragment as Fragment11, memo, useContext as useContext14, useEffect as useEffect7, useMemo as useMemo4, useRef as useRef6, useState as useState7 } from "react";
+import { Fragment as Fragment11, memo, useContext as useContext16, useEffect as useEffect7, useMemo as useMemo4, useRef as useRef6, useState as useState7 } from "react";
 
 // src/client/ReturnOffer.jsx
-import { useContext as useContext3, useEffect as useEffect3, useEffectEvent as useEffectEvent2, useState as useState4 } from "react";
+import { useContext as useContext4, useEffect as useEffect3, useEffectEvent as useEffectEvent2, useState as useState4 } from "react";
 import useLocalStorageState from "use-local-storage-state";
 
 // src/client/place.mjs
@@ -436,7 +467,7 @@ var RETURN_AFTER = 2e4;
 var usable = (r) => r && typeof r.id === "string" && typeof r.at === "number" ? r : null;
 function ReturnOffer({ name }) {
   const [kept, keep] = useLocalStorageState(`review-return:${name}`);
-  const { holders } = useContext3(DocumentContext);
+  const { holders } = useContext4(DocumentContext);
   const places = usePlaces();
   const titleOf = (id) => {
     const s = places.get(holders.get(id)?.section)?.section;
@@ -507,7 +538,7 @@ function ReturnOffer({ name }) {
 }
 
 // src/ui/Acts.jsx
-import { useContext as useContext5 } from "react";
+import { useContext as useContext6 } from "react";
 
 // src/doc/icons.jsx
 import {
@@ -585,7 +616,7 @@ function Icon({ name, size = 14, className = "rv-icon", ...rest }) {
 }
 
 // src/doc/spots.mjs
-import { useCallback, useContext as useContext4 } from "react";
+import { useCallback as useCallback2, useContext as useContext5 } from "react";
 var inPageOrder = (a, b) => a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 function createSpots() {
   const spots = /* @__PURE__ */ new Map();
@@ -606,14 +637,14 @@ function createSpots() {
   };
 }
 function useSpot(names, { around, at } = {}) {
-  const spots = useContext4(SpotsContext);
-  const here = useContext4(AroundContext);
+  const spots = useContext5(SpotsContext);
+  const here = useContext5(AroundContext);
   const place = usePlace();
-  const scope = useContext4(ScopeContext);
+  const scope = useContext5(ScopeContext);
   const folds = around ?? here;
   const dom = at ?? domOf(scope);
   const key = place === "preview" ? "" : names.filter(Boolean).join("\n");
-  return useCallback((el) => {
+  return useCallback2((el) => {
     if (!el || !spots || !key) return void 0;
     const offs = key.split("\n").map((name) => spots.add(name, { el, around: folds, at: dom, own: place === "page" }));
     return () => {
@@ -625,8 +656,8 @@ function useSpot(names, { around, at } = {}) {
 // src/ui/Acts.jsx
 import { jsx as jsx6, jsxs as jsxs4 } from "react/jsx-runtime";
 function Acts({ view, how }) {
-  const { openPanel } = useContext5(ActionsContext);
-  const preview = useContext5(PreviewedContext);
+  const { openPanel } = useContext6(ActionsContext);
+  const preview = useContext6(PreviewedContext);
   const { target, name, comments, outcome, questions, waiting, fresh } = view;
   const anchor = useSpot([`bubble:${target}`]);
   if (!view.known || preview && target.startsWith("at:")) return null;
@@ -659,7 +690,7 @@ function Acts({ view, how }) {
 }
 
 // src/ui/ItemState.jsx
-import { useContext as useContext6 } from "react";
+import { useContext as useContext7 } from "react";
 
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
@@ -668,7 +699,7 @@ var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, 
 
 // src/ui/ItemState.jsx
 import { Fragment as Fragment4, jsx as jsx7, jsxs as jsxs5 } from "react/jsx-runtime";
-var useSelection = () => useContext6(ReviewContext)?.selection ?? null;
+var useSelection = () => useContext7(ReviewContext)?.selection ?? null;
 var useStateOf = (target) => {
   const selection = useSelection();
   return selection?.targets[target]?.state;
@@ -723,7 +754,7 @@ function viewOf(review, target) {
     level,
     listId,
     done: Boolean(selection.targets[target]?.done),
-    // nothing in it is open, so Hide finished items leaves it out
+    // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
     rating: rating ? rating.level : null,
     page: rating ? rating.page : null,
@@ -749,14 +780,14 @@ function caseMark(view) {
 }
 
 // src/ui/LevelPill.jsx
-import { useContext as useContext7, useId } from "react";
+import { useContext as useContext8, useId } from "react";
 import { jsx as jsx8, jsxs as jsxs6 } from "react/jsx-runtime";
 var LABEL = { review: "Look", maybe: "Maybe", skip: "Skip" };
 var levelText = (level) => LABEL[level] || level;
 function PillButton({ target, mark, className, title, spot = null, children, ...rest }) {
-  const { togglePill } = useContext7(ActionsContext);
+  const { togglePill } = useContext8(ActionsContext);
   const key = useId();
-  const open = useContext7(OpenPillContext)?.key === key;
+  const open = useContext8(OpenPillContext)?.key === key;
   const ref = useSpot([spot]);
   return /* @__PURE__ */ jsx8(
     "button",
@@ -791,25 +822,25 @@ function LevelMark({ mark, view, about }) {
 }
 
 // src/ui/NoteControls.jsx
-import { useActionState, useCallback as useCallback3, useContext as useContext10, useEffect as useEffect4, useId as useId2, useState as useState5 } from "react";
+import { useActionState, useCallback as useCallback4, useContext as useContext11, useEffect as useEffect4, useId as useId2, useState as useState5 } from "react";
 
 // src/doc/Fold.jsx
-import { useCallback as useCallback2, useContext as useContext8, useEffectEvent as useEffectEvent3, useLayoutEffect as useLayoutEffect2, useMemo as useMemo3, useRef as useRef3 } from "react";
+import { useCallback as useCallback3, useContext as useContext9, useEffectEvent as useEffectEvent3, useLayoutEffect as useLayoutEffect2, useMemo as useMemo3, useRef as useRef3 } from "react";
 import { jsx as jsx9 } from "react/jsx-runtime";
 function useFold(kind, { drawn = false, high = false } = {}) {
-  const id = foldId(useContext8(ScopeContext), kind);
-  const view = useContext8(ViewContext);
-  const folds = useContext8(FoldsContext);
-  const { setFold } = useContext8(FoldActionsContext);
+  const id = foldId(useContext9(ScopeContext), kind);
+  const view = useContext9(ViewContext);
+  const folds = useContext9(FoldsContext);
+  const { setFold } = useContext9(FoldActionsContext);
   return { id, open: folds[id]?.open ?? openInView(kind, view, { drawn, high }), set: (open) => setFold(id, open) };
 }
 function Details({ fold, children, ...props }) {
   const { id, open, set } = fold;
   const ref = useRef3(null);
-  const outside = useContext8(AroundContext);
+  const outside = useContext9(AroundContext);
   const around = useMemo3(() => [...outside, { id, open }], [outside, id, open]);
   const spot = useSpot([`fold:${id}`], { around });
-  const hold = useCallback2((el) => {
+  const hold = useCallback3((el) => {
     ref.current = el;
     return spot(el);
   }, [spot]);
@@ -846,7 +877,7 @@ function keyHint(single, verb, platform = typeof navigator !== "undefined" && na
 }
 
 // src/ui/drafts.jsx
-import { useContext as useContext9 } from "react";
+import { useContext as useContext10 } from "react";
 import { jsx as jsx10, jsxs as jsxs7 } from "react/jsx-runtime";
 var asKept = (s) => (s || "").replace(/\r\n?/g, "\n").trim();
 var typed = (text, base = null, about = null) => (was) => ({ text, base: was ? was.base : base, sent: was?.sent ?? [], about: was ? was.about : about });
@@ -872,7 +903,7 @@ var nowSaved = each((d, text, own) => {
 });
 var isNewer = (d, saved) => Boolean(d) && d.base != null && ![d.base, d.text, ...d.sent].some((x) => asKept(x) === asKept(saved));
 function useDraft(key, saved = null, { fresh = saved == null, about } = {}) {
-  const drafts = useContext9(DraftsContext);
+  const drafts = useContext10(DraftsContext);
   const d = drafts.useDraftOf(key);
   const now = saved ?? "";
   return {
@@ -923,9 +954,9 @@ function said({ box, saved, fresh, sending, result, landed, fail }) {
   return landed != null && box.draft == null && (fresh || asKept(saved) === asKept(landed)) ? "Saved" : "";
 }
 function TextBox({ view, label, button, change, check = () => "", onSaved, savedIn = null, about, single = false, fresh = false, draft, className = "", answer = false, spot = null }) {
-  const off = useContext10(OffContext);
-  const { save } = useContext10(ActionsContext);
-  const drafts = useContext10(DraftsContext);
+  const off = useContext11(OffContext);
+  const { save } = useContext11(ActionsContext);
+  const drafts = useContext11(DraftsContext);
   const id = `rv-${useId2()}`;
   const saved = savedIn ? savedIn(view.answer ?? {}) ?? "" : null;
   const box = useDraft(draft, saved, { fresh, about: () => `${about} ${view.name}` });
@@ -946,7 +977,7 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
     const error = await save(view.target, null, { box: { draft, text, change, savedIn, onSaved: done } });
     return { text, error };
   }, null);
-  const action = useCallback3(() => send(drafts.now(draft)?.text ?? (fresh ? "" : saved ?? "")), [send, drafts, draft, fresh, saved]);
+  const action = useCallback4(() => send(drafts.now(draft)?.text ?? (fresh ? "" : saved ?? "")), [send, drafts, draft, fresh, saved]);
   const onSubmit = (e) => {
     const why = off || (box.newer != null ? CHOOSE_FIRST : check(box.text));
     setRefused(why);
@@ -993,7 +1024,7 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
 }
 function Wrap({ view, cls, children }) {
   const { target: id, fail } = view;
-  const { retry } = useContext10(ActionsContext);
+  const { retry } = useContext11(ActionsContext);
   const box = fail?.opts.box;
   const choose = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? "" : null).newer != null;
   return /* @__PURE__ */ jsxs8("div", { className: `rv ${cls}`, "data-rv": id, children: [
@@ -1005,11 +1036,11 @@ function Wrap({ view, cls, children }) {
   ] });
 }
 function Sender({ why = "", ...props }) {
-  const off = useContext10(OffContext) || why;
+  const off = useContext11(OffContext) || why;
   return /* @__PURE__ */ jsx11("button", { type: "button", className: "rv-btn", disabled: off ? true : void 0, title: off || void 0, ...props });
 }
 function NoteBox({ view, answerable }) {
-  const { save } = useContext10(ActionsContext);
+  const { save } = useContext11(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   const [asking, setAsking] = useState5(false);
@@ -1054,7 +1085,7 @@ function NoteBox({ view, answerable }) {
   ] });
 }
 function FindingBox({ view }) {
-  const { save } = useContext10(ActionsContext);
+  const { save } = useContext11(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   return /* @__PURE__ */ jsx11(Wrap, { view, cls: "rv-finding", children: /* @__PURE__ */ jsxs8("div", { className: "rv-row", role: "group", "aria-label": "Finding", children: [
@@ -1063,7 +1094,7 @@ function FindingBox({ view }) {
   ] }) });
 }
 function ApproveBox({ view }) {
-  const { save } = useContext10(ActionsContext);
+  const { save } = useContext11(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   return /* @__PURE__ */ jsx11(Wrap, { view, cls: "rv-approve", children: /* @__PURE__ */ jsxs8("div", { className: "rv-row", role: "group", "aria-label": "The list", children: [
@@ -1072,11 +1103,11 @@ function ApproveBox({ view }) {
   ] }) });
 }
 function ReqBox({ view }) {
-  const { save, tickCases } = useContext10(ActionsContext);
+  const { save, tickCases } = useContext11(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   const high = view.level === "high";
-  const off = useContext10(OffContext);
+  const off = useContext11(OffContext);
   const add = (text) => ({ missing: missing2 }) => ({ missing: missing2?.includes(text) ? missing2 : [...missing2 ?? [], text] });
   const remove = (i, text) => save(id, ({ missing: missing2 }) => {
     const list = (missing2 ?? []).slice();
@@ -1142,7 +1173,7 @@ function ReqBox({ view }) {
 import { Fragment as Fragment5, useEffect as useEffect5, useRef as useRef4, useState as useState6 } from "react";
 
 // src/ui/Refs.jsx
-import { createContext as createContext2, useContext as useContext11 } from "react";
+import { createContext as createContext2, useContext as useContext12 } from "react";
 
 // src/ui/git-refs.mjs
 var BEFORE = "(?<![\\w/@#-]|(?<!\\.)\\.)";
@@ -1183,22 +1214,22 @@ function markRefs(html2, commitOf) {
 import { jsx as jsx12 } from "react/jsx-runtime";
 var CommitsContext = createContext2(null);
 function Marked({ text, refs, compared, control }) {
-  const useCommits = useContext11(CommitsContext);
+  const useCommits = useContext12(CommitsContext);
   return segments(text, compared, useCommits(refs)).map((p, i) => typeof p === "string" ? p : /* @__PURE__ */ jsx12("span", { className: "git-ref", "data-git-ref": p.ref, "aria-describedby": "git-ref-pop", tabIndex: control ? void 0 : 0, children: p.ref }, i));
 }
 function Refs({ text, compared = false, control = false }) {
-  const served = useContext11(CommitsContext);
+  const served = useContext12(CommitsContext);
   const s = text == null ? "" : String(text);
   if (!served) return s;
   const refs = refsIn(s, compared).join(",");
   return refs ? /* @__PURE__ */ jsx12(Marked, { text: s, refs, compared, control }) : s;
 }
 function MarkedCode({ html: html2, refs, className }) {
-  const useCommits = useContext11(CommitsContext);
+  const useCommits = useContext12(CommitsContext);
   return /* @__PURE__ */ jsx12("code", { className, dangerouslySetInnerHTML: { __html: markRefs(html2, useCommits(refs)) } });
 }
 function Code({ html: html2 }) {
-  const served = useContext11(CommitsContext);
+  const served = useContext12(CommitsContext);
   const refs = served && refsInHtml(html2).join(",");
   return refs ? /* @__PURE__ */ jsx12(MarkedCode, { html: html2, refs }) : /* @__PURE__ */ jsx12("code", { dangerouslySetInnerHTML: { __html: html2 } });
 }
@@ -1296,10 +1327,10 @@ function useMark(row, as = "item") {
 }
 
 // src/ui/OutcomeBlock.jsx
-import { useContext as useContext13, useEffect as useEffect6, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
+import { useContext as useContext14, useEffect as useEffect6, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
 
 // src/ui/ThreadView.jsx
-import { createContext as createContext3, useContext as useContext12 } from "react";
+import { createContext as createContext3, useContext as useContext13 } from "react";
 
 // src/ui/thread-plan.mjs
 function when(iso, now) {
@@ -1348,7 +1379,7 @@ function Fields({ f }) {
 }
 var PropContext = createContext3(null);
 function PropBtn({ action, q, p, text, primary, off }) {
-  const onProp = useContext12(PropContext);
+  const onProp = useContext13(PropContext);
   const records = action !== "edit" && off;
   return /* @__PURE__ */ jsx14("button", { type: "button", className: `th-prop-btn${primary ? " th-prop-main" : ""}`, "data-prop": action, "data-q": q.id, "data-fp": p.fp, disabled: records ? true : void 0, title: records ? off : void 0, onClick: onProp ? () => onProp(q.id, action, p.fp) : void 0, children: text });
 }
@@ -1456,7 +1487,7 @@ function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = 
 // src/ui/OutcomeBlock.jsx
 import { jsx as jsx15 } from "react/jsx-runtime";
 function OutcomeBlock({ view }) {
-  const { markSeen } = useContext13(ActionsContext);
+  const { markSeen } = useContext14(ActionsContext);
   const a = view.answer;
   const ref = useRef5(null);
   const key = `${a.outcomeHtml}|${a.resolved || ""}`;
@@ -1479,83 +1510,141 @@ function OutcomeBlock({ view }) {
   return /* @__PURE__ */ jsx15("div", { className: "ia-outcome", ref, children: /* @__PURE__ */ jsx15(ThreadView, { outcomeHtml: a.outcomeHtml, resolved: a.resolved, outcomeFresh: false }) });
 }
 
+// src/doc/HideApproved.jsx
+import { Component, useContext as useContext15 } from "react";
+import { jsx as jsx16, jsxs as jsxs11 } from "react/jsx-runtime";
+function HideApproved({ hidden, all, approved }) {
+  const { openOnly, setOpenOnly } = useContext15(FiltersContext);
+  const count = all ? `${hidden} finding${hidden === 1 ? "" : "s"} hidden` : `${hidden} hidden`;
+  return /* @__PURE__ */ jsxs11("span", { className: "doc-hide", children: [
+    /* @__PURE__ */ jsx16("span", { className: "doc-hide-said", role: "status", children: hidden ? `${all && approved ? "Approved · " : ""}${count}` : "" }),
+    /* @__PURE__ */ jsx16("button", { type: "button", className: "rv-btn", "data-hide-approved": "", "aria-pressed": String(openOnly), onClick: () => setOpenOnly(!openOnly), children: "Hide approved" })
+  ] });
+}
+var shows = (el) => el.getClientRects().length > 0;
+var PARTS = "main .doc-item, main .doc-section";
+var CONTROLS = "button:not([disabled]), summary, a[href], textarea, input";
+var Keep = class extends Component {
+  getSnapshotBeforeUpdate(was) {
+    if (!this.props.on && !was.on) return null;
+    const el = document.activeElement;
+    if (!el?.closest("main") || !shows(el)) return null;
+    const parts = [];
+    for (let p = el.closest(PARTS); p; p = p.parentElement.closest(PARTS)) parts.push({ el: p, ...edges(p) });
+    const { top, bottom } = edges(el);
+    return bottom > 0 && top < window.innerHeight ? { el, top, parts } : null;
+  }
+  componentDidUpdate(_props, _state, was) {
+    if (!was) return;
+    if (was.el.isConnected && shows(was.el)) {
+      stay(edges(was.el).top - was.top);
+      return;
+    }
+    const around = was.parts.filter((p) => p.el.isConnected);
+    const part = around.find((p) => shows(p.el));
+    if (!part) return;
+    const gone = around[around.indexOf(part) - 1];
+    const items = [...part.el.querySelectorAll(".doc-item")].filter(shows);
+    const next = gone && (items.find((i) => gone.el.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) ?? items.at(-1));
+    const to = (next && [...next.querySelectorAll(CONTROLS)].find(shows)) ?? part.el.querySelector("[data-hide-approved]");
+    to?.focus({ preventScroll: true });
+    if (part.top < 0 && !items.length) stay(edges(part.el).bottom - part.bottom);
+    else if (gone && gone.top < 0 && next && edges(next).top < gone.bottom) stay(edges(next).top - gone.bottom);
+  }
+  render() {
+    return null;
+  }
+};
+var edges = (el) => {
+  const { top, bottom } = el.getBoundingClientRect();
+  return { top, bottom };
+};
+var stay = (moved) => {
+  if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
+};
+function KeepPlace() {
+  useContext15(ReviewContext);
+  const { openOnly } = useContext15(FiltersContext);
+  return /* @__PURE__ */ jsx16(Keep, { on: openOnly });
+}
+
 // src/doc/Gherkin.jsx
 import { Fragment as Fragment9 } from "react";
 
 // src/doc/Prose.jsx
 import { Fragment as Fragment8 } from "react";
-import { jsx as jsx16 } from "react/jsx-runtime";
-var PARTS = /(`[^`]*`|\{[^{}]+\})/;
+import { jsx as jsx17 } from "react/jsx-runtime";
+var PARTS2 = /(`[^`]*`|\{[^{}]+\})/;
 function Inline({ text, control = false }) {
   const document2 = useDocument();
-  const named = (name, to, label) => to ? /* @__PURE__ */ jsx16("a", { className: "ref", href: `#${to.dom}`, children: /* @__PURE__ */ jsx16("code", { children: /* @__PURE__ */ jsx16(Refs, { text: label, control: true }) }) }) : /* @__PURE__ */ jsx16("code", { children: /* @__PURE__ */ jsx16(Refs, { text: name, control }) });
-  return String(text ?? "").replace(/\s*\n\s*/g, " ").split(PARTS).map((part, i) => {
+  const named = (name, to, label) => to ? /* @__PURE__ */ jsx17("a", { className: "ref", href: `#${to.dom}`, children: /* @__PURE__ */ jsx17("code", { children: /* @__PURE__ */ jsx17(Refs, { text: label, control: true }) }) }) : /* @__PURE__ */ jsx17("code", { children: /* @__PURE__ */ jsx17(Refs, { text: name, control }) });
+  return String(text ?? "").replace(/\s*\n\s*/g, " ").split(PARTS2).map((part, i) => {
     if (!part) return null;
     if (/^`[^`]*`$/.test(part)) {
       const name = part.slice(1, -1);
-      return /* @__PURE__ */ jsx16(Fragment8, { children: named(name, linkOf(document2, name), name) }, i);
+      return /* @__PURE__ */ jsx17(Fragment8, { children: named(name, linkOf(document2, name), name) }, i);
     }
     const ref = /^\{([^{}]+)\}$/.exec(part);
     const to = ref && linkOf(document2, ref[1]);
-    if (to || ref && !/\s/.test(ref[1])) return /* @__PURE__ */ jsx16(Fragment8, { children: named(ref[1], to, to?.label ?? ref[1]) }, i);
-    return /* @__PURE__ */ jsx16(Refs, { text: part, control }, i);
+    if (to || ref && !/\s/.test(ref[1])) return /* @__PURE__ */ jsx17(Fragment8, { children: named(ref[1], to, to?.label ?? ref[1]) }, i);
+    return /* @__PURE__ */ jsx17(Refs, { text: part, control }, i);
   });
 }
 var paragraphsOf = (text) => String(text ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 function Prose({ text }) {
-  return paragraphsOf(text).map((p, i) => /* @__PURE__ */ jsx16("p", { children: /* @__PURE__ */ jsx16(Inline, { text: p }) }, i));
+  return paragraphsOf(text).map((p, i) => /* @__PURE__ */ jsx17("p", { children: /* @__PURE__ */ jsx17(Inline, { text: p }) }, i));
 }
 function InlineProse({ text, control }) {
-  return /* @__PURE__ */ jsx16(Inline, { text: paragraphsOf(text).join(" "), control });
+  return /* @__PURE__ */ jsx17(Inline, { text: paragraphsOf(text).join(" "), control });
 }
 
 // src/doc/Gherkin.jsx
-import { Fragment as Fragment10, jsx as jsx17, jsxs as jsxs11 } from "react/jsx-runtime";
-var Paragraphs = ({ text }) => paragraphsOf(text).map((p, i) => /* @__PURE__ */ jsx17("p", { children: /* @__PURE__ */ jsx17(Refs, { text: p.replace(/\s*\n\s*/g, " ") }) }, i));
+import { Fragment as Fragment10, jsx as jsx18, jsxs as jsxs12 } from "react/jsx-runtime";
+var Paragraphs = ({ text }) => paragraphsOf(text).map((p, i) => /* @__PURE__ */ jsx18("p", { children: /* @__PURE__ */ jsx18(Refs, { text: p.replace(/\s*\n\s*/g, " ") }) }, i));
 function Tags({ tags }) {
   if (!(tags ?? []).length) return null;
-  return /* @__PURE__ */ jsx17("p", { className: "gk-tags", children: tags.map((t, i) => /* @__PURE__ */ jsxs11(Fragment9, { children: [
+  return /* @__PURE__ */ jsx18("p", { className: "gk-tags", children: tags.map((t, i) => /* @__PURE__ */ jsxs12(Fragment9, { children: [
     i > 0 && " ",
-    /* @__PURE__ */ jsx17("code", { children: t })
+    /* @__PURE__ */ jsx18("code", { children: t })
   ] }, i)) });
 }
 function Steps({ steps }) {
-  return /* @__PURE__ */ jsx17("ol", { className: "gk-steps", children: (steps ?? []).map((s, i) => /* @__PURE__ */ jsxs11("li", { children: [
-    /* @__PURE__ */ jsx17("span", { className: "gk-kw", children: s.keyword }),
+  return /* @__PURE__ */ jsx18("ol", { className: "gk-steps", children: (steps ?? []).map((s, i) => /* @__PURE__ */ jsxs12("li", { children: [
+    /* @__PURE__ */ jsx18("span", { className: "gk-kw", children: s.keyword }),
     " ",
-    /* @__PURE__ */ jsx17(Refs, { text: s.text }),
-    s.table && /* @__PURE__ */ jsx17("table", { className: "gk-table", children: /* @__PURE__ */ jsx17("tbody", { children: s.table.map((r, j) => /* @__PURE__ */ jsx17("tr", { children: r.map((c, k) => /* @__PURE__ */ jsx17("td", { children: /* @__PURE__ */ jsx17(Refs, { text: c }) }, k)) }, j)) }) }),
-    s.docString !== void 0 && /* @__PURE__ */ jsx17("pre", { children: /* @__PURE__ */ jsx17(Refs, { text: s.docString }) })
+    /* @__PURE__ */ jsx18(Refs, { text: s.text }),
+    s.table && /* @__PURE__ */ jsx18("table", { className: "gk-table", children: /* @__PURE__ */ jsx18("tbody", { children: s.table.map((r, j) => /* @__PURE__ */ jsx18("tr", { children: r.map((c, k) => /* @__PURE__ */ jsx18("td", { children: /* @__PURE__ */ jsx18(Refs, { text: c }) }, k)) }, j)) }) }),
+    s.docString !== void 0 && /* @__PURE__ */ jsx18("pre", { children: /* @__PURE__ */ jsx18(Refs, { text: s.docString }) })
   ] }, i)) });
 }
 function Background({ steps }) {
-  return /* @__PURE__ */ jsxs11("div", { className: "gk-background", children: [
-    /* @__PURE__ */ jsx17("h6", { children: "Background" }),
-    /* @__PURE__ */ jsx17(Steps, { steps })
+  return /* @__PURE__ */ jsxs12("div", { className: "gk-background", children: [
+    /* @__PURE__ */ jsx18("h6", { children: "Background" }),
+    /* @__PURE__ */ jsx18(Steps, { steps })
   ] });
 }
 function Examples({ ex }) {
   const about = (ex.tags ?? []).length > 0 || Boolean(ex.description);
-  return /* @__PURE__ */ jsxs11(Fragment10, { children: [
-    about && /* @__PURE__ */ jsxs11("div", { className: "gk-examples-about", children: [
-      /* @__PURE__ */ jsx17(Tags, { tags: ex.tags }),
-      ex.description && /* @__PURE__ */ jsx17(Paragraphs, { text: ex.description })
+  return /* @__PURE__ */ jsxs12(Fragment10, { children: [
+    about && /* @__PURE__ */ jsxs12("div", { className: "gk-examples-about", children: [
+      /* @__PURE__ */ jsx18(Tags, { tags: ex.tags }),
+      ex.description && /* @__PURE__ */ jsx18(Paragraphs, { text: ex.description })
     ] }),
-    /* @__PURE__ */ jsxs11("table", { className: "gk-table gk-examples", children: [
-      /* @__PURE__ */ jsx17("caption", { children: ex.name ? `Examples: ${ex.name}` : "Examples" }),
-      /* @__PURE__ */ jsx17("thead", { children: /* @__PURE__ */ jsx17("tr", { children: (ex.header ?? []).map((h, i) => /* @__PURE__ */ jsx17("th", { children: h }, i)) }) }),
-      /* @__PURE__ */ jsx17("tbody", { children: (ex.rows ?? []).map((r, i) => /* @__PURE__ */ jsx17("tr", { children: r.map((v, j) => /* @__PURE__ */ jsx17("td", { children: /* @__PURE__ */ jsx17(Refs, { text: v }) }, j)) }, i)) })
+    /* @__PURE__ */ jsxs12("table", { className: "gk-table gk-examples", children: [
+      /* @__PURE__ */ jsx18("caption", { children: ex.name ? `Examples: ${ex.name}` : "Examples" }),
+      /* @__PURE__ */ jsx18("thead", { children: /* @__PURE__ */ jsx18("tr", { children: (ex.header ?? []).map((h, i) => /* @__PURE__ */ jsx18("th", { children: h }, i)) }) }),
+      /* @__PURE__ */ jsx18("tbody", { children: (ex.rows ?? []).map((r, i) => /* @__PURE__ */ jsx18("tr", { children: r.map((v, j) => /* @__PURE__ */ jsx18("td", { children: /* @__PURE__ */ jsx18(Refs, { text: v }) }, j)) }, i)) })
     ] })
   ] });
 }
 var nameOf = ({ c, n }) => c.name ? `${c.keyword}: ${c.name}` : `${c.keyword} ${n}`;
 function Case({ c, n }) {
-  return /* @__PURE__ */ jsxs11("section", { className: "gk-case", children: [
-    /* @__PURE__ */ jsx17("h5", { children: /* @__PURE__ */ jsx17(Refs, { text: nameOf({ c, n }) }) }),
-    /* @__PURE__ */ jsx17(Tags, { tags: c.tags }),
-    c.description && /* @__PURE__ */ jsx17(Paragraphs, { text: c.description }),
-    /* @__PURE__ */ jsx17(Steps, { steps: c.steps }),
-    (c.examples ?? []).map((ex, i) => /* @__PURE__ */ jsx17(Examples, { ex }, i))
+  return /* @__PURE__ */ jsxs12("section", { className: "gk-case", children: [
+    /* @__PURE__ */ jsx18("h5", { children: /* @__PURE__ */ jsx18(Refs, { text: nameOf({ c, n }) }) }),
+    /* @__PURE__ */ jsx18(Tags, { tags: c.tags }),
+    c.description && /* @__PURE__ */ jsx18(Paragraphs, { text: c.description }),
+    /* @__PURE__ */ jsx18(Steps, { steps: c.steps }),
+    (c.examples ?? []).map((ex, i) => /* @__PURE__ */ jsx18(Examples, { ex }, i))
   ] });
 }
 function numbered(items, counter = { n: 0 }) {
@@ -1572,95 +1661,95 @@ function withRuns(list, changed) {
 }
 function Items({ list, changed }) {
   return (changed ? withRuns(list, changed) : list).map(
-    (x, i) => x.run ? /* @__PURE__ */ jsxs11(Fold, { kind: `unchanged ${x.run[0].n}`, className: "chg-unchanged", children: [
-      /* @__PURE__ */ jsx17("summary", { children: `${x.run.length} unchanged case${x.run.length === 1 ? "" : "s"}` }),
-      x.run.map(({ c, n }) => /* @__PURE__ */ jsx17(Case, { c, n }, n))
-    ] }, i) : x.rule ? /* @__PURE__ */ jsxs11("section", { className: "gk-rule", children: [
-      /* @__PURE__ */ jsx17("h5", { children: x.rule.name ? `Rule: ${x.rule.name}` : "Rule" }),
-      /* @__PURE__ */ jsx17(Tags, { tags: x.rule.tags }),
-      x.rule.description && /* @__PURE__ */ jsx17(Paragraphs, { text: x.rule.description }),
-      x.rule.background && /* @__PURE__ */ jsx17(Background, { steps: x.rule.background }),
-      /* @__PURE__ */ jsx17(Items, { list: x.items, changed })
-    ] }, i) : /* @__PURE__ */ jsx17(Case, { c: x.c, n: x.n }, `case ${x.n}`)
+    (x, i) => x.run ? /* @__PURE__ */ jsxs12(Fold, { kind: `unchanged ${x.run[0].n}`, className: "chg-unchanged", children: [
+      /* @__PURE__ */ jsx18("summary", { children: `${x.run.length} unchanged case${x.run.length === 1 ? "" : "s"}` }),
+      x.run.map(({ c, n }) => /* @__PURE__ */ jsx18(Case, { c, n }, n))
+    ] }, i) : x.rule ? /* @__PURE__ */ jsxs12("section", { className: "gk-rule", children: [
+      /* @__PURE__ */ jsx18("h5", { children: x.rule.name ? `Rule: ${x.rule.name}` : "Rule" }),
+      /* @__PURE__ */ jsx18(Tags, { tags: x.rule.tags }),
+      x.rule.description && /* @__PURE__ */ jsx18(Paragraphs, { text: x.rule.description }),
+      x.rule.background && /* @__PURE__ */ jsx18(Background, { steps: x.rule.background }),
+      /* @__PURE__ */ jsx18(Items, { list: x.items, changed })
+    ] }, i) : /* @__PURE__ */ jsx18(Case, { c: x.c, n: x.n }, `case ${x.n}`)
   );
 }
 function Gherkin({ body, changed = null }) {
-  if (body.error) return /* @__PURE__ */ jsxs11("p", { className: "gk-error", children: [
+  if (body.error) return /* @__PURE__ */ jsxs12("p", { className: "gk-error", children: [
     "This file could not be parsed: ",
     body.error
   ] });
-  return /* @__PURE__ */ jsxs11("div", { className: "gk", children: [
-    /* @__PURE__ */ jsx17(Tags, { tags: body.tags }),
-    body.background && /* @__PURE__ */ jsx17(Background, { steps: body.background }),
-    /* @__PURE__ */ jsx17(Items, { list: numbered(body.items), changed })
+  return /* @__PURE__ */ jsxs12("div", { className: "gk", children: [
+    /* @__PURE__ */ jsx18(Tags, { tags: body.tags }),
+    body.background && /* @__PURE__ */ jsx18(Background, { steps: body.background }),
+    /* @__PURE__ */ jsx18(Items, { list: numbered(body.items), changed })
   ] });
 }
 
 // src/doc/Page.jsx
-import { Fragment as Fragment12, jsx as jsx18, jsxs as jsxs12 } from "react/jsx-runtime";
+import { Fragment as Fragment12, jsx as jsx19, jsxs as jsxs13 } from "react/jsx-runtime";
 var html = (h) => ({ __html: h });
 function Tag2({ tag }) {
   if (tag.icon)
-    return /* @__PURE__ */ jsxs12("span", { className: `doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, title: tag.title ?? void 0, children: [
-      /* @__PURE__ */ jsx18(Icon, { name: tag.icon }),
-      tag.text ? /* @__PURE__ */ jsx18("span", { children: /* @__PURE__ */ jsx18(Refs, { text: tag.text }) }) : /* @__PURE__ */ jsx18("span", { className: "doc-sr-only", children: tag.title ?? tag.icon })
+    return /* @__PURE__ */ jsxs13("span", { className: `doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, title: tag.title ?? void 0, children: [
+      /* @__PURE__ */ jsx19(Icon, { name: tag.icon }),
+      tag.text ? /* @__PURE__ */ jsx19("span", { children: /* @__PURE__ */ jsx19(Refs, { text: tag.text }) }) : /* @__PURE__ */ jsx19("span", { className: "doc-sr-only", children: tag.title ?? tag.icon })
     ] });
-  return /* @__PURE__ */ jsxs12("span", { className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}${tag.dot ? " doc-tag-dotted" : ""}`, title: tag.title ?? void 0, children: [
-    tag.dot && /* @__PURE__ */ jsx18("span", { className: `doc-dot doc-dot-${tag.dot}`, "aria-hidden": "true" }),
-    /* @__PURE__ */ jsx18(Refs, { text: tag.text })
+  return /* @__PURE__ */ jsxs13("span", { className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}${tag.dot ? " doc-tag-dotted" : ""}`, title: tag.title ?? void 0, children: [
+    tag.dot && /* @__PURE__ */ jsx19("span", { className: `doc-dot doc-dot-${tag.dot}`, "aria-hidden": "true" }),
+    /* @__PURE__ */ jsx19(Refs, { text: tag.text })
   ] });
 }
 function Tags2({ tags }) {
-  return (tags ?? []).map((tag, i) => /* @__PURE__ */ jsx18(Tag2, { tag }, i));
+  return (tags ?? []).map((tag, i) => /* @__PURE__ */ jsx19(Tag2, { tag }, i));
 }
 var plainText = (s) => paragraphsOf(s).join(" ").replace(/\s*\n\s*/g, " ").replace(/`([^`]*)`/g, "$1").replace(/\{([^{}\s]+)\}/g, "$1");
 var isLink = (v) => v !== null && typeof v === "object" && typeof v.href === "string";
 function LinkValue({ v }) {
-  return /^https?:\/\//i.test(v.href) ? /* @__PURE__ */ jsx18("a", { href: v.href, children: /* @__PURE__ */ jsx18(Refs, { text: v.text ?? v.href, control: true }) }) : /* @__PURE__ */ jsx18("code", { children: /* @__PURE__ */ jsx18(Refs, { text: v.text ?? v.href }) });
+  return /^https?:\/\//i.test(v.href) ? /* @__PURE__ */ jsx19("a", { href: v.href, children: /* @__PURE__ */ jsx19(Refs, { text: v.text ?? v.href, control: true }) }) : /* @__PURE__ */ jsx19("code", { children: /* @__PURE__ */ jsx19(Refs, { text: v.text ?? v.href }) });
 }
 var markOf = (v) => v !== null && typeof v === "object" && !isLink(v) ? v.mark ?? null : null;
 function CheckLine({ v, list }) {
-  return /* @__PURE__ */ jsxs12("li", { className: "doc-line-check", children: [
-    /* @__PURE__ */ jsx18("span", { className: "doc-level-mark", children: v.label ?? "Check" }),
+  return /* @__PURE__ */ jsxs13("li", { className: "doc-line-check", children: [
+    /* @__PURE__ */ jsx19("span", { className: "doc-level-mark", children: v.label ?? "Check" }),
     " ",
-    list != null && /* @__PURE__ */ jsxs12(Fragment12, { children: [
-      /* @__PURE__ */ jsxs12("span", { className: "doc-line-list", children: [
+    list != null && /* @__PURE__ */ jsxs13(Fragment12, { children: [
+      /* @__PURE__ */ jsxs13("span", { className: "doc-line-list", children: [
         list,
         ":"
       ] }),
       " "
     ] }),
-    /* @__PURE__ */ jsx18("span", { className: "doc-line-text", children: /* @__PURE__ */ jsx18(InlineProse, { text: v.text }) }),
-    v.why && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+    /* @__PURE__ */ jsx19("span", { className: "doc-line-text", children: /* @__PURE__ */ jsx19(InlineProse, { text: v.text }) }),
+    v.why && /* @__PURE__ */ jsxs13(Fragment12, { children: [
       " ",
-      /* @__PURE__ */ jsx18("span", { className: "doc-line-why", children: /* @__PURE__ */ jsx18(InlineProse, { text: v.why }) })
+      /* @__PURE__ */ jsx19("span", { className: "doc-line-why", children: /* @__PURE__ */ jsx19(InlineProse, { text: v.why }) })
     ] })
   ] });
 }
 function FieldLine({ v }) {
   const mark = markOf(v);
-  if (mark === "check") return /* @__PURE__ */ jsx18(CheckLine, { v });
+  if (mark === "check") return /* @__PURE__ */ jsx19(CheckLine, { v });
   if (mark === "routine") {
     const label = v.label ?? "Routine";
-    return /* @__PURE__ */ jsxs12("li", { className: "doc-line-routine", title: v.why ? `${label}: ${plainText(v.why)}` : label, children: [
-      /* @__PURE__ */ jsxs12("span", { className: "doc-sr-only", children: [
+    return /* @__PURE__ */ jsxs13("li", { className: "doc-line-routine", title: v.why ? `${label}: ${plainText(v.why)}` : label, children: [
+      /* @__PURE__ */ jsxs13("span", { className: "doc-sr-only", children: [
         label,
         ": "
       ] }),
-      /* @__PURE__ */ jsx18(InlineProse, { text: v.text })
+      /* @__PURE__ */ jsx19(InlineProse, { text: v.text })
     ] });
   }
-  return /* @__PURE__ */ jsx18("li", { children: isLink(v) ? /* @__PURE__ */ jsx18(LinkValue, { v }) : /* @__PURE__ */ jsx18(InlineProse, { text: v !== null && typeof v === "object" ? v.text : v }) });
+  return /* @__PURE__ */ jsx19("li", { children: isLink(v) ? /* @__PURE__ */ jsx19(LinkValue, { v }) : /* @__PURE__ */ jsx19(InlineProse, { text: v !== null && typeof v === "object" ? v.text : v }) });
 }
 function FieldValue({ f }) {
   if (Array.isArray(f.value))
-    return !f.value.length && f.empty != null ? /* @__PURE__ */ jsx18("span", { className: "doc-empty", children: f.empty }) : /* @__PURE__ */ jsx18("ul", { children: f.value.map((v, j) => /* @__PURE__ */ jsx18(FieldLine, { v }, j)) });
-  return isLink(f.value) ? /* @__PURE__ */ jsx18(LinkValue, { v: f.value }) : /* @__PURE__ */ jsx18(InlineProse, { text: f.value });
+    return !f.value.length && f.empty != null ? /* @__PURE__ */ jsx19("span", { className: "doc-empty", children: f.empty }) : /* @__PURE__ */ jsx19("ul", { children: f.value.map((v, j) => /* @__PURE__ */ jsx19(FieldLine, { v }, j)) });
+  return isLink(f.value) ? /* @__PURE__ */ jsx19(LinkValue, { v: f.value }) : /* @__PURE__ */ jsx19(InlineProse, { text: f.value });
 }
 function Cols({ fields }) {
-  return /* @__PURE__ */ jsx18("div", { className: "doc-cols", children: fields.map((f, i) => /* @__PURE__ */ jsxs12("div", { className: "doc-col", children: [
-    /* @__PURE__ */ jsx18("h5", { children: /* @__PURE__ */ jsx18(Refs, { text: f.label }) }),
-    /* @__PURE__ */ jsx18(FieldValue, { f })
+  return /* @__PURE__ */ jsx19("div", { className: "doc-cols", children: fields.map((f, i) => /* @__PURE__ */ jsxs13("div", { className: "doc-col", children: [
+    /* @__PURE__ */ jsx19("h5", { children: /* @__PURE__ */ jsx19(Refs, { text: f.label }) }),
+    /* @__PURE__ */ jsx19(FieldValue, { f })
   ] }, i)) });
 }
 function Fields2({ fields }) {
@@ -1672,12 +1761,12 @@ function Fields2({ fields }) {
     runs[runs.length - 1].fields.push(f);
   }
   return runs.map(
-    (r, k) => r.col === "heading" ? /* @__PURE__ */ jsx18("div", { className: "doc-headed", children: r.fields.map((f, i) => /* @__PURE__ */ jsxs12("div", { className: "doc-col", children: [
-      /* @__PURE__ */ jsx18("h5", { children: /* @__PURE__ */ jsx18(Refs, { text: f.label }) }),
-      /* @__PURE__ */ jsx18(FieldValue, { f })
-    ] }, i)) }, k) : r.col === "col" ? /* @__PURE__ */ jsx18(Cols, { fields: r.fields }, k) : /* @__PURE__ */ jsx18("dl", { className: "doc-fields", children: r.fields.map((f, i) => [
-      /* @__PURE__ */ jsx18("dt", { children: f.label }, `t${i}`),
-      /* @__PURE__ */ jsx18("dd", { children: /* @__PURE__ */ jsx18(FieldValue, { f }) }, `d${i}`)
+    (r, k) => r.col === "heading" ? /* @__PURE__ */ jsx19("div", { className: "doc-headed", children: r.fields.map((f, i) => /* @__PURE__ */ jsxs13("div", { className: "doc-col", children: [
+      /* @__PURE__ */ jsx19("h5", { children: /* @__PURE__ */ jsx19(Refs, { text: f.label }) }),
+      /* @__PURE__ */ jsx19(FieldValue, { f })
+    ] }, i)) }, k) : r.col === "col" ? /* @__PURE__ */ jsx19(Cols, { fields: r.fields }, k) : /* @__PURE__ */ jsx19("dl", { className: "doc-fields", children: r.fields.map((f, i) => [
+      /* @__PURE__ */ jsx19("dt", { children: f.label }, `t${i}`),
+      /* @__PURE__ */ jsx19("dd", { children: /* @__PURE__ */ jsx19(FieldValue, { f }) }, `d${i}`)
     ]) }, k)
   );
 }
@@ -1689,74 +1778,74 @@ function useFilled(open) {
   if (open && hydrated && !opened) setOpened(true);
   return opened || open && hydrated;
 }
-var Elsewhere = ({ item }) => /* @__PURE__ */ jsx18("p", { children: /* @__PURE__ */ jsx18("a", { href: `#${item.dom}`, children: /* @__PURE__ */ jsx18(Refs, { text: item.title, control: true }) }) });
+var Elsewhere = ({ item }) => /* @__PURE__ */ jsx19("p", { children: /* @__PURE__ */ jsx19("a", { href: `#${item.dom}`, children: /* @__PURE__ */ jsx19(Refs, { text: item.title, control: true }) }) });
 function Cases({ item, copy, view, changed, children }) {
   const c = item.cases;
   const fold = useFold("cases", { drawn: Boolean(c.open) && !copy });
   const filled = useFilled(fold.open) || !copy;
   const mark = c.unreviewed ? caseMark(view) : null;
-  return /* @__PURE__ */ jsxs12(Details, { fold, className: "doc-cases", "data-cases-fold": "", children: [
-    /* @__PURE__ */ jsxs12("summary", { children: [
-      c.summary != null ? /* @__PURE__ */ jsx18(InlineProse, { text: c.summary, control: true }) : c.body?.error ? "cases unavailable" : plural(casesCount(c), "test case"),
-      mark && /* @__PURE__ */ jsx18("span", { className: "doc-case-state", "data-case-state": "", children: mark })
+  return /* @__PURE__ */ jsxs13(Details, { fold, className: "doc-cases", "data-cases-fold": "", children: [
+    /* @__PURE__ */ jsxs13("summary", { children: [
+      c.summary != null ? /* @__PURE__ */ jsx19(InlineProse, { text: c.summary, control: true }) : c.body?.error ? "cases unavailable" : plural(casesCount(c), "test case"),
+      mark && /* @__PURE__ */ jsx19("span", { className: "doc-case-state", "data-case-state": "", children: mark })
     ] }),
-    /* @__PURE__ */ jsx18("div", { className: "doc-cases-body", children: filled ? /* @__PURE__ */ jsxs12(Fragment12, { children: [
-      c.text && /* @__PURE__ */ jsx18(Prose, { text: c.text }),
-      c.body && /* @__PURE__ */ jsx18(Gherkin, { body: c.body, changed })
-    ] }) : /* @__PURE__ */ jsx18(Elsewhere, { item }) }),
+    /* @__PURE__ */ jsx19("div", { className: "doc-cases-body", children: filled ? /* @__PURE__ */ jsxs13(Fragment12, { children: [
+      c.text && /* @__PURE__ */ jsx19(Prose, { text: c.text }),
+      c.body && /* @__PURE__ */ jsx19(Gherkin, { body: c.body, changed })
+    ] }) : /* @__PURE__ */ jsx19(Elsewhere, { item }) }),
     children
   ] });
 }
 function Brief({ brief }) {
-  return /* @__PURE__ */ jsxs12("summary", { className: "doc-brief", children: [
-    /* @__PURE__ */ jsx18("span", { className: "doc-brief-text", children: /* @__PURE__ */ jsx18(InlineProse, { text: brief.text, control: true }) }),
-    brief.counts != null && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+  return /* @__PURE__ */ jsxs13("summary", { className: "doc-brief", children: [
+    /* @__PURE__ */ jsx19("span", { className: "doc-brief-text", children: /* @__PURE__ */ jsx19(InlineProse, { text: brief.text, control: true }) }),
+    brief.counts != null && /* @__PURE__ */ jsxs13(Fragment12, { children: [
       " ",
-      /* @__PURE__ */ jsx18("span", { className: "doc-brief-counts", children: brief.counts })
+      /* @__PURE__ */ jsx19("span", { className: "doc-brief-counts", children: brief.counts })
     ] }),
-    brief.flag != null && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+    brief.flag != null && /* @__PURE__ */ jsxs13(Fragment12, { children: [
       " ",
-      /* @__PURE__ */ jsx18("span", { className: "doc-to-check", children: brief.flag })
+      /* @__PURE__ */ jsx19("span", { className: "doc-to-check", children: brief.flag })
     ] })
   ] });
 }
 function CodeFold({ item }) {
   const narrow = useNarrow();
   if (!item.codeHtml) return null;
-  return /* @__PURE__ */ jsxs12(Fold, { kind: "code", className: "doc-code", drawn: Boolean(item.codeOpen) && !narrow, children: [
-    /* @__PURE__ */ jsx18("summary", { children: item.codeLabel ?? "Declaration" }),
-    /* @__PURE__ */ jsx18("pre", { className: "wrap", children: /* @__PURE__ */ jsx18(Code, { html: item.codeHtml }) })
+  return /* @__PURE__ */ jsxs13(Fold, { kind: "code", className: "doc-code", drawn: Boolean(item.codeOpen) && !narrow, children: [
+    /* @__PURE__ */ jsx19("summary", { children: item.codeLabel ?? "Declaration" }),
+    /* @__PURE__ */ jsx19("pre", { className: "wrap", children: /* @__PURE__ */ jsx19(Code, { html: item.codeHtml }) })
   ] });
 }
-var Blocks2 = ({ blocks, list = "b" }) => blocks.map((b, i) => /* @__PURE__ */ jsx18(Block, { block: b, at: `${list}${i}` }, i));
-var Why = ({ item }) => item.why ? /* @__PURE__ */ jsx18("div", { className: "doc-why-line", children: /* @__PURE__ */ jsx18(Prose, { text: item.why }) }) : null;
+var Blocks2 = ({ blocks, list = "b" }) => blocks.map((b, i) => /* @__PURE__ */ jsx19(Block, { block: b, at: `${list}${i}` }, i));
+var Why = ({ item }) => item.why ? /* @__PURE__ */ jsx19("div", { className: "doc-why-line", children: /* @__PURE__ */ jsx19(Prose, { text: item.why }) }) : null;
 function BriefBody({ item }) {
-  return /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    item.body && /* @__PURE__ */ jsx18(Prose, { text: item.body }),
-    /* @__PURE__ */ jsx18(Fields2, { fields: item.fields }),
-    /* @__PURE__ */ jsx18(Blocks2, { blocks: item.blocks.filter((b) => !b.lead) }),
-    /* @__PURE__ */ jsx18(CodeFold, { item })
+  return /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    item.body && /* @__PURE__ */ jsx19(Prose, { text: item.body }),
+    /* @__PURE__ */ jsx19(Fields2, { fields: item.fields }),
+    /* @__PURE__ */ jsx19(Blocks2, { blocks: item.blocks.filter((b) => !b.lead) }),
+    /* @__PURE__ */ jsx19(CodeFold, { item })
   ] });
 }
 function Brieffed({ item, level, compact }) {
   const fold = useFold("body", { high: level === "high" });
   const filled = useFilled(fold.open) || !compact;
   const flagged = flaggedLines(item);
-  return /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    /* @__PURE__ */ jsx18(Why, { item }),
-    /* @__PURE__ */ jsx18(Blocks2, { blocks: item.blocks.filter((b) => b.lead), list: "lead" }),
-    /* @__PURE__ */ jsxs12(Details, { fold, className: "doc-body", children: [
-      /* @__PURE__ */ jsx18(Brief, { brief: item.brief }),
-      /* @__PURE__ */ jsx18("div", { className: "doc-body-inner", children: filled ? /* @__PURE__ */ jsx18(BriefBody, { item }) : /* @__PURE__ */ jsx18(Elsewhere, { item }) })
+  return /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    /* @__PURE__ */ jsx19(Why, { item }),
+    /* @__PURE__ */ jsx19(Blocks2, { blocks: item.blocks.filter((b) => b.lead), list: "lead" }),
+    /* @__PURE__ */ jsxs13(Details, { fold, className: "doc-body", children: [
+      /* @__PURE__ */ jsx19(Brief, { brief: item.brief }),
+      /* @__PURE__ */ jsx19("div", { className: "doc-body-inner", children: filled ? /* @__PURE__ */ jsx19(BriefBody, { item }) : /* @__PURE__ */ jsx19(Elsewhere, { item }) })
     ] }),
-    flagged.length > 0 && /* @__PURE__ */ jsx18("ul", { className: "doc-flags", children: flagged.map((f, i) => /* @__PURE__ */ jsx18(CheckLine, { v: f.v, list: f.list }, i)) })
+    flagged.length > 0 && /* @__PURE__ */ jsx19("ul", { className: "doc-flags", children: flagged.map((f, i) => /* @__PURE__ */ jsx19(CheckLine, { v: f.v, list: f.list }, i)) })
   ] });
 }
 function ItemHead({ item, view, copy = false, onShow = null, collapsible = false, mark = null, tags = item.tags }) {
   const inPreview = usePlace() === "preview";
-  const title = /* @__PURE__ */ jsx18(Refs, { text: item.title, control: copy });
-  const named = item.code ? /* @__PURE__ */ jsx18("code", { children: title }) : title;
-  return /* @__PURE__ */ jsxs12(
+  const title = /* @__PURE__ */ jsx19(Refs, { text: item.title, control: copy });
+  const named = item.code ? /* @__PURE__ */ jsx19("code", { children: title }) : title;
+  return /* @__PURE__ */ jsxs13(
     "div",
     {
       className: onShow ? "doc-head doc-opens" : "doc-head",
@@ -1765,14 +1854,14 @@ function ItemHead({ item, view, copy = false, onShow = null, collapsible = false
         if (!e.target.closest("a, input, select, textarea, button")) onShow();
       } : void 0,
       children: [
-        view && /* @__PURE__ */ jsx18(Acts, { view, how: "flex" }),
-        view?.asks && !inPreview && /* @__PURE__ */ jsx18(CardState, { state: view.state }),
-        view?.rated && /* @__PURE__ */ jsx18(LevelPill, { target: item.target, level: view.rating }),
-        /* @__PURE__ */ jsx18("h4", { children: copy ? /* @__PURE__ */ jsx18("a", { className: "ref", href: `#${item.dom}`, children: named }) : named }),
-        /* @__PURE__ */ jsx18(Tags2, { tags }),
-        item.levelMark && /* @__PURE__ */ jsx18(LevelMark, { mark: item.levelMark, view, about: item.about }),
-        item.where && /* @__PURE__ */ jsx18("span", { className: "doc-where", children: /* @__PURE__ */ jsx18(Refs, { text: item.where }) }),
-        collapsible && onShow && /* @__PURE__ */ jsx18("button", { type: "button", className: "doc-show", onClick: onShow, children: "show" }),
+        view && /* @__PURE__ */ jsx19(Acts, { view, how: "flex" }),
+        view?.asks && !inPreview && /* @__PURE__ */ jsx19(CardState, { state: view.state }),
+        view?.rated && /* @__PURE__ */ jsx19(LevelPill, { target: item.target, level: view.rating }),
+        /* @__PURE__ */ jsx19("h4", { children: copy ? /* @__PURE__ */ jsx19("a", { className: "ref", href: `#${item.dom}`, children: named }) : named }),
+        /* @__PURE__ */ jsx19(Tags2, { tags }),
+        item.levelMark && /* @__PURE__ */ jsx19(LevelMark, { mark: item.levelMark, view, about: item.about }),
+        item.where && /* @__PURE__ */ jsx19("span", { className: "doc-where", children: /* @__PURE__ */ jsx19(Refs, { text: item.where }) }),
+        collapsible && onShow && /* @__PURE__ */ jsx19("button", { type: "button", className: "doc-show", onClick: onShow, children: "show" }),
         mark
       ]
     }
@@ -1784,9 +1873,9 @@ function ItemControls({ item, view, copy }) {
   if (!view?.known || inPreview) return null;
   const kind = item.target.slice(0, item.target.indexOf(":"));
   const Box = kind === "note" || !copy ? SAID[kind] ?? (item.accepts.includes("cases") ? ReqBox : null) : null;
-  return /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    Box && /* @__PURE__ */ jsx18(Box, { view, answerable: item.accepts.includes("answer") }),
-    kind !== "on" && view.outcome && /* @__PURE__ */ jsx18(OutcomeBlock, { view })
+  return /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    Box && /* @__PURE__ */ jsx19(Box, { view, answerable: item.accepts.includes("answer") }),
+    kind !== "on" && view.outcome && /* @__PURE__ */ jsx19(OutcomeBlock, { view })
   ] });
 }
 var levelOf = (item, view) => (view?.rated ? view.page : item.level) ?? null;
@@ -1795,7 +1884,7 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
   const level = levelOf(item, view);
   const Tag3 = target && /^(note|finding):/.test(target) ? "aside" : "article";
   const spot = useSpot([copy ? null : `dom:${item.dom}`, target && `card:${target}`], { around });
-  return /* @__PURE__ */ jsx18(
+  return /* @__PURE__ */ jsx19(
     Tag3,
     {
       className: `doc-item doc-${item.kindSlug}${copy ? " doc-occurrence" : ""}${className}${item.edge ? ` doc-edge-${item.edge}` : ""}`,
@@ -1817,63 +1906,63 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
 var ItemCard = memo(function ItemCard2({ item, compact, copy, grouped, view, scope, folded, hidden, isTarget, row }) {
   const { hasLevels, collapse } = useDocument();
   const inPreview = usePlace() === "preview";
-  const { setFold } = useContext14(FoldActionsContext);
-  const outside = useContext14(AroundContext);
+  const { setFold } = useContext16(FoldActionsContext);
+  const outside = useContext16(AroundContext);
   const shown2 = foldId(scope, "shown");
   const around = useMemo4(() => [...outside, { id: shown2, open: !folded }], [outside, shown2, folded]);
   const mark = useMark(row);
   const changedCases = useMemo4(() => row?.change === "changed" && row.cases?.length ? new Set(row.cases.map((c) => c.label)) : null, [row]);
   const level = levelOf(item, view);
-  const body = /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    item.brief ? /* @__PURE__ */ jsx18(Brieffed, { item, level, compact }) : /* @__PURE__ */ jsxs12(Fragment12, { children: [
-      /* @__PURE__ */ jsx18(Blocks2, { blocks: item.blocks.filter((b) => b.lead), list: "lead" }),
-      !compact && item.body && /* @__PURE__ */ jsx18(Prose, { text: item.body }),
-      /* @__PURE__ */ jsx18(Why, { item }),
-      !compact && /* @__PURE__ */ jsx18(Fields2, { fields: item.fields }),
-      !compact && /* @__PURE__ */ jsx18(Blocks2, { blocks: item.blocks.filter((b) => !b.lead) })
+  const body = /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    item.brief ? /* @__PURE__ */ jsx19(Brieffed, { item, level, compact }) : /* @__PURE__ */ jsxs13(Fragment12, { children: [
+      /* @__PURE__ */ jsx19(Blocks2, { blocks: item.blocks.filter((b) => b.lead), list: "lead" }),
+      !compact && item.body && /* @__PURE__ */ jsx19(Prose, { text: item.body }),
+      /* @__PURE__ */ jsx19(Why, { item }),
+      !compact && /* @__PURE__ */ jsx19(Fields2, { fields: item.fields }),
+      !compact && /* @__PURE__ */ jsx19(Blocks2, { blocks: item.blocks.filter((b) => !b.lead) })
     ] }),
-    item.cases && /* @__PURE__ */ jsx18(Cases, { item, copy, view, changed: changedCases, children: copy && !inPreview && view?.known && view.level === "high" && item.accepts.includes("cases") && /* @__PURE__ */ jsx18(ReqBox, { view }) }),
-    !item.brief && !compact && /* @__PURE__ */ jsx18(CodeFold, { item })
+    item.cases && /* @__PURE__ */ jsx19(Cases, { item, copy, view, changed: changedCases, children: copy && !inPreview && view?.known && view.level === "high" && item.accepts.includes("cases") && /* @__PURE__ */ jsx19(ReqBox, { view }) }),
+    !item.brief && !compact && /* @__PURE__ */ jsx19(CodeFold, { item })
   ] });
   const className = [grouped || hasLevels && !collapse ? " doc-lv" : "", folded ? ` doc-folded-${folded}` : "", isTarget ? " doc-target" : "", mark.className].join("");
-  return /* @__PURE__ */ jsx18(AroundContext.Provider, { value: around, children: /* @__PURE__ */ jsx18(ScopeContext.Provider, { value: scope, children: /* @__PURE__ */ jsxs12(ItemElement, { item, view, copy, hidden, around, className, children: [
-    /* @__PURE__ */ jsx18(ItemHead, { item, view, copy, collapsible: hasLevels && collapse && !grouped, onShow: folded ? () => setFold(shown2, true) : null, mark: mark.tag }),
+  return /* @__PURE__ */ jsx19(AroundContext.Provider, { value: around, children: /* @__PURE__ */ jsx19(ScopeContext.Provider, { value: scope, children: /* @__PURE__ */ jsxs13(ItemElement, { item, view, copy, hidden, around, className, children: [
+    /* @__PURE__ */ jsx19(ItemHead, { item, view, copy, collapsible: hasLevels && collapse && !grouped, onShow: folded ? () => setFold(shown2, true) : null, mark: mark.tag }),
     mark.box,
-    copy && !inPreview ? /* @__PURE__ */ jsx18(PlaceContext.Provider, { value: "copy", children: body }) : body,
-    /* @__PURE__ */ jsx18(ItemControls, { item, view, copy })
+    copy && !inPreview ? /* @__PURE__ */ jsx19(PlaceContext.Provider, { value: "copy", children: body }) : body,
+    /* @__PURE__ */ jsx19(ItemControls, { item, view, copy })
   ] }) }) });
 }, (a, b) => Object.keys(a).every((k) => k === "view" ? sameView(a.view, b.view) : a[k] === b[k]));
 function useItemView(item) {
-  const review = useContext14(ReviewContext);
+  const review = useContext16(ReviewContext);
   if (!review) return null;
   return item.target ? viewOf(review, item.target) : { done: review.selection.get(`#${item.dom}`).done };
 }
 var Item = memo(function Item2({ entry, grouped, nth = 0 }) {
-  const { document: document2, holders } = useContext14(DocumentContext);
+  const { document: document2 } = useContext16(DocumentContext);
   const { hasLevels, collapse } = document2;
   const item = document2.items[entryDom(entry)];
   const place = usePlace();
   const view = useItemView(item);
-  const detail = useContext14(ViewContext);
-  const folds = useContext14(FoldsContext);
-  const { openOnly } = useContext14(FiltersContext);
-  const target = useContext14(TargetContext);
-  const comparison = useContext14(ComparisonContext);
-  const outside = useContext14(ScopeContext);
+  const detail = useContext16(ViewContext);
+  const folds = useContext16(FoldsContext);
+  const { openOnly } = useContext16(FiltersContext);
+  const isHidden = useHidden();
+  const target = useContext16(TargetContext);
+  const comparison = useContext16(ComparisonContext);
+  const outside = useContext16(ScopeContext);
   const own = isOwn(entry) && place === "page";
   const scope = own ? item.dom : within(outside, `${item.dom}${nth ? ` ${nth + 1}` : ""}`);
-  const landed = useContext14(LandedContext) === scope && place !== "preview";
+  const landed = useContext16(LandedContext) === scope && place !== "preview";
   const isTarget = own && target === item.dom;
-  const named = isTarget || own && target != null && Boolean(holders.get(target)?.items.includes(item.dom));
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== "preview";
-  const left = inPage && (openOnly && Boolean(view?.done) && !named || Boolean(comparison?.only) && !row);
+  const left = inPage && (!landed && (own ? isHidden(item.dom) : openOnly && Boolean(view?.done)) || Boolean(comparison?.only) && !row);
   let folded = null;
   if (!isTarget && !folds[foldId(scope, "shown")]?.open) {
     if (own && finishedState(view)) folded = "done";
     if (item.target && hasLevels && collapse && !grouped && hiddenInView(detail, levelOf(item, view))) folded = "view";
   }
-  return /* @__PURE__ */ jsx18(ItemCard, { item, compact: Boolean(entry.compact), copy: !own, grouped, view, scope, folded, hidden: left, isTarget: isTarget || landed, row });
+  return /* @__PURE__ */ jsx19(ItemCard, { item, compact: Boolean(entry.compact), copy: !own, grouped, view, scope, folded, hidden: left, isTarget: isTarget || landed, row });
 });
 var hasFlags = (item) => flaggedLines(item).length > 0;
 var nounOf = (noun) => {
@@ -1883,8 +1972,8 @@ var nounOf = (noun) => {
 };
 function LevelGroups({ block, list }) {
   const { items } = useDocument();
-  const ratings = useContext14(ReviewContext)?.ratings;
-  const quiet = useContext14(ViewContext) !== "high";
+  const ratings = useContext16(ReviewContext)?.ratings;
+  const quiet = useContext16(ViewContext) !== "high";
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
     return { entry, level: ratings?.[item.target]?.page ?? item.level ?? "normal", flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
@@ -1895,11 +1984,11 @@ function LevelGroups({ block, list }) {
   const low = entriesOf(skipped);
   const normal = entriesOf((r) => r.level !== "high" && !r.flagged && !skipped(r));
   const word = nounOf(block.noun);
-  return /* @__PURE__ */ jsxs12("div", { className: "doc-level-groups", children: [
-    !high.length && !normal.length && block.empty ? /* @__PURE__ */ jsx18("p", { className: "doc-empty", children: block.empty }) : null,
+  return /* @__PURE__ */ jsxs13("div", { className: "doc-level-groups", children: [
+    !high.length && !normal.length && block.empty ? /* @__PURE__ */ jsx19("p", { className: "doc-empty", children: block.empty }) : null,
     high.length > 0 && list(high),
-    normal.length > 0 && /* @__PURE__ */ jsxs12(Fold, { kind: "normal", className: `doc-level-fold${quiet ? " doc-level-quiet" : ""}`, "data-fold": "normal", children: [
-      /* @__PURE__ */ jsxs12("summary", { children: [
+    normal.length > 0 && /* @__PURE__ */ jsxs13(Fold, { kind: "normal", className: `doc-level-fold${quiet ? " doc-level-quiet" : ""}`, "data-fold": "normal", children: [
+      /* @__PURE__ */ jsxs13("summary", { children: [
         normal.length,
         high.length ? " more" : "",
         " ",
@@ -1907,9 +1996,9 @@ function LevelGroups({ block, list }) {
       ] }),
       list(normal)
     ] }),
-    low.length > 0 && /* @__PURE__ */ jsxs12(Fold, { kind: "low", className: "doc-level-fold", "data-fold": "low", children: [
-      /* @__PURE__ */ jsxs12("summary", { children: [
-        /* @__PURE__ */ jsx18(Icon, { name: "skip" }),
+    low.length > 0 && /* @__PURE__ */ jsxs13(Fold, { kind: "low", className: "doc-level-fold", "data-fold": "low", children: [
+      /* @__PURE__ */ jsxs13("summary", { children: [
+        /* @__PURE__ */ jsx19(Icon, { name: "skip" }),
         `${low.length} ${word(low.length)} rated Skip`
       ] }),
       list(low)
@@ -1920,14 +2009,14 @@ function Items2({ block }) {
   const { items: entries, fold } = block;
   const grouped = block.group === "level";
   const nth = (e) => isOwn(e) ? 0 : entries.slice(0, entries.indexOf(e)).filter((x) => x.ref === e.ref).length;
-  const list = (es) => /* @__PURE__ */ jsx18("div", { className: block.ruled ? "doc-items doc-ruled" : "doc-items", children: es.map((e) => /* @__PURE__ */ jsx18(Item, { entry: e, nth: nth(e), grouped }, isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`)) });
-  if (grouped) return /* @__PURE__ */ jsx18(LevelGroups, { block, list });
+  const list = (es) => /* @__PURE__ */ jsx19("div", { className: block.ruled ? "doc-items doc-ruled" : "doc-items", children: es.map((e) => /* @__PURE__ */ jsx19(Item, { entry: e, nth: nth(e), grouped }, isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`)) });
+  if (grouped) return /* @__PURE__ */ jsx19(LevelGroups, { block, list });
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
-  return /* @__PURE__ */ jsxs12(Fragment12, { children: [
+  return /* @__PURE__ */ jsxs13(Fragment12, { children: [
     list(open),
-    folded.length > 0 && /* @__PURE__ */ jsxs12(Fold, { kind: "more", className: "doc-fold", children: [
-      /* @__PURE__ */ jsx18("summary", { children: fold.label ?? `${folded.length} more` }),
+    folded.length > 0 && /* @__PURE__ */ jsxs13(Fold, { kind: "more", className: "doc-fold", children: [
+      /* @__PURE__ */ jsx19("summary", { children: fold.label ?? `${folded.length} more` }),
       list(folded)
     ] })
   ] });
@@ -1940,9 +2029,9 @@ function DiagramHints({ of }) {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [of]);
-  return /* @__PURE__ */ jsxs12("div", { className: "rv-hints", children: [
-    /* @__PURE__ */ jsx18("p", { className: "rv-tap-hint", children: "Tap the diagram to open it full-screen." }),
-    /* @__PURE__ */ jsx18("p", { className: "rv-scroll-hint", hidden: !wide, children: "Wider than the window: scroll sideways." })
+  return /* @__PURE__ */ jsxs13("div", { className: "rv-hints", children: [
+    /* @__PURE__ */ jsx19("p", { className: "rv-tap-hint", children: "Tap the diagram to open it full-screen." }),
+    /* @__PURE__ */ jsx19("p", { className: "rv-scroll-hint", hidden: !wide, children: "Wider than the window: scroll sideways." })
   ] });
 }
 var withoutIds = (markup) => markup.replace(/(<[^>]*?)\sid="[^"]*"/g, "$1");
@@ -1951,87 +2040,87 @@ function Diagram({ drawn }) {
   const own = usePlace() === "page";
   const hydrated = useHydrated();
   const narrow = useNarrow();
-  const openDiagram = useContext14(DiagramContext);
-  const redrawn = useContext14(ComparisonContext)?.maps.get(drawn);
+  const openDiagram = useContext16(DiagramContext);
+  const redrawn = useContext16(ComparisonContext)?.maps.get(drawn);
   const shown2 = own && redrawn ? redrawn : drawn.svg;
   const markup = useMemo4(() => {
     const of = (m) => html(own ? m : withoutIds(m));
     return { svg: of(shown2), legend: drawn.legend ? of(drawn.legend) : null };
   }, [shown2, drawn, own]);
-  const legend = markup.legend && /* @__PURE__ */ jsx18("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: markup.legend });
+  const legend = markup.legend && /* @__PURE__ */ jsx19("ul", { className: "legend", "aria-label": "Legend", dangerouslySetInnerHTML: markup.legend });
   const opens = narrow && openDiagram;
   const onTap = (e) => {
     e.preventDefault();
     e.stopPropagation();
     openDiagram({ svg: withoutIds(shown2), label: drawn.label ?? /\saria-label="([^"]*)"/.exec(shown2)?.[1] ?? "Diagram", from: svg.current });
   };
-  return /* @__PURE__ */ jsxs12("figure", { className: "doc-diagram", children: [
+  return /* @__PURE__ */ jsxs13("figure", { className: "doc-diagram", children: [
     drawn.key != null && legend ? (
       // folded on a narrow screen
-      /* @__PURE__ */ jsxs12(Fold, { kind: "key", className: "legend-key", drawn: drawn.keyOpen !== false && !narrow, children: [
-        /* @__PURE__ */ jsx18("summary", { children: drawn.key }),
+      /* @__PURE__ */ jsxs13(Fold, { kind: "key", className: "legend-key", drawn: drawn.keyOpen !== false && !narrow, children: [
+        /* @__PURE__ */ jsx19("summary", { children: drawn.key }),
         legend
       ] })
     ) : legend,
-    own && hydrated && /* @__PURE__ */ jsx18(DiagramHints, { of: svg }),
-    /* @__PURE__ */ jsx18("div", { className: own && redrawn ? "diagram chg-ghostmap" : "diagram", ref: svg, onClickCapture: opens ? onTap : void 0, dangerouslySetInnerHTML: markup.svg }),
-    drawn.caption && /* @__PURE__ */ jsx18("figcaption", { children: /* @__PURE__ */ jsx18(Prose, { text: drawn.caption }) })
+    own && hydrated && /* @__PURE__ */ jsx19(DiagramHints, { of: svg }),
+    /* @__PURE__ */ jsx19("div", { className: own && redrawn ? "diagram chg-ghostmap" : "diagram", ref: svg, onClickCapture: opens ? onTap : void 0, dangerouslySetInnerHTML: markup.svg }),
+    drawn.caption && /* @__PURE__ */ jsx19("figcaption", { children: /* @__PURE__ */ jsx19(Prose, { text: drawn.caption }) })
   ] });
 }
 function FactValue({ value }) {
   if (Array.isArray(value))
-    return /* @__PURE__ */ jsx18("ul", { children: value.map((v, i) => /* @__PURE__ */ jsx18("li", { children: /* @__PURE__ */ jsx18(FactValue, { value: v }) }, i)) });
+    return /* @__PURE__ */ jsx19("ul", { children: value.map((v, i) => /* @__PURE__ */ jsx19("li", { children: /* @__PURE__ */ jsx19(FactValue, { value: v }) }, i)) });
   if (value !== null && typeof value === "object")
-    return /* @__PURE__ */ jsx18("ul", { children: Object.entries(value).map(([k, v]) => /* @__PURE__ */ jsxs12("li", { children: [
-      /* @__PURE__ */ jsx18("strong", { children: `${k}:` }),
+    return /* @__PURE__ */ jsx19("ul", { children: Object.entries(value).map(([k, v]) => /* @__PURE__ */ jsxs13("li", { children: [
+      /* @__PURE__ */ jsx19("strong", { children: `${k}:` }),
       " ",
-      /* @__PURE__ */ jsx18(FactValue, { value: v })
+      /* @__PURE__ */ jsx19(FactValue, { value: v })
     ] }, k)) });
-  return /* @__PURE__ */ jsx18(Prose, { text: value });
+  return /* @__PURE__ */ jsx19(Prose, { text: value });
 }
 function FactsBlock({ block }) {
   const fields = (block.fields ?? []).filter((f) => f.value !== void 0);
   if (!fields.length) return null;
-  if (block.cols) return /* @__PURE__ */ jsx18(Cols, { fields });
-  return /* @__PURE__ */ jsx18("dl", { className: "doc-facts", children: fields.map((f, i) => [
-    /* @__PURE__ */ jsx18("dt", { children: f.label }, `t${i}`),
-    /* @__PURE__ */ jsx18("dd", { children: /* @__PURE__ */ jsx18(FactValue, { value: f.value }) }, `d${i}`)
+  if (block.cols) return /* @__PURE__ */ jsx19(Cols, { fields });
+  return /* @__PURE__ */ jsx19("dl", { className: "doc-facts", children: fields.map((f, i) => [
+    /* @__PURE__ */ jsx19("dt", { children: f.label }, `t${i}`),
+    /* @__PURE__ */ jsx19("dd", { children: /* @__PURE__ */ jsx19(FactValue, { value: f.value }) }, `d${i}`)
   ]) });
 }
 function ListRow({ row }) {
   const state = useStateOf(row.target);
-  return /* @__PURE__ */ jsxs12("li", { "data-state-row": row.target, "data-state": state, children: [
-    row.target != null && /* @__PURE__ */ jsx18("span", { className: "doc-state", "data-state-of": row.target, "data-state": state, children: state && /* @__PURE__ */ jsx18(StateIcon, { state }) }),
-    row.tag != null && /* @__PURE__ */ jsxs12(Fragment12, { children: [
-      /* @__PURE__ */ jsx18(Tag2, { tag: { text: row.tag, tone: row.tone, icon: row.icon } }),
+  return /* @__PURE__ */ jsxs13("li", { "data-state-row": row.target, "data-state": state, children: [
+    row.target != null && /* @__PURE__ */ jsx19("span", { className: "doc-state", "data-state-of": row.target, "data-state": state, children: state && /* @__PURE__ */ jsx19(StateIcon, { state }) }),
+    row.tag != null && /* @__PURE__ */ jsxs13(Fragment12, { children: [
+      /* @__PURE__ */ jsx19(Tag2, { tag: { text: row.tag, tone: row.tone, icon: row.icon } }),
       " "
     ] }),
-    /* @__PURE__ */ jsx18(InlineProse, { text: row.text }),
-    row.why && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+    /* @__PURE__ */ jsx19(InlineProse, { text: row.text }),
+    row.why && /* @__PURE__ */ jsxs13(Fragment12, { children: [
       " ",
-      /* @__PURE__ */ jsx18("span", { className: "doc-why", children: /* @__PURE__ */ jsx18(InlineProse, { text: row.why }) })
+      /* @__PURE__ */ jsx19("span", { className: "doc-why", children: /* @__PURE__ */ jsx19(InlineProse, { text: row.why }) })
     ] }),
-    (row.lines ?? []).length > 0 && /* @__PURE__ */ jsx18("ul", { className: "doc-sublines", children: row.lines.map((l, i) => /* @__PURE__ */ jsx18(ListRow, { row: l }, i)) })
+    (row.lines ?? []).length > 0 && /* @__PURE__ */ jsx19("ul", { className: "doc-sublines", children: row.lines.map((l, i) => /* @__PURE__ */ jsx19(ListRow, { row: l }, i)) })
   ] });
 }
 function ListBlock({ block }) {
-  const rows = /* @__PURE__ */ jsx18("ul", { children: (block.rows ?? []).map((r, i) => /* @__PURE__ */ jsx18(ListRow, { row: r }, i)) });
-  const count = block.count != null && /* @__PURE__ */ jsx18(OpenCount, { count: block.count, targets: block.targets ?? [] });
+  const rows = /* @__PURE__ */ jsx19("ul", { children: (block.rows ?? []).map((r, i) => /* @__PURE__ */ jsx19(ListRow, { row: r }, i)) });
+  const count = block.count != null && /* @__PURE__ */ jsx19(OpenCount, { count: block.count, targets: block.targets ?? [] });
   if (block.callout)
-    return /* @__PURE__ */ jsxs12("section", { className: "doc-callout", "aria-label": block.title ?? void 0, children: [
-      block.title != null && /* @__PURE__ */ jsxs12("p", { className: "doc-callout-title", children: [
+    return /* @__PURE__ */ jsxs13("section", { className: "doc-callout", "aria-label": block.title ?? void 0, children: [
+      block.title != null && /* @__PURE__ */ jsxs13("p", { className: "doc-callout-title", children: [
         block.title,
-        count && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+        count && /* @__PURE__ */ jsxs13(Fragment12, { children: [
           " ",
           count
         ] })
       ] }),
       rows
     ] });
-  return /* @__PURE__ */ jsxs12("div", { className: "doc-list", children: [
-    block.title != null && /* @__PURE__ */ jsxs12("h3", { children: [
+  return /* @__PURE__ */ jsxs13("div", { className: "doc-list", children: [
+    block.title != null && /* @__PURE__ */ jsxs13("h3", { children: [
       block.title,
-      count && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+      count && /* @__PURE__ */ jsxs13(Fragment12, { children: [
         " ",
         count
       ] })
@@ -2040,230 +2129,249 @@ function ListBlock({ block }) {
   ] });
 }
 function StepsBlock({ block }) {
-  return /* @__PURE__ */ jsx18("ol", { className: "doc-steps", children: (block.steps ?? []).map((st, i) => /* @__PURE__ */ jsxs12("li", { children: [
-    /* @__PURE__ */ jsx18("h4", { children: /* @__PURE__ */ jsx18(Refs, { text: st.title }) }),
-    st.text && /* @__PURE__ */ jsx18(Prose, { text: st.text }),
-    st.line && /* @__PURE__ */ jsx18("p", { className: "doc-step-line", children: /* @__PURE__ */ jsx18(InlineProse, { text: st.line }) })
+  return /* @__PURE__ */ jsx19("ol", { className: "doc-steps", children: (block.steps ?? []).map((st, i) => /* @__PURE__ */ jsxs13("li", { children: [
+    /* @__PURE__ */ jsx19("h4", { children: /* @__PURE__ */ jsx19(Refs, { text: st.title }) }),
+    st.text && /* @__PURE__ */ jsx19(Prose, { text: st.text }),
+    st.line && /* @__PURE__ */ jsx19("p", { className: "doc-step-line", children: /* @__PURE__ */ jsx19(InlineProse, { text: st.line }) })
   ] }, i)) });
 }
-var Caption = ({ block }) => block.caption ? /* @__PURE__ */ jsx18("p", { className: "doc-caption", children: /* @__PURE__ */ jsx18(InlineProse, { text: block.caption }) }) : null;
+var Caption = ({ block }) => block.caption ? /* @__PURE__ */ jsx19("p", { className: "doc-caption", children: /* @__PURE__ */ jsx19(InlineProse, { text: block.caption }) }) : null;
 function PartHead({ at, how }) {
-  const review = useContext14(ReviewContext);
+  const review = useContext16(ReviewContext);
   const view = review && at != null ? viewOf(review, `at:${at}`) : null;
-  return view ? /* @__PURE__ */ jsx18(PartActs, { view, how }) : null;
+  return view ? /* @__PURE__ */ jsx19(PartActs, { view, how }) : null;
 }
 var PartActs = memo(function PartActs2({ view, how }) {
-  return /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    /* @__PURE__ */ jsx18(Acts, { view, how }),
-    view.rated && /* @__PURE__ */ jsx18(LevelPill, { target: view.target, level: view.rating })
+  return /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    /* @__PURE__ */ jsx19(Acts, { view, how }),
+    view.rated && /* @__PURE__ */ jsx19(LevelPill, { target: view.target, level: view.rating })
   ] });
 }, (a, b) => sameView(a.view, b.view));
 function Approve({ at, accepts }) {
-  const review = useContext14(ReviewContext);
+  const review = useContext16(ReviewContext);
   const inPreview = usePlace() === "preview";
   if (!review || inPreview || at == null || !accepts.includes("verdict")) return null;
   const view = viewOf(review, `at:${at}`);
-  return view.known ? /* @__PURE__ */ jsx18(ApproveBox, { view }) : null;
+  return view.known ? /* @__PURE__ */ jsx19(ApproveBox, { view }) : null;
 }
 var address = (at, accepts) => at != null ? { "data-target": `at:${at}`, "data-accepts": accepts.join(" ") } : {};
 var COMMENT = ["comment"];
 function Block({ block, at: place = "b" }) {
   const inPage = usePlace() === "page";
-  const outside = useContext14(ScopeContext);
+  const outside = useContext16(ScopeContext);
   const scope = inPage && block.own ? block.own.dom : within(outside, block.own?.dom ?? place);
-  let inner = /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    /* @__PURE__ */ jsx18(BlockBody, { block }),
-    /* @__PURE__ */ jsx18(Caption, { block })
+  let inner = /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    /* @__PURE__ */ jsx19(BlockBody, { block }),
+    /* @__PURE__ */ jsx19(Caption, { block })
   ] });
   if (block.heading != null)
-    inner = /* @__PURE__ */ jsxs12(Fragment12, { children: [
-      /* @__PURE__ */ jsx18("h4", { className: "doc-block-heading", children: /* @__PURE__ */ jsx18(Refs, { text: block.heading }) }),
+    inner = /* @__PURE__ */ jsxs13(Fragment12, { children: [
+      /* @__PURE__ */ jsx19("h4", { className: "doc-block-heading", children: /* @__PURE__ */ jsx19(Refs, { text: block.heading }) }),
       inner
     ] });
   if (block.label != null)
-    inner = /* @__PURE__ */ jsxs12("div", { className: "doc-labelled", children: [
-      /* @__PURE__ */ jsx18("h5", { className: "doc-block-label", children: /* @__PURE__ */ jsx18(Refs, { text: block.label }) }),
+    inner = /* @__PURE__ */ jsxs13("div", { className: "doc-labelled", children: [
+      /* @__PURE__ */ jsx19("h5", { className: "doc-block-label", children: /* @__PURE__ */ jsx19(Refs, { text: block.label }) }),
       inner
     ] });
   if (block.folded != null)
-    inner = /* @__PURE__ */ jsxs12(Fold, { kind: "marker", className: "doc-marker", children: [
-      /* @__PURE__ */ jsx18("summary", { children: /* @__PURE__ */ jsx18(Refs, { text: block.folded, control: true }) }),
-      /* @__PURE__ */ jsx18("div", { className: "doc-marker-body", children: inner })
+    inner = /* @__PURE__ */ jsxs13(Fold, { kind: "marker", className: "doc-marker", children: [
+      /* @__PURE__ */ jsx19("summary", { children: /* @__PURE__ */ jsx19(Refs, { text: block.folded, control: true }) }),
+      /* @__PURE__ */ jsx19("div", { className: "doc-marker-body", children: inner })
     ] });
-  return /* @__PURE__ */ jsx18(ScopeContext.Provider, { value: scope, children: block.own ? /* @__PURE__ */ jsx18(OwnBlock, { block, children: inner }) : inner });
+  return /* @__PURE__ */ jsx19(ScopeContext.Provider, { value: scope, children: block.own ? /* @__PURE__ */ jsx19(OwnBlock, { block, children: inner }) : inner });
 }
 function OwnBlock({ block, children }) {
   const inPage = usePlace() === "page";
   const { dom, at } = block.own;
   const accepts = block.accepts ?? COMMENT;
-  const row = useContext14(ComparisonContext)?.rows.get(dom);
+  const row = useContext16(ComparisonContext)?.rows.get(dom);
   const mark = useMark(inPage && row ? row : null, "block");
   const spot = useSpot([`dom:${dom}`, at != null && `card:at:${at}`]);
-  return /* @__PURE__ */ jsxs12("div", { className: `doc-block doc-block-${block.block}${mark.className}`, id: inPage ? dom : void 0, ref: spot, ...address(at, accepts), "data-target-head": at != null ? "row" : void 0, children: [
+  return /* @__PURE__ */ jsxs13("div", { className: `doc-block doc-block-${block.block}${mark.className}`, id: inPage ? dom : void 0, ref: spot, ...address(at, accepts), "data-target-head": at != null ? "row" : void 0, children: [
     mark.tag,
     mark.box,
-    /* @__PURE__ */ jsx18(PartHead, { at, how: "row" }),
+    /* @__PURE__ */ jsx19(PartHead, { at, how: "row" }),
     children,
-    /* @__PURE__ */ jsx18(Approve, { at, accepts })
+    /* @__PURE__ */ jsx19(Approve, { at, accepts })
   ] });
 }
 function BlockBody({ block }) {
-  if (block.block === "prose") return /* @__PURE__ */ jsx18(Prose, { text: block.text });
+  if (block.block === "prose") return /* @__PURE__ */ jsx19(Prose, { text: block.text });
   if (block.block === "code")
-    return /* @__PURE__ */ jsx18("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx18(Code, { html: block.html }) });
-  if (block.block === "diagram") return /* @__PURE__ */ jsx18(Diagram, { drawn: block.drawn });
-  if (block.block === "items") return /* @__PURE__ */ jsx18(Items2, { block });
-  if (block.block === "fields") return /* @__PURE__ */ jsx18(FactsBlock, { block });
-  if (block.block === "list") return /* @__PURE__ */ jsx18(ListBlock, { block });
-  if (block.block === "steps") return /* @__PURE__ */ jsx18(StepsBlock, { block });
+    return /* @__PURE__ */ jsx19("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx19(Code, { html: block.html }) });
+  if (block.block === "diagram") return /* @__PURE__ */ jsx19(Diagram, { drawn: block.drawn });
+  if (block.block === "items") return /* @__PURE__ */ jsx19(Items2, { block });
+  if (block.block === "fields") return /* @__PURE__ */ jsx19(FactsBlock, { block });
+  if (block.block === "list") return /* @__PURE__ */ jsx19(ListBlock, { block });
+  if (block.block === "steps") return /* @__PURE__ */ jsx19(StepsBlock, { block });
   return null;
 }
 function Section2({ section: s }) {
   const place = usePlace();
   const inPage = place === "page";
-  const comparison = useContext14(ComparisonContext);
+  const comparison = useContext16(ComparisonContext);
   const has = inPage && Boolean(comparison?.has.has(s.dom));
   const mark = useMark(inPage && comparison?.rows.get(s.dom) || null);
   const spot = useSpot([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
-  const body = /* @__PURE__ */ jsxs12(Fragment12, { children: [
-    s.text && /* @__PURE__ */ jsx18(Prose, { text: s.text }),
-    /* @__PURE__ */ jsx18(Blocks2, { blocks: s.blocks })
+  const body = /* @__PURE__ */ jsxs13(Fragment12, { children: [
+    s.text && /* @__PURE__ */ jsx19(Prose, { text: s.text }),
+    /* @__PURE__ */ jsx19(Blocks2, { blocks: s.blocks })
   ] });
+  const { document: document2, holders } = useContext16(DocumentContext);
+  const review = useContext16(ReviewContext);
+  const isHidden = useHidden();
+  const target = useContext16(TargetContext);
+  const { items, other } = useMemo4(() => listed(s.blocks), [s]);
+  const findings = items.filter((dom) => document2.items[dom].target?.startsWith("finding:"));
+  const list = inPage && Boolean(review) && findings.length > 0;
+  const hidden = list ? findings.filter(isHidden).length : 0;
+  const inside = target !== s.dom && holders.get(target)?.section === s.dom;
+  const short = hidden > 0 && !other && !inside && items.every(isHidden);
   const H = s.headed ? "h3" : "h2";
-  return /* @__PURE__ */ jsx18(ScopeContext.Provider, { value: s.dom, children: /* @__PURE__ */ jsxs12("section", { className: `doc-section${mark.className}${has ? " chg-has" : ""}`, id: inPage ? s.dom : void 0, hidden: inPage && Boolean(comparison?.only) && !has, ref: spot, ...address(s.at, s.accepts), children: [
-    /* @__PURE__ */ jsxs12(H, { "data-target-head": s.at != null ? "" : void 0, children: [
-      /* @__PURE__ */ jsx18(PartHead, { at: s.at, how: "head" }),
-      s.num != null && /* @__PURE__ */ jsxs12(Fragment12, { children: [
-        /* @__PURE__ */ jsxs12("span", { className: "num", children: [
+  return /* @__PURE__ */ jsx19(ScopeContext.Provider, { value: s.dom, children: /* @__PURE__ */ jsxs13("section", { className: `doc-section${mark.className}${has ? " chg-has" : ""}${short ? " doc-section-short" : ""}`, id: inPage ? s.dom : void 0, hidden: inPage && Boolean(comparison?.only) && !has, ref: spot, ...address(s.at, s.accepts), children: [
+    /* @__PURE__ */ jsxs13(H, { "data-target-head": s.at != null ? "" : void 0, children: [
+      /* @__PURE__ */ jsx19(PartHead, { at: s.at, how: "head" }),
+      s.num != null && /* @__PURE__ */ jsxs13(Fragment12, { children: [
+        /* @__PURE__ */ jsxs13("span", { className: "num", children: [
           s.num,
           "."
         ] }),
         " "
       ] }),
-      /* @__PURE__ */ jsx18(Refs, { text: s.title }),
-      s.headed && s.count != null && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+      /* @__PURE__ */ jsx19(Refs, { text: s.title }),
+      s.headed && s.count != null && /* @__PURE__ */ jsxs13(Fragment12, { children: [
         " ",
-        /* @__PURE__ */ jsx18("small", { className: "doc-count", children: String(s.count) })
+        /* @__PURE__ */ jsx19("small", { className: "doc-count", children: String(s.count) })
       ] }),
       mark.tag
     ] }),
     mark.box,
-    /* @__PURE__ */ jsx18(Approve, { at: s.at, accepts: s.accepts }),
-    s.fold ? /* @__PURE__ */ jsxs12(Fold, { kind: "section", className: "doc-section-fold", children: [
-      /* @__PURE__ */ jsx18("summary", { children: s.fold }),
+    list ? /* @__PURE__ */ jsxs13("div", { className: "doc-list-bar", children: [
+      !short && /* @__PURE__ */ jsx19(Approve, { at: s.at, accepts: s.accepts }),
+      /* @__PURE__ */ jsx19(HideApproved, { hidden, all: short, approved: s.at != null && review.index.answer(`at:${s.at}`)?.verdict === "accept" })
+    ] }) : /* @__PURE__ */ jsx19(Approve, { at: s.at, accepts: s.accepts }),
+    s.fold ? /* @__PURE__ */ jsxs13(Fold, { kind: "section", className: "doc-section-fold", children: [
+      /* @__PURE__ */ jsx19("summary", { children: s.fold }),
       body
     ] }) : body,
-    /* @__PURE__ */ jsx18(Approve, { at: s.at, accepts: s.accepts })
+    !short && /* @__PURE__ */ jsx19(Approve, { at: s.at, accepts: s.accepts })
   ] }) });
 }
 var Header = memo(function Header2({ tools = null }) {
   const doc = useDocument();
   const { summaryTarget: at } = doc;
   const hydrated = useHydrated();
-  const { nav } = useContext14(DocumentContext);
-  const changes = useContext14(ChangesContext);
-  const comparison = useContext14(ComparisonContext);
+  const { nav } = useContext16(DocumentContext);
+  const changes = useContext16(ChangesContext);
+  const comparison = useContext16(ComparisonContext);
   const mark = useMark(comparison?.rows.get("top") ?? null, "block");
   const here = useMemo4(() => comparison && { ...comparison, only: false }, [comparison]);
   const spot = useSpot([at != null && `card:at:${at}`], { at: "top" });
-  return /* @__PURE__ */ jsxs12("header", { className: `top${mark.className}`, id: "top", children: [
-    doc.kicker && /* @__PURE__ */ jsxs12("p", { className: "kicker", children: [
-      doc.kindIcon && /* @__PURE__ */ jsx18(Icon, { name: doc.kindIcon, size: 15 }),
-      /* @__PURE__ */ jsx18(Refs, { text: doc.kicker })
+  return /* @__PURE__ */ jsxs13("header", { className: `top${mark.className}`, id: "top", children: [
+    doc.kicker && /* @__PURE__ */ jsxs13("p", { className: "kicker", children: [
+      doc.kindIcon && /* @__PURE__ */ jsx19(Icon, { name: doc.kindIcon, size: 15 }),
+      /* @__PURE__ */ jsx19(Refs, { text: doc.kicker })
     ] }),
-    /* @__PURE__ */ jsxs12("div", { className: "doc-title-row", children: [
-      /* @__PURE__ */ jsx18("h1", { children: doc.titleCode ? /* @__PURE__ */ jsx18("code", { children: doc.title }) : /* @__PURE__ */ jsx18(Refs, { text: doc.title }) }),
-      hydrated && /* @__PURE__ */ jsx18(ReturnOffer, { name: doc.titleCode ? doc.title.trim() : doc.pageTitle ?? doc.title }),
-      doc.status && /* @__PURE__ */ jsxs12("span", { className: `doc-status${doc.status.draft ? " doc-status-draft" : ""}`, children: [
-        /* @__PURE__ */ jsx18(Icon, { name: doc.status.draft ? "draft" : "approved" }),
+    /* @__PURE__ */ jsxs13("div", { className: "doc-title-row", children: [
+      /* @__PURE__ */ jsx19("h1", { children: doc.titleCode ? /* @__PURE__ */ jsx19("code", { children: doc.title }) : /* @__PURE__ */ jsx19(Refs, { text: doc.title }) }),
+      hydrated && /* @__PURE__ */ jsx19(ReturnOffer, { name: doc.titleCode ? doc.title.trim() : doc.pageTitle ?? doc.title }),
+      doc.status && /* @__PURE__ */ jsxs13("span", { className: `doc-status${doc.status.draft ? " doc-status-draft" : ""}`, children: [
+        /* @__PURE__ */ jsx19(Icon, { name: doc.status.draft ? "draft" : "approved" }),
         doc.status.text
       ] }),
-      /* @__PURE__ */ jsx18(LeftToDecide, {}),
-      /* @__PURE__ */ jsx18("span", { className: "doc-tools", "data-head-tools": "", children: tools })
+      /* @__PURE__ */ jsx19(LeftToDecide, {}),
+      /* @__PURE__ */ jsx19("span", { className: "doc-tools", "data-head-tools": "", children: tools })
     ] }),
-    (doc.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs12("p", { className: "doc-line", children: [
-      l.label != null && /* @__PURE__ */ jsx18("strong", { children: l.label }),
+    (doc.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs13("p", { className: "doc-line", children: [
+      l.label != null && /* @__PURE__ */ jsx19("strong", { children: l.label }),
       l.label != null && l.text ? " " : null,
-      l.text != null && /* @__PURE__ */ jsx18(InlineProse, { text: l.text })
+      l.text != null && /* @__PURE__ */ jsx19(InlineProse, { text: l.text })
     ] }, i)),
-    doc.summary && /* @__PURE__ */ jsxs12("div", { className: "summary", ref: spot, ...address(at, COMMENT), "data-target-head": at != null ? "" : void 0, children: [
-      /* @__PURE__ */ jsx18(PartHead, { at, how: "head" }),
-      /* @__PURE__ */ jsx18("div", { className: "summary-text", children: /* @__PURE__ */ jsx18(Prose, { text: doc.summary }) }),
-      at != null && /* @__PURE__ */ jsx18("span", { className: "summary-tags", children: mark.tag })
+    doc.summary && /* @__PURE__ */ jsxs13("div", { className: "summary", ref: spot, ...address(at, COMMENT), "data-target-head": at != null ? "" : void 0, children: [
+      /* @__PURE__ */ jsx19(PartHead, { at, how: "head" }),
+      /* @__PURE__ */ jsx19("div", { className: "summary-text", children: /* @__PURE__ */ jsx19(Prose, { text: doc.summary }) }),
+      at != null && /* @__PURE__ */ jsx19("span", { className: "summary-tags", children: mark.tag })
     ] }),
     mark.box,
-    doc.summaryLive && /* @__PURE__ */ jsx18(SummaryLive, {}),
-    /* @__PURE__ */ jsx18(ScopeContext.Provider, { value: "top", children: /* @__PURE__ */ jsx18(ComparisonContext.Provider, { value: here, children: /* @__PURE__ */ jsx18(Blocks2, { blocks: doc.topBlocks }) }) }),
-    /* @__PURE__ */ jsxs12("p", { className: "counts", "data-progress-after": "", children: [
+    doc.summaryLive && /* @__PURE__ */ jsx19(SummaryLive, {}),
+    /* @__PURE__ */ jsx19(ScopeContext.Provider, { value: "top", children: /* @__PURE__ */ jsx19(ComparisonContext.Provider, { value: here, children: /* @__PURE__ */ jsx19(Blocks2, { blocks: doc.topBlocks }) }) }),
+    /* @__PURE__ */ jsxs13("p", { className: "counts", "data-progress-after": "", children: [
       doc.counts ?? null,
-      doc.countsLink && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+      doc.countsLink && /* @__PURE__ */ jsxs13(Fragment12, { children: [
         doc.counts ? " · " : null,
-        /* @__PURE__ */ jsx18("a", { href: `#${doc.countsLink.dom}`, children: doc.countsLink.text })
+        /* @__PURE__ */ jsx19("a", { href: `#${doc.countsLink.dom}`, children: doc.countsLink.text })
       ] })
     ] }),
     !nav && changes?.control
   ] });
 });
 var Main = memo(function Main2() {
-  const changes = useContext14(ChangesContext);
-  return /* @__PURE__ */ jsxs12("main", { children: [
+  const changes = useContext16(ChangesContext);
+  return /* @__PURE__ */ jsxs13("main", { children: [
+    /* @__PURE__ */ jsx19(KeepPlace, {}),
     changes?.strip,
-    useDocument().sections.map((s) => /* @__PURE__ */ jsxs12(Fragment11, { children: [
-      s.groupHead && /* @__PURE__ */ jsx18(GroupHead, { head: s.groupHead }),
-      /* @__PURE__ */ jsx18(Section2, { section: s })
+    useDocument().sections.map((s) => /* @__PURE__ */ jsxs13(Fragment11, { children: [
+      s.groupHead && /* @__PURE__ */ jsx19(GroupHead, { head: s.groupHead }),
+      /* @__PURE__ */ jsx19(Section2, { section: s })
     ] }, s.dom))
   ] });
 });
 function GroupHead({ head }) {
   const spot = useSpot([`dom:${head.dom}`], { at: head.dom });
-  return /* @__PURE__ */ jsx18("h2", { className: "doc-group-head", id: usePlace() === "page" ? head.dom : void 0, ref: spot, children: head.title });
+  return /* @__PURE__ */ jsx19("h2", { className: "doc-group-head", id: usePlace() === "page" ? head.dom : void 0, ref: spot, children: head.title });
 }
 
 // src/doc/App.jsx
-import { Fragment as Fragment13, jsx as jsx19, jsxs as jsxs13 } from "react/jsx-runtime";
+import { Fragment as Fragment13, jsx as jsx20, jsxs as jsxs14 } from "react/jsx-runtime";
 var KEPT = { storageSync: false, serializer: { parse: String, stringify: String } };
-function useDetailView(hydrated) {
-  const [kept, keep] = useLocalStorageState2("review-view", KEPT);
+function useKeptChoice(key, choices, hydrated) {
+  const [first] = choices;
+  const [kept, keep] = useLocalStorageState2(key, KEPT);
   const [chosen, setChosen] = useState8(null);
-  if (hydrated && chosen === null) setChosen(["high", "default", "all"].includes(kept) ? kept : "default");
-  const choose = useCallback4((next) => {
+  if (hydrated && chosen === null) setChosen(choices.includes(kept) ? kept : first);
+  const choose = useCallback5((next) => {
     setChosen(next);
     keep(next);
   }, [keep]);
-  return [chosen ?? "default", choose];
+  return [chosen ?? first, choose];
 }
+var VIEWS2 = ["default", "high", "all"];
+var HIDE = ["show", "hide"];
 function PageState({ document: document2, children }) {
   const value = useMemo5(() => documentValue(document2), [document2]);
   const [spots] = useState8(createSpots);
-  const [openOnly, setOpenOnly] = useState8(false);
   const hydrated = useHydrated();
-  const [detail, chooseView] = useDetailView(hydrated);
-  const filters = useMemo5(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, chooseView]);
+  const [detail, chooseView] = useKeptChoice("review-view", VIEWS2, hydrated);
+  const [approved, chooseApproved] = useKeptChoice("review-approved", HIDE, hydrated);
+  const openOnly = approved === "hide";
+  const setOpenOnly = useCallback5((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
+  const filters = useMemo5(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, setOpenOnly, chooseView]);
   const view = hydrated && value.nav?.view === "ctl" ? detail : null;
-  return /* @__PURE__ */ jsx19(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx19(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx19(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx19(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx19(Folds, { view, children }) }) }) }) });
+  return /* @__PURE__ */ jsx20(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx20(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx20(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx20(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx20(Folds, { view, children }) }) }) }) });
 }
 function PageTree({ indexHref = null, tools, first = null }) {
-  const { nav } = useContext15(DocumentContext);
+  const { nav } = useContext17(DocumentContext);
   const contents = useContents(nav);
   const inMenu = useInMenu();
   const hydrated = useHydrated();
-  const view = useContext15(ViewContext);
-  const review = useContext15(ReviewContext);
-  const changes = useContext15(ChangesContext);
-  const list = nav && /* @__PURE__ */ jsx19("nav", { className: "toc-nav", "aria-label": "Contents", children: /* @__PURE__ */ jsx19(Contents, { nav, contents, indexHref: hydrated ? indexHref : null }) });
+  const view = useContext17(ViewContext);
+  const review = useContext17(ReviewContext);
+  const changes = useContext17(ChangesContext);
+  const list = nav && /* @__PURE__ */ jsx20("nav", { className: "toc-nav", "aria-label": "Contents", children: /* @__PURE__ */ jsx20(Contents, { nav, contents, indexHref: hydrated ? indexHref : null }) });
   const at = nav?.sections.find((s) => s.dom === contents.where.section);
-  return /* @__PURE__ */ jsxs13(Fragment13, { children: [
-    nav && /* @__PURE__ */ jsx19(Menu, { inMenu, where: at ? `${at.num != null ? `${at.num}. ` : ""}${at.title}` : "", view, first: review ? review.selection.first : first, changes: changes?.tally ? changes : null, children: list }),
-    /* @__PURE__ */ jsxs13("div", { className: "page", children: [
-      /* @__PURE__ */ jsx19(Header, { tools }),
-      /* @__PURE__ */ jsxs13("div", { className: "layout", children: [
+  return /* @__PURE__ */ jsxs14(Fragment13, { children: [
+    nav && /* @__PURE__ */ jsx20(Menu, { inMenu, where: at ? `${at.num != null ? `${at.num}. ` : ""}${at.title}` : "", view, first: review ? review.selection.first : first, changes: changes?.tally ? changes : null, children: list }),
+    /* @__PURE__ */ jsxs14("div", { className: "page", children: [
+      /* @__PURE__ */ jsx20(Header, { tools }),
+      /* @__PURE__ */ jsxs14("div", { className: "layout", children: [
         !inMenu && list,
-        /* @__PURE__ */ jsx19(Main, {})
+        /* @__PURE__ */ jsx20(Main, {})
       ] })
     ] })
   ] });
 }
-var App = ({ document: document2 }) => /* @__PURE__ */ jsx19(PageState, { document: document2, children: /* @__PURE__ */ jsx19(PageTree, {}) });
+var App = ({ document: document2 }) => /* @__PURE__ */ jsx20(PageState, { document: document2, children: /* @__PURE__ */ jsx20(PageTree, {}) });
 export {
   App,
   PageState,

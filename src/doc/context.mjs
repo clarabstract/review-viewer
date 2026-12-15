@@ -19,7 +19,7 @@
 //   ScopeContext      what a fold here belongs to, which its id starts with
 //   AroundContext     the folds around here, outermost first: [{ id, open }]
 //   SpotsContext      where things are on the page, for a jump to them (spots.mjs)
-//   FiltersContext    { openOnly, setOpenOnly, chooseView }: Hide finished items, and the detail view's choice
+//   FiltersContext    { openOnly, setOpenOnly, chooseView }: Hide approved (hidden.mjs), and the detail view's choice
 //   TargetContext     the element id the address names, null for none (ReaderPlace.jsx)
 //   LandedContext     the item a jump went to, where it was shown, as its scope; null when it went elsewhere (ReaderPlace.jsx)
 //   DiagramContext    opens a diagram full-screen, null where none can be

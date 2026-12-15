@@ -23,6 +23,8 @@ import { Code, Refs } from '../ui/Refs.jsx';
 import { AroundContext, ChangesContext, ComparisonContext, DiagramContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, LandedContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
 import { Details, Fold, useFold } from './Fold.jsx';
 import { foldId, hiddenInView, within } from './folds.mjs';
+import { HideApproved, KeepPlace } from './HideApproved.jsx';
+import { listed, useHidden } from './hidden.mjs';
 import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
 import { useSpot } from './spots.mjs';
@@ -451,10 +453,10 @@ export function useItemView(item) {
 // An item of a list: `entry` is its element id, or { ref, compact } where it
 // is shown again, for the `nth` time in the list. What the page shows of it
 // is worked out here: folded by the detail view or because it is finished,
-// left out by Hide finished items or Changed only. What the address names
+// left out by Hide approved or Changed only. What the address names
 // shows all the same, and so does what that is in.
 const Item = memo(function Item({ entry, grouped, nth = 0 }) {
-  const { document, holders } = useContext(DocumentContext);
+  const { document } = useContext(DocumentContext);
   const { hasLevels, collapse } = document;
   const item = document.items[entryDom(entry)];
   const place = usePlace();
@@ -462,6 +464,7 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const detail = useContext(ViewContext);
   const folds = useContext(FoldsContext);
   const { openOnly } = useContext(FiltersContext);
+  const isHidden = useHidden();
   const target = useContext(TargetContext);
   const comparison = useContext(ComparisonContext);
   const outside = useContext(ScopeContext);
@@ -469,10 +472,9 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const scope = own ? item.dom : within(outside, `${item.dom}${nth ? ` ${nth + 1}` : ''}`);
   const landed = useContext(LandedContext) === scope && place !== 'preview'; // a jump went to it, here
   const isTarget = own && target === item.dom;
-  const named = isTarget || (own && target != null && Boolean(holders.get(target)?.items.includes(item.dom)));
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== 'preview';
-  const left = inPage && ((openOnly && Boolean(view?.done) && !named) || (Boolean(comparison?.only) && !row));
+  const left = inPage && ((!landed && (own ? isHidden(item.dom) : openOnly && Boolean(view?.done))) || (Boolean(comparison?.only) && !row));
   let folded = null;
   if (!isTarget && !folds[foldId(scope, 'shown')]?.open) {
     if (own && finishedState(view)) folded = 'done';
@@ -882,11 +884,22 @@ export function Section({ section: s }) {
       <Blocks blocks={s.blocks} />
     </>
   );
+  // a list of findings can leave out those with nothing open, and is one line when that is all of it
+  const { document, holders } = useContext(DocumentContext);
+  const review = useContext(ReviewContext);
+  const isHidden = useHidden();
+  const target = useContext(TargetContext);
+  const { items, other } = useMemo(() => listed(s.blocks), [s]);
+  const findings = items.filter((dom) => document.items[dom].target?.startsWith('finding:'));
+  const list = inPage && Boolean(review) && findings.length > 0;
+  const hidden = list ? findings.filter(isHidden).length : 0;
+  const inside = target !== s.dom && holders.get(target)?.section === s.dom; // the address names something in it
+  const short = hidden > 0 && !other && !inside && items.every(isHidden);
   // a section in a group with a heading of its own is a part under that heading
   const H = s.headed ? 'h3' : 'h2';
   return (
     <ScopeContext.Provider value={s.dom}>
-    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} ref={spot} {...address(s.at, s.accepts)}>
+    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}${short ? ' doc-section-short' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} ref={spot} {...address(s.at, s.accepts)}>
       <H data-target-head={s.at != null ? '' : undefined}>
         <PartHead at={s.at} how="head" />
         {s.num != null && (
@@ -905,7 +918,12 @@ export function Section({ section: s }) {
       </H>
       {mark.box}
       {/* Approve list is here and again at the end, so the reviewer needn't scroll back up; the same box, from the same answer */}
-      <Approve at={s.at} accepts={s.accepts} />
+      {list ? (
+        <div className="doc-list-bar">
+          {!short && <Approve at={s.at} accepts={s.accepts} />}
+          <HideApproved hidden={hidden} all={short} approved={s.at != null && review.index.answer(`at:${s.at}`)?.verdict === 'accept'} />
+        </div>
+      ) : <Approve at={s.at} accepts={s.accepts} />}
       {s.fold ? (
         <Fold kind="section" className="doc-section-fold">
           <summary>{s.fold}</summary>
@@ -914,7 +932,7 @@ export function Section({ section: s }) {
       ) : (
         body
       )}
-      <Approve at={s.at} accepts={s.accepts} />
+      {!short && <Approve at={s.at} accepts={s.accepts} />}
     </section>
     </ScopeContext.Provider>
   );
@@ -993,6 +1011,7 @@ export const Main = memo(function Main() {
   const changes = useContext(ChangesContext);
   return (
     <main>
+      <KeepPlace />
       {changes?.strip}
       {useDocument().sections.map((s) => (
         <Fragment key={s.dom}>

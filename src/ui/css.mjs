@@ -328,6 +328,11 @@ export const CONTROLS_CSS = [
   '.rv-btn { font: inherit; padding: 0.15rem 0.7rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); color: var(--fg); cursor: pointer; }',
   '.rv-btn[hidden] { display: none; }', // over the display it gets on a phone
   '.rv-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
+  // Hide approved, at the end of the line that has Approve list; a list with nothing left to show is its heading and that line
+  '.doc-list-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; margin: 0.3rem 0; } .doc-list-bar .rv-approve { margin: 0; }',
+  '.doc-hide { display: inline-flex; align-items: center; gap: 0.6rem; margin-left: auto; font: 0.85rem var(--sans); } .doc-hide-said { color: var(--muted); } .doc-hide .rv-btn { white-space: nowrap; }',
+  '.doc-section-short { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; border-bottom: 1px solid var(--rule); } .doc-section-short > :not(h2, h3, .doc-list-bar) { display: none; }',
+  'main .doc-section-short > :is(h2, h3) { position: static; margin: 0; border-bottom: 0; } .doc-section-short > .doc-list-bar { flex: 1; }',
   '.rv-btn:hover { border-color: var(--accent); }',
   '.rv-small { padding: 0 0.4rem; font-size: 0.8rem; }',
   '.rv-state { display: inline-block; min-width: 7em; color: var(--muted); }',

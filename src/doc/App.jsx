@@ -5,7 +5,7 @@
 // thing first.
 //
 // PageState holds what the page shows of the document: the detail view, the
-// folds, Hide finished items, and where everything is. PageTree draws it.
+// folds, Hide approved, and where everything is. PageTree draws it.
 // Between the two, the browser puts what knows the address and the server
 // (ReaderPlace.jsx, Changes.jsx).
 
@@ -19,28 +19,33 @@ import { useHydrated } from './hooks.mjs';
 import { Header, Main } from './Page.jsx';
 import { createSpots } from './spots.mjs';
 
-// the detail view chosen on any page of this browser, kept as its bare name
-// for the next one to open: pages already open stay as they are
+// Something chosen on any page of this browser, kept as bare text for the next
+// one to open: pages already open stay as they are.
 const KEPT = { storageSync: false, serializer: { parse: String, stringify: String } };
-function useDetailView(hydrated) {
-  const [kept, keep] = useLocalStorageState('review-view', KEPT);
+function useKeptChoice(key, choices, hydrated) {
+  const [first] = choices; // until something is chosen, and on the server
+  const [kept, keep] = useLocalStorageState(key, KEPT);
   // `kept` is read again whenever this is drawn, and another page may have changed it since: it counts once
   const [chosen, setChosen] = useState(null);
-  if (hydrated && chosen === null) setChosen(['high', 'default', 'all'].includes(kept) ? kept : 'default');
+  if (hydrated && chosen === null) setChosen(choices.includes(kept) ? kept : first);
   const choose = useCallback((next) => {
     setChosen(next);
     keep(next);
   }, [keep]);
-  return [chosen ?? 'default', choose];
+  return [chosen ?? first, choose];
 }
+const VIEWS = ['default', 'high', 'all'];
+const HIDE = ['show', 'hide'];
 
 export function PageState({ document, children }) {
   const value = useMemo(() => documentValue(document), [document]);
   const [spots] = useState(createSpots);
-  const [openOnly, setOpenOnly] = useState(false);
   const hydrated = useHydrated();
-  const [detail, chooseView] = useDetailView(hydrated);
-  const filters = useMemo(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, chooseView]);
+  const [detail, chooseView] = useKeptChoice('review-view', VIEWS, hydrated);
+  const [approved, chooseApproved] = useKeptChoice('review-approved', HIDE, hydrated);
+  const openOnly = approved === 'hide';
+  const setOpenOnly = useCallback((on) => chooseApproved(on ? 'hide' : 'show'), [chooseApproved]);
+  const filters = useMemo(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, setOpenOnly, chooseView]);
   const view = hydrated && value.nav?.view === 'ctl' ? detail : null;
   return (
     <DocumentContext.Provider value={value}>

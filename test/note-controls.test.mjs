@@ -39,7 +39,7 @@ test('each target the state has gets its controls at its end, Approve list under
   const p = await page();
   assert.deepEqual(p.errors, []);
   assert.equal(p.q('#note-a').lastElementChild, wrap(p, 'note:A'));
-  assert.equal(wrap(p, 'at:findings').previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
+  assert.ok(wrap(p, 'at:findings').closest('.doc-list-bar').previousElementSibling === p.q('[data-target="at:findings"] > [data-target-head]'));
   assert.equal(p.q('#f1').lastElementChild, wrap(p, 'finding:F1'));
   assert.deepEqual([...p.d.querySelectorAll('[data-rv]')].map((x) => [x.getAttribute('data-rv'), x.className]), [
     ['note:A', 'rv rv-note'],
@@ -211,7 +211,7 @@ test('Approve list is also at the end of the findings: one box drawn twice, so p
   const both = () => [...p.d.querySelectorAll('[data-rv="at:findings"]')];
   assert.equal(both().length, 2);
   const [top, end] = both();
-  assert.equal(top.previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
+  assert.ok(top.closest('.doc-list-bar').previousElementSibling === p.q('[data-target="at:findings"] > [data-target-head]'));
   assert.equal(p.q('[data-target="at:findings"]').lastElementChild, end);
   const state = (w) => [w.querySelector('[data-verdict="accept"]').getAttribute('aria-pressed'), w.querySelector('[data-rv-state]').textContent];
   assert.deepEqual(state(top), state(end));

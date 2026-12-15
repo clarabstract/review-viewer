@@ -1,6 +1,6 @@
 // The contents of the page: the detail control (or the hint that there are no
 // ratings), a place for the "what changed" control, and the sections, each
-// folding open to its items. App.jsx draws it once, in the sidebar or in the
+// folding open to its items, without those Hide approved leaves out. App.jsx draws it once, in the sidebar or in the
 // phone menu's dialog, and holds what it knows (useContents), so it moves
 // between the two without losing the reader's place in it.
 //
@@ -10,6 +10,7 @@
 // without one.
 
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
+import { useHidden } from './hidden.mjs';
 import { ChangesContext, FiltersContext, ViewContext } from './context.mjs';
 import { useHydrated } from './hooks.mjs';
 
@@ -52,6 +53,8 @@ function ViewControl({ live, view }) {
 const Title = ({ item }) => (item.code ? <code>{item.title}</code> : item.title);
 
 function Section({ s, current, item, open, onToggle }) {
+  const isHidden = useHidden();
+  const items = s.items.filter((it) => !isHidden(it.dom));
   const head = (
     <>
       <a href={`#${s.dom}`} aria-current={current ? 'location' : undefined}>
@@ -70,13 +73,13 @@ function Section({ s, current, item, open, onToggle }) {
       )}
     </>
   );
-  if (!s.items.length) return <li>{head}</li>;
+  if (!items.length) return <li>{head}</li>;
   return (
     <li>
       <details suppressHydrationWarning className="toc-sec" open={open} onToggle={(e) => onToggle(s.dom, e.currentTarget.open)}>
         <summary>{head}</summary>
         <ul>
-          {s.items.map((it) => (
+          {items.map((it) => (
             <li key={it.dom}>
               <a href={`#${it.dom}`} aria-current={it.dom === item ? 'true' : undefined}>
                 <Title item={it} />
