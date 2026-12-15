@@ -34,9 +34,12 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     revision { status started reason newChecks }
     reviewer { ...ReviewerFields }
     notes { note kind level on name dom }
-    items { on type dom }
+    items { on type dom level casesCount }
     walkthrough
-    findings { finding name dom level }
+    findings { finding name dom level listId }
+    cards { target holds }
+    lists { key targets }
+    summaryLive { targets one many }
     answers { ...AnswerFields }
     questions { ...QuestionFields }
     stale { answers { entry reason } questions { id reason } }

@@ -50,7 +50,8 @@ import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
-import { leftOf } from './ui/item-state.mjs';
+import { indexIn, withIndex } from './doc-index.mjs';
+import { selectReview } from './select-review.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
@@ -508,7 +509,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       try {
         const { model, lines } = adapter.load(dir, pageReader(st));
         const html = adapter.render(model, { bodyEnd: CLIENT_MARK, bundle: BUNDLE_MARK });
-        cache = { key, html, model, lines, targets: adapter.targets(model), version: createHash('sha256').update(html).digest('base64url').slice(0, 16) };
+        const index = indexIn(html);
+        cache = { key, html, index, model, lines, targets: withIndex(adapter.targets(model), index), version: createHash('sha256').update(html).digest('base64url').slice(0, 16) };
         rememberFiles(cache.version, st);
         if (st.status === 'holding') heldLines = lines;
       } catch (e) {
@@ -519,26 +521,17 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
     return cache;
   };
-  // What the list of reviews says of this one, read from the page as drawn:
-  // its kind, its status, and how much is left to decide (as the page's own count).
+  // What the list of reviews says of this one: its kind, its status, and how
+  // much is left to decide, as the page itself says it (select-review.mjs).
   const pageSummary = () => {
     const c = current();
-    if (c.error || !c.html) return null;
-    const text = (h) => (h ?? '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').trim();
-    const kicker = /<p class="kicker">([\s\S]*?)<\/p>/.exec(c.html);
-    const status = /<span class="doc-status( doc-status-draft)?">([\s\S]*?)<\/span>/.exec(c.html);
-    // the items whose cases are to be reviewed: rated Review, with cases
-    const cases = [];
-    for (const m of c.html.matchAll(/<article\b[^>]*>/g)) {
-      const tag = m[0];
-      const target = /\bdata-target="(on:[^"]+)"/.exec(tag);
-      if (target && /\bdata-attention="high"/.test(tag) && /\bdata-cases="[1-9]/.test(tag)) cases.push(target[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
-    }
+    if (c.error) return null;
     let left = null;
     try {
-      left = leftOf(state(), cases);
+      const s = state();
+      left = selectReview(s, s).left;
     } catch {}
-    return { kind: kicker ? text(kicker[1]) : null, status: status ? { text: text(status[2]), draft: Boolean(status[1]) } : null, left };
+    return { kind: c.index?.kicker ?? null, status: c.index?.status ?? null, left };
   };
   // What the page is told of the revision; see src/ui/words.mjs.
   const revisionView = (c) => {
@@ -676,9 +669,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       // the code: a page served by other code is out of date, whatever the plan says
       build: buildOf(modules, readClientNow()),
       notes: targets.notes.map(({ note, kind, level, on, name, dom }) => ({ note, kind, level, on, name, dom })),
-      items: targets.items.map(({ on, type, dom }) => ({ on, type, dom })),
+      items: targets.items.map(({ on, type, dom, level, casesCount }) => ({ on, type, dom, level, casesCount })),
       walkthrough: targets.walkthrough.map(({ what, info, ...w }) => w),
-      findings: (targets.findings ?? []).map(({ finding, name, dom, level }) => ({ finding, name, dom, level })),
+      findings: targets.findings.map(({ finding, name, dom, level, listId }) => ({ finding, name, dom, level, listId })),
+      cards: targets.cards,
+      lists: targets.lists,
+      summaryLive: targets.summaryLive,
       reviewer: seenName() === NO_REVIEWER ? null : seenName(),
       seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
       answers: answers.map((a) => answerView(model, targets, a)),

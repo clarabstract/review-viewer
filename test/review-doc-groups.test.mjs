@@ -77,6 +77,6 @@ test('a list whose rows name items marks each row for its state and its count fo
     sections: [],
   });
   assert.match(html, /<li data-state-row="on:a"><span class="doc-state" data-state-of="on:a"><\/span><span class="doc-kind"><svg/);
-  assert.match(html, /<span class="doc-list-count" data-open-count="">2<\/span>/);
+  assert.match(html, /<span class="doc-list-count" data-open-count="list-1">2<\/span>/);
   assert.match(html, /<li><span class="doc-tag">|<li>b/);
 });

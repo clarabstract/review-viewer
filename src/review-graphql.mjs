@@ -75,6 +75,12 @@ export const typeDefs = /* GraphQL */ `
     items: [Item!]!
     walkthrough: JSON!
     findings: [Finding!]!
+    "The items on the page that hold others, or have no address of their own."
+    cards: [Card!]!
+    "The lists on the page whose rows name items, which say how many of them are open."
+    lists: [TargetList!]!
+    "A line said while some of these notes are still to decide: one or many, with {n} for how many."
+    summaryLive: SummaryLive
     answers: [Answer!]!
     questions: [Question!]!
     stale: Stale!
@@ -100,8 +106,14 @@ export const typeDefs = /* GraphQL */ `
   input SeenMarkInput { id: ID!, value: String! }
 
   type Note { note: ID!, kind: String, level: String, on: String, name: String, dom: String }
-  type Item { on: ID!, type: String, dom: String }
-  type Finding { finding: ID!, name: String, dom: String, level: String }
+  "level: high, normal or low, null when unrated. casesCount: how many cases it has to tick, null when it takes no tick."
+  type Item { on: ID!, type: String, dom: String, level: String, casesCount: Int }
+  "listId: the target whose approval agrees with it (the list it is in), null when it is in none."
+  type Finding { finding: ID!, name: String, dom: String, level: String, listId: ID }
+  "target: the item's, or #<element id> for one with no address. holds: every target inside it, at any depth."
+  type Card { target: ID!, holds: [ID!]! }
+  type TargetList { key: ID!, targets: [ID!]! }
+  type SummaryLive { targets: [ID!]!, one: String!, many: String! }
 
   "A target is note:<key>, on:<ref>, at:<address> or finding:<id>."
   input AnswerInput {
@@ -323,6 +335,8 @@ const resolvers = {
     __resolveType: (e) => ({ state: 'StateChanged', files: 'FilesChanged', heartbeat: 'Heartbeat' })[e.kind],
   },
   Review: {
+    cards: (s) => s.cards ?? [],
+    lists: (s) => s.lists ?? [],
     reviewer: (s) => ({ id: s.reviewer ?? '_', name: s.reviewer, seen: s.seen }),
     answers: (s) => s.answers.filter(isObject),
     questions: (s) => s.questions.filter(isObject),

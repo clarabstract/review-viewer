@@ -11,10 +11,11 @@ import { CODE_CSS, HIGHLIGHT_CSS, codeLines, highlight } from './highlight.mjs';
 import { MENU_BAR, MENU_CSS } from './menu.mjs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Page } from './build/doc-page.mjs';
+import { Page, casesCount } from './build/doc-page.mjs';
 import { clientBundleTag } from './client-tag.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
+import { docIndex, indexTag, listsOf } from './doc-index.mjs';
 
 // ---- Prose ---------------------------------------------------------------
 
@@ -75,24 +76,27 @@ export const isOccurrence = (entry) => entry != null && entry.ref != null;
 // Every item in the document, with the element id it gets (item.dom, else
 // one made from its kind and id): those in the sections' items blocks, and
 // after each item those in the items blocks inside it (item.blocks, with
-// `parent` set). Occurrences are left out.
+// `parent` set). Occurrences are left out. `listId`: the address of the list
+// it is approved with, the nearest block or section around it that takes a verdict.
 export function itemsOf(doc) {
   const out = [];
   const used = new Set();
-  const walk = (blocks, section, parent) => {
+  const verdictAt = (at, accepts) => (at != null && (accepts ?? []).includes('verdict') ? `at:${at}` : null);
+  const walk = (blocks, section, parent, around) => {
     for (const block of blocks ?? []) {
       if (block.block !== 'items') continue;
+      const listId = verdictAt(block.target, block.accepts) ?? around;
       for (const item of block.items ?? []) {
         if (isOccurrence(item)) continue;
         let dom = item.dom ?? `${slug(item.kind ?? 'item')}-${slug(item.id)}`;
         for (let n = 2; item.dom == null && used.has(dom); n++) dom = `${slug(item.kind ?? 'item')}-${slug(item.id)}-${n}`;
         used.add(dom);
-        out.push(parent ? { item, dom, section, parent } : { item, dom, section });
-        walk(item.blocks, section, item);
+        out.push(parent ? { item, dom, section, parent, listId } : { item, dom, section, listId });
+        walk(item.blocks, section, item, listId);
       }
     }
   };
-  for (const section of doc.sections ?? []) walk(section.blocks, section, null);
+  for (const section of doc.sections ?? []) walk(section.blocks, section, null, verdictAt(sectionAt(section), section.accepts));
   return out;
 }
 
@@ -115,7 +119,7 @@ export function docTargets(doc) {
   const notes = [];
   const items = [];
   const findings = [];
-  for (const { item, dom } of itemsOf(doc)) {
+  for (const { item, dom, listId } of itemsOf(doc)) {
     const t = item.target;
     if (!t) continue;
     if (t.note != null) {
@@ -125,9 +129,10 @@ export function docTargets(doc) {
         wording: [item.title, item.body ?? ''],
       });
     } else if (t.finding != null) {
-      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: 'a finding', info: { kind: 'finding' } });
+      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: 'a finding', info: { kind: 'finding' } });
     } else if (t.on != null) {
-      items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, accepts: item.accepts ?? ACCEPTS_DEFAULT.on, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
+      const accepts = item.accepts ?? ACCEPTS_DEFAULT.on;
+      items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, level: item.level ?? null, casesCount: item.cases && accepts.includes('cases') ? casesCount(item.cases) : null, accepts, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
     }
   }
   const walkthrough = [];
@@ -291,7 +296,9 @@ export function docView(doc) {
   let n = 0;
   // the first diagram's key is open; later ones keep theirs folded, a click away
   let firstKey = true;
+  const lists = listsOf(doc);
   const prep = (b, own, id) => {
+    if (lists.has(b)) b = { ...b, listKey: lists.get(b).key };
     b = own ? { ...b, own } : b;
     if (b.block === 'items') return { ...b, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
     if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
@@ -361,12 +368,13 @@ export function renderDoc(doc, { bodyEnd = '', bundle } = {}) {
   const view = docView(doc);
   const body = renderToStaticMarkup(createElement(Page, { doc, view }));
   const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script>` : '';
+  const index = indexTag(docIndex(doc, docTargets(doc), view.entries), scriptJson);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.pageTitle ?? doc.title)}</title>
 <style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
 </head><body>${view.nav ? MENU_BAR : ''}${body}
-${nav}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
+${nav}${index}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
 }
 
 // ---- An adapter from a document -------------------------------------------
@@ -724,6 +732,5 @@ svg .badge text { font: 700 11px var(--sans); fill: var(--surface); }
 .doc-empty { color: var(--muted); margin: 0.4rem 0; }
 .doc-state[data-state="open"] { color: var(--accent); }
 li[data-state-row][data-state="decided"] > :not(.doc-state), li[data-state-row][data-state="fixed"] > :not(.doc-state), li[data-state-row][data-state="moot"] > :not(.doc-state), li[data-state-row][data-state="skip"] > :not(.doc-state) { opacity: 0.7; }
-[data-rv-done] { opacity: 0.75; }
-html.rv-open-only [data-rv-done] { display: none; }
+[data-rv-done="decided"] { opacity: 0.75; }
 `;

@@ -67,6 +67,8 @@
    "type": "operation",
    "name": "freeRooms",
    "dom": "operation-schema-query-freerooms",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -79,6 +81,8 @@
    "type": "operation",
    "name": "bookings",
    "dom": "operation-schema-query-bookings",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -91,6 +95,8 @@
    "type": "operation",
    "name": "addRoom",
    "dom": "operation-schema-mutation-addroom",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -103,6 +109,8 @@
    "type": "operation",
    "name": "removeRoom",
    "dom": "operation-schema-mutation-removeroom",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -115,6 +123,8 @@
    "type": "operation",
    "name": "holdRoom",
    "dom": "operation-schema-mutation-holdroom",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -127,6 +137,8 @@
    "type": "operation",
    "name": "confirmBooking",
    "dom": "operation-schema-mutation-confirmbooking",
+   "level": "low",
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -139,6 +151,8 @@
    "type": "operation",
    "name": "cancelBooking",
    "dom": "operation-schema-mutation-cancelbooking",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -151,6 +165,8 @@
    "type": "entity",
    "name": "booking",
    "dom": "entity-entities-booking",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -163,6 +179,8 @@
    "type": "lifecycle",
    "name": "booking.status",
    "dom": "lifecycle-entities-booking-lifecycles-status",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -175,6 +193,8 @@
    "type": "rule",
    "name": "no-overlap",
    "dom": "rule-entities-booking-rules-no-overlap",
+   "level": "high",
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -187,6 +207,8 @@
    "type": "rule",
    "name": "valid-slot",
    "dom": "rule-entities-booking-rules-valid-slot",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -199,6 +221,8 @@
    "type": "rule",
    "name": "not-started",
    "dom": "rule-entities-booking-rules-not-started",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -211,6 +235,8 @@
    "type": "entity",
    "name": "room",
    "dom": "entity-entities-room",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -223,6 +249,8 @@
    "type": "rule",
    "name": "no-open-bookings-when-removed",
    "dom": "rule-entities-room-rules-no-open-bookings-when-removed",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -235,6 +263,8 @@
    "type": "definition",
    "name": "free",
    "dom": "definition-entities-room-definitions-free",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -247,6 +277,8 @@
    "type": "scalar",
    "name": "room-code",
    "dom": "scalar-scalars-room-code",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -259,6 +291,8 @@
    "type": "requirement",
    "name": "access.two-roles",
    "dom": "requirement-room-booking-requirements-access-two-roles",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -271,6 +305,8 @@
    "type": "requirement",
    "name": "book.confirm",
    "dom": "requirement-room-booking-requirements-book-confirm",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -283,6 +319,8 @@
    "type": "requirement",
    "name": "book.no-overlap",
    "dom": "requirement-room-booking-requirements-book-no-overlap",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -295,6 +333,8 @@
    "type": "requirement",
    "name": "book.valid-slot",
    "dom": "requirement-room-booking-requirements-book-valid-slot",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -307,6 +347,8 @@
    "type": "requirement",
    "name": "cancel.until-start",
    "dom": "requirement-room-booking-requirements-cancel-until-start",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -319,6 +361,8 @@
    "type": "requirement",
    "name": "integrations.hold-then-plan",
    "dom": "requirement-room-booking-requirements-integrations-hold-then-plan",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -331,6 +375,8 @@
    "type": "requirement",
    "name": "rooms.code-format",
    "dom": "requirement-room-booking-requirements-rooms-code-format",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -343,6 +389,8 @@
    "type": "requirement",
    "name": "rooms.manage",
    "dom": "requirement-room-booking-requirements-rooms-manage",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -355,6 +403,8 @@
    "type": "requirement",
    "name": "rooms.unique-code",
    "dom": "requirement-room-booking-requirements-rooms-unique-code",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -367,6 +417,8 @@
    "type": "requirement",
    "name": "view.day-plan",
    "dom": "requirement-room-booking-requirements-view-day-plan",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -379,6 +431,8 @@
    "type": "requirement",
    "name": "view.free-rooms",
    "dom": "requirement-room-booking-requirements-view-free-rooms",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -466,6 +520,7 @@
    "name": "confirm-cancelled",
    "dom": "finding-finding-confirm-cancelled",
    "level": "normal",
+   "listId": "at:findings",
    "accepts": [
     "verdict",
     "comment"

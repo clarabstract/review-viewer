@@ -26,6 +26,8 @@
    "type": "export",
    "name": "a()",
    "dom": "export-a",
+   "level": "high",
+   "casesCount": null,
    "accepts": [
     "comment"
    ],
@@ -73,6 +75,7 @@
    "name": "b",
    "dom": "finding-b",
    "level": "low",
+   "listId": "at:one",
    "accepts": [
     "verdict",
     "comment"

@@ -491,6 +491,7 @@ function Item({ entry, view, inCopy = false }) {
       className: `doc-item doc-${entry.kindSlug}${copy ? " doc-occurrence" : ""}${entry.grouped || view.hasLevels && !view.collapse ? " doc-lv" : ""}${item.edge ? ` doc-edge-${item.edge}` : ""}`,
       id: copy ? void 0 : dom,
       "data-target": target ?? void 0,
+      "data-card": target ? void 0 : `#${dom}`,
       "data-accepts": target ? accepts.join(" ") : void 0,
       "data-attention": target ? level : void 0,
       "data-about": item.about != null ? `on:${item.about}` : void 0,
@@ -633,8 +634,7 @@ function ListRow({ row, links }) {
 }
 function ListBlock({ block, links }) {
   const rows = /* @__PURE__ */ jsx5("ul", { children: (block.rows ?? []).map((r, i) => /* @__PURE__ */ jsx5(ListRow, { row: r, links }, i)) });
-  const states = (block.rows ?? []).some((r) => r.target != null);
-  const count = block.count != null && /* @__PURE__ */ jsx5("span", { className: "doc-list-count", "data-open-count": states ? "" : void 0, children: String(block.count) });
+  const count = block.count != null && /* @__PURE__ */ jsx5("span", { className: "doc-list-count", "data-open-count": block.listKey, children: String(block.count) });
   if (block.callout)
     return /* @__PURE__ */ jsxs3("section", { className: "doc-callout", "aria-label": block.title ?? void 0, children: [
       block.title != null && /* @__PURE__ */ jsxs3("p", { className: "doc-callout-title", children: [
@@ -771,7 +771,7 @@ function Page({ doc, view }) {
           ]
         }
       ),
-      doc.summaryLive && // said only while some of these notes are still to decide (the browser bundle fills in the count and hides it otherwise)
+      doc.summaryLive && // said only while some of these notes are still to decide: the browser bundle fills it in from the review, not from these attributes
       /* @__PURE__ */ jsx5("p", { className: "summary-live", "data-live-left": "", "data-targets": JSON.stringify(doc.summaryLive.targets.map((k) => `note:${k}`)), "data-one": doc.summaryLive.one, "data-many": doc.summaryLive.many, hidden: true }),
       view.topBlocks.map((b, i) => /* @__PURE__ */ jsx5(Block, { block: b, view }, i)),
       /* @__PURE__ */ jsxs3("p", { className: "counts", "data-progress-after": "", children: [
@@ -794,5 +794,6 @@ function Page({ doc, view }) {
 export {
   Page,
   Tag,
+  casesCount,
   flaggedLines
 };

@@ -14,7 +14,7 @@ import { Gherkin, countCases } from './Gherkin.jsx';
 import { Icon } from './icons.jsx';
 
 // how many cases an item has: cases.count, else those in its body
-const casesCount = (c) => c.count ?? (c.body && !c.body.error ? countCases(c.body.items) : 0);
+export const casesCount = (c) => c.count ?? (c.body && !c.body.error ? countCases(c.body.items) : 0);
 
 const html = (h) => ({ __html: h });
 
@@ -284,6 +284,7 @@ function Item({ entry, view, inCopy = false }) {
       className={`doc-item doc-${entry.kindSlug}${copy ? ' doc-occurrence' : ''}${entry.grouped || (view.hasLevels && !view.collapse) ? ' doc-lv' : ''}${item.edge ? ` doc-edge-${item.edge}` : ''}`}
       id={copy ? undefined : dom}
       data-target={target ?? undefined}
+      data-card={target ? undefined : `#${dom}`}
       data-accepts={target ? accepts.join(' ') : undefined}
       data-attention={target ? level : undefined}
       data-about={item.about != null ? `on:${item.about}` : undefined}
@@ -494,7 +495,7 @@ function FactsBlock({ block, links }) {
 
 // A row of a `list` block: a tag, prose, a why under it, and lines of its own.
 // A row with a `target` says where that item stands (open, decided...), in a
-// marker the browser bundle fills from the review (data-state-of).
+// marker the browser bundle fills from the review (data-state-of says which item).
 function ListRow({ row, links }) {
   return (
     <li data-state-row={row.target ?? undefined}>
@@ -534,10 +535,9 @@ function ListBlock({ block, links }) {
       ))}
     </ul>
   );
-  // with rows that name items, the browser bundle says how many of them are still open (data-open-count)
-  const states = (block.rows ?? []).some((r) => r.target != null);
+  // with rows that name items, the browser bundle says how many of them are still open (data-open-count: the list's key in the page's index)
   const count = block.count != null && (
-    <span className="doc-list-count" data-open-count={states ? '' : undefined}>
+    <span className="doc-list-count" data-open-count={block.listKey}>
       {String(block.count)}
     </span>
   );
@@ -737,7 +737,7 @@ export function Page({ doc, view }) {
           </div>
         )}
         {doc.summaryLive && (
-          // said only while some of these notes are still to decide (the browser bundle fills in the count and hides it otherwise)
+          // said only while some of these notes are still to decide: the browser bundle fills it in from the review, not from these attributes
           <p className="summary-live" data-live-left="" data-targets={JSON.stringify(doc.summaryLive.targets.map((k) => `note:${k}`))} data-one={doc.summaryLive.one} data-many={doc.summaryLive.many} hidden />
         )}
         {view.topBlocks.map((b, i) => (

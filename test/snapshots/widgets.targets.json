@@ -27,6 +27,8 @@
    "type": "export",
    "name": "make",
    "dom": "export-make",
+   "level": null,
+   "casesCount": null,
    "accepts": [
     "comment"
    ],

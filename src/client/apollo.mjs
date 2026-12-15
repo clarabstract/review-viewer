@@ -103,7 +103,7 @@ export const typePolicies = {
   Query: { fields: { review: { read: (_, { toReference }) => toReference({ __typename: 'Review' }) } } },
   Review: {
     keyFields: [],
-    fields: { revision: replace, notes: replace, items: replace, findings: replace, answers: replace, questions: replace, stale: replace, attention: replace, problems: replace },
+    fields: { revision: replace, notes: replace, items: replace, findings: replace, cards: replace, lists: replace, summaryLive: replace, answers: replace, questions: replace, stale: replace, attention: replace, problems: replace },
   },
   Reviewer: { keyFields: ['id'], fields: { seen: byId } },
   SeenMark: { keyFields: false },
