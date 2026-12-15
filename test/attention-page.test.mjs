@@ -33,7 +33,7 @@ const DOC = {
 const QUESTION = { id: 'q1', kind: 'find-decision', on: 'parts.runner', text: 'Where did I say it?', status: 'open' };
 
 // `commands`: what the server's setFactor, findDecision, sayDecision and actOnProposal do, over the page's state ({ attention }).
-async function page(attention = { canCorrect: true, correctable: ['decided', 'impact', 'leverage'], items: { 'on:parts.runner': ITEM } }, commands = {}) {
+async function page(attention = { canCorrect: true, correctable: ['decided', 'impact', 'leverage'], items: { 'on:parts.runner': ITEM } }, commands = {}, shown = DOC) {
   const calls = [];
   const current = { attention: attention && structuredClone(attention), questions: [] };
   const state = () => ({ version: 'v1', attention: current.attention, questions: current.questions });
@@ -54,7 +54,7 @@ async function page(attention = { canCorrect: true, correctable: ['decided', 'im
     if (isGraphql(url)) return gql.answer(opts);
     throw new Error(`the page asked for ${new URL(url, 'http://127.0.0.1:1/').pathname}: everything goes through GraphQL`);
   };
-  const { w: window, d: doc, errors } = loadPage(renderDoc(DOC), { fetch, before: (w) => { w.REVIEW_SERVER = { error: false }; } });
+  const { w: window, d: doc, errors } = loadPage(renderDoc(shown), { fetch, before: (w) => { w.REVIEW_SERVER = { error: false }; } });
   windows.push(window);
   await waitFor(() => doc.querySelector('.ia-panel'), { message: 'the first state was never drawn' });
   assert.deepEqual(errors, []);
@@ -92,6 +92,21 @@ test('the popup says whether the specialist has reviewed, needs approval, or is 
   await settle();
     assert.match(p.pop().textContent, text);
     assert.equal(p.pop().querySelector('.rv-att-route').textContent, chip);
+  }
+});
+
+test('a rating that changes draws the maps again: the box, its mark and the key', async () => {
+  const diagram = { kind: 'map', layers: [[{ id: 'parts.runner', shape: 'build', level: 'normal' }]], conns: [], legend: { build: 'new', high: 'rated Look', low: 'rated Skip' } };
+  const map = { key: 'map', title: 'Map', blocks: [{ block: 'diagram', diagram }] };
+  const p = await page(undefined, {}, { ...DOC, sections: [map, ...DOC.sections] });
+  const box = () => p.doc.querySelector('.diagram a.box').getAttribute('class');
+  const key = () => [...p.doc.querySelectorAll('.legend li')].map((li) => li.lastChild.textContent);
+  for (const [level, cls, mark, words] of [['high', 'box lvl-high', '.high-flag', 'rated Look'], ['low', 'box lvl-low', '.skip-mark', 'rated Skip']]) {
+    p.current.attention.items['on:parts.runner'].page = level;
+    await p.again();
+    await waitFor(() => box() === cls, { message: `the box was never drawn ${level}` });
+    assert.equal(p.doc.querySelectorAll(`.diagram ${mark}`).length, 1);
+    assert.deepEqual(key(), ['new', words]);
   }
 });
 

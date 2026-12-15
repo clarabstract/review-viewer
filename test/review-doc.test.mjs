@@ -46,19 +46,14 @@ test('docAdapter fills render, title and targets', () => {
   assert.throws(() => a.compare(), (e) => a.isLoadError(e));
 });
 
-test('code wraps line by line under its own indentation', async () => {
-  const { codeLines } = await import('../src/highlight.mjs');
-  const html = codeLines('a\n    <span class="c">/* x\n  y */</span>\n\n\tz');
-  assert.equal(
-    html,
-    '<span class="cl">a</span>'
-      + '<span class="cl" style="--i:4">    <span class="c">/* x</span></span>'
-      + '<span class="cl" style="--i:2"><span class="c">  y */</span></span>'
-      + '<span class="cl"></span>'
-      + '<span class="cl" style="--i:2">\tz</span>',
-  );
-  const page = drawn({ ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'code', text: 'x', language: 'json' }] }] });
-  assert.match(page, /<pre class="doc-pre wrap"><code><span class="cl">/);
+test('code wraps line by line under its own indentation', () => {
+  const page = drawn({ ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'code', text: 'a\n    /* <x>\n  y */\n\n\tz', language: 'typescript' }] }] });
+  assert.ok(page.includes('<pre class="doc-pre wrap"><code>'
+    + '<span class="cl">a</span>'
+    + '<span class="cl" style="--i:4">    <span class="hljs-comment">/* &lt;x&gt;</span></span>'
+    + '<span class="cl" style="--i:2"><span class="hljs-comment">  y */</span></span>'
+    + '<span class="cl"></span>'
+    + '<span class="cl" style="--i:2">\tz</span></code></pre>'));
 });
 
 test('phone menu: the bar comes with the contents; the panel is the bundle\'s', () => {

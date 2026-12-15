@@ -16,7 +16,8 @@
 // `items` block lists what it shows: an element id for an item's own entry, or
 // { ref: <element id>, compact, shown } for the item shown again. A block's
 // own element, when it has one, is `own` ({ dom, at }). Code is highlighted
-// and diagrams are drawn already (`html`, `drawn`), as strings.
+// already, as tokens (`lines`, an item's `codeLines`: highlight.mjs), and a
+// map is laid out (`drawn`: diagramData in review-doc.mjs).
 
 const DOCUMENT_ID = 'review-document';
 const open = () => `<script type="application/json" id="${DOCUMENT_ID}">`; // a function, so the browser bundle leaves it out

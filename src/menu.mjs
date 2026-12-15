@@ -1,17 +1,8 @@
-// The phone menu's markup and styles for a ReviewDoc page: below 61em, where
-// the contents sidebar is not a sidebar, a bar pinned at the top holds a menu
+// The phone menu's styles for a ReviewDoc page: below 61em, where the
+// contents sidebar is not a sidebar, a bar pinned at the top holds a menu
 // button (and the name of the section being read), and the button opens the
-// contents nav as a modal panel. src/ui/Menu.jsx draws it; MENU_BAR is what it
-// draws on the server, for a check that a page has it. Without the bundle none
-// of it shows.
-
-export const MENU_ICON = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M3 6h16M3 11h16M3 16h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>';
-
-export const MENU_BUTTON = `<button type="button" class="menu-btn" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false">${MENU_ICON}</button>`;
-
-// The bar: the button and the section being read (once something is being read).
-export const MENU_BAR = `<div class="menu-bar">${MENU_BUTTON}<span class="menu-where" aria-hidden="true"></span></div>`;
-
+// contents nav as a modal panel. src/ui/Menu.jsx draws it. Without the bundle
+// none of it shows.
 
 export const MENU_CSS = `
 .menu-bar, .menu-btn, .menu-dialog:not([open]) { display: none; }

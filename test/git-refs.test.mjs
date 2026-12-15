@@ -107,6 +107,16 @@ test('the page marks refs it can resolve, leaves the rest, and changes no text',
   assert.equal(new Set(asked).size, asked.length, 'each asked once');
 });
 
+test('commits in highlighted code are elements among its tokens', async () => {
+  const text = '// since a1b2c3d, not abcdef1\nconst at = "v1.2.3";';
+  const { d, marked, errors } = await page({ doc: { title: 'Code', sections: [{ key: 'a', title: 'A', blocks: [{ block: 'code', text, language: 'javascript' }] }] } });
+  await waitFor(() => marked().length > 0, { message: 'the commits were never marked' });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(marked(), ['a1b2c3d', 'v1.2.3']);
+  assert.ok(d.querySelector('.cl > .hljs-comment > .git-ref[tabindex="0"]'));
+  assert.deepEqual([...d.querySelectorAll('.doc-pre .cl')].map((l) => l.textContent), text.split('\n'));
+});
+
 test('a reply or an outcome the server drew has its commits marked: those looked up at once, the others pushed once they are', async () => {
   const { dir, second } = folder();
   const ref = second.slice(0, 8);

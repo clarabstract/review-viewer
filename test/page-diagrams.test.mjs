@@ -27,10 +27,10 @@ test('narrow: a tap opens the diagram full-screen as a copy; zoom changes its si
   assert.equal(v.getAttribute('aria-modal'), 'true');
   assert.equal(v.getAttribute('aria-label'), 'The parts');
   assert.ok(v.hasAttribute('data-copy'), 'marked as a copy for the review scripts');
-  assert.ok(p.d.documentElement.classList.contains('rv-viewer-open'));
+  assert.equal(p.d.body.style.overflow, 'hidden', 'the page behind it is still');
   const copy = v.querySelector('.rv-viewer-pane svg');
   assert.ok(copy && copy.querySelectorAll('[id]').length === 0, 'a copy with no ids');
-  const sized = () => parseFloat(v.querySelector('.rv-viewer-pane').style.getPropertyValue('--svg-w'));
+  const sized = () => parseFloat(v.querySelector('.rv-viewer-pane svg').style.width);
   const width = sized();
   assert.ok(width > 0);
   v.querySelector('[aria-label="Zoom in"]').click();
@@ -39,7 +39,7 @@ test('narrow: a tap opens the diagram full-screen as a copy; zoom changes its si
   v.querySelector('.rv-viewer-bar button:last-child').click();
   await waitFor(() => !viewer(p), { message: 'Close did nothing' });
   assert.equal(p.d.activeElement, diagram, 'focus back on the diagram');
-  assert.ok(!p.d.documentElement.classList.contains('rv-viewer-open'));
+  assert.equal(p.d.body.style.overflow, '');
 });
 
 test('narrow: Escape closes it; a box\'s link in it leaves the viewer and goes to the item', async () => {
