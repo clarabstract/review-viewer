@@ -134,3 +134,21 @@ test('the attention popup stays inside the window: it opens above a pill near th
   expect(box.y + box.height).toBeLessThanOrEqual(vh);
   expect(box.y + box.height).toBeLessThanOrEqual(p.y + 1); // above the pill
 });
+
+test('the attention popup keeps what was typed in it when another comment is saved elsewhere', async ({ page }) => {
+  const s = await serve(PLAN);
+  await page.goto(s.url);
+  await item(page, 'on:doc').locator('.rv-att-pill').first().click();
+  const pop = page.locator('.rv-att-pop');
+  await pop.getByLabel('Already decided').selectOption('yes'); // asks where it was said, and opens the box to type it
+  const typed = pop.getByLabel('The decision, in your words');
+  await typed.fill('We keep the old export.');
+  const hint = pop.getByLabel('Where you think you said it');
+  if (await hint.count()) await hint.fill('last week');
+  // an unrelated comment is saved: the page gets an event, and the popup is drawn again
+  const r = await gql(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input: { target: 'note:a', verdict: 'accept', comment: 'Fine.' } });
+  expect(r.errors).toBeFalsy();
+  await page.waitForTimeout(600); // the event reaches the page and the popup is drawn again
+  await expect(typed).toHaveValue('We keep the old export.');
+  if (await hint.count()) await expect(hint).toHaveValue('last week');
+});

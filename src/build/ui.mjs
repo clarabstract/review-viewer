@@ -1205,6 +1205,7 @@ function Pill({ level }) {
 }
 function Factor({ f, id, v, editable, finding, act }) {
   const [status, setStatus] = useState7("");
+  const [picked, setPicked] = useState7(null);
   const corr = v.corrections || {};
   const rated = v.factors[f.key] || {};
   let now = corr[f.key] || rated.value;
@@ -1213,11 +1214,14 @@ function Factor({ f, id, v, editable, finding, act }) {
     "select",
     {
       "aria-label": f.name,
-      defaultValue: now,
+      value: picked == null ? now : picked,
       onChange: (e) => {
         const x = e.target.value;
-        if (f.key === "decided" && x === "yes" && rated.value !== "yes" && !v.decision) act.startFinding(id, setStatus);
-        else act.correct(id, f.key, x, setStatus);
+        setPicked(x);
+        if (f.key === "decided" && x === "yes" && rated.value !== "yes" && !v.decision) {
+          act.startFinding(id, setStatus);
+          setPicked(null);
+        } else act.correct(id, f.key, x, setStatus).then(() => setPicked(null));
       },
       children: f.values.map((x) => /* @__PURE__ */ jsx8("option", { value: x, children: x + (x === rated.value && corr[f.key] ? " (rater)" : "") }, x))
     }
@@ -1242,8 +1246,8 @@ function Factor({ f, id, v, editable, finding, act }) {
 }
 function FindPanel({ id, q, act }) {
   const [status, setStatus] = useState7("");
-  const hint = useRef4(null);
-  const typed = useRef4(null);
+  const [hint, setHint] = useState7("");
+  const [typed, setTyped] = useState7("");
   const p = q && q.proposalView;
   const reply = (html) => /* @__PURE__ */ jsx8(Html, { className: "rv-att-reply", html });
   const statusEl = /* @__PURE__ */ jsx8("span", { className: "rv-att-status", "aria-live": "polite", children: status });
@@ -1269,10 +1273,10 @@ function FindPanel({ id, q, act }) {
     found = /* @__PURE__ */ jsxs4(Fragment5, { children: [
       reply(q.replyHtml),
       /* @__PURE__ */ jsxs4("p", { children: [
-        /* @__PURE__ */ jsx8("input", { ref: hint, type: "text", className: "rv-att-input", "aria-label": "Where you think you said it", placeholder: "Where you think you said it" }),
+        /* @__PURE__ */ jsx8("input", { value: hint, onChange: (e) => setHint(e.target.value), type: "text", className: "rv-att-input", "aria-label": "Where you think you said it", placeholder: "Where you think you said it" }),
         " ",
         /* @__PURE__ */ jsx8("button", { type: "button", className: "rv-att-btn", onClick: () => {
-          const h = hint.current.value.trim();
+          const h = hint.trim();
           if (h) act.find(id, h, setStatus);
         }, children: "Look there" })
       ] })
@@ -1281,10 +1285,10 @@ function FindPanel({ id, q, act }) {
   return /* @__PURE__ */ jsxs4("section", { className: "rv-att-find", "aria-label": "Where you decided it", children: [
     /* @__PURE__ */ jsx8("p", { className: "rv-att-find-head", children: "You say you already decided this." }),
     found,
-    /* @__PURE__ */ jsx8("textarea", { ref: typed, className: "rv-att-input", rows: 2, "aria-label": "The decision, in your words", placeholder: "Or type the decision, in your words" }),
+    /* @__PURE__ */ jsx8("textarea", { value: typed, onChange: (e) => setTyped(e.target.value), className: "rv-att-input", rows: 2, "aria-label": "The decision, in your words", placeholder: "Or type the decision, in your words" }),
     /* @__PURE__ */ jsxs4("p", { children: [
       /* @__PURE__ */ jsx8("button", { type: "button", className: "rv-att-btn", onClick: () => {
-        const t = typed.current.value.trim();
+        const t = typed.trim();
         if (t) act.say(id, t, setStatus);
       }, children: "Save as decided" }),
       " ",
@@ -1467,7 +1471,7 @@ function Attention() {
     correct(id, factor, value, setStatus) {
       setStatus(" Saving…");
       const before = items[id] ? items[id].page : null;
-      setFactor({ variables: { target: id, factor, value } }).then((r) => {
+      return setFactor({ variables: { target: id, factor, value } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
         if (rating && rating.page !== before) {
           setStatus(" Saved. Regrouping the page…");
@@ -1516,7 +1520,7 @@ function Attention() {
   return /* @__PURE__ */ jsxs4(Fragment5, { children: [
     pills.map((p) => createPortal2(/* @__PURE__ */ jsx8(Pill, { level: p.level }), p.host, p.key)),
     open ? createPortal2(
-      /* @__PURE__ */ jsx8("div", { className: "rv-att-pop", role: "dialog", "aria-label": "Why this level", ref: popRef, children: /* @__PURE__ */ jsx8(PopBody, { id: open.id, mark: open.mark, att, items, questions, finding, putAside, act }, draws) }),
+      /* @__PURE__ */ jsx8("div", { className: "rv-att-pop", role: "dialog", "aria-label": "Why this level", ref: popRef, children: /* @__PURE__ */ jsx8(PopBody, { id: open.id, mark: open.mark, att, items, questions, finding, putAside, act }, open.id) }),
       popHost
     ) : null
   ] });

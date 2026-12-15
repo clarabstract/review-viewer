@@ -214,7 +214,9 @@ test('the decision typed in the panel is saved, and the popup then shows it as d
   });
   await decide(p);
   const box = p.pop().querySelector('textarea[aria-label="The decision, in your words"]');
-  box.value = 'Use the runner as is';
+  // typed as a person types: React's setter, then an input event
+  Object.getOwnPropertyDescriptor(p.window.HTMLTextAreaElement.prototype, 'value').set.call(box, 'Use the runner as is');
+  box.dispatchEvent(new p.window.Event('input', { bubbles: true }));
   [...p.pop().querySelectorAll('button')].find((b) => b.textContent === 'Save as decided').click();
   await waitFor(() => !p.pop().querySelector('.rv-att-find'), { message: 'the panel never went' });
   assert.deepEqual(p.calls.filter(([n]) => n === 'sayDecision'), [['sayDecision', 'on:parts.runner', 'Use the runner as is']]);

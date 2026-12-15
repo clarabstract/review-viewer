@@ -112,6 +112,7 @@ function Pill({ level }) {
 
 function Factor({ f, id, v, editable, finding, act }) {
   const [status, setStatus] = useState('');
+  const [picked, setPicked] = useState(null); // the choice while it saves; the saved value takes over after
   const corr = v.corrections || {};
   const rated = v.factors[f.key] || {};
   let now = corr[f.key] || rated.value;
@@ -119,13 +120,14 @@ function Factor({ f, id, v, editable, finding, act }) {
   const value = editable ? (
     <select
       aria-label={f.name}
-      defaultValue={now}
+      value={picked == null ? now : picked}
       onChange={(e) => {
         const x = e.target.value;
+        setPicked(x);
         // "already decided" to yes: find where the reviewer said it first;
         // it's recorded only once they confirm a quote or type the decision
-        if (f.key === 'decided' && x === 'yes' && rated.value !== 'yes' && !v.decision) act.startFinding(id, setStatus);
-        else act.correct(id, f.key, x, setStatus);
+        if (f.key === 'decided' && x === 'yes' && rated.value !== 'yes' && !v.decision) { act.startFinding(id, setStatus); setPicked(null); }
+        else act.correct(id, f.key, x, setStatus).then(() => setPicked(null));
       }}
     >
       {f.values.map((x) => <option key={x} value={x}>{x + (x === rated.value && corr[f.key] ? ' (rater)' : '')}</option>)}
@@ -159,8 +161,8 @@ function Factor({ f, id, v, editable, finding, act }) {
 // ---- "Already decided" set to yes: find where the reviewer said it ----
 function FindPanel({ id, q, act }) {
   const [status, setStatus] = useState('');
-  const hint = useRef(null);
-  const typed = useRef(null);
+  const [hint, setHint] = useState('');
+  const [typed, setTyped] = useState('');
   const p = q && q.proposalView;
   const reply = (html) => <Html className="rv-att-reply" html={html} />; // rendered and escaped by the server, as in the thread view
   const statusEl = <span className="rv-att-status" aria-live="polite">{status}</span>;
@@ -189,9 +191,9 @@ function FindPanel({ id, q, act }) {
       <>
         {reply(q.replyHtml)}
         <p>
-          <input ref={hint} type="text" className="rv-att-input" aria-label="Where you think you said it" placeholder="Where you think you said it" />
+          <input value={hint} onChange={(e) => setHint(e.target.value)} type="text" className="rv-att-input" aria-label="Where you think you said it" placeholder="Where you think you said it" />
           {' '}
-          <button type="button" className="rv-att-btn" onClick={() => { const h = hint.current.value.trim(); if (h) act.find(id, h, setStatus); }}>Look there</button>
+          <button type="button" className="rv-att-btn" onClick={() => { const h = hint.trim(); if (h) act.find(id, h, setStatus); }}>Look there</button>
         </p>
       </>
     );
@@ -200,9 +202,9 @@ function FindPanel({ id, q, act }) {
     <section className="rv-att-find" aria-label="Where you decided it">
       <p className="rv-att-find-head">You say you already decided this.</p>
       {found}
-      <textarea ref={typed} className="rv-att-input" rows={2} aria-label="The decision, in your words" placeholder="Or type the decision, in your words" />
+      <textarea value={typed} onChange={(e) => setTyped(e.target.value)} className="rv-att-input" rows={2} aria-label="The decision, in your words" placeholder="Or type the decision, in your words" />
       <p>
-        <button type="button" className="rv-att-btn" onClick={() => { const t = typed.current.value.trim(); if (t) act.say(id, t, setStatus); }}>Save as decided</button>
+        <button type="button" className="rv-att-btn" onClick={() => { const t = typed.trim(); if (t) act.say(id, t, setStatus); }}>Save as decided</button>
         {' '}
         <button type="button" className="rv-att-btn" onClick={() => act.neverMind(id, q)}>Never mind: it wasn’t decided</button>
         {statusEl}
@@ -211,7 +213,7 @@ function FindPanel({ id, q, act }) {
   );
 }
 
-// What the popup shows, drawn afresh each time it is drawn (its key changes).
+// What the popup shows, kept while it is open; a different item starts clean (its key is the item).
 function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
   const v = items[id];
   const why = mark ? `Marked ${mark} by whoever wrote it; the rater hasn’t rated it.` : '';
@@ -400,7 +402,7 @@ export function Attention() {
     correct(id, factor, value, setStatus) {
       setStatus(' Saving…');
       const before = items[id] ? items[id].page : null;
-      setFactor({ variables: { target: id, factor, value } }).then((r) => {
+      return setFactor({ variables: { target: id, factor, value } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
         // a new level regroups the page (folds, filters, counts): the server draws it so, and the page reloads in place
         if (rating && rating.page !== before) {
@@ -453,7 +455,7 @@ export function Attention() {
       {pills.map((p) => createPortal(<Pill level={p.level} />, p.host, p.key))}
       {open ? createPortal(
         <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={popRef}>
-          <PopBody key={draws} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
+          <PopBody key={open.id} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
         </div>,
         popHost,
       ) : null}
