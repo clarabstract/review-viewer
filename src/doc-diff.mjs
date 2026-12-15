@@ -18,7 +18,13 @@ import { itemsOf, sectionDom } from './review-doc.mjs';
 const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const keyOf = (item) => `${item.kind ?? 'item'}:${item.id}`;
 
-const fieldText = (f) => (Array.isArray(f.value) ? f.value.join('\n') : String(f.value ?? ''));
+// A value as text: a link's words and its address, a check line's text and its reason.
+const valueText = (v) => {
+  if (v === null || typeof v !== 'object') return String(v ?? '');
+  if (typeof v.href === 'string') return v.text && v.text !== v.href ? `${v.text} (${v.href})` : v.href;
+  return [v.text, v.why].filter(Boolean).join(': ');
+};
+const fieldText = (f) => (Array.isArray(f.value) ? f.value.map(valueText).join('\n') : valueText(f.value));
 const tagText = (item) => (item.tags ?? []).map((t) => t.text).join(', ');
 
 // What changed in one item, as a list of fields (empty: unchanged).

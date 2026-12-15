@@ -35,6 +35,21 @@ test('compareDocs: added, changed and removed items, and changed section text', 
   assert.equal(cmp.sections[0].change, 'changed');
 });
 
+test('compareDocs: a changed link address shows, as a field or in a list, with the words of the link', () => {
+  const link = (v) => ({ href: `https://example.com/format/${v}`, text: 'Report format' });
+  const at = (v) => doc([{ kind: 'output', id: 'report', title: 'report', fields: [
+    { label: 'Format', value: link(v) },
+    { label: 'See', value: [link(v), { text: 'Checked', why: `against ${v}` }] },
+  ] }]);
+  const { items } = compareDocs(at('v1'), at('v2'));
+  assert.deepEqual(items[0].fields.map((f) => f.label), ['Format', 'See']);
+  const side = (f, drop) => f.words.filter((w) => w[0] !== drop).map((w) => w[1]).join(' ').replace(/\s+/g, ' ');
+  assert.equal(side(items[0].fields[0], '+'), 'Report format (https://example.com/format/v1)');
+  assert.equal(side(items[0].fields[0], '-'), 'Report format (https://example.com/format/v2)');
+  assert.doesNotMatch(JSON.stringify(items), /object Object/);
+  assert.deepEqual(compareDocs(at('v1'), at('v1')).items, []);
+});
+
 test('changesTags puts the comparison in the page, marked as a ReviewDoc\'s, for the browser bundle to draw', () => {
   const html = renderDoc(doc([]), { bodyEnd: changesTags({ mode: 'server', source: 'last-commit', comparison: { items: [], gone: [], sections: [], counts: {} } }) });
   assert.match(html, /id="changes-data">\{"kind":"doc","mode":"server"/);
