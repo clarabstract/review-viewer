@@ -50,6 +50,12 @@ test('compareDocs: a changed link address shows, as a field or in a list, with t
   assert.deepEqual(compareDocs(at('v1'), at('v1')).items, []);
 });
 
+test('compareDocs reads `compare` of a field and `codeCompare` of an item in place of what they show', () => {
+  const at = (cite, shown, code) => doc([{ kind: 'finding', id: 'f', title: 'f', fields: [{ label: 'Cites', value: [`${cite}${shown}`], compare: cite }], codeText: code, codeCompare: '' }]);
+  assert.deepEqual(compareDocs(at('src/a.ts:1', ": src/a.ts doesn't exist", null), at('src/a.ts:1', '', 'line one')).items, []);
+  assert.deepEqual(compareDocs(at('src/a.ts:1', '', 'x'), at('src/a.ts:2', '', 'x')).items[0].fields.map((f) => f.label), ['Cites'], 'another citation still shows');
+});
+
 test('changesTags puts the comparison in the page, marked as a ReviewDoc\'s, for the browser bundle to draw', () => {
   const html = renderDoc(doc([]), { bodyEnd: changesTags({ mode: 'server', source: 'last-commit', comparison: { items: [], gone: [], sections: [], counts: {} } }) });
   assert.match(html, /id="changes-data">\{"kind":"doc","mode":"server"/);

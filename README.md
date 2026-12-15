@@ -63,7 +63,7 @@ A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](
 | `cli` | Path of the skill's own `review-server.mjs`, which reply and outcome commands are run with |
 | `folderLabel` | What usage text calls the folder (`folder` unless given) |
 | `check(dir)` | Why `dir` can't be reviewed at all, or null |
-| `files` | `{ watch, state(rel), snapshot(reader), drafts(reader) }`: globs of the files whose change offers a reload; which files a past state (a git commit) is read from; the files a render reads now, copied while a revision is in progress; drafts beside approved files, by name |
+| `files` | `{ watch, state(rel), snapshot(reader), kept?(reader), drafts(reader) }`: globs of the files whose change offers a reload; which files a past state (a git commit) is read from; the files a render reads now, copied while a revision is in progress; drafts beside approved files, by name. `kept`: `{ rel: text }`, what is kept of those files to compare a later visit with (the files a page and its comparison read, and only the part they read); without it, everything in `snapshot` |
 | `load(dir, reader?)` | `{ model, lines }`: the folder read (from `reader` when given, see `readers.mjs`) and its check results |
 | `isLoadError(e)` | Whether an error is the folder's own problem, shown by its message alone |
 | `render(model, { bodyEnd })` | The page's HTML; `bodyEnd` goes before `</body>` |
@@ -122,6 +122,7 @@ Items with more structure:
 - `item.tags[].tone`: `warn`, `accent` or `strong` (a dark outline).
 - `item.edge`: `build`, `modify`, `reuse` or `external`, drawn as the item's left edge (solid, double, thin or dashed).
 - `item.peek`: `{ tags?, text?, fields?, lines? }`, what a preview of the item shows under its head instead of the whole item: `tags` join the head, then `text` (prose, bold), `body` (prose), `fields` and `lines` (prose, a paragraph each). Kept in a `template[data-peek-body]` in the item.
+- A field's `compare` and an item's `codeCompare`: the text a comparison reads in place of the field's value or of `codeText`, for what shows something a past state doesn't hold (a finding's cited lines of code, say: compare the citation alone).
 - A field with `col`: a run of such fields is drawn side by side, each under its label in small capitals; a `fields` block with `cols` draws all its fields that way.
 - `item.why`: prose in a ruled line, under the body (with a brief, under the head): why the item needs a look.
 - `item.brief`: `{ text, counts?, flag? }`. The item's body (prose, fields, its blocks, code) folds under a line of `text` (prose), `counts` (plain, under it) and `flag` (plain, emphasised, such as how many lines to check); the fold (`details[data-body]`) is open when the item is high, and the detail control opens every one for All and closes the rest again for the other views. The lines to check in its fields are listed again beneath the fold, each with its field's label, and hidden while it is open.

@@ -24,7 +24,9 @@ const valueText = (v) => {
   if (typeof v.href === 'string') return v.text && v.text !== v.href ? `${v.text} (${v.href})` : v.href;
   return [v.text, v.why].filter(Boolean).join(': ');
 };
-const fieldText = (f) => (Array.isArray(f.value) ? f.value.map(valueText).join('\n') : valueText(f.value));
+// `compare`: what a comparison reads of a field or of the code in place of what is shown (README, "A comparison").
+const fieldText = (f) => f.compare ?? (Array.isArray(f.value) ? f.value.map(valueText).join('\n') : valueText(f.value));
+const codeText = (item) => item.codeCompare ?? item.codeText;
 const tagText = (item) => (item.tags ?? []).map((t) => t.text).join(', ');
 
 // What changed in one item, as a list of fields (empty: unchanged).
@@ -42,7 +44,7 @@ function itemFields(a, b) {
     const y = (b.fields ?? []).find((f) => f.label === label);
     text(label, x ? fieldText(x) : '', y ? fieldText(y) : '');
   }
-  text(a.codeLabel ?? b.codeLabel ?? 'Declaration', a.codeText, b.codeText);
+  text(a.codeLabel ?? b.codeLabel ?? 'Declaration', codeText(a), codeText(b));
   return out;
 }
 
