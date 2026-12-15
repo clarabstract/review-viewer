@@ -1,8 +1,7 @@
 // Reviewer settings on the review page: who the review is for, their
 // profile (what is always theirs, their specialties and specialists), and
-// what their calibration log holds. A "Reviewer" button goes in the progress
-// widget's foot (or floats, when the page has none) and opens a dialog that
-// reads the reviewerSettings query and saves with chooseReviewer and
+// what their calibration log holds. A gear in the page's header opens a dialog
+// that reads the reviewerSettings query and saves with chooseReviewer and
 // saveProfile (see reviewer.mjs). The settings are the cache's; what the
 // dialog keeps itself is what is typed and which controls are drawn afresh.
 
@@ -144,9 +143,7 @@ function Calibration({ v }) {
   );
 }
 
-// `gear`: the entry button is the gear in the page's header; else it says what it is (in the
-// progress widget's foot, on a page without such a header).
-export function ReviewerSettings({ gear = false }) {
+export function ReviewerSettings() {
   const dlg = useRef(null);
   const opener = useRef(null); // what had focus when the dialog opened: it has it again when the dialog closes
   const [asked, setAsked] = useState(false); // the dialog has been opened: the settings are read from then on
@@ -196,14 +193,9 @@ export function ReviewerSettings({ gear = false }) {
     return () => { delete window.reviewerSettings; };
   });
 
-  const button = gear ? (
-    <button type="button" className="rv-rs-gear" aria-label="Reviewer settings" title="Reviewer settings" onClick={open}><Icon name="settings" size={18} /></button>
-  ) : (
-    <button type="button" className="rv-rs-open" onClick={open}>Reviewer settings</button>
-  );
   return (
     <>
-      {button}
+      <button type="button" className="rv-rs-gear" aria-label="Reviewer settings" title="Reviewer settings" onClick={open}><Icon name="settings" size={18} /></button>
       {createPortal(<dialog
         ref={dlg}
         className="rv-rs"

@@ -96,13 +96,15 @@ test('a failed save keeps its text and says why; only a success clears it', () =
   assert.deepEqual({ ...cs.saveReduce(s, { type: 'ok', clear: true }) }, { text: '', phase: 'saved', error: '' });
 });
 
-test('the served page carries the bundle once, after the server\'s settings, and no other script; the pinned offsets and banner styles are there', async () => {
+test('the served page carries the bundle once, then the server\'s settings, and no other script; the pinned offsets and banner styles are there', async () => {
   const s = await startServer(folder(), { out: () => {}, log: () => {}, watchFiles: false });
   try {
     const html = await (await fetch(s.url)).text();
     assert.equal(html.split('<script data-review-client').length, 2);
-    assert.ok(html.indexOf('window.REVIEW_SERVER') < html.indexOf('data-review-client'));
-    assert.equal(html.slice(html.indexOf('data-review-client')).split('<script').length, 2, 'nothing runs after the bundle');
+    const after = html.slice(html.lastIndexOf('</script>', html.lastIndexOf('window.REVIEW_SERVER')));
+    assert.match(after, /^<\/script>\s*<script>window\.REVIEW_SERVER = /);
+    assert.equal(after.split('<script').length, 2, 'nothing runs after the settings');
+    assert.ok(html.indexOf('data-review-client') < html.lastIndexOf('window.REVIEW_SERVER'));
     assert.match(html, /\.rv-conn \{ position: fixed; z-index: 60; top: 0/);
   } finally {
     await s.close();

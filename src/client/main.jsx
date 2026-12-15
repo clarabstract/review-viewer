@@ -14,9 +14,8 @@
 // the review controls share (src/ui/ReviewShared.jsx). At its end, what
 // floats over the page or draws nothing (Overlays), once React has the page.
 //
-// A served page without a document (one its adapter drew itself, and the
-// error page, which only waits for a reload) gets the same around nothing,
-// in an element of its own: the overlays, and no controls on the page.
+// The error page is the one served page without a document: it gets the
+// LiveRoot alone, in an element of its own, and only waits for a reload.
 
 import { ApolloProvider, useQuery } from '@apollo/client/react';
 import { useContext, useEffect, useMemo, useState } from 'react';
@@ -48,9 +47,7 @@ import { OpenFolded } from './OpenFolded.jsx';
 import { Peek } from './Peek.jsx';
 import { ReaderPlace } from './ReaderPlace.jsx';
 
-// what the parts of the page ask of each other by name: jumpTo, savePlace, restoreScroll (ReaderPlace.jsx), hidePeek, closeViewer.
-// A page that set its own before the bundle ran keeps the reader's place itself.
-const keepsPlace = Boolean(window.reviewPage?.savePlace);
+// what the parts of the page ask of each other by name: jumpTo, savePlace, restoreScroll (ReaderPlace.jsx), hidePeek, closeViewer
 const page = (window.reviewPage ??= {});
 
 const style = document.createElement('style');
@@ -86,7 +83,7 @@ function StaticFirst({ document }) {
 // What every ReviewDoc page has: the reader's place, previews, diagrams full-screen.
 const PageOverlays = () => (
   <>
-    {!keepsPlace && <ReaderPlace page={page} />}
+    <ReaderPlace page={page} />
     <OpenFolded />
     <DiagramViewer page={page} />
     <Peek page={page} />
@@ -94,7 +91,7 @@ const PageOverlays = () => (
 );
 
 // What a served page has.
-function ServedOverlays({ commits, settingsInWidget = false }) {
+function ServedOverlays({ commits }) {
   const ready = useContext(ReviewContext) !== null;
   return (
     <>
@@ -102,7 +99,7 @@ function ServedOverlays({ commits, settingsInWidget = false }) {
       <RestorePlace />
       <GitRefs commits={commits} />
       <Attention />
-      <ProgressWidget foot={settingsInWidget ? <ReviewerSettings /> : null} />
+      <ProgressWidget />
       {ready && <Panel />}
     </>
   );
@@ -112,7 +109,7 @@ function ServedOverlays({ commits, settingsInWidget = false }) {
 const OnceHydrated = ({ children }) => (useHydrated() ? children : null);
 
 const closePreview = () => page.hidePeek?.();
-const SETTINGS = <OnceHydrated><ReviewerSettings gear /></OnceHydrated>;
+const SETTINGS = <OnceHydrated><ReviewerSettings /></OnceHydrated>;
 
 function ServedPage({ commits, changes }) {
   const { data } = useQuery(doc(DOCUMENT), { fetchPolicy: 'cache-only' });
@@ -148,7 +145,7 @@ function start() {
   if (server) {
     const { client, status } = createApollo();
     if (shown) client.writeQuery({ query: doc(DOCUMENT), data: { document: shown } });
-    const commits = server.error ? null : createCommits(commitsFrom(client));
+    const commits = createCommits(commitsFrom(client));
     const live = {
       status,
       config: () => window.REVIEW_SERVER,
@@ -161,7 +158,7 @@ function start() {
         <LiveRoot {...live}>
           <ReviewShared>
             <CommitsContext.Provider value={commits}>
-              {shown ? <ServedPage commits={commits} changes={changes} /> : server.error ? null : <>{!keepsPlace && <ReaderPlace page={page} />}<ServedOverlays commits={commits} settingsInWidget /></>}
+              {shown && <ServedPage commits={commits} changes={changes} />}
             </CommitsContext.Provider>
           </ReviewShared>
         </LiveRoot>

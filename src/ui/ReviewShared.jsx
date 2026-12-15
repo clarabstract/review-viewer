@@ -20,7 +20,9 @@
 //                cache has the marks yet
 //
 // ActionsContext, what can be done, the same functions for as long as the page is open:
-//   save(target, change, status, options)   saves, and keeps a failure with a way to retry it
+//   save(target, change, status, { seenVersion, retry })   saves, and keeps a failure with a way
+//                to retry it: `retry()` when it is given (a text box sends what is in it by then),
+//                else the same change again
 //   tickCases(target, on)    ticks the cases as this page shows them
 //   markSeen(marks), markAllRead(marks), adopt(target)
 //   openPanel(target, el, preview)   opens the thread panel (Panel.jsx) by the bubble pressed, with
@@ -82,19 +84,20 @@ export function ReviewShared({ children }) {
 
   // Sends the whole entry for a target, with `change` applied: shown at
   // once, and back to what is really saved if it fails. `status(text)` says
-  // how it went on the control it came from. Resolves to whether it was saved.
+  // that it is on its way, or failed, on the control it came from; that it is
+  // saved is the control's to say, which knows what it shows by then.
+  // Resolves to whether it was saved.
   const save = useCallback(function saveOn(id, change, status, opts) {
     if (status) status('Saving…');
     return saveAnswer(id, change, opts).then(() => {
       setFails((f) => (f[id] ? without(f, id) : f));
-      if (status) status('Saved');
       return true;
     }, (err) => {
       const message = errorText(err);
       if (status) status(`Not saved: ${message}`);
       const retry = () => {
         setFails((f) => without(f, id));
-        return saveOn(id, change, status, opts);
+        return opts?.retry ? opts.retry() : saveOn(id, change, status, opts);
       };
       setFails((f) => ({ ...f, [id]: { message, retry } }));
       return false;

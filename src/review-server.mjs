@@ -44,7 +44,7 @@ import {
 } from './review-files.mjs';
 import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
-import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mjs';
+import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
@@ -226,8 +226,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const readClientNow = () => readClient(SCRIPTS_DIR, adapter.clientFiles);
   // the code that is running, as it was at start-up: the viewer's and the adapter's
   const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], adapter.codeFiles ?? []);
-  // the page's own markup says whether it brings the browser bundle (a ReviewDoc page does)
-  const clientTags = (errorMode, files, page, version) => clientTagsFor(errorMode, files, modules, adapter.words, !hasClientBundle(page), Boolean(host), version);
+  const serverTag = (files, version) => serverTagFor({ error: false, build: buildOf(modules, files), version, ...(adapter.words ? { words: adapter.words } : {}), ...(host ? { hub: true } : {}) });
   // the page's token from before pages were reached by path: a link with it is sent on to /<name>/
   const oldToken = readOldToken(reviewDir);
   // the agent-side routes' secret, for this run: `watch` and a wake read it from review/server.json or the environment
@@ -511,9 +510,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       try {
         const { model, lines } = adapter.load(dir, pageReader(st));
         const html = adapter.render(model, { bodyEnd: CLIENT_MARK, bundle: BUNDLE_MARK });
-        // the page carries the document it was drawn from; a page its adapter drew itself has none, and its HTML is all there is to tell versions by
+        // the page carries the document it was drawn from, which its controls, counts and version come from
         const document = documentIn(html);
-        const version = createHash('sha256').update(document ? JSON.stringify(document) : html).digest('base64url').slice(0, 16);
+        if (!document) throw new Error(`The ${adapter.name ?? 'adapter'}'s render gave a page with no document in it: it has to be drawn by renderDoc (review-viewer/review-doc.mjs)`);
+        const version = createHash('sha256').update(JSON.stringify(document)).digest('base64url').slice(0, 16);
         cache = { key, html, document, model, lines, targets: withDocument(adapter.targets(model), document), version };
         rememberFiles(cache.version, st);
         if (st.status === 'holding') heldLines = lines;
@@ -1326,7 +1326,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const source = query.get('changes');
         const files = readClientNow();
         const fresh = (page) => page.replace(BUNDLE_MARK, () => files[CLIENT_BUNDLE]);
-        const tags = clientTags(false, files, c.html, c.version);
+        const tags = serverTag(files, c.version);
         if (!source || ['off', 'pick', 'last-visit'].includes(source)) return html(res, 200, fresh(c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', source, files }) + tags)));
         const { comparison, error } = await comparisonFor(source);
         return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + tags, bundle: BUNDLE_MARK })));
@@ -1461,18 +1461,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 // here; a ReviewDoc page has it already. `hub`: the page is on the shared
 // server, whose index at / lists every folder (the sidebar links to it).
 // `version`: the version of the review the page shows (Review.version).
-function clientTagsFor(errorMode, files = readClient(SCRIPTS_DIR), modules = '', words = null, bundle = true, hub = false, version = undefined) {
-  const cfg = errorMode ? { error: true } : { error: false, build: buildOf(modules, files), version, ...(words ? { words } : {}), ...(hub ? { hub: true } : {}) };
-  // the bundle draws the controls only where there is something to act on, not on the error page
-  return `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n${bundle ? `${clientBundleTag(files[CLIENT_BUNDLE])}\n` : ''}`;
-}
+// what the bundle is told of the server it talks to
+const serverTagFor = (cfg) => `\n<script>window.REVIEW_SERVER = ${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>\n`;
 
 function errorPage(message) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review: render error</title>
 <style>:root{color-scheme:light dark;--bg:#faf9fc;--fg:#1e1c24;--rule:#d9d5e0}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--fg:#e6e3ec;--rule:#3b3646}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:60rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;border:1px solid var(--rule);padding:1rem}</style>
-</head><body><main><h1>The page can't be rendered</h1><p>Fix the file and save it; this page reloads by itself.</p><pre>${esc(message)}</pre></main>${clientTagsFor(true)}</body></html>`;
+</head><body><main><h1>The page can't be rendered</h1><p>Fix the file and save it; this page reloads by itself.</p><pre>${esc(message)}</pre></main>${serverTagFor({ error: true })}${clientBundleTag()}\n</body></html>`;
 }
 
 // ---- The reply command -------------------------------------------------------

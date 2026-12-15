@@ -254,10 +254,3 @@ test('items that show each other again don\'t go round for ever, and text in the
   assert.equal(document.kicker, '</script><b>');
   assert.deepEqual(partsOf(document).cards, [{ target: 'on:a', holds: ['on:b', 'note:n'] }, { target: 'on:b', holds: ['on:a', 'note:n'] }]);
 });
-
-test('a page that isn\'t drawn from a ReviewDoc has no document: its targets stand as the adapter gave them', () => {
-  assert.equal(documentIn('<!doctype html><p>mine</p>'), null);
-  const t = withDocument({ notes: [], items: [{ on: 'r', level: 'high', casesCount: 2 }, { on: 'q' }], walkthrough: [] }, null);
-  assert.deepEqual(t.items.map((i) => [i.level, i.casesCount]), [['high', 2], [null, null]]);
-  assert.deepEqual([t.findings, t.cards, t.lists, t.summaryLive], [[], [], [], null]);
-});

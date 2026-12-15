@@ -24,7 +24,7 @@ const open = () => `<script type="application/json" id="${DOCUMENT_ID}">`; // a 
 // The document as it goes in the page; `json` makes JSON safe inside a <script>.
 export const documentTag = (document, json) => `${open()}${json(document)}</script>`;
 
-// The document a page carries, or null when it has none (an adapter that draws its own HTML).
+// The document a page carries, or null when it has none.
 export function documentIn(html) {
   const tag = open();
   const at = html.indexOf(tag);
@@ -111,20 +111,19 @@ export function partsOf(document) {
 }
 
 // An adapter's targets with what only the document says of them: each item's
-// level and cases, each finding's list, and the page's cards and lists. An
-// adapter that draws its own HTML may put these on its targets itself.
+// level and cases, each finding's list, and the page's cards and lists.
 export function withDocument(targets, document) {
-  const parts = document ? partsOf(document) : null;
-  const by = (list, key) => new Map((list ?? []).map((x) => [x[key], x]));
-  const items = by(parts?.items, 'on');
-  const findings = by(parts?.findings, 'finding');
+  const { items: ofItems, findings: ofFindings, cards, lists, summaryLive } = partsOf(document);
+  const by = (list, key) => new Map(list.map((x) => [x[key], x]));
+  const items = by(ofItems, 'on');
+  const findings = by(ofFindings, 'finding');
   return {
     ...targets,
-    items: targets.items.map((i) => ({ ...i, level: items.get(i.on)?.level ?? i.level ?? null, casesCount: items.get(i.on)?.casesCount ?? i.casesCount ?? null })),
-    findings: (targets.findings ?? []).map((f) => ({ ...f, listId: findings.get(f.finding)?.listId ?? f.listId ?? null })),
-    cards: parts?.cards ?? targets.cards ?? [],
-    lists: parts?.lists ?? targets.lists ?? [],
-    summaryLive: parts?.summaryLive ?? targets.summaryLive ?? null,
+    items: targets.items.map((i) => ({ ...i, level: items.get(i.on)?.level ?? null, casesCount: items.get(i.on)?.casesCount ?? null })),
+    findings: (targets.findings ?? []).map((f) => ({ ...f, listId: findings.get(f.finding)?.listId ?? null })),
+    cards,
+    lists,
+    summaryLive,
   };
 }
 

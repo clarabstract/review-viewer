@@ -21,7 +21,7 @@ export const typeDefs = /* GraphQL */ `
 
   type Query {
     review: Review!
-    "What the page draws, as src/document-data.mjs describes it; null for a page its adapter drew itself. Review.version goes with it."
+    "What the page draws, as src/document-data.mjs describes it. Review.version goes with it."
     document: JSON
     reviewerSettings: ReviewerSettings!
     "What the commits named on the page are; a ref the repository doesn't have is left out. At most 50."

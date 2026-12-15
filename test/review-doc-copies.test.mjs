@@ -69,3 +69,29 @@ test('served: what an opened copy draws has the review controls', async () => {
   c1.open = true;
   await p.waitFor(() => c1.hasAttribute('data-filled') && bubbles('on:needs.r1') > before, 'the opened copy never got its actions');
 });
+
+test('All opens the folds in a copy too, though they are drawn after it was chosen; Normal and Must look set them back', async () => {
+  const holder = { ...part('p1', 'normal', []), blocks: [
+    { block: 'items', group: 'level', items: [{ ref: 'n1', compact: true }, { ref: 'low', compact: true }] },
+    { block: 'prose', folded: '1 note', text: 'A note.' },
+  ] };
+  const { d, errors } = loadPage(renderDoc({ title: 'All', sections: [
+    { key: 'story', title: 'Story', blocks: [{ block: 'items', items: [{ ref: 'p1', compact: true }] }] },
+    { key: 'ref', title: 'Reference', blocks: [{ block: 'items', items: [holder, need('n1'), need('low', 'low')] }] },
+  ] }));
+  await waitFor(() => d.querySelector('.view-ctl:not([hidden])'), { message: 'the contents never went live' });
+  const copy = d.querySelector('#section-story details.doc-body');
+  const choose = (v) => d.querySelector(`.view-ctl [data-view="${v}"]`).click();
+  const folds = () => Object.fromEntries([['normal', '[data-fold="normal"]'], ['low', '[data-fold="low"]'], ['note', '.doc-marker'], ['cases', '.doc-cases']].map(([k, sel]) => [k, copy.querySelector(sel).open]));
+  assert.equal(copy.querySelector('.doc-marker'), null, 'not drawn yet');
+  choose('all');
+  await waitFor(() => copy.querySelector('.doc-marker'), { message: 'the copy was never drawn' });
+  assert.deepEqual(folds(), { normal: true, low: true, note: true, cases: false });
+  choose('default');
+  await waitFor(() => !copy.open, { message: 'the view never changed' });
+  assert.deepEqual(folds(), { normal: true, low: false, note: false, cases: false });
+  choose('high');
+  await waitFor(() => !copy.querySelector('[data-fold="normal"]').open, { message: 'the view never changed' });
+  assert.deepEqual(folds(), { normal: false, low: false, note: false, cases: false });
+  assert.deepEqual(errors, []);
+});

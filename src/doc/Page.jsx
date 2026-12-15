@@ -481,10 +481,12 @@ function LevelGroups({ block, list }) {
 function Items({ block }) {
   const { items: entries, fold } = block;
   const grouped = block.group === 'level';
+  // a copy's key: what it shows again, and which showing of it in this list it is
+  const keyOf = (e, i, es) => (isOwn(e) ? e : `copy ${e.ref} ${es.slice(0, i).filter((x) => x.ref === e.ref).length}`);
   const list = (es) => (
     <div className={block.ruled ? 'doc-items doc-ruled' : 'doc-items'}>
       {es.map((e, i) => (
-        <Item key={isOwn(e) ? e : `copy${i}`} entry={e} grouped={grouped} />
+        <Item key={keyOf(e, i, es)} entry={e} grouped={grouped} />
       ))}
     </div>
   );

@@ -146,8 +146,7 @@ function LeftRow({ row, onPick }) {
   ));
 }
 
-// `foot`: a button of the page's own at the end of the panel's foot.
-export function ProgressWidget({ foot = null }) {
+export function ProgressWidget() {
   const shared = useReviewShared();
   const { index } = shared;
   const words = index ? index.words : null;
@@ -440,7 +439,6 @@ export function ProgressWidget({ foot = null }) {
             ) : null}
             {v.problems.map((p, i) => <p className="pw-problem" key={i}><Refs text={p} /></p>)}
           </div>
-          {foot}
         </div>
       </div>
       <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={pill} onClick={() => { if (open) closePanel(true); else openPanel(); }}>

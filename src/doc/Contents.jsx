@@ -10,6 +10,7 @@
 // without one.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FOLLOWS_VIEW, openInView } from './Fold.jsx';
 
 const VIEWS = [
   ['high', 'Must look'],
@@ -150,18 +151,11 @@ export function useContents(nav) {
     if (!live || nav?.view !== 'ctl') return;
     document.documentElement.setAttribute('data-view', view);
     for (const n of document.querySelectorAll('.doc-item.rv-open')) n.classList.remove('rv-open');
-    // folded bodies open when the item is high or everything shows; the
-    // level groups' folds: the normal ones close for Must look, the low
-    // ones open for All
-    for (const d of document.querySelectorAll('details[data-body]')) d.open = d.getAttribute('data-body') === 'high' || view === 'all';
-    for (const d of document.querySelectorAll('details[data-fold="low"]')) d.open = view === 'all';
-    for (const d of document.querySelectorAll('details[data-fold="normal"]')) d.open = view !== 'high';
-    // the other folds (notes on an item, "N more", a folded section): open for All, else as drawn.
-    // Folds of detail inside an item (its cases, "add a missing case", a
-    // diagram's Key, a declaration) hold no items and stay as drawn in every view.
-    for (const d of document.querySelectorAll('main details.doc-marker, main details.doc-fold, main details.doc-section-fold')) {
+    // the folds on the page now (openInView, Fold.jsx); one drawn later starts as the view has it
+    for (const d of document.querySelectorAll('details[data-body], details[data-fold]')) d.open = openInView(view, { body: d.getAttribute('data-body'), fold: d.getAttribute('data-fold') });
+    for (const d of document.querySelectorAll(FOLLOWS_VIEW.map((c) => `main details.${c}`).join(', '))) {
       if (!d.hasAttribute('data-drawn-open')) d.setAttribute('data-drawn-open', String(d.open));
-      d.open = view === 'all' || d.getAttribute('data-drawn-open') === 'true';
+      d.open = openInView(view, { follows: true, drawn: d.getAttribute('data-drawn-open') === 'true' });
     }
   }, [live, nav?.view, view]);
 

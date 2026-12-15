@@ -35,13 +35,19 @@ function findingText(a, { state, listId }) {
   return listId ? 'Agreed when you approve the list' : 'Not decided';
 }
 
-// A labelled text box with a button. `onSave(text, status)` returns a
+const SAVED = 'Saved';
+// as the server keeps a text
+const asKept = (s) => (s || '').replace(/\r\n?/g, '\n').trim();
+
+// A labelled text box with a button. `onSave(text, status, retry)` returns a
 // promise of false when it wasn't saved (the text then stays, and nothing
-// overwrites it). `saved`: what is saved there now, shown while nothing
-// unsaved is typed. `draft`: the key it is kept under in the tab.
+// overwrites it); `retry` sends what is in the box by then. `onSaved`: called
+// once what is in the box is saved, and not when more was typed meanwhile.
+// `saved`: what is saved there now, shown while nothing unsaved is typed.
+// `draft`: the key it is kept under in the tab.
 // `adopted`: goes up when the server recorded an entry the reviewer chose,
 // which then replaces what was typed.
-function TextBox({ label, button, onSave, saved = '', single = false, clear = false, draft, adopted = 0, className = '', answer = false }) {
+function TextBox({ label, button, onSave, onSaved, saved = '', single = false, clear = false, draft, adopted = 0, className = '', answer = false }) {
   const off = useContext(OffContext);
   const id = `rv-${useId()}`;
   const [kept, setKept, clearKept] = useSessionDraft(draft || null);
@@ -62,22 +68,29 @@ function TextBox({ label, button, onSave, saved = '', single = false, clear = fa
     setDirty(false);
     if (!clear) setValue(saved || '');
   }
+  // What is in the box now, asked after a wait, so not from this drawing's
+  // state. A box that has gone (Cancel) left its text in the tab, where one
+  // opened since goes on with it.
+  const textNow = () => (box.isConnected ? box.value : (draft && drafts.get(draft)) || box.value);
   function send() {
     if (off) { setStatus(off); return; }
-    const text = value;
-    if (sending === text) return;
+    if (sending !== value) saveText(value);
+  }
+  function saveText(text) {
     flushSync(() => setSending(text));
-    Promise.resolve(onSave(text, setStatus)).then((keep) => {
-      setSending(null);
+    Promise.resolve(onSave(text, setStatus, () => saveText(textNow()))).then((keep) => {
+      setSending((s) => (s === text ? null : s));
       if (keep === false) { setDirty(true); return; }
-      // typed on since (the tab holds what is in the box now): that is not saved yet
-      const now = draft ? drafts.get(draft) : text;
-      if (now && now !== text) return;
+      if (textNow() !== text) return; // typed on since: that is not saved yet
+      setStatus(SAVED);
       setDirty(false);
       if (draft) clearKept();
       if (clear) setValue('');
+      onSaved?.();
     });
   }
+  // "Saved" goes when something else is saved there since (from another tab, say) than the box shows
+  const said = status === SAVED && !clear && asKept(value) !== asKept(saved) ? '' : status;
   const Box = single ? 'input' : 'textarea';
   return (
     <div className={`rv-field${className ? ` ${className}` : ''}`}>
@@ -104,7 +117,7 @@ function TextBox({ label, button, onSave, saved = '', single = false, clear = fa
       />
       <div className="rv-row">
         <button type="button" className="rv-btn" disabled={off ? true : undefined} title={off || undefined} onClick={send}>{button}</button>
-        <span className="rv-status" aria-live="polite">{status}</span>
+        <span className="rv-status" aria-live="polite">{said}</span>
         <span className="rv-hint">{keyHint(single, /^Send/.test(button) ? 'send' : 'save')}</span>
       </div>
     </div>
@@ -140,7 +153,7 @@ export function NoteBox({ view, answerable }) {
   if (answerable) {
     return (
       <Wrap view={view} cls="rv-note">
-        <TextBox label="Your answer" button="Save answer" answer saved={a.answer} adopted={view.adopted} draft={`${id}|answer`} onSave={(v, s) => save(id, { answer: v }, s)} />
+        <TextBox label="Your answer" button="Save answer" answer saved={a.answer} adopted={view.adopted} draft={`${id}|answer`} onSave={(v, s, retry) => save(id, { answer: v }, s, { retry })} />
       </Wrap>
     );
   }
@@ -151,14 +164,10 @@ export function NoteBox({ view, answerable }) {
     setAsking(false);
     save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
   };
-  const overrule = (text, status) => {
+  const overrule = (text, status, retry) => {
     const comment = text.trim();
     if (!comment) { status(' Say what to do instead first: an overrule needs it.'); return false; }
-    return Promise.resolve(save(id, { verdict: 'overrule', comment }, status)).then((ok) => {
-      if (ok === false) return false;
-      setAsking(false);
-      return ok;
-    });
+    return save(id, { verdict: 'overrule', comment }, status, { retry });
   };
   const skipped = view.state === 'skip';
   return (
@@ -169,9 +178,10 @@ export function NoteBox({ view, answerable }) {
         <Sender data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => verdict('overrule')}>Overrule</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{a.verdict === 'accept' ? 'Accepted' : a.verdict === 'overrule' ? 'Overruled' : 'Not decided'}</span>
       </div>
-      {asking && a.verdict !== 'overrule' ? (
+      {/* there until it is saved: the verdict shows at once, and goes back if the save fails */}
+      {asking ? (
         <div className="rv-overrule" data-rv-overrule="">
-          <TextBox label="To overrule, say what to do instead" button="Overrule" clear draft={`${id}|overrule`} onSave={overrule} />
+          <TextBox label="To overrule, say what to do instead" button="Overrule" clear draft={`${id}|overrule`} onSave={overrule} onSaved={() => setAsking(false)} />
           <button type="button" className="rv-btn rv-small" onClick={() => setAsking(false)}>Cancel</button>
         </div>
       ) : null}
@@ -222,17 +232,20 @@ export function ReqBox({ view }) {
   const a = view.answer || {};
   const high = view.level === 'high';
   const off = useContext(OffContext);
-  const remove = (i) => {
-    const list = (a.missing || []).slice();
-    list.splice(i, 1);
-    save(id, { missing: list });
-  };
+  // the list as it is when the save goes: a retry may come after others changed it
+  const add = (text) => ({ missing }) => ({ missing: missing?.includes(text) ? missing : [...(missing ?? []), text] });
+  const remove = (i, text) => save(id, ({ missing }) => {
+    const list = (missing ?? []).slice();
+    const at = list[i] === text ? i : list.indexOf(text);
+    if (at >= 0) list.splice(at, 1);
+    return { missing: list };
+  });
   const missing = (a.missing || []).map((m, i) => (
     // eslint-disable-next-line react/no-array-index-key
     <li key={`${i}:${m}`}>
       <span>{m}</span>
       {' '}
-      <Sender className="rv-btn rv-small" aria-label={`Remove missing case: ${m}`} onClick={() => remove(i)}>remove</Sender>
+      <Sender className="rv-btn rv-small" aria-label={`Remove missing case: ${m}`} onClick={() => remove(i, m)}>remove</Sender>
     </li>
   ));
   const changed = <p className="rv-changed" data-rv-changed="" hidden={!a.casesChanged}>{changedText(a)}</p>;
@@ -274,7 +287,7 @@ export function ReqBox({ view }) {
           clear
           className="rv-add-case"
           draft={`${id}|missing`}
-          onSave={(v, s) => (v.trim() ? save(id, { missing: (a.missing || []).concat([v.trim()]) }, s) : false)}
+          onSave={(v, s, retry) => (v.trim() ? save(id, add(v.trim()), s, { retry }) : false)}
         />
       </details>
     </Wrap>

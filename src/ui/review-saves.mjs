@@ -9,7 +9,9 @@
 //
 //   useSaveAnswer()   save(id, change, { seenVersion }) -> Promise of the answer saved;
 //                     optimistic: the entry with `change` shows at once, and goes
-//                     back to what is really saved if the save fails
+//                     back to what is really saved if the save fails. `change`:
+//                     the fields that change, or a function of the entry as it
+//                     is when the save goes that returns them
 //   useMarkSeen()     markSeen({ <id>: <what was read> }), optimistic; MarkSeen is
 //                     the one operation the client retries (src/client/apollo.mjs)
 //   useAsk()          ask(id, text, key) -> Promise of the question stored
@@ -87,7 +89,7 @@ export function useSaveAnswer() {
   const [mutate] = useMutation(doc(ANSWER));
   return useCallback((id, change, { seenVersion } = {}) => {
     const saved = reviewIn(client)?.answers.find((a) => a.target === id);
-    const entry = entryWith(saved || targetOf(id), change);
+    const entry = entryWith(saved || targetOf(id), typeof change === 'function' ? change(saved || {}) : change);
     return mutate({
       variables: { input: answerInput(id, entry), ...(seenVersion != null ? { seenVersion } : {}) },
       optimisticResponse: { answer: answerShape(id, entry) },

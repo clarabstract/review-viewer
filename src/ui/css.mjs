@@ -53,7 +53,7 @@ export const REVIEWER_SETTINGS_CSS = [
   '.rv-rs-note, .rv-rs-status { opacity: 0.75; }',
   '.rv-rs-warn { color: #b45309; }',
   '.rv-rs-profile { width: 100%; box-sizing: border-box; font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }',
-  '.rv-rs-btn, .rv-rs-open { font: inherit; font-size: 0.85rem; padding: 0.15rem 0.7rem; cursor: pointer; }',
+  '.rv-rs-btn { font: inherit; font-size: 0.85rem; padding: 0.15rem 0.7rem; cursor: pointer; }',
   '.rv-rs-main { font-weight: 600; }',
   '.rv-rs-name { font: inherit; }',
   '.rv-rs-float { position: fixed; left: 8px; bottom: 8px; z-index: 4; }',

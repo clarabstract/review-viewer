@@ -1,8 +1,7 @@
 // The reader's place on a ReviewDoc page (src/client/ReaderPlace.jsx): the
 // folds that are open and the scroll position, kept as the nearest element
 // with an id above the top of the window, go back after a reload or
-// back/forward, and not on a fresh visit. A page with its own
-// window.reviewPage keeps its own.
+// back/forward, and not on a fresh visit.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { renderDoc } from '../src/review-doc.mjs';
@@ -71,12 +70,4 @@ test('an address with a hash opens the folds around what it names', async () => 
   const p = await docPage(renderDoc(placeDoc), { url: 'http://127.0.0.1:1/doc.html#part-e' });
   assert.equal(p.q('details[data-fold="low"]').open, true);
   assert.ok(p.byId('part-e').classList.contains('rv-open'));
-});
-
-test('a page with its own window.reviewPage keeps its own place', async () => {
-  const html = renderDoc(placeDoc).replace('<body>', '<body><script>window.reviewPage = { savePlace() { window.mine = true; } };</script>');
-  const p = await docPage(html);
-  p.w.dispatchEvent(new p.w.Event('pagehide'));
-  assert.equal(storage(p.w.sessionStorage)[KEY], undefined);
-  assert.equal(p.w.reviewPage.restoreScroll, undefined);
 });

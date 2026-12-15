@@ -8,6 +8,8 @@
 //   OpenPillContext   the level pill whose popup is open (ReviewShared.jsx)
 //   PlaceContext      'page', 'copy' (an item shown again) or 'preview': a copy
 //                     has no element ids, and a preview only the actions
+//   ViewContext       the detail view the page shows ('high', 'default', 'all'), null before the
+//                     browser has the page and on one without levels: see Fold.jsx
 //   PreviewedContext  in a preview, the element id of what it shows
 
 import { createContext, useContext } from 'react';
@@ -22,6 +24,7 @@ export const ReviewContext = createContext(null);
 export const ActionsContext = createContext(null);
 export const OffContext = createContext('');
 export const OpenPillContext = createContext(null);
+export const ViewContext = createContext(null);
 export const PreviewedContext = createContext(null);
 export const PlaceContext = createContext('page');
 export const usePlace = () => useContext(PlaceContext);

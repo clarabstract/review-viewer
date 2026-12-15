@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { documentOf } from '../src/review-doc.mjs';
 import { CONTROLS_CSS } from '../src/ui/css.mjs';
+import { settle } from './jsdom-page.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { docOf } from './state-doc.mjs';
 
@@ -92,7 +93,7 @@ test('an overrule needs a comment: with none yet, nothing is saved until one is 
   send.click();
   await p.waitFor(() => w().querySelector('[data-rv-state]').textContent === 'Overruled', 'the overrule never showed');
   assert.deepEqual(posts(p), [{ note: 'A', verdict: 'overrule', comment: 'Pick B: it is cheaper.' }]);
-  assert.equal(w().querySelector('[data-rv-overrule]'), null, 'the box goes once it is saved');
+  await p.waitFor(() => !w().querySelector('[data-rv-overrule]'), 'the box goes once it is saved');
   // Cancel closes the box with nothing saved
   const r = await page({ before: shown });
   wrap(r, 'note:A').querySelector('[data-verdict="overrule"]').click();
@@ -286,4 +287,120 @@ test('the line about choices still to make counts one whose key has a space, as 
   wrap(p, `note:${key}`).querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => p.q('[data-live-left]')?.hidden ?? true, 'the line never went');
   assert.deepEqual(posts(p).at(-1), { note: key, verdict: 'accept' });
+});
+
+// ---- A save that failed, and Retry ----
+const fieldOf = (box) => box.closest('.rv-field');
+const statusOf = (box) => fieldOf(box).querySelector('.rv-status').textContent;
+const retryOf = (p, id) => [...wrap(p, id).querySelectorAll('.rv-fail button')].find((b) => b.textContent === 'Retry');
+async function failed(p, id) {
+  await p.waitFor(() => retryOf(p, id), 'the failed save was never said');
+  p.server.offline = false;
+}
+
+test('Retry saves the answer as the box has it now, not as it was when the save failed', async () => {
+  const p = await page();
+  const box = wrap(p, 'note:Q').querySelector('[data-rv-answer]');
+  p.server.offline = true;
+  p.type(box, 'The platform team');
+  p.key(box, 'Enter', { ctrlKey: true });
+  await failed(p, 'note:Q');
+  assert.match(statusOf(box), /^Not saved: /);
+  p.type(box, 'The data team');
+  retryOf(p, 'note:Q').click();
+  await p.waitFor(() => statusOf(box) === 'Saved', 'the retry was never saved');
+  assert.deepEqual(posts(p), [{ note: 'Q', answer: 'The data team' }]);
+  assert.equal(box.value, 'The data team');
+  assert.equal(retryOf(p, 'note:Q'), undefined);
+  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), null, 'nothing is left unsaved');
+});
+
+test('"Saved" is said only of what the server has: not of text typed or cleared while the save was on its way, nor after another save replaced it', async () => {
+  const p = await page();
+  const box = wrap(p, 'note:Q').querySelector('[data-rv-answer]');
+  const seen = [];
+  new p.w.MutationObserver(() => { if (statusOf(box) === 'Saved') seen.push(box.value); }).observe(fieldOf(box), { childList: true, subtree: true, characterData: true });
+  // holds each save back until let go
+  const through = p.w.fetch;
+  let letGo;
+  p.w.fetch = async (...args) => {
+    if (/Answer/.test(args[1]?.body ?? '')) await new Promise((r) => { letGo = r; });
+    return through(...args);
+  };
+  for (const [sent, since] of [['One', 'One and two'], ['Three', '']]) {
+    letGo = null;
+    p.type(box, sent);
+    p.key(box, 'Enter', { ctrlKey: true });
+    await p.waitFor(() => letGo, 'the save never went');
+    p.type(box, since);
+    const n = posts(p).length;
+    letGo();
+    await p.waitFor(() => posts(p).length > n, 'the save never arrived');
+    await settle(60);
+    assert.equal(box.value, since);
+    assert.equal(statusOf(box), '', `"${since}" is not saved`);
+  }
+  assert.deepEqual(seen, []);
+  p.w.fetch = through;
+  p.type(box, 'Four ');
+  p.key(box, 'Enter', { ctrlKey: true });
+  await p.waitFor(() => statusOf(box) === 'Saved', 'the answer was never saved');
+  // saved from another tab while this box is in use, which keeps its text
+  box.focus();
+  await p.push({ ...p.server.state, answers: [{ note: 'Q', answer: 'Five' }] });
+  await p.waitFor(() => statusOf(box) === '', '"Saved" stayed on a text that is no longer the saved one');
+  assert.equal(box.value, 'Four ');
+});
+
+test('an overrule that fails keeps its box, and Retry saves what is in it, or in the one opened since', async () => {
+  const p = await page();
+  const w = () => wrap(p, 'note:A');
+  const box = () => w().querySelector('[data-rv-overrule] textarea');
+  const press = (name) => [...w().querySelectorAll('button')].filter((b) => b.textContent === name).at(-1).click();
+  for (const reopened of [false, true]) {
+    press('Overrule');
+    await p.waitFor(box, 'the overrule box never opened');
+    p.server.offline = true;
+    p.type(box(), 'Pick B');
+    p.key(box(), 'Enter', { ctrlKey: true });
+    await failed(p, 'note:A');
+    assert.equal(box().value, 'Pick B');
+    assert.equal(w().querySelector('[data-rv-state]').textContent, 'Not decided');
+    if (reopened) {
+      await p.push(undefined, () => !w().querySelector('[data-verdict]').disabled); // connected again
+      press('Cancel');
+      await p.waitFor(() => !box(), 'Cancel never closed it');
+      press('Overrule');
+      await p.waitFor(box, 'the box never opened again');
+    }
+    p.type(box(), 'Pick C');
+    retryOf(p, 'note:A').click();
+    await p.waitFor(() => !box(), 'the box never went');
+    assert.deepEqual(posts(p).at(-1), { note: 'A', verdict: 'overrule', comment: 'Pick C' });
+    await p.push({ ...p.server.state, answers: [] }, () => w().querySelector('[data-rv-state]').textContent === 'Not decided');
+  }
+});
+
+test('Retry on a missing case adds or removes it in the list as it is by then', async () => {
+  const p = await page();
+  const own = wrap(p, 'on:req');
+  const add = own.querySelector('.rv-add-case input.rv-text');
+  p.server.offline = true;
+  p.type(add, 'an empty file');
+  p.key(add, 'Enter');
+  await failed(p, 'on:req');
+  // another was added meanwhile, from somewhere else
+  await p.push({ ...p.server.state, answers: [{ on: 'req', missing: ['a huge file'] }] }, () => own.querySelector('.rv-missing li'));
+  p.type(add, 'an empty file, read twice');
+  retryOf(p, 'on:req').click();
+  await p.waitFor(() => add.value === '', 'the retry was never saved');
+  assert.deepEqual(posts(p).at(-1), { on: 'req', missing: ['a huge file', 'an empty file, read twice'] });
+  await p.waitFor(() => own.querySelectorAll('.rv-missing li').length === 2, 'the list never showed both');
+  p.server.offline = true;
+  own.querySelector('.rv-missing li .rv-btn').click();
+  await failed(p, 'on:req');
+  await p.push({ ...p.server.state, answers: [{ on: 'req', missing: ['a link', 'a huge file'] }] }, () => /a link/.test(own.querySelector('.rv-missing li').textContent));
+  retryOf(p, 'on:req').click();
+  await p.waitFor(() => own.querySelectorAll('.rv-missing li').length === 1, 'the case never went');
+  assert.deepEqual(posts(p).at(-1), { on: 'req', missing: ['a link'] });
 });

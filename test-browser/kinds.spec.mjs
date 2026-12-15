@@ -259,3 +259,57 @@ test('saving one answer draws again only what it changed', async ({ page }) => {
   const elsewhere = await page.evaluate((t) => [...window.touched].filter((n) => !(n.nodeType === 1 ? n : n.parentElement).closest(`[data-target="${t}"]`)).length, note);
   expect(elsewhere).toBeLessThan(40); // the cards and lists that hold it
 });
+
+test('All leaves closed only the folds no view opens, in copies too', async ({ page }) => {
+  const s = await serveKind('plan');
+  await open(page, s);
+  const menu = page.locator('.menu-btn');
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.view-ctl [data-view="all"]:visible').click();
+  // drawn after the view was set: the folds inside copies
+  await expect.poll(() => page.locator('main .doc-occurrence details:is(.doc-level-fold, .doc-marker)').count()).toBeGreaterThan(0);
+  const closed = () => page.evaluate(() => [...document.querySelectorAll('main details:not([open])')].map((d) => d.className));
+  await expect.poll(async () => (await closed()).filter((c) => !/doc-cases|rv-more|legend-key|doc-code/.test(c))).toEqual([]);
+});
+
+test('Retry saves what is in the box now, and "Saved" is never said of anything else', async ({ page }) => {
+  const s = await serveKind('plan');
+  await open(page, s);
+  await openAll(page);
+  const note = await firstWith(page, '[data-rv-answer]');
+  const at = controls(page, note);
+  const box = at.locator('[data-rv-answer]');
+  const status = at.locator('.rv-status');
+  const isSave = (r) => /mutation Answer/.test(r.postData() ?? '');
+  let held = null;
+  let mode = 'fail';
+  await page.route('**/graphql', async (route) => {
+    if (!isSave(route.request()) || mode === 'pass') return route.fallback();
+    if (mode === 'fail') return route.abort();
+    await new Promise((r) => { held = r; });
+    return route.fallback();
+  });
+  await box.fill('First');
+  await box.press('Control+Enter');
+  const retry = at.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await box.fill('Second');
+  mode = 'pass';
+  await retry.click();
+  await expect(status).toHaveText('Saved');
+  await expect(box).toHaveValue('Second');
+  expect((await said(s, note)).answer).toBe('Second');
+  await expect(retry).toHaveCount(0);
+  // typed on while a save is on its way
+  mode = 'hold';
+  await box.fill('Third');
+  await box.press('Control+Enter');
+  await expect.poll(() => Boolean(held)).toBe(true);
+  await box.fill('Third and more');
+  held();
+  await expect.poll(async () => (await said(s, note)).answer).toBe('Third');
+  await page.waitForTimeout(300);
+  await expect(status).toHaveText('');
+  await expect(box).toHaveValue('Third and more');
+  page.said.splice(0, page.said.length, ...page.said.filter((t) => !/net::ERR_/.test(t)));
+});

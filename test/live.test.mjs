@@ -16,7 +16,7 @@ import { changesTags as docChangesTags } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { faultyFetch } from './fault-fetch.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
-import adapter from './stub-doc-adapter.mjs';
+import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const temps = [];

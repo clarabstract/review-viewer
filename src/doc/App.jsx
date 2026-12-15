@@ -14,7 +14,7 @@ import { useMemo } from 'react';
 import { Menu, useInMenu } from '../ui/Menu.jsx';
 import { usePageShared } from '../ui/PageShared.jsx';
 import { Contents, useContents } from './Contents.jsx';
-import { DocumentContext, documentValue } from './context.mjs';
+import { DocumentContext, ViewContext, documentValue } from './context.mjs';
 import { useHydrated } from './hooks.mjs';
 import { Header, Main } from './Page.jsx';
 
@@ -33,19 +33,21 @@ export function App({ document, indexHref = null, tools, onMenu, children }) {
   const at = nav?.sections.find((s) => s.dom === contents.where.section);
   return (
     <DocumentContext.Provider value={value}>
-      {nav && (
-        <Menu inMenu={inMenu} where={at ? `${at.num != null ? `${at.num}. ` : ''}${at.title}` : ''} view={nav.view === 'ctl' ? contents.view : null} onOpen={onMenu}>
-          {list}
-        </Menu>
-      )}
-      <div className="page">
-        <Header tools={tools} />
-        <div className="layout">
-          {!inMenu && list}
-          <Main />
+      <ViewContext.Provider value={contents.live && nav?.view === 'ctl' ? contents.view : null}>
+        {nav && (
+          <Menu inMenu={inMenu} where={at ? `${at.num != null ? `${at.num}. ` : ''}${at.title}` : ''} view={nav.view === 'ctl' ? contents.view : null} onOpen={onMenu}>
+            {list}
+          </Menu>
+        )}
+        <div className="page">
+          <Header tools={tools} />
+          <div className="layout">
+            {!inMenu && list}
+            <Main />
+          </div>
         </div>
-      </div>
-      {children}
+        {children}
+      </ViewContext.Provider>
     </DocumentContext.Provider>
   );
 }

@@ -1,5 +1,5 @@
 // The browser bundle (src/build/client.js): inlined exactly once in every
-// page, ReviewDoc or not, served or not; within its size budget; and when
+// page, served or not; within its size budget; and when
 // it runs, the contents are live and window.reviewPage is there.
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,16 +48,28 @@ test('a ReviewDoc page carries the bundle once, and no phone menu script; one wi
   assert.equal(count(renderDoc({ title: 'Empty', sections: [] })), 1);
 });
 
-test('served: the stub page and the error page get the bundle once; a ReviewDoc page keeps its one', async () => {
-  const page = await served(folder(), stub);
-  assert.equal(count(page), 1);
-  assert.ok(page.indexOf('window.REVIEW_SERVER') < page.indexOf('data-review-client'));
+test('served: a page and the error page have the bundle once', async () => {
+  assert.equal(count(await served(folder(), stub)), 1);
   const broken = folder();
   writeFileSync(path.join(broken, 'doc', 'notes.txt'), 'not a note line\n');
   const error = await served(broken, stub);
   assert.match(error, /can't be rendered/);
   assert.equal(count(error), 1);
-  assert.equal(count(await served(folder(), docStub)), 1);
+});
+
+test('a page its adapter drew itself is refused, saying why: it has no document to draw controls and counts from', async () => {
+  const own = { ...stub, render: (model, { bodyEnd = '' } = {}) => `<!doctype html><title>Mine</title><main data-target="on:doc" data-accepts="comment">Mine</main>${bodyEnd}` };
+  const said = [];
+  const s = await startServer(folder(), { adapter: own, out: () => {}, log: (l) => said.push(l), watchFiles: false });
+  try {
+    const r = await fetch(s.url);
+    assert.equal(r.status, 500);
+    const html = await r.text();
+    assert.match(html, /The stub&#39;s render gave a page with no document in it: it has to be drawn by renderDoc/);
+    assert.ok(!html.includes('<title>Mine'), 'nothing of it is served');
+  } finally {
+    await s.close();
+  }
 });
 
 test('the bundle stays within its size budget (Apollo Client, rxjs and graphql-js are about 225 KB of it; React Router and Floating UI are to come)', () => {
@@ -95,14 +107,6 @@ test('a list row naming a target the page doesn\'t have gets no state icon, and 
     closing?.close(); // its event stream would hold the server open
     await s.close();
   }
-});
-
-test('a page with its own window.reviewPage keeps it', async () => {
-  const mine = () => 'mine';
-  const { w } = loadPage(`<!doctype html><body><script>window.reviewPage = { savePlace: ${mine} };</script><main></main>${renderDoc({ title: 'x', sections: [] }).match(/<script data-review-client>[\s\S]*?<\/script>/)[0]}</body>`);
-  await settle();
-  assert.equal(w.reviewPage.savePlace(), 'mine');
-  assert.equal(w.reviewPage.jumpTo, undefined);
 });
 
 test('build/ui.mjs draws the parts without a browser: the notice has its message and buttons, a hidden one hidden', async () => {

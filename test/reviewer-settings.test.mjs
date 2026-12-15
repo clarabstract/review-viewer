@@ -1,5 +1,5 @@
 // The reviewer settings dialog, its button drawn by the browser bundle in the
-// progress widget's foot, against a stand-in GraphQL server (the real schema
+// page's header, against a stand-in GraphQL server (the real schema
 // and resolvers) for the reviewerSettings query and the chooseReviewer and
 // saveProfile mutations.
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { clientBundleTag } from '../src/client-tag.mjs';
 import { CommandError } from '../src/command-error.mjs';
+import { renderDoc } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { faultyFetch } from './fault-fetch.mjs';
 import adapter from './stub-adapter.mjs';
@@ -78,7 +79,7 @@ async function open({ current = view(), error = false } = {}) {
     }
   };
   const asked = [];
-  const page = loadPage(`<!doctype html><body><main></main>${clientBundleTag()}</body>`, {
+  const page = loadPage(renderDoc({ title: 'Notes', sections: [] }), {
     fetch,
     before(w) {
       w.REVIEW_SERVER = { error: false };
@@ -100,13 +101,12 @@ const type = async (w, n, value) => {
   await idle();
 };
 
-test('the button goes in the progress widget\'s foot, and the dialog shows who, the profile and the log', async () => {
+test('a gear goes at the end of the page\'s header, and the dialog shows who, the profile and the log', async () => {
   const p = await open();
   assert.deepEqual(p.errors, []);
-  assert.equal(p.d.querySelectorAll('.rv-rs-open').length, 1);
-  const btn = p.d.querySelector('.pw .pw-foot .rv-rs-open');
-  assert.equal(btn.textContent, 'Reviewer settings');
-  assert.ok(btn.previousElementSibling.classList.contains('pw-extra'), 'after the filter and the rest');
+  assert.equal(p.d.querySelectorAll('.rv-rs-gear').length, 1);
+  const btn = p.d.querySelector('#root .page .rv-rs-gear');
+  assert.equal(btn.getAttribute('aria-label'), 'Reviewer settings');
   assert.equal(p.dialog().open, false);
   await click(btn);
   assert.equal(p.dialog().open, true);
@@ -122,7 +122,7 @@ test('the button goes in the progress widget\'s foot, and the dialog shows who, 
 
 test('picking someone new saves the choice and draws the new reviewer; a name is needed first', async () => {
   const p = await open();
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   const pick = p.body().querySelector('select');
   await type(p.w, pick, '');
   const name = p.body().querySelector('.rv-rs-name');
@@ -140,7 +140,7 @@ test('picking someone new saves the choice and draws the new reviewer; a name is
 
 test('using the reviewer already chosen, picked or typed, says it is saved instead of staying on Saving…', async () => {
   const p = await open();
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   const use = () => [...p.body().querySelectorAll('button')].find((b) => b.textContent === 'Use');
   const status = () => p.body().querySelector('.rv-rs-status').textContent;
   await click(use());
@@ -157,7 +157,7 @@ test('using the reviewer already chosen, picked or typed, says it is saved inste
 
 test('saving the profile sends its hash; closing or switching with edits asks first', async () => {
   const p = await open();
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   const box = p.body().querySelector('textarea');
   await type(p.w, box, 'Mine: everything');
   await click(p.d.querySelector('.rv-rs-close'));
@@ -176,7 +176,7 @@ test('saving the profile sends its hash; closing or switching with edits asks fi
 
 test('a refused save says why beside the button and keeps what was typed', async () => {
   const p = await open({ error: true });
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   await type(p.w, p.body().querySelector('textarea'), 'Mine');
   await click([...p.body().querySelectorAll('button')].find((b) => b.textContent === 'Save profile'));
   assert.equal(p.body().querySelector('section:nth-of-type(3) .rv-rs-status').textContent, ' Not saved: it changed');
@@ -185,20 +185,20 @@ test('a refused save says why beside the button and keeps what was typed', async
 
 test('with no reviewers folder it says how to set one; the error page has no settings', async () => {
   const p = await open({ current: view({ root: null, rootFrom: null, reviewer: null, reviewers: [], profile: null, log: null }) });
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   assert.match(p.body().textContent, /None is set, so ratings can’t be made for anyone/);
   assert.match(p.body().textContent, /"reviewersRoot" in \/s\.json/);
   assert.match(p.body().textContent, /Nobody yet\./);
   const page = loadPage(`<!doctype html><body>${clientBundleTag()}</body>`, { fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }), before: (w) => { w.REVIEW_SERVER = { error: true }; } });
   windows.push(page.w);
   await settle(50);
-  assert.equal(page.d.querySelector('.rv-rs-open'), null);
+  assert.equal(page.d.querySelector('.rv-rs-gear'), null);
   assert.equal(page.d.querySelector('.pw'), null, 'nor a progress widget');
 });
 
 test('a reviewer chosen on another page shows when this page is back in view, but not over unsaved edits', async () => {
   const p = await open();
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   assert.equal(p.body().querySelector('select').value, 'clara');
   p.setNow(view({ reviewer: 'sam', profile: { text: 'Sam reads it all', hash: 'h3' } }));
   p.w.dispatchEvent(new p.w.Event('focus'));
@@ -214,12 +214,12 @@ test('a reviewer chosen on another page shows when this page is back in view, bu
 
 test('opening it again reads the settings again and starts the profile afresh', async () => {
   const p = await open();
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   await type(p.w, p.body().querySelector('textarea'), 'Half typed');
   p.w.confirm = () => true;
   await click(p.d.querySelector('.rv-rs-close'));
   assert.equal(p.dialog().open, false);
-  await click(p.d.querySelector('.rv-rs-open'));
+  await click(p.d.querySelector('.rv-rs-gear'));
   assert.equal(p.dialog().open, true);
   assert.equal(p.body().querySelector('textarea').value, 'Always mine: schemas');
 });
@@ -244,7 +244,7 @@ test('on a real server: the dialog reads the settings, and picking someone and s
       },
     });
     windows.push(page.w);
-    const button = await waitFor(() => page.d.querySelector('.rv-rs-open'), { message: 'the button never came' });
+    const button = await waitFor(() => page.d.querySelector('.rv-rs-gear'), { message: 'the button never came' });
     const body = () => page.d.querySelector('.rv-rs-body');
     button.click();
     await waitFor(() => body().querySelector('textarea'), { message: 'the settings never came' });
@@ -275,7 +275,7 @@ test('over the progress panel, Escape closes the settings first and then the pan
   const pill = p.d.querySelector('.pw-pill');
   await click(pill);
   assert.equal(panel().hidden, false);
-  const btn = p.d.querySelector('.rv-rs-open');
+  const btn = p.d.querySelector('.rv-rs-gear');
   btn.focus();
   await click(btn);
   assert.equal(p.dialog().open, true);

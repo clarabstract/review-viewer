@@ -43,13 +43,13 @@ test('the page is the adapter\'s, with the viewer\'s scripts before </body>, at 
   try {
     assert.equal(s.out[0], `SERVING http://127.0.0.1:${s.port}/${s.name}/`);
     const html = await (await fetch(s.url)).text();
-    assert.match(html, /<div data-target="note:first" data-accepts="verdict comment" data-attention="normal">/);
+    assert.match(html, /<aside class="doc-item doc-choice"[^>]* data-target="note:first" data-accepts="verdict comment" data-attention="normal">/);
     assert.match(html, /<script>[\s\S]*<\/script>[\s\S]*<\/body>/, 'the client is inlined');
     assert.equal((await fetch(s.base + '/')).status, 200, 'and at / on a server of its own');
     const state = await query(s, '{ review { notes { note } walkthrough } }');
     assert.equal(state.status, 200);
     assert.deepEqual(state.data.review.notes.map((n) => n.note), ['first', 'second']);
-    assert.deepEqual(state.data.review.walkthrough.map((w) => w.at), ['summary']);
+    assert.deepEqual(state.data.review.walkthrough.map((w) => w.at), ['summary', 'all']);
   } finally {
     await s.close();
   }

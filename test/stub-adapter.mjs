@@ -9,8 +9,10 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { folderReader } from '../src/readers.mjs';
+import { docAdapter } from '../src/review-doc.mjs';
 import { esc } from '../src/util.mjs';
 import { fakeRater } from './fake-rater.mjs';
+import { docOf } from './state-doc.mjs';
 
 export class StubLoadError extends Error {}
 
@@ -31,14 +33,14 @@ function load(dir, reader = folderReader(dir)) {
 
 const ACCEPTS = { choice: ['verdict', 'comment'], unresolved: ['answer', 'comment'] };
 
-const head = (target, accepts, attention, inner) =>
-  `<div data-target="${esc(target)}" data-accepts="${esc(accepts.join(' '))}"${attention ? ` data-attention="${attention}"` : ''}><p data-target-head>${inner}</p></div>`;
+// the document the page is drawn from
+const doc = ({ notes }) => docOf({
+  notes: notes.map((n, i) => ({ note: n.key, kind: n.kind, name: n.text.slice(0, 40), dom: `note-${i + 1}`, level: 'normal' })),
+  items: [{ on: 'doc', type: 'file', dom: 'doc' }],
+  walkthrough: [{ at: 'summary' }],
+}, { title: 'Notes' });
 
-function render(model, { bodyEnd = '' } = {}) {
-  const notes = model.notes.map((n) => head(`note:${n.key}`, ACCEPTS[n.kind], 'normal', esc(n.text))).join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Notes</title></head><body><main>${head('at:summary', ['comment'], null, 'Summary')}${head('on:doc', ['comment'], null, 'The notes file')}<p class="counts" data-progress-after>${model.notes.length} notes</p>${notes}</main>${bodyEnd}</body></html>`;
-}
-
+// what can be answered, in the words the tests read
 function targets(model) {
   return {
     notes: model.notes.map((n, i) => ({
@@ -46,12 +48,12 @@ function targets(model) {
       accepts: ACCEPTS[n.kind], what: n.kind === 'choice' ? 'a note' : 'an open question', info: { kind: n.kind }, wording: n.kind === 'choice' ? [n.text] : [n.kind, n.text],
     })),
     items: [{ on: 'doc', type: 'file', dom: 'doc', accepts: ['comment'], what: 'a file', label: 'file doc', info: {} }],
-    walkthrough: [{ at: 'summary', name: 'Summary', dom: null, sel: '.summary', accepts: ['comment'], what: 'part of the walkthrough', info: {} }],
+    walkthrough: [{ at: 'summary', name: 'Summary', dom: null, sel: '.summary', accepts: ['comment'], what: 'part of the walkthrough', info: {} }, { at: 'all', name: 'Everything', dom: 'section-all', accepts: ['comment'], what: 'part of the walkthrough', info: {} }],
     resolve: (ref) => (ref === 'doc' ? { on: 'doc' } : { error: `${ref} is not on the page` }),
   };
 }
 
-export default {
+const base = {
   name: 'stub',
   folderLabel: 'notes folder',
   url: import.meta.url,
@@ -65,10 +67,7 @@ export default {
   },
   load,
   isLoadError: (e) => e instanceof StubLoadError,
-  render,
-  title: () => 'Notes',
-  targets,
-  richText: () => esc,
+  doc,
   compare() {
     throw new StubLoadError('nothing to compare');
   },
@@ -76,3 +75,4 @@ export default {
   // ratings in review/attention.json, when a test writes one; a stand-in rater
   attention: { rater: async () => fakeRater },
 };
+export default { ...docAdapter(base), targets, richText: () => esc };

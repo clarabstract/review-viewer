@@ -72,7 +72,7 @@ test('graphql: the review query has the notes, items, walkthrough and an empty r
     assert.equal(r.errors, null);
     const { review } = r.data;
     assert.deepEqual(review.notes.map((n) => n.note), ['first', 'second']);
-    assert.deepEqual(review.walkthrough.map((w) => w.at), ['summary']);
+    assert.deepEqual(review.walkthrough.map((w) => w.at), ['summary', 'all']);
     assert.ok(review.version && review.build);
     assert.deepEqual(review.reviewer, { id: '_', name: null, seen: [] });
     assert.deepEqual(review.answers, []);

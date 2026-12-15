@@ -15,7 +15,7 @@ import { faultyFetch } from './fault-fetch.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import { docOf } from './state-doc.mjs';
-import adapter from './stub-doc-adapter.mjs';
+import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixture');

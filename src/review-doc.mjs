@@ -1,8 +1,8 @@
 // A review page drawn from a ReviewDoc: data an adapter hands over instead of
 // HTML (docs/review-doc.md). The adapter builds the document from its model;
 // this draws it, with the markers the client scripts look for, and lists what
-// on it can be answered. An adapter made with docAdapter() needs no renderer
-// of its own.
+// on it can be answered. Every page is drawn here; docAdapter() makes an
+// adapter of one.
 
 import { renderFlow, renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
