@@ -143,7 +143,9 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
     for (const d of document.querySelectorAll('details[data-body]')) d.open = d.getAttribute('data-body') === 'high' || view === 'all';
     for (const d of document.querySelectorAll('details[data-fold="low"]')) d.open = view === 'all';
     for (const d of document.querySelectorAll('details[data-fold="normal"]')) d.open = view !== 'high';
-    // the other folds (notes on an item, "N more", a folded section): open for Everything, else as drawn
+    // the other folds (notes on an item, "N more", a folded section): open for Everything, else as drawn.
+    // Folds of detail inside an item (its cases, "add a missing case", a
+    // diagram's Key, a declaration) hold no items and stay as drawn in every view.
     for (const d of document.querySelectorAll('main details.doc-marker, main details.doc-fold, main details.doc-section-fold')) {
       if (!d.hasAttribute('data-drawn-open')) d.setAttribute('data-drawn-open', String(d.open));
       d.open = view === 'all' || d.getAttribute('data-drawn-open') === 'true';
