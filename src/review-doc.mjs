@@ -26,7 +26,7 @@ import { compareDocSources } from './doc-diff.mjs';
 export function prose(text, links = new Map()) {
   const inline = (s) =>
     s
-      .split(/(`[^`]*`|\{[^{}\s]+\})/)
+      .split(/(`[^`]*`|\{[^{}]+\})/)
       .map((part) => {
         if (/^`[^`]*`$/.test(part)) {
           // code that is exactly the name of an item on the page links to it
@@ -34,8 +34,8 @@ export function prose(text, links = new Map()) {
           const to = links.get(name);
           return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(name)}</code></a>` : `<code>${esc(name)}</code>`;
         }
-        const ref = /^\{([^{}\s]+)\}$/.exec(part);
-        if (ref) {
+        const ref = /^\{([^{}]+)\}$/.exec(part);
+        if (ref && (links.has(ref[1]) || !/\s/.test(ref[1]))) { // braces around words that name nothing are just braces
           const to = links.get(ref[1]);
           return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(to.label ?? ref[1])}</code></a>` : `<code>${esc(ref[1])}</code>`;
         }

@@ -87,7 +87,7 @@ export const updateQuestions = (reviewDir, fn) => updateList(reviewDir, QUESTION
 // question ids or "o:<target>"; values are the time (or "yes") that was read.
 
 const MAX_SEEN = 5000;
-const SEEN_KEY = /^[\w.:@/-]{1,300}$/;
+const SEEN_KEY = /^(?:[\w.:@/-]{1,300}|o:(?:note|on|at|finding):[^\x00-\x1f\x7f]{1,280})$/; // an item's key may have spaces
 export const NO_REVIEWER = '_';
 
 export function readSeen(reviewDir) {

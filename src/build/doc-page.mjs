@@ -5,7 +5,7 @@ import { Fragment as Fragment5 } from "react";
 
 // src/doc/Prose.jsx
 import { jsx } from "react/jsx-runtime";
-var PARTS = /(`[^`]*`|\{[^{}\s]+\})/;
+var PARTS = /(`[^`]*`|\{[^{}]+\})/;
 function Inline({ text, links }) {
   return String(text ?? "").replace(/\s*\n\s*/g, " ").split(PARTS).map((part, i) => {
     if (/^`[^`]*`$/.test(part)) {
@@ -13,8 +13,8 @@ function Inline({ text, links }) {
       const to = links?.get(name);
       return to ? /* @__PURE__ */ jsx("a", { className: "ref", href: `#${to.dom}`, children: /* @__PURE__ */ jsx("code", { children: name }) }, i) : /* @__PURE__ */ jsx("code", { children: name }, i);
     }
-    const ref = /^\{([^{}\s]+)\}$/.exec(part);
-    if (ref) {
+    const ref = /^\{([^{}]+)\}$/.exec(part);
+    if (ref && (links?.has(ref[1]) || !/\s/.test(ref[1]))) {
       const to = links?.get(ref[1]);
       return to ? /* @__PURE__ */ jsx("a", { className: "ref", href: `#${to.dom}`, children: /* @__PURE__ */ jsx("code", { children: to.label ?? ref[1] }) }, i) : /* @__PURE__ */ jsx("code", { children: ref[1] }, i);
     }

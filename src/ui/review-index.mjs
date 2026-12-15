@@ -54,7 +54,9 @@ export function indexReview(review, words) {
   const walkAt = {}; // target id of each part of the walkthrough -> true
   for (const it of review.items || []) {
     const dom = it.dom || '';
-    const key = dom.indexOf(`${it.type}-`) === 0 ? dom.slice(it.type.length + 1) : it.on;
+    const part = dom.indexOf(`${it.type}-`) === 0 ? dom.slice(it.type.length + 1) : it.on;
+    // an id made from the reference itself (spaces and dots as dashes) is named by the reference
+    const key = it.on.toLowerCase().replace(/[^a-z0-9]+/g, '-') === part ? it.on : part;
     names[`on:${it.on}`] = { kind: it.type, name: key };
   }
   // a choice is called one (spec-component's provisional choices, the planner's choices); other notes are notes

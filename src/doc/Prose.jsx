@@ -5,7 +5,7 @@
 // item (its id, or one of its `refs`) links to it.
 // `links` maps a reference to { dom, label }.
 
-const PARTS = /(`[^`]*`|\{[^{}\s]+\})/;
+const PARTS = /(`[^`]*`|\{[^{}]+\})/;
 
 export function Inline({ text, links }) {
   return String(text ?? '')
@@ -23,8 +23,8 @@ export function Inline({ text, links }) {
           <code key={i}>{name}</code>
         );
       }
-      const ref = /^\{([^{}\s]+)\}$/.exec(part);
-      if (ref) {
+      const ref = /^\{([^{}]+)\}$/.exec(part);
+      if (ref && (links?.has(ref[1]) || !/\s/.test(ref[1]))) { // braces around words that name nothing are just braces
         const to = links?.get(ref[1]);
         return to ? (
           <a key={i} className="ref" href={`#${to.dom}`}>

@@ -374,7 +374,7 @@ export function stripAttribution(text) {
 export const MARKER = /\[\[\s*\/?\s*proposal\b/i;
 const OPEN = /^\[\[proposal ([0-9a-f]{16})\]\]$/;
 const CLOSE = /^\[\[\/proposal ([0-9a-f]{16})\]\]$/;
-const NOTE_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const NOTE_KEY = /^[a-z0-9][^\x00-\x1f\x7f]{0,299}$/i; // one line, never read as a flag or a path up: a key may have dots and spaces
 
 export function takeProposal(text, nonce) {
   const s = String(text);
