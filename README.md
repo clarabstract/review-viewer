@@ -24,12 +24,14 @@ runCli(process.argv, { adapter }).then((code) => { if (code !== null) process.ex
 node review-server.mjs <folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--own-server]
 node review-server.mjs watch <folder>
 node review-server.mjs reply <folder> <id> (--text "..." | --file <path>)
-node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)
+node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed]
 node review-server.mjs revising <folder> [--minutes n]
 node review-server.mjs revised <folder>
 node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <name>]
 node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
 ```
+
+An outcome on a finding takes `--status`: `fixed` or `moot` finish it (nothing left to decide), `not-fixed` leaves it to the reviewer, and so does an outcome with no status. The page never reads the outcome's text to decide this.
 
 `runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `calibrate`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
 

@@ -176,7 +176,7 @@ var REVIEW_FIELDS = (
   `
   fragment AnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved proposedBy casesChanged factors
+    outcome outcomeHtml resolved status proposedBy casesChanged factors
     decision { quote date how question }
   }
   fragment QuestionFields on Question {
@@ -242,7 +242,7 @@ var RATED_ANSWER = (
   `
   fragment RatedAnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved proposedBy casesChanged factors
+    outcome outcomeHtml resolved status proposedBy casesChanged factors
     decision { quote date how question }
   }
 `
@@ -1506,7 +1506,7 @@ var isSkip = (n) => Boolean(n) && n.level === "low";
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
 function finishedFinding(a) {
   if (!a || !a.outcome || a.verdict) return null;
-  return /^\s*moot\b/i.test(String(a.outcome)) ? "moot" : "fixed";
+  return a.status === "fixed" || a.status === "moot" ? a.status : null;
 }
 function stateOf(id, answers, { needsCases = false, listApproved = false, skip: skip2 = false } = {}) {
   const a = answers[id] || null;

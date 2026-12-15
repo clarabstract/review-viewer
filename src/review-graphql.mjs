@@ -123,6 +123,8 @@ export const typeDefs = /* GraphQL */ `
     outcome: String
     outcomeHtml: String
     resolved: String
+    "fixed, moot or not-fixed: what an outcome on a finding says became of it."
+    status: String
     "The question whose proposed answer this is, while unchanged."
     proposedBy: ID
     "changed or unrecorded: a cases tick that no longer counts."

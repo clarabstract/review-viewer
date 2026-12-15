@@ -4,23 +4,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishedFinding, stateOf, leftOf } from '../src/ui/item-state.mjs';
 
-test('a finding with an outcome is finished: fixed, or moot when the outcome says so', () => {
-  assert.equal(finishedFinding({ outcome: 'Fixed: the constructors are declared.' }), 'fixed');
-  assert.equal(finishedFinding({ outcome: 'Moot: the option went.' }), 'moot');
-  assert.equal(finishedFinding({ outcome: '  moot, since the export is gone' }), 'moot');
+test('a finding is finished only by an outcome whose status is fixed or moot, never by its text', () => {
+  assert.equal(finishedFinding({ outcome: 'Fixed: the constructors are declared.', status: 'fixed' }), 'fixed');
+  assert.equal(finishedFinding({ outcome: 'The option went.', status: 'moot' }), 'moot');
+  // not fixed, or no status (an outcome written before there was one): still the reviewer's to decide
+  assert.equal(finishedFinding({ outcome: 'Not fixed. I disagree with the finding; you decide.', status: 'not-fixed' }), null);
+  assert.equal(finishedFinding({ outcome: 'Not fixed. I disagree with the finding; you decide.' }), null);
+  assert.equal(finishedFinding({ outcome: 'Fixed: the constructors are declared.' }), null);
+  assert.equal(finishedFinding({ outcome: 'Moot: the option went.' }), null);
   assert.equal(finishedFinding({}), null);
   assert.equal(finishedFinding(null), null);
   // dismissed or agreed by the reviewer, it is theirs, whatever the outcome says
-  assert.equal(finishedFinding({ outcome: 'Fixed.', verdict: 'overrule' }), null);
+  assert.equal(finishedFinding({ outcome: 'Fixed.', status: 'fixed', verdict: 'overrule' }), null);
 });
 
 test('a finished finding is not left to decide; an open one is until dismissed or its list approved', () => {
-  const answers = { 'finding:a': { outcome: 'Fixed: done.' }, 'finding:b': { outcome: 'Moot.' }, 'finding:d': { verdict: 'overrule' } };
+  const answers = { 'finding:a': { outcome: 'Fixed: done.', status: 'fixed' }, 'finding:b': { outcome: 'Gone.', status: 'moot' }, 'finding:d': { verdict: 'overrule' }, 'finding:e': { outcome: 'Not fixed.', status: 'not-fixed' } };
   assert.equal(stateOf('finding:a', answers), 'fixed');
   assert.equal(stateOf('finding:b', answers), 'moot');
   assert.equal(stateOf('finding:c', answers), 'open');
   assert.equal(stateOf('finding:c', answers, { listApproved: true }), 'decided');
   assert.equal(stateOf('finding:d', answers), 'decided');
+  assert.equal(stateOf('finding:e', answers), 'open');
 });
 
 test('a note is open until it has a verdict, an answer or an outcome', () => {
@@ -44,7 +49,7 @@ test('leftOf counts open notes, unticked cases and an unapproved list only while
     answers: [{ note: 'a', verdict: 'accept' }, { on: 'r1', cases: 'reviewed' }],
   };
   assert.equal(leftOf(state, ['on:r1', 'on:r2']), 1 + 1 + 1); // note b, r2, the list
-  assert.equal(leftOf({ ...state, answers: [...state.answers, { finding: 'f', outcome: 'Fixed.' }] }, ['on:r1', 'on:r2']), 2, 'a fixed finding leaves no list to approve');
+  assert.equal(leftOf({ ...state, answers: [...state.answers, { finding: 'f', outcome: 'Fixed.', status: 'fixed' }] }, ['on:r1', 'on:r2']), 2, 'a fixed finding leaves no list to approve');
 });
 
 test('a note rated Skip is not left to decide, and an undecided one is in the skip state; a decided one is decided', () => {

@@ -76,6 +76,9 @@ test('outcome command: refuses a bad target, a missing address and empty text; r
   r = cli(dir, '--note', 'first', '--text', '   ');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /empty/);
+  r = cli(dir, '--at', 'summary', '--text', 'x', '--status', 'fixed');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--status is only for an outcome on a finding/);
   assert.equal(answersOf(dir).length, 0, 'nothing written by a refused command');
   const file = path.join(dir, 'outcome.txt');
   writeFileSync(file, 'From a file,\nwith `code`.\n');

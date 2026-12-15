@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { docTargets, renderDoc } from '../src/review-doc.mjs';
 import { findTarget, targetId } from '../src/review-address.mjs';
-import { normalizeAnswer, setOutcome, staleAnswers } from '../src/review-files.mjs';
+import { carryOutcome, normalizeAnswer, setOutcome, staleAnswers } from '../src/review-files.mjs';
 
 const doc = {
   title: 'Widgets',
@@ -42,5 +42,15 @@ test('an outcome on a finding, and an answer whose finding is gone', () => {
   const { entry } = setOutcome([], { finding: 'make-throws' }, 'fixed in a1b2c3d', { targets });
   assert.equal(entry.finding, 'make-throws');
   assert.equal(entry.outcome, 'fixed in a1b2c3d');
+  assert.equal(entry.status, undefined, 'no status given, none written');
+  // a status says what became of it; a later outcome without one drops it
+  const fixed = setOutcome([entry], { finding: 'make-throws' }, 'fixed in a1b2c3d', { targets, status: 'fixed' });
+  assert.equal(fixed.entry.status, 'fixed');
+  assert.equal(setOutcome(fixed.entries, { finding: 'make-throws' }, 'Not fixed after all.', { targets }).entry.status, undefined);
+  assert.equal(setOutcome([], { finding: 'make-throws' }, 'I disagree; you decide.', { targets, status: 'not-fixed' }).entry.status, 'not-fixed');
+  assert.throws(() => setOutcome([], { finding: 'make-throws' }, 'x', { targets, status: 'done' }), /--status must be one of fixed, moot, not-fixed/);
+  assert.throws(() => setOutcome([], { at: 'findings' }, 'x', { targets, status: 'fixed' }), /only for an outcome on a finding/);
+  // a save from the page keeps it
+  assert.equal(carryOutcome(fixed.entries, { finding: 'make-throws', comment: 'ok' }).status, 'fixed');
   assert.deepEqual(staleAnswers(targets, [{ finding: 'gone', verdict: 'overrule' }]).map((s) => s.reason), ['there is no finding "gone"']);
 });

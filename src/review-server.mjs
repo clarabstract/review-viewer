@@ -7,7 +7,7 @@
 //   node review-server.mjs <solution folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>]
 //   node review-server.mjs watch <solution folder>
 //   node review-server.mjs reply <solution folder> <id> (--text "..." | --file <path>) [--propose-...]
-//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>)
+//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed]
 //   node review-server.mjs revising <solution folder> [--minutes n]
 //   node review-server.mjs revised <solution folder>
 //
@@ -1382,7 +1382,7 @@ function proposalFrom(flags) {
 // { at }). An address already in answers.yaml is used as it stands, so an
 // entry whose item has since gone from the plan can still get its outcome;
 // any other is resolved against the plan. Returns the entry written.
-export function outcome(dir, address, text, { adapter } = {}) {
+export function outcome(dir, address, text, { adapter, status } = {}) {
   dir = path.resolve(dir);
   const reviewDir = path.join(dir, 'review');
   let targets = null;
@@ -1391,7 +1391,7 @@ export function outcome(dir, address, text, { adapter } = {}) {
   } catch {} // the plan can't be read: only an address in the file works
   let entry;
   updateAnswers(reviewDir, (entries) => { // as on disk, under its lock: the server may write it too
-    const r = setOutcome(entries, address, text, { targets });
+    const r = setOutcome(entries, address, text, { targets, status });
     entry = r.entry;
     return r.entries;
   });
@@ -1484,7 +1484,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs <${folder}> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--reviewers-root <dir>] [--reviewer <name>] [--own-server]`,
     `  node review-server.mjs watch <${folder}>`,
     `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--propose-quote "..." [--propose-date YYYY-MM-DD]] [--drop-invalid-proposal]`,
-    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>)`,
+    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed]`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
@@ -1504,7 +1504,7 @@ function parseArgs(argv, commands = {}) {
     if (a === '--allow-host') {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags['allow-host'].push(args[++i]);
-    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--name', '--bind', '--minutes', '--reviewers-root', '--reviewer', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
+    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--name', '--bind', '--minutes', '--reviewers-root', '--reviewer', '--status', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
     } else if (a === '--drop-invalid-proposal' || a === '--own-server' || boolFlags.includes(a)) flags[a.slice(2)] = true;
@@ -1586,8 +1586,8 @@ export async function runCli(argv, { adapter, commands = {} }) {
     }
     try {
       const text = flags.file !== undefined ? readFileSync(flags.file, 'utf8') : flags.text;
-      const e = outcome(dir, { [named[0]]: flags[named[0]] }, text, { adapter });
-      console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.finding != null ? `finding ${e.finding}` : e.on ?? e.at}.`);
+      const e = outcome(dir, { [named[0]]: flags[named[0]] }, text, { adapter, status: flags.status });
+      console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.finding != null ? `finding ${e.finding}` : e.on ?? e.at}${e.status ? ` (${e.status})` : ''}.`);
       return 0;
     } catch (e) {
       console.error(e instanceof FileError || e instanceof FileLockError ? e.message : `Failed: ${e.message}`);

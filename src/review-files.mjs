@@ -177,7 +177,10 @@ const cleanText = (v, field) => {
 // Fields only the planner writes, with the outcome command. outcomeHtml is
 // what the server's state adds; a page that sends an entry back with it is
 // not refused.
-export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeHtml'];
+export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeHtml', 'status'];
+// What an outcome on a finding says became of it (--status): fixed or moot
+// finish the finding; not-fixed, or no status, leaves it to the reviewer.
+export const OUTCOME_STATUSES = ['fixed', 'moot', 'not-fixed'];
 // Written only by the server, when the reviewer records a proposed answer
 // (see recordProposal); a page that sends it back is not refused, and not
 // believed either.
@@ -261,6 +264,7 @@ export function carryOutcome(entries, entry) {
   const out = { ...entry };
   if (typeof old.outcome === 'string') out.outcome = old.outcome;
   if (typeof old.resolved === 'string') out.resolved = old.resolved;
+  if (typeof old.status === 'string') out.status = old.status;
   for (const k of ATTENTION_FIELDS) {
     if (isObject(old[k])) out[k] = old[k];
     else delete out[k];
@@ -331,12 +335,17 @@ export function casesState(targets, entry) {
 // else by the address resolved against the plan. With no entry yet, one is
 // added holding only the outcome. `address` is { note } | { on } | { at }.
 // `targets` may be null when the plan can't be read; then only an address
-// already in the file works.
-export function setOutcome(entries, address, text, { targets = null, now = new Date() } = {}) {
+// already in the file works. `status` (OUTCOME_STATUSES, findings only) says
+// what became of a finding; a new outcome without one drops an earlier one.
+export function setOutcome(entries, address, text, { targets = null, now = new Date(), status } = {}) {
   const named = ADDRESS_FIELDS.filter((f) => address[f] !== undefined && address[f] !== null);
   if (named.length !== 1) throw new FileError('name exactly one of --note, --on, --at and --finding');
   const outcome = cleanText(text, 'the outcome');
   if (!outcome) throw new FileError('the outcome is empty');
+  if (status !== undefined && status !== null) {
+    if (address.finding === undefined || address.finding === null) throw new FileError('--status is only for an outcome on a finding');
+    if (!OUTCOME_STATUSES.includes(status)) throw new FileError(`--status must be one of ${OUTCOME_STATUSES.join(', ')}`);
+  }
   let i = entries.findIndex((e) => isObject(e) && targetId(e) === targetId(address));
   let key = address;
   if (i < 0) {
@@ -347,7 +356,8 @@ export function setOutcome(entries, address, text, { targets = null, now = new D
     i = entries.findIndex((e) => isObject(e) && targetId(e) === targetId(key));
   }
   const next = entries.slice();
-  const entry = { ...(i >= 0 ? entries[i] : key), outcome, resolved: now.toISOString() };
+  const { status: _old, ...base } = i >= 0 ? entries[i] : key;
+  const entry = { ...base, outcome, resolved: now.toISOString(), ...(status ? { status } : {}) };
   if (i >= 0) next[i] = entry;
   else next.push(entry);
   return { entries: next, entry };

@@ -43,7 +43,7 @@ test('planner page: the filter shows rated Review alone, the default, or everyth
 });
 
 test('contract page: unrated findings show in full in every view; a fixed one needs no decision', async ({ page }) => {
-  const s = await serve(CONTRACT, { answers: [{ finding: 'fixed-one', outcome: 'Fixed: it says so now.' }] });
+  const s = await serve(CONTRACT, { answers: [{ finding: 'fixed-one', outcome: 'Fixed: it says so now.', status: 'fixed' }] });
   await page.goto(s.url);
   await expect(page.locator('.pw-pill')).toBeVisible();
   for (const mode of ['Review only', 'Default', 'Everything']) {

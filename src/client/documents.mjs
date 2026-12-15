@@ -10,7 +10,7 @@
 export const REVIEW_FIELDS = /* GraphQL */ `
   fragment AnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved proposedBy casesChanged factors
+    outcome outcomeHtml resolved status proposedBy casesChanged factors
     decision { quote date how question }
   }
   fragment QuestionFields on Question {
@@ -82,7 +82,7 @@ export const MARK_SEEN = /* GraphQL */ `
 const RATED_ANSWER = /* GraphQL */ `
   fragment RatedAnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved proposedBy casesChanged factors
+    outcome outcomeHtml resolved status proposedBy casesChanged factors
     decision { quote date how question }
   }
 `;

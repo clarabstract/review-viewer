@@ -4,8 +4,8 @@
 //
 //   open     something is left for the reviewer to decide
 //   decided  decided, or nothing to decide
-//   fixed    a finding someone fixed (its outcome says so): nothing to decide
-//   moot     a finding its outcome says no longer applies: nothing to decide
+//   fixed    a finding someone fixed (its outcome's status is fixed): nothing to decide
+//   moot     a finding whose outcome's status is moot: nothing to decide
 //   skip     a note the rater rated Skip (level 'low') and nobody has decided: it goes ahead as chosen, so nothing is left to decide (she can still decide it)
 
 // A note rated Skip goes ahead on its provisional default without the reviewer.
@@ -14,11 +14,13 @@ export const isSkip = (n) => Boolean(n) && n.level === 'low';
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
 export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.casesChanged);
 
-// A finding the agent acted on: its outcome finishes it, as "moot" when the
-// outcome says so, else as fixed. Dismissed or agreed, it is the reviewer's.
+// A finding the agent acted on: an outcome written with --status fixed or
+// moot finishes it. An outcome with status not-fixed, or none (written before
+// there was one), leaves it to the reviewer; the text is never read for it.
+// Dismissed or agreed, it is the reviewer's.
 export function finishedFinding(a) {
   if (!a || !a.outcome || a.verdict) return null;
-  return /^\s*moot\b/i.test(String(a.outcome)) ? 'moot' : 'fixed';
+  return a.status === 'fixed' || a.status === 'moot' ? a.status : null;
 }
 
 // The state of target `id`. `answers`: target id -> entry. `needsCases`: an
