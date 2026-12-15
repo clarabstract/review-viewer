@@ -11,6 +11,9 @@
 //   ViewContext       the detail view the page shows ('high', 'default', 'all'), null before the
 //                     browser has the page and on one without levels: see folds.mjs
 //   PreviewedContext  in a preview, the element id of what it shows
+//   PreviewsContext   what a link tells the preview popover (previews.mjs), the same
+//                     functions throughout; null where nothing shows one (the server)
+//   ShownPreviewContext  the preview on show (src/client/Previews.jsx), null for none
 //
 // What the page shows of it, held in App.jsx:
 //
@@ -43,6 +46,8 @@ export const OffContext = createContext('');
 export const OpenPillContext = createContext(null);
 export const ViewContext = createContext(null);
 export const PreviewedContext = createContext(null);
+export const PreviewsContext = createContext(null);
+export const ShownPreviewContext = createContext(null);
 export const PlaceContext = createContext('page');
 export const usePlace = () => useContext(PlaceContext);
 

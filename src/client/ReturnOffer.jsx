@@ -12,6 +12,7 @@
 import { useContext, useEffect, useEffectEvent, useState } from 'react';
 import useLocalStorageState from 'use-local-storage-state';
 import { DocumentContext, usePlaces } from '../doc/context.mjs';
+import { ItemLink } from '../doc/ItemLink.jsx';
 import { scrollAnchor } from './place.mjs';
 
 export const RETURN_AFTER = 20000;
@@ -87,9 +88,9 @@ export function ReturnOffer({ name }) {
   const close = () => setGone('closed');
   return (
     <p className="rv-return" hidden={gone === 'closed'} style={gone === 'away' ? { visibility: 'hidden' } : undefined}>
-      <a className="rv-go" href={`#${encodeURIComponent(offer.id)}`} onClick={close}>
+      <ItemLink className="rv-go" to={offer.id} tap="follow" onClick={close}>
         {`Back to where you were${offer.title ? `: ${offer.title}` : ''}`}
-      </a>
+      </ItemLink>
       <button type="button" className="rv-x" aria-label="Dismiss: back to where you were" onClick={close}>
         ×
       </button>

@@ -29,14 +29,14 @@ const doc = {
   ],
 };
 // a closed copy holds only a link to the item
-const filled = (fold) => !/^<p><a href="#[^"]*">[^<]*<\/a><\/p>$/.test(fold.querySelector(':scope > div').innerHTML);
+const filled = (fold) => !fold.querySelector(':scope > div').matches(':has(> p:only-child > a[href^="#"]:only-child)');
 const main = (html) => html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
 
 test('a compact copy: the brief fold and the cases fold link to the item, and draw nothing else yet', () => {
   const story = main(drawn(doc)).split('id="section-ref"')[0];
-  assert.match(story, /<article class="doc-item doc-part doc-occurrence" data-target="on:parts\.p1" data-accepts="comment" data-attention="normal"><div class="doc-head" data-target-head="flex"><h4><a class="ref" href="#part-p1">p1<\/a><\/h4><\/div><details class="doc-body"><summary class="doc-brief"><span class="doc-brief-text">What p1 does\.<\/span> <span class="doc-brief-counts">2 needs<\/span><\/summary><div class="doc-body-inner"><p><a href="#part-p1">p1<\/a><\/p><\/div><\/details><ul class="doc-flags">/);
+  assert.match(story, /<article class="doc-item doc-part doc-occurrence" data-target="on:parts\.p1" data-accepts="comment" data-attention="normal"><div class="doc-head" data-target-head="flex"><h4><a class="ref" href="#part-p1">p1<\/a><\/h4><\/div><details class="doc-body"><summary class="doc-brief"><span class="doc-brief-text">What p1 does\.<\/span> <span class="doc-brief-counts">2 needs<\/span><\/summary><div class="doc-body-inner"><p><a class="ref" href="#part-p1">p1<\/a><\/p><\/div><\/details><ul class="doc-flags">/);
   assert.match(story, /data-target="on:parts\.p2"[^]*?<details class="doc-body" open="">/, 'a high copy is open');
-  assert.match(story, /<details class="doc-cases" data-cases-fold=""><summary>2 test cases<\/summary><div class="doc-cases-body"><p><a href="#need-r2">r2<\/a><\/p><\/div><\/details>/);
+  assert.match(story, /<details class="doc-cases" data-cases-fold=""><summary>2 test cases<\/summary><div class="doc-cases-body"><p><a class="ref" href="#need-r2">r2<\/a><\/p><\/div><\/details>/);
   assert.doesNotMatch(story.slice(story.indexOf('</h2>')), / id="/, 'copies have no ids');
 });
 

@@ -71,7 +71,7 @@ test('occurrences: a copy with the same markers and no id; compact shows the hea
   assert.doesNotMatch(r, / id=/);
   assert.match(r, /data-target="on:requirements\.r1" data-accepts="cases comment" data-attention="high" data-cases="3"/);
   assert.match(r, /<h4><a class="ref" href="#requirement-r1">r1<\/a><\/h4>/);
-  assert.match(r, /data-cases-fold=""><summary>3 test cases<span class="doc-case-state" data-case-state="">[^<]*<\/span><\/summary><div class="doc-cases-body"><p><a href="#requirement-r1">r1<\/a><\/p>/);
+  assert.match(r, /data-cases-fold=""><summary>3 test cases<span class="doc-case-state" data-case-state="">[^<]*<\/span><\/summary><div class="doc-cases-body"><p><a class="ref" href="#requirement-r1">r1<\/a><\/p>/);
   assert.match(c, /data-target="on:components\.c1"/);
   assert.doesNotMatch(c, /Long body|doc-fields/);
   // the sidebar lists each item once, at its own entry

@@ -9,16 +9,18 @@ import { Fragment, memo } from 'react';
 import { linkOf } from '../document-data.mjs';
 import { Refs } from '../ui/Refs.jsx';
 import { useDocument } from './context.mjs';
+import { ItemLink } from './ItemLink.jsx';
 
 const PARTS = /(`[^`]*`|\{[^{}]+\})/;
 
 // `control`: the text is in a link, a button or a summary, which is what takes focus and taps.
-function Inline({ text, control = false }) {
+// `links`: false in a link, which can hold no other: what it names is code there.
+function Inline({ text, control = false, links = true }) {
   const document = useDocument();
-  const named = (name, to, label) => (to ? (
-    <a className="ref" href={`#${to.dom}`}>
+  const named = (name, to, label) => (to && !links ? <code>{label}</code> : to ? (
+    <ItemLink to={to.dom}>
       <code><Refs text={label} control /></code>
-    </a>
+    </ItemLink>
   ) : (
     <code><Refs text={name} control={control} /></code>
   ));
@@ -54,6 +56,6 @@ export const Prose = memo(function Prose({ text }) {
 });
 
 // Prose as one run of text, its paragraphs joined by a space (fields, tags).
-export const InlineProse = memo(function InlineProse({ text, control }) {
-  return <Inline text={paragraphsOf(text).join(' ')} control={control} />;
+export const InlineProse = memo(function InlineProse({ text, control, links }) {
+  return <Inline text={paragraphsOf(text).join(' ')} control={control} links={links} />;
 });

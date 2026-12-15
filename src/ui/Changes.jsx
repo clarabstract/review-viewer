@@ -17,9 +17,12 @@ import { useLocation, useNavigate } from 'react-router';
 import { doc } from '../client/apollo.mjs';
 import { CHANGES, CHANGE_SOURCES, VERSIONS, VISIT } from '../client/documents.mjs';
 import { shown } from '../client/place.mjs';
-import { ChangesContext, ComparisonContext, DocumentContext, FoldActionsContext, SpotsContext } from '../doc/context.mjs';
+import { ChangesContext, ComparisonContext, DocumentContext, FoldActionsContext, SpotsContext, useDocument } from '../doc/context.mjs';
 import { foldId, kindOf } from '../doc/folds.mjs';
 import { useHydrated } from '../doc/hooks.mjs';
+import { GoneItem, ItemLink } from '../doc/ItemLink.jsx';
+import { InlineProse } from '../doc/Prose.jsx';
+import { linkOf } from '../document-data.mjs';
 import { comparisonView } from './comparison.mjs';
 import { when } from './git-refs.mjs';
 import { useReview } from './LiveRoot.jsx';
@@ -146,10 +149,35 @@ function Control({ source, onSource, visit, waiting, problem, hasComparison, onl
 
 // ---- The strip at the top ------------------------------------------------------
 
-function ItemLink({ row, gone }) {
-  const name = row.code ? <code><Refs text={row.title} compared control={!gone} /></code> : <Refs text={row.title} compared control={!gone} />;
-  return gone ? name : <a href={`#${row.dom}`}>{name}</a>;
+// A finding is known by a slug, which says little: its title is the first
+// sentence of what it says, unless the document gives it one of its own.
+function findingTitle({ title }, { kindSlug, body }) {
+  if (kindSlug !== 'finding' || !body || /\s/.test(title.trim())) return null;
+  const said = body.trim().replace(/\s+/g, ' ');
+  return (/^.+?[.!?](?=\s+[^\sa-z]|$)/.exec(said)?.[0] ?? said).replace(/\.$/, '');
 }
+const wasOf = (row) => ({ ...row.was, kindSlug: row.was?.kindSlug ?? row.kind });
+
+// The item a row is about: a link to it, or its name when it is gone.
+function Named({ row, gone, finding }) {
+  const text = finding ? <InlineProse text={finding} control links={false} /> : <Refs text={row.title} compared control={!gone} />;
+  const name = row.code && !finding ? <code>{text}</code> : text;
+  return gone ? <GoneItem row={row}>{name}</GoneItem> : <ItemLink to={row.dom}>{name}</ItemLink>;
+}
+
+// What the breaking-change checker says of something that has no row of its own
+function Elsewhere({ verdict: v }) {
+  const to = linkOf(useDocument(), v.ref);
+  const name = <code><Refs text={v.ref} compared control={Boolean(to)} /></code>;
+  return (
+    <span>
+      {to ? <ItemLink to={to.dom}>{name}</ItemLink> : name}
+      {' '}
+      <Verdict of={v} />
+    </span>
+  );
+}
+const Verdict = ({ of: { verdict, why } }) => <span className="chg-why"><Refs text={`${VERDICT_TEXT[verdict]}: ${why}`} compared /></span>;
 
 // A row reads as a sentence: "Section 3 changed: the request flow", "Component x changed: statement changed".
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -164,7 +192,7 @@ const reasonOf = (row, change = row.change) => {
 // says its section, and a part that is no block of a section (the summary, a fact) is its own subject.
 function PartLink({ row, noun }) {
   const title = row.title ? <Refs text={row.title} compared control={row.change !== 'removed'} /> : noun === 'block' ? 'A block' : null;
-  const link = title && row.change !== 'removed' && row.dom ? <a href={`#${row.dom}`}>{title}</a> : title;
+  const link = title && row.change !== 'removed' && row.dom ? <ItemLink to={row.dom}>{title}</ItemLink> : title;
   const verb = VERB[row.change] || row.change;
   const reason = reasonOf(row);
   const tail = reason ? <span className="chg-sum">{` (${reason})`}</span> : null;
@@ -178,12 +206,21 @@ function PartLink({ row, noun }) {
 }
 
 // An item row: "Component x changed: its one-line reason" (row.kind names the sort of item, row.summary the reason).
-function Said({ row, change = row.change, children }) {
+// A finding's title is a sentence of its own, so it comes last: "Finding added: the hold is never released".
+function Said({ row, gone = false }) {
+  const { items } = useDocument();
+  const change = gone ? 'removed' : row.change;
   const reason = reasonOf(row, change);
+  const item = gone ? wasOf(row) : items[row.dom];
+  const finding = item && findingTitle(row, item);
+  const name = <Named row={row} gone={gone} finding={finding} />;
+  const verdict = gone && row.breaking ? <>{' '}<Verdict of={row.breaking} /></> : null;
+  if (finding) return <span>{`Finding ${VERB[change] || change}: `}{name}{reason ? <span className="chg-sum">{` (${reason})`}</span> : null}{verdict}</span>;
   return (
     <span>
       {row.kind ? `${cap(String(row.kind))} ` : null}
-      {children}
+      {name}
+      {verdict}
       {` ${VERB[change] || change}`}
       {reason ? <span className="chg-sum">{`: ${reason}`}</span> : null}
     </span>
@@ -217,21 +254,9 @@ function Strip({ cfg }) {
     );
   }
   const rows = [
-    ...(cmp.items || []).map((r) => [r.change, <Said row={r}><ItemLink row={r} /></Said>]),
-    ...(cmp.gone || []).map((r) => ['removed', <Said row={r} change="removed">{r.breaking ? (
-      <span>
-        <ItemLink row={r} gone />
-        {' '}
-        <span className="chg-why"><Refs text={`${VERDICT_TEXT[r.breaking.verdict]}: ${r.breaking.why}`} compared /></span>
-      </span>
-    ) : <ItemLink row={r} gone />}</Said>]),
-    ...(cmp.verdictsElsewhere || []).filter((v) => v.verdict !== 'minor').map((v) => ['changed', (
-      <span>
-        <code><Refs text={v.ref} compared /></code>
-        {' '}
-        <span className="chg-why"><Refs text={`${VERDICT_TEXT[v.verdict]}: ${v.why}`} compared /></span>
-      </span>
-    )]),
+    ...(cmp.items || []).map((r) => [r.change, <Said row={r} />]),
+    ...(cmp.gone || []).map((r) => ['removed', <Said row={r} gone />]),
+    ...(cmp.verdictsElsewhere || []).filter((v) => v.verdict !== 'minor').map((v) => ['changed', <Elsewhere verdict={v} />]),
     ...(cmp.sections || []).map((r) => [r.change, <PartLink row={r} noun="section" />]),
     ...(cmp.blocks || []).map((r) => [r.change, <PartLink row={r} noun="block" />]),
   ];

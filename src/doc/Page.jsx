@@ -33,6 +33,7 @@ import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
 import { useSpot } from './spots.mjs';
 import { Icon } from './icons.jsx';
+import { ItemLink } from './ItemLink.jsx';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 
 // A tag: a chip of text, coloured only when its tone means something; one
@@ -191,7 +192,7 @@ function useFilled(open) {
 }
 const Elsewhere = ({ item }) => (
   <p>
-    <a href={`#${item.dom}`}><Refs text={item.title} control /></a>
+    <ItemLink to={item.dom}><Refs text={item.title} control /></ItemLink>
   </p>
 );
 
@@ -319,7 +320,8 @@ export function ItemHead({ item, view, copy = false, onShow = null, collapsible 
       {view && <Acts view={view} how="flex" />}
       {view?.asks && !inPreview && <CardState state={view.state} />}
       {view?.rated && <LevelPill target={item.target} level={view.rating} />}
-      <h4>{copy ? <a className="ref" href={`#${item.dom}`}>{named}</a> : named}</h4>
+      {/* it previews nothing: the card is already in view */}
+      <h4>{copy ? <ItemLink to={item.dom} icon={!(tags ?? []).some((t) => t.icon)} preview={false}>{named}</ItemLink> : named}</h4>
       <Tags tags={tags} />
       {item.levelMark && <LevelMark mark={item.levelMark} view={view} about={item.about} />}
       {item.where && <span className="doc-where"><Refs text={item.where} /></span>}
@@ -542,8 +544,11 @@ function LevelGroups({ block, list }) {
   );
 }
 
+const PREVIEWED = 6; // how many items of a list a preview shows
 function Items({ block }) {
-  const { items: entries, fold } = block;
+  const { fold } = block;
+  const inPreview = usePlace() === 'preview';
+  const entries = inPreview ? block.items.slice(0, PREVIEWED) : block.items;
   const grouped = block.group === 'level';
   // a copy's key: what it shows again, and which showing of it in this list it is
   const nth = (e) => (isOwn(e) ? 0 : entries.slice(0, entries.indexOf(e)).filter((x) => x.ref === e.ref).length);
@@ -554,7 +559,15 @@ function Items({ block }) {
       ))}
     </div>
   );
-  if (grouped) return <LevelGroups block={block} list={list} />;
+  if (grouped && !inPreview) return <LevelGroups block={block} list={list} />;
+  if (entries.length < block.items.length) {
+    return (
+      <>
+        {list(entries)}
+        <p className="doc-empty">{`and ${block.items.length - entries.length} more`}</p>
+      </>
+    );
+  }
   const open = fold ? entries.slice(0, fold.after) : entries;
   const folded = fold ? entries.slice(fold.after) : [];
   return (
@@ -933,7 +946,7 @@ export const Header = memo(function Header({ tools = null }) {
         {doc.countsLink && (
           <>
             {doc.counts ? ' · ' : null}
-            <a href={`#${doc.countsLink.dom}`}>{doc.countsLink.text}</a>
+            <ItemLink to={doc.countsLink.dom}>{doc.countsLink.text}</ItemLink>
           </>
         )}
       </p>

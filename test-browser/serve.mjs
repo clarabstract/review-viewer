@@ -2,6 +2,7 @@
 // drawn by docAdapter over the stub adapter (whose rater stands in for the
 // attention-rater skill), on a free port. Two documents: one shaped like
 // the solution planner's page, one like spec-component's.
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,7 @@ delete process.env.REVIEWERS_ROOT;
 delete process.env.REVIEWER;
 
 const { startServer } = await import('../src/review-server.mjs');
+const { folderReader } = await import('../src/readers.mjs');
 const { docAdapter } = await import('../src/review-doc.mjs');
 const { RATINGS } = await import('../test/fake-rater.mjs');
 const { default: stub } = await import('../test/stub-adapter.mjs');
@@ -166,6 +168,36 @@ export async function serveNotes(lines) {
   const s = await startServer(dir, { adapter: notesAdapter, port: 0, out: () => {}, log: () => {} });
   servers.push(s);
   return { ...s, dir, write };
+}
+
+// A repository whose page was `before` at its one commit and is `now` since:
+// the ReviewDoc itself is what is in the folder. `sha` is the commit's;
+// `answers(sha)`: entries for review/answers.yaml.
+const PAGE = 'doc/page.json';
+const pageAdapter = docAdapter({
+  ...Object.fromEntries(Object.entries(stub).filter(([k]) => !OWN.includes(k))),
+  attention: undefined,
+  files: { watch: ['doc/**'], state: (rel) => rel === PAGE, snapshot: () => [PAGE], drafts: () => [] },
+  load: (dir, reader = folderReader(dir)) => ({ model: JSON.parse(reader.read(PAGE)), lines: [] }),
+  doc: (model) => model,
+});
+export async function serveChanged(before, now, answers = () => []) {
+  const dir = mkdtempSync(path.join(tmp, 'folder-'));
+  dirs.push(dir);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Ann Author', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+  mkdirSync(path.join(dir, 'doc'));
+  mkdirSync(path.join(dir, 'review'));
+  writeFileSync(path.join(dir, PAGE), JSON.stringify(before));
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Say what it was');
+  const sha = git('rev-parse', 'HEAD');
+  writeFileSync(path.join(dir, PAGE), JSON.stringify(now));
+  const entries = answers(sha);
+  if (entries.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${entries.map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
+  const s = await startServer(dir, { adapter: pageAdapter, port: 0, out: () => {}, log: () => {}, watchFiles: false });
+  servers.push(s);
+  return { ...s, sha };
 }
 
 export async function closeAll() {

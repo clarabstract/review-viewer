@@ -13,6 +13,7 @@ import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, us
 import { useHidden } from './hidden.mjs';
 import { ChangesContext, FiltersContext, ViewContext } from './context.mjs';
 import { useHydrated } from './hooks.mjs';
+import { ItemLink } from './ItemLink.jsx';
 
 const VIEWS = [
   ['high', 'Must look'],
@@ -52,19 +53,20 @@ function ViewControl({ live, view }) {
 
 const Title = ({ item }) => (item.code ? <code>{item.title}</code> : item.title);
 
-const Section = memo(function Section({ s, current, item, open, onToggle }) {
+const Section = memo(function Section({ s, current, item, open, onToggle, inMenu }) {
   const isHidden = useHidden();
   const items = s.items.filter((it) => !isHidden(it.dom));
   const head = (
     <>
-      <a href={`#${s.dom}`} aria-current={current ? 'location' : undefined}>
+      {/* its number and place say it is a section */}
+      <ItemLink to={s.dom} icon={false} preview={false} aria-current={current ? 'location' : undefined}>
         {s.num != null && (
           <>
             <span className="num">{s.num}.</span>{' '}
           </>
         )}
         {s.title}
-      </a>
+      </ItemLink>
       {s.count != null && (
         <>
           {' '}
@@ -81,9 +83,9 @@ const Section = memo(function Section({ s, current, item, open, onToggle }) {
         <ul>
           {items.map((it) => (
             <li key={it.dom}>
-              <a href={`#${it.dom}`} aria-current={it.dom === item ? 'true' : undefined}>
+              <ItemLink to={it.dom} preview={!inMenu} tap="follow" aria-current={it.dom === item ? 'true' : undefined}>
                 <Title item={it} />
-              </a>
+              </ItemLink>
             </li>
           ))}
         </ul>
@@ -158,7 +160,8 @@ export function useContents(nav) {
 
 // `indexHref`: where the shared server's list of reviews is (null when the
 // page has no such list, as in a static copy), linked at the top.
-export const Contents = memo(function Contents({ nav, contents, indexHref = null }) {
+// `inMenu`: it is in the phone menu's dialog, where a tap only goes somewhere.
+export const Contents = memo(function Contents({ nav, contents, indexHref = null, inMenu = false }) {
   const { where, opened, onToggle, listOpen, setListOpen } = contents;
   const detail = useContext(ViewContext);
   const changes = useContext(ChangesContext);
@@ -206,6 +209,7 @@ export const Contents = memo(function Contents({ nav, contents, indexHref = null
                   item={where.section === s.dom ? where.item : null}
                   open={Boolean(opened[s.dom])}
                   onToggle={onToggle}
+                  inMenu={inMenu}
                 />
               ))}
             </ul>

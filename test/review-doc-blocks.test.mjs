@@ -37,7 +37,7 @@ const doc = {
 test('chrome: status, code title, lines, counts link, blocks under the summary', () => {
   const html = drawn(doc);
   assert.match(html, /<h1><code>thing-maker<\/code><\/h1><span class="doc-status doc-status-draft"><svg[^]*?<\/svg>Draft<\/span><span class="doc-left" data-left-count=""><\/span><span class="doc-tools" data-head-tools=""><\/span><\/div><p class="doc-line"><strong>Second look<\/strong> from <code>other\.yaml<\/code><\/p><div class="summary">/);
-  assert.match(html, /<\/div><section class="doc-callout" aria-label="First"><p class="doc-callout-title">First <span class="doc-list-count">2<\/span><\/p><ul><li><span class="doc-tag">part<\/span> <a class="ref" href="#part-p1"><code>p1<\/code><\/a> <span class="doc-why">Because\.<\/span><ul class="doc-sublines"><li><span class="doc-tag">owns<\/span> a line <span class="doc-why">Unclear\.<\/span><\/li><\/ul><\/li><li><span class="doc-tag doc-tag-accent">note<\/span> Something said<\/li><\/ul><\/section><p class="counts" data-progress-after="">1 part · <a href="#folded">2 items folded<\/a><\/p>/);
+  assert.match(html, /<\/div><section class="doc-callout" aria-label="First"><p class="doc-callout-title">First <span class="doc-list-count">2<\/span><\/p><ul><li><span class="doc-tag">part<\/span> <a class="ref" href="#part-p1"><code>p1<\/code><\/a> <span class="doc-why">Because\.<\/span><ul class="doc-sublines"><li><span class="doc-tag">owns<\/span> a line <span class="doc-why">Unclear\.<\/span><\/li><\/ul><\/li><li><span class="doc-tag doc-tag-accent">note<\/span> Something said<\/li><\/ul><\/section><p class="counts" data-progress-after="">1 part · <a class="ref" href="#folded">2 items folded<\/a><\/p>/);
   assert.match(drawn({ title: 'x', status: { text: 'Approved' }, sections: [] }), /<h1>x<\/h1><span class="doc-status"><svg[^]*?<\/svg>Approved<\/span>/);
 });
 
@@ -57,6 +57,6 @@ test('numbered sections and sidebar groups', () => {
   const nav = navOf(documentOf(doc));
   assert.deepEqual(nav.sections.map((s) => [s.title, s.num, s.group]), [['Shape', 1, null], ['Flow', 2, null], ['Parts', null, 'Reference'], ['Check results', null, 'Checks']]);
   const toc = html.match(/<details class="toc" open="">[\s\S]*?<\/details><\/nav>/)[0];
-  assert.match(toc, /^<details class="toc" open=""><summary>Contents<\/summary><ul><li><a href="#section-a"><span class="num">1\.<\/span> Shape<\/a><\/li><li><a href="#section-b"><span class="num">2\.<\/span> Flow<\/a><\/li><\/ul><p class="toc-group">Reference<\/p><ul><li><details class="toc-sec">/);
-  assert.match(toc, /<p class="toc-group">Checks<\/p><ul><li><a href="#checks">Check results<\/a><\/li><\/ul><\/details>/);
+  assert.match(toc, /^<details class="toc" open=""><summary>Contents<\/summary><ul><li><a class="ref" href="#section-a" aria-description="section"><span class="num">1\.<\/span> Shape<\/a><\/li><li><a class="ref" href="#section-b" aria-description="section"><span class="num">2\.<\/span> Flow<\/a><\/li><\/ul><p class="toc-group">Reference<\/p><ul><li><details class="toc-sec">/);
+  assert.match(toc, /<p class="toc-group">Checks<\/p><ul><li><a class="ref" href="#checks" aria-description="section">Check results<\/a><\/li><\/ul><\/details>/);
 });

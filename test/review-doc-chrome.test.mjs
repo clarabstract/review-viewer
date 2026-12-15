@@ -65,7 +65,7 @@ test('an item with a peek previews as its head, the peek\'s tags in it, and the 
   const ref = p.q('a.ref[href="#component-c1"]');
   ref.focus();
   await waitFor(() => !p.q('[data-preview]').hidden, { message: 'focus never showed it' });
-  const copy = p.q('[data-preview]').firstElementChild;
+  const copy = p.q('[data-preview] .doc-peek-kind + *');
   assert.equal(copy.getAttribute('data-target'), 'on:components.c1');
   assert.deepEqual([...copy.querySelectorAll('.doc-head .doc-tag')].map((t) => t.textContent), ['service']);
   assert.equal(copy.querySelector('.doc-peek-text').textContent, 'Serves things.');

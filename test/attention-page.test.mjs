@@ -152,7 +152,8 @@ test('pills and marks where an item is shown again, and in a preview, work too',
     };
     await works(p.doc.querySelector(`.doc-occurrence[data-target="${id}"]`), 'another list');
     const dom = p.at(id).id;
-    p.doc.querySelector(`main p a.ref[href="#${dom}"]`).dispatchEvent(new p.window.Event('focusin', { bubbles: true }));
+    p.doc.querySelector(`main p a.ref[href="#${dom}"]`).focus();
+    await settle();
     await works(p.doc.querySelector(`[data-preview] [data-target="${id}"]`), 'the preview');
   }
 });

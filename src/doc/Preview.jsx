@@ -7,6 +7,8 @@
 import { useContext } from 'react';
 import { PlaceContext, PreviewedContext, ScopeContext, ViewContext, usePlaces } from './context.mjs';
 import { Folds } from './Folds.jsx';
+import { KindIcon } from './icons.jsx';
+import { kindOf, kindOfGone } from './kinds.mjs';
 import { InlineProse, Prose } from './Prose.jsx';
 import { Block, Fields, GroupHead, ItemBody, ItemElement, ItemHead, Section, useItemView } from './Page.jsx';
 
@@ -42,6 +44,32 @@ function ItemPreview({ item }) {
   );
 }
 
+// The first line of a preview: what kind of thing it is.
+const KindLine = ({ kind }) => (
+  <p className="doc-peek-kind">
+    <KindIcon kind={kind} />
+    <span aria-hidden="true">{kind.words}</span>
+  </p>
+);
+
+// What a comparison still says of an item that is no longer there (README,
+// "A comparison"): its name, and what it said when the comparison has that.
+export function GonePreview({ row }) {
+  const was = row.was ?? {};
+  const item = { title: row.title, code: row.code, tags: was.tags };
+  return (
+    <PlaceContext.Provider value="preview">
+      <KindLine kind={{ ...kindOfGone(row), words: `${kindOfGone(row).words}, removed` }} />
+      <div className="doc-item">
+        <ItemHead item={item} view={null} />
+        {was.body && <Prose text={was.body} />}
+        <Fields fields={was.fields} />
+        {!was.body && !was.fields?.length && <p className="doc-empty">What it said is not in this comparison.</p>}
+      </div>
+    </PlaceContext.Provider>
+  );
+}
+
 export function Preview({ dom }) {
   const what = usePlaces().get(dom);
   const view = useContext(ViewContext);
@@ -50,9 +78,10 @@ export function Preview({ dom }) {
     <PlaceContext.Provider value="preview">
       <PreviewedContext.Provider value={dom}>
         <ScopeContext.Provider value={dom}>
-        <Folds view={view}>
-        {what.item ? <ItemPreview item={what.item} /> : what.section ? <Section section={what.section} /> : what.block ? <Block block={what.block} /> : <GroupHead head={{ title: what.heading }} />}
-        </Folds>
+          <KindLine kind={kindOf(what)} />
+          <Folds view={view}>
+            {what.item ? <ItemPreview item={what.item} /> : what.section ? <Section section={what.section} /> : what.block ? <Block block={what.block} /> : <GroupHead head={{ title: what.heading }} />}
+          </Folds>
         </ScopeContext.Provider>
       </PreviewedContext.Provider>
     </PlaceContext.Provider>

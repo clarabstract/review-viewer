@@ -26,4 +26,6 @@ export const PAGE_CSS = [
   '.rv-peek[hidden] { display: none; }',
   '.rv-peek > .doc-item, .rv-peek > .doc-section { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }',
   '.rv-peek p { max-width: 62ch; }',
+  '.doc-peek-kind { display: flex; align-items: center; margin: 0 0 0.2rem; font-size: 0.8rem; color: var(--muted); }',
+  '.doc-peek-kind::first-letter { text-transform: uppercase; }',
 ].join('\n');

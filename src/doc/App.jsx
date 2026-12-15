@@ -17,6 +17,7 @@ import { ChangesContext, DocumentContext, FiltersContext, HiddenContext, ReviewC
 import { Folds } from './Folds.jsx';
 import { useHiding } from './hidden.mjs';
 import { useHydrated } from './hooks.mjs';
+import { KindIcons } from './icons.jsx';
 import { Header, Main } from './Page.jsx';
 import { createSpots } from './spots.mjs';
 
@@ -76,13 +77,14 @@ export function PageTree({ indexHref = null, tools, first = null }) {
   const changes = useContext(ChangesContext);
   const list = nav && (
     <nav className="toc-nav" aria-label="Contents">
-      <Contents nav={nav} contents={contents} indexHref={hydrated ? indexHref : null} />
+      <Contents nav={nav} contents={contents} indexHref={hydrated ? indexHref : null} inMenu={inMenu} />
     </nav>
   );
   const hidden = useHiding();
   const at = nav?.sections.find((s) => s.dom === contents.where.section);
   return (
     <HiddenContext.Provider value={hidden}>
+      <KindIcons />
       {nav && (
         <Menu inMenu={inMenu} where={at ? `${at.num != null ? `${at.num}. ` : ''}${at.title}` : ''} view={view} first={review ? review.selection.first : first} changes={changes?.tally ? changes : null}>
           {list}

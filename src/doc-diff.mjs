@@ -3,7 +3,7 @@
 // without a differ of its own. Items are matched by kind and id; sections by
 // key. The result is plain JSON for the what-changed view (src/ui/Changes.jsx):
 //   { items: [{ key, dom, section, title, code, change, fields }],
-//     gone: [{ key, section, title, code }]          items no longer there
+//     gone: [{ key, section, title, code, was }]     items no longer there, and what they were
 //     sections: [{ key, dom, title, change, fields }] section text or diagrams
 //     counts: { added, changed, removed } }
 // `fields` are { label, words } (see diff-text.mjs wordDiff) or
@@ -13,7 +13,7 @@
 
 import { wordDiff } from './diff-text.mjs';
 import { SourceError, filesOf, resolveSides } from './diff-sources.mjs';
-import { itemsOf, sectionDom } from './review-doc.mjs';
+import { itemsOf, sectionDom, slug } from './review-doc.mjs';
 
 const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const keyOf = (item) => `${item.kind ?? 'item'}:${item.id}`;
@@ -48,6 +48,14 @@ function itemFields(a, b) {
   return out;
 }
 
+// What a removed item was, for a preview of it: its kind, tags, text and fields.
+const whatWas = ({ kind, tags, body, fields }) => ({
+  kindSlug: slug(kind ?? 'item'),
+  ...(tags?.length ? { tags } : {}),
+  ...(body ? { body } : {}),
+  ...(fields?.length ? { fields } : {}),
+});
+
 const diagramsOf = (s) => (s.blocks ?? []).filter((b) => b.block === 'diagram').map((b) => JSON.stringify(b.diagram));
 const sectionText = (s) => [s.text ?? '', ...(s.blocks ?? []).filter((b) => b.block === 'prose' || b.block === 'code').map((b) => b.text ?? '')].join('\n\n');
 
@@ -68,7 +76,7 @@ export function compareDocs(oldDoc, newDoc) {
   const newKeys = new Set(newItems.map((e) => keyOf(e.item)));
   const gone = [...oldItems.entries()]
     .filter(([key]) => !newKeys.has(key))
-    .map(([key, { item, section }]) => ({ key, id: item.id, section: section.key, title: item.title, code: Boolean(item.code) }));
+    .map(([key, { item, section }]) => ({ key, id: item.id, section: section.key, title: item.title, code: Boolean(item.code), was: whatWas(item) }));
 
   const oldSections = new Map((oldDoc.sections ?? []).map((s) => [s.key, s]));
   const sections = [];

@@ -11,7 +11,7 @@
 import { autoUpdate, flip, offset, shift, useDismiss, useFloating } from '@floating-ui/react';
 import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
+import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, ReviewContext, ShownPreviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
 import { Preview } from '../doc/Preview.jsx';
 import { isSendKey, keyHint } from '../live/keys.mjs';
 import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, typed, useDraft } from './drafts.jsx';
@@ -229,8 +229,8 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
   );
 }
 
-// `peek`: the preview on show (Peek.jsx), for a bubble in it
-export function Panel({ peek }) {
+export function Panel() {
+  const peek = useContext(ShownPreviewContext); // the preview on show, for a bubble in it
   const shared = useReviewShared();
   const { index } = shared;
   const words = index.words;

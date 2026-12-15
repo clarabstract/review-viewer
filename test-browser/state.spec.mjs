@@ -234,6 +234,7 @@ test('Escape over an open panel closes the preview first, then the panel', async
   await page.goto(s.url);
   await ready(page);
   await comment(page, 'on:x3');
+  await page.keyboard.press('Tab'); // focus from the keyboard previews; focus a click or a script moves doesn't
   await page.locator('#section-more a.ref[href="#choice-note-b"]').focus();
   await expect(page.locator('[data-preview]')).toBeVisible();
   await page.keyboard.press('Escape');

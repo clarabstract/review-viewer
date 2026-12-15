@@ -1,4 +1,4 @@
-// Peek on a ReviewDoc page (src/client/Peek.jsx): a link to an item (a.ref)
+// Previews on a ReviewDoc page (src/client/Previews.jsx): a link to an item (a.ref)
 // or a diagram's box or note badge shows a copy of what it names in one popover,
 // on hover after a delay, on focus, or on a first tap; the copy of an item
 // is its head and its body unfolded, with no ids; Escape closes it. On a
@@ -27,7 +27,7 @@ test('hover on a reference, after a delay: the item\'s head and body, unfolded, 
   await settle(100);
   assert.equal(pop(p).hidden, true, 'not at once');
   await waitFor(() => !pop(p).hidden, { message: 'hover never showed it' });
-  const copy = pop(p).firstElementChild;
+  const copy = pop(p).querySelector('.doc-peek-kind + *');
   assert.ok(copy.classList.contains('doc-item') && !copy.classList.contains('doc-folded-view'), 'a copy of the item, not folded by the detail view');
   assert.equal(copy.getAttribute('data-target'), 'on:components.db', 'it keeps its target, for the review controls');
   assert.match(copy.querySelector('.doc-head').textContent, /db/);
@@ -56,15 +56,18 @@ test('touch: the first tap on a link previews, the second follows it; a badge pr
   const p = await docPage(renderDoc(pageDoc));
   const ref = p.q('.summary a.ref[href="#component-web"]');
   pointer(p, 'pointerdown', ref, 'touch');
+  await settle(0); // a browser is done with the press before the click
   click(p, ref);
   await waitFor(() => !pop(p).hidden, { message: 'the first tap never previewed' });
   assert.equal(p.w.location.hash, '', 'and did not follow the link');
   pointer(p, 'pointerdown', ref, 'touch');
+  await settle(0); // a browser is done with the press before the click
   click(p, ref);
   assert.equal(p.w.location.hash, '#component-web', 'the second tap follows it');
 
   const badge = p.q('#s1-map a.badge');
   pointer(p, 'pointerdown', badge, 'touch');
+  await settle(0);
   click(p, badge);
   await waitFor(() => !pop(p).hidden && /Who retries/.test(pop(p).textContent), { message: 'the badge never previewed its note' });
   assert.equal(p.w.location.hash, '#component-web', 'a badge only previews');
@@ -80,6 +83,7 @@ test('touch: a link to an item inside a closed fold opens the fold and goes ther
   assert.ok(ref, 'the fixture links a to b');
   assert.equal(p.q('#part-b').closest('details').open, false);
   pointer(p, 'pointerdown', ref, 'touch');
+  await settle(0); // a browser is done with the press before the click
   click(p, ref);
   await settle(50);
   assert.equal(p.w.location.hash, '#part-b', 'the first tap goes there');

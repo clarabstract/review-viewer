@@ -14,14 +14,14 @@
 // the review controls share (src/ui/ReviewShared.jsx). Around every page,
 // React Router has the address. Inside what the page shows (PageState in
 // src/doc/App.jsx) come the reader's place (ReaderPlace.jsx) and the
-// comparison (src/ui/Changes.jsx), then the page itself, and what floats
+// comparison (src/ui/Changes.jsx) and the previews (Previews.jsx), then the page itself, and what floats
 // over it, once React has the page.
 //
 // The error page is the one served page without a document: it gets the
 // LiveRoot alone, in an element of its own, and only waits for a reload.
 
 import { ApolloProvider, useQuery } from '@apollo/client/react';
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useMemo } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { PageState, PageTree } from '../doc/App.jsx';
@@ -46,7 +46,7 @@ import { createApollo, doc } from './apollo.mjs';
 import { DiagramViewer } from './DiagramViewer.jsx';
 import { DOCUMENT } from './documents.mjs';
 import { PAGE_CSS } from './page-css.mjs';
-import { Peek } from './Peek.jsx';
+import { PreviewPopover, Previews } from './Previews.jsx';
 import { ReaderPlace } from './ReaderPlace.jsx';
 
 const style = document.createElement('style');
@@ -56,18 +56,17 @@ document.head.appendChild(style);
 // What floats over the page. Escape goes to the topmost: the preview, the
 // rating's popup, the progress panel, the thread panel, in the order they are here.
 function Overlays({ served }) {
-  const [peek, setPeek] = useState(null); // the preview on show (Peek.jsx)
   const ready = useContext(ReviewContext) !== null;
   return (
     <>
-      <Peek peek={peek} setPeek={setPeek} />
+      <PreviewPopover />
       {served && (
         <>
           <ReviewBars />
           <GitRefs />
           <Attention />
           <ProgressWidget />
-          {ready && <Panel peek={peek} />}
+          {ready && <Panel />}
         </>
       )}
     </>
@@ -82,10 +81,12 @@ const Page = ({ document, changes, served = false, ...tree }) => (
   <PageState document={document}>
     <ReaderPlace>
       <Changes cfg={changes}>
-        <DiagramViewer>
-          <PageTree {...tree} />
-          <OnceHydrated><Overlays served={served} /></OnceHydrated>
-        </DiagramViewer>
+        <Previews>
+          <DiagramViewer>
+            <PageTree {...tree} />
+            <OnceHydrated><Overlays served={served} /></OnceHydrated>
+          </DiagramViewer>
+        </Previews>
       </Changes>
     </ReaderPlace>
   </PageState>

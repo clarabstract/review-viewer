@@ -4,14 +4,15 @@
 //
 //   size      'fit' (its own width at most, scaled down to its container), or
 //             a number: that many times its own width
-//   previews  whether its boxes and badges preview what they name (Peek.jsx)
+//   previews  whether its boxes and badges preview what they name (previews.mjs)
 //   onFollow  called when a link in it is followed
 
 import { EyeOff } from 'lucide-react';
 import { Fragment, useMemo } from 'react';
 import { HEAD_LINE, LABEL_LINE, layoutFlow } from '../diagrams.mjs';
 import { NAME_LINE, fmt } from '../map-layout.mjs';
-import { usePreviewTarget } from './preview-targets.mjs';
+import { usePlaces } from './context.mjs';
+import { usePreview } from './previews.mjs';
 
 // A diagram scales down with its container until its text would drop below
 // about 9px (the smallest text is 11px), and scrolls beyond that.
@@ -54,6 +55,14 @@ function ArrowHead({ tip, from }) {
 // the element id a link on the page goes to
 const idIn = (href) => (href?.startsWith('#') ? href.slice(1) : null);
 
+// The handlers of a box or a badge that previews the element id `peek`, or
+// where its link goes when that is not on the page.
+function useBoxPreview({ peek, href, previews, onFollow }, tap) {
+  const places = usePlaces();
+  const dom = previews && peek != null ? [peek, idIn(href)].find((id) => id && places.has(id)) : null;
+  return usePreview(dom ? { dom } : null, { tap, big: true, onClick: onFollow });
+}
+
 // ---- Map -----------------------------------------------------------------
 
 function Shape({ box: { x, y, w, h }, shape }) {
@@ -92,9 +101,9 @@ const PlainBox = ({ box, states, dim }) => (
 // A box for an item: a link to it.
 function ItemBox({ box, cell, dim, previews, onFollow }) {
   const { shape = '', kind, about, level = 'normal', href, peek } = cell;
-  const ref = usePreviewTarget(previews ? peek : null, { to: idIn(href) });
+  const preview = useBoxPreview({ peek, href, previews, onFollow });
   return (
-    <a href={href} className={cls('box', level !== 'normal' && `lvl-${level}`, dim && 'dim')} ref={ref} onClick={onFollow}>
+    <a href={href} className={cls('box', level !== 'normal' && `lvl-${level}`, dim && 'dim')} {...preview}>
       <title>{about ? `${box.id}: ${about}` : box.id}</title>
       <Shape box={box} shape={shape} />
       <BoxText box={box} className="box-key" nameY={23} />
@@ -124,10 +133,10 @@ function LevelBadge({ box, level }) {
 
 // How many notes a box has, on its other corner: a link to them, which a tap previews.
 function NoteBadge({ box, notes: { count, href, peek }, previews, onFollow }) {
-  const ref = usePreviewTarget(previews ? peek : null, { to: idIn(href), always: true });
+  const preview = useBoxPreview({ peek, href, previews, onFollow }, 'only');
   const x = fmt(box.x + box.w);
   return (
-    <a href={href} className="badge" aria-label={`${count} note${count === 1 ? '' : 's'} on ${box.id}`} ref={ref} onClick={onFollow}>
+    <a href={href} className="badge" aria-label={`${count} note${count === 1 ? '' : 's'} on ${box.id}`} {...preview}>
       <circle cx={x} cy={fmt(box.y)} r={count > 1 ? 10 : 7} />
       {count > 1 && <text x={x} y={fmt(box.y + 4)} textAnchor="middle">{count}</text>}
     </a>
@@ -201,7 +210,7 @@ export function ComponentMap({ layout, cells, highlight = [], states = false, la
 
 // Who takes part, at the top of its line: an item is a link to it.
 function Head({ party: { component, href, peek }, lines, x, width, rowHeight, previews, onFollow }) {
-  const ref = usePreviewTarget(previews ? peek : null, { to: idIn(href) });
+  const preview = useBoxPreview({ peek, href, previews, onFollow });
   const h = 32 + HEAD_LINE * (lines.length - 1);
   const y = 8 + (rowHeight - h) / 2;
   const drawn = (
@@ -212,7 +221,7 @@ function Head({ party: { component, href, peek }, lines, x, width, rowHeight, pr
   );
   if (!component) return <g>{drawn}</g>;
   return (
-    <a href={href} className="box" ref={ref} onClick={onFollow}>
+    <a href={href} className="box" {...preview}>
       <title>{component}</title>
       {drawn}
     </a>

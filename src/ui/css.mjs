@@ -73,7 +73,7 @@ export const CHANGES_CSS = [
   '.chg-strip { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border: 2px solid var(--fg); background: var(--surface); }',
   '.chg-strip h2 { font-size: 1.05rem; margin: 0 0 0.2rem; }',
   '.chg-strip ul { list-style: none; margin: 0; padding: 0; }',
-  '.chg-strip li { margin: 0.25rem 0; overflow-wrap: anywhere; }',
+  '.chg-strip li { display: flex; align-items: baseline; margin: 0.25rem 0; overflow-wrap: anywhere; } .chg-strip .chg-mark { flex: none; }',
   '.chg-strip .chg-meta { color: var(--muted); font-size: 0.78rem; line-height: 1.35; margin: 0.6rem 0 0; }',
   '.chg-strip .chg-problem { color: var(--chg-del); }',
   '.chg-mark { font-weight: 700; display: inline-block; min-width: 1.2em; }',

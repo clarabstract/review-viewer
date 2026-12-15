@@ -65,7 +65,7 @@ export function linkMap(entries) {
 
 // ---- Targets -------------------------------------------------------------
 
-const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
+export const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
 
 const ACCEPTS_DEFAULT = { note: ['verdict', 'comment'], finding: ['verdict', 'comment'], on: ['comment'] };
 
@@ -415,6 +415,12 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(-
 code, pre { font-family: var(--mono); font-size: 0.9em; }
 a { color: var(--accent); text-underline-offset: 2px; }
 a.ref { text-decoration: none; } a.ref:hover { text-decoration: underline; } a.ref code { color: inherit; }
+/* the icon of the kind of thing a link goes to; the word joiner after it keeps it on the line of the first word. In the flow, not positioned: a page has thousands */
+.kind-icon svg { width: 1em; height: 1em; margin-right: 0.2em; vertical-align: -0.125em; }
+.kind-icon::after { content: "\\2060"; }
+.kind-icons { position: absolute; }
+.ref-gone { color: var(--muted); cursor: help; }
+.ref-gone code { text-decoration: line-through; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 h1 { font: 700 2rem/1.2 var(--serif); margin: 0 0 0.5rem; }
 h2 { font: 700 1.35rem/1.25 var(--serif); margin: 0 0 0.6rem; }
@@ -435,7 +441,7 @@ ul { margin: 0.3rem 0; padding-left: 1.3rem; }
 .toc-sec > summary::-webkit-details-marker { display: none; }
 .toc-sec > summary::before { color: var(--muted); align-self: center; }
 .toc-sec ul { margin: 0 0 0.3rem 0.9rem; font-size: 0.85rem; }
-.toc-sec ul a { padding: 0.08rem 0.5rem; overflow-wrap: anywhere; }
+.toc-sec ul a { padding: 0.08rem 0.5rem 0.08rem 1.7em; text-indent: -1.2em; overflow-wrap: anywhere; }
 .toc-sec ul code { font-size: 0.95em; }
 .toc a { display: block; flex: 1; padding: 0.15rem 0.5rem; text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
