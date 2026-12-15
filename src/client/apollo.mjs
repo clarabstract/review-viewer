@@ -122,7 +122,7 @@ export function createApollo({ url = graphqlUrl, timeout = REQUEST_TIMEOUT_MS } 
   const emit = (ev) => listeners.forEach((f) => f(ev));
 
   const status = new ApolloLink((operation, forward) => {
-    if (operation.operationType === 'mutation') emit({ type: 'write' });
+    if (operation.operationType === 'mutation' && operation.operationName !== 'Visit') emit({ type: 'write' }); // a visit saves nothing of the reader's
     return forward(operation).pipe(tap({ next: () => emit({ type: 'ok' }), error: (e) => emit(failureOf(e)) }));
   });
   const retry = new RetryLink({

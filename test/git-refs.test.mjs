@@ -140,9 +140,3 @@ test('text that arrives later is marked; hover, tap and Escape show and hide the
   await settle(300);
   assert.equal(d.querySelectorAll('.git-ref-pop .git-ref').length, 0);
 });
-
-test('the comparison list says in its tooltip what its commits are', async () => {
-  const { d } = await page('<select id="chg-source"><option value="">Off</option><option value="uncommitted">Uncommitted changes (HEAD → working tree)</option></select>');
-  assert.match(d.querySelector('option[value=uncommitted]').title, /^HEAD: Say <b>one<\/b>\nAnn, /);
-  assert.match(d.getElementById('chg-source').title, /^HEAD: /);
-});

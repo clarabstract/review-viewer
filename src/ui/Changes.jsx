@@ -1,8 +1,9 @@
 // The "what changed" view for a page drawn from a ReviewDoc. The server puts
 // its configuration in <script id="changes-data">: { kind: 'doc', mode,
 // source, error, comparison } (see doc-diff.mjs for the comparison). Only
-// that kind is drawn here. With no comparison the page only gets the control that turns the
-// view on. Each changed item gets a tag in its head; the tag opens what
+// that kind is drawn here. A served page has the control that says what to compare with
+// (since the reader's last visit, unless the address says otherwise) and asks the server
+// for a comparison it wasn't served with, so switching never reloads it. Each changed item gets a tag in its head; the tag opens what
 // changed. Items that are gone are listed at the top. Section rows (cmp.sections)
 // and block rows (cmp.blocks, for blocks with an element id) are marked the same
 // way; cmp.maps[dom] holds a redrawn diagram that replaces the one in that
@@ -12,12 +13,15 @@
 // into hosts added next to them (hostIn, hostAfter), and the classes that mark
 // a changed item are set on the item itself.
 
-import { useQuery } from '@apollo/client/react';
+import { useApolloClient, useQuery } from '@apollo/client/react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { doc } from '../client/apollo.mjs';
-import { CHANGE_SOURCES } from '../client/documents.mjs';
-import { CommitsContext, Refs, useLookUp, useTooltips } from './GitRefs.jsx';
+import { CHANGES, CHANGE_SOURCES, VERSIONS, VISIT } from '../client/documents.mjs';
+import { shown } from '../client/place.mjs';
+import { when } from './git-refs.mjs';
+import { CommitsContext, Refs } from './GitRefs.jsx';
+import { useReview } from './LiveRoot.jsx';
 
 const SYMBOL = { added: '+', changed: '•', removed: '−' };
 // breaking-change verdicts (doc-diff.mjs attachVerdicts), as the tag and the explanation say them
@@ -32,71 +36,99 @@ const EFFECT_TEXT = {
 
 // ---- The control ------------------------------------------------------------
 
-function go(source, only) {
+// What ?changes= says: nothing for the last visit, else one of these, or a
+// source of the server's (git:<ref>, revision...).
+const LAST_VISIT = 'last-visit';
+const LAST_UPDATE = 'last-update';
+const PICK = 'pick';
+const OFF = 'off';
+// which choice a source belongs to
+const choiceOf = (source) => {
+  if (source === LAST_VISIT || source === OFF) return source;
+  return [LAST_UPDATE, 'revision', 'draft', 'uncommitted', 'last-commit'].includes(source) ? LAST_UPDATE : PICK;
+};
+
+function setParams(params) {
   const u = new URL(location.href);
-  if (source) u.searchParams.set('changes', source); else u.searchParams.delete('changes');
-  if (only) u.searchParams.set('only', '1'); else u.searchParams.delete('only');
-  if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
-  if (window.reviewPage && window.reviewPage.keepMenu) window.reviewPage.keepMenu(); // the phone menu comes back open
-  location.assign(u.toString());
+  for (const [k, v] of Object.entries(params)) if (v) u.searchParams.set(k, v); else u.searchParams.delete(k);
+  try { history.replaceState(history.state, '', u.toString()); } catch {}
 }
 
-function Control({ cfg, hasComparison, only, onOnly }) {
-  // { sources, custom, note } once listed; null while it is asked; false if it failed
-  const { data, error } = useQuery(doc(CHANGE_SOURCES));
-  const listed = error ? false : data ? data.changeSources : null;
-  const [choice, setChoice] = useState(cfg.source || '');
-  const [custom, setCustom] = useState(cfg.source && cfg.source.indexOf('git:') === 0 ? cfg.source.slice(4) : '');
-  const [hint, setHint] = useState('');
-  const tooltip = useTooltips();
-
-  const sources = (listed && listed.sources) || [];
-  const options = [{ value: '', text: 'Off', title: '' }];
-  sources.forEach((s) => options.push({ value: s.id, text: s.label, title: tooltip(s.label) || s.detail || '' }));
-  if (listed && cfg.source && !sources.some((x) => x.id === cfg.source)) options.push({ value: cfg.source, text: cfg.source, title: tooltip(cfg.source) });
-  useLookUp(options.map((o) => o.text));
-  const chosen = options.find((o) => o.value === choice);
-  const tip = chosen && chosen.value ? chosen.title : options.filter((o) => o.value && o.title).map((o) => o.title).join('\n\n');
-
+// The versions to pick from, asked for once "Pick a version" is open, and a box for any other commit or range.
+function Versions({ source, onSource }) {
+  const { data, error } = useQuery(doc(VERSIONS));
+  const [ref, setRef] = useState(source.startsWith('git:') ? source.slice(4) : '');
   const submit = () => {
-    const v = custom.trim();
-    if (!v) { setHint('Type a commit, a branch, or a range such as HEAD~3..HEAD.'); return; }
-    go(v.indexOf('git:') === 0 ? v : `git:${v}`, false);
+    const v = ref.trim();
+    if (v) onSource(v.startsWith('git:') ? v : `git:${v}`);
   };
-  const note = hint || (listed === false ? 'Could not list what to compare with.' : listed && !sources.length ? listed.note || 'Nothing to compare with.' : '');
+  return (
+    <div className="chg-pick">
+      {data ? (
+        <ul>
+          {data.versions.map((c) => {
+            const id = `git:${c.sha.slice(0, 10)}`;
+            return <li key={id}><button type="button" aria-pressed={String(id === source)} title={when(c.date)} onClick={() => { setRef(id.slice(4)); onSource(id); }}><code>{c.sha.slice(0, 7)}</code> {c.subject}</button></li>;
+          })}
+        </ul>
+      ) : <small>{error ? 'Could not list the versions.' : 'Listing versions…'}</small>}
+      <input
+        type="text"
+        id="chg-custom"
+        placeholder="ref or a..b"
+        aria-label="Compare with a commit or range"
+        autoComplete="off"
+        spellCheck="false"
+        value={ref}
+        onChange={(e) => setRef(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } }}
+      />
+      <button type="button" disabled={!ref.trim()} onClick={submit}>Compare</button>
+    </div>
+  );
+}
 
+// `visit`: { since, changed } once the server has recorded it, { failed } if it couldn't, else null
+const visitNote = (visit) => {
+  if (!visit) return '';
+  if (visit.failed) return 'Could not tell what you saw last.';
+  if (!visit.since) return 'This is your first visit: nothing to compare with yet.';
+  return visit.changed ? `You were last here ${when(visit.since)}.` : `Nothing has changed since ${when(visit.since)}.`;
+};
+
+function Control({ source, onSource, visit, waiting, problem, hasComparison, only, onOnly }) {
+  const { data, error } = useQuery(doc(CHANGE_SOURCES));
+  const listed = data && data.changeSources;
+  const update = listed && listed.sources[0];
+  const [picking, setPicking] = useState(choiceOf(source) === PICK);
+  const chosen = picking ? PICK : choiceOf(source);
+  const choose = (value) => {
+    setPicking(value === PICK);
+    if (value !== PICK) onSource(value); // picking changes nothing until a version is picked
+  };
+  const unlisted = error ? 'Could not list what to compare with.' : '';
+  const choices = [
+    [LAST_VISIT, 'Since my last visit', visitNote(visit)],
+    [LAST_UPDATE, 'Last update', update ? update.label : listed ? listed.note : unlisted, !update],
+    [PICK, 'Pick a version', listed && !listed.custom ? 'No earlier version is committed.' : unlisted, !(listed && listed.custom)],
+    [OFF, 'Off'],
+  ];
   return (
     <div className="chg-ctl" role="group" aria-label="Changes">
-      <label htmlFor="chg-source">Changes</label>
-      <select
-        id="chg-source"
-        value={choice}
-        title={tip || undefined}
-        disabled={Boolean(listed && !sources.length && !listed.custom)}
-        onChange={(e) => { setChoice(e.target.value); go(e.target.value, false); }}
-      >
-        {options.map((o) => <option key={o.value} value={o.value} title={o.value ? o.title : undefined}>{o.text}</option>)}
-      </select>
+      <b>Changes</b>
+      {waiting ? <small role="status"> Comparing…</small> : null}
+      {choices.map(([value, label, note, disabled]) => (
+        <Fragment key={value}>
+          <label className="chg-opt">
+            <input type="radio" name="chg-source" value={value} checked={chosen === value} disabled={Boolean(disabled) && chosen !== value} onChange={() => choose(value)} />
+            <span>{label}{note ? <small aria-live="polite"><Refs text={note} compared control /></small> : null}</span>
+          </label>
+          {value === PICK && picking ? <Versions source={source} onSource={onSource} /> : null}
+        </Fragment>
+      ))}
       {hasComparison ? <button type="button" aria-pressed={String(only)} onClick={() => onOnly(!only)}>Changed only</button> : null}
-      {listed !== null ? <p className="chg-note" aria-live="polite">{note}</p> : null}
       {/* a comparison that failed says so here too, where it was asked for (the strip may be out of view) */}
-      {cfg.error ? <p className="chg-problem" role="alert"><Refs text={cfg.error} compared /></p> : null}
-      {listed && listed.custom ? (
-        <>
-          <input
-            type="text"
-            id="chg-custom"
-            placeholder="ref or a..b"
-            aria-label="Compare with a commit or range"
-            autoComplete="off"
-            spellCheck="false"
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } }}
-          />
-          <button type="button" onClick={submit}>Compare</button>
-        </>
-      ) : null}
+      {problem ? <p className="chg-problem" role="alert"><Refs text={problem} compared /></p> : null}
     </div>
   );
 }
@@ -276,7 +308,7 @@ function Said({ row, change = row.change, children }) {
 function sourceText(src) {
   const label = String(src.label || '');
   const pair = src.oldLabel ? `${src.oldLabel} → ${src.newLabel}` : '';
-  if (!pair) return label;
+  if (!pair || label.toLowerCase() === pair.toLowerCase()) return label;
   if (/\s*\([^()]*→[^()]*\)\s*$/.test(label)) return `${label.replace(/\s*\([^()]*\)\s*$/, '')} · ${pair}`;
   return label ? `${label} (${pair})` : pair;
 }
@@ -337,23 +369,106 @@ function Strip({ cfg }) {
 
 // ---- The whole view --------------------------------------------------------------
 
-function Changes({ cfg, hosts, marks, only: first }) {
-  const hasComparison = Boolean(cfg.comparison);
-  const [only, setOnly] = useState(first);
+// One comparison on the page: the strip, and the marks, which go when it does.
+function Comparison({ comparison, error, hosts, only }) {
+  const [marks, setMarks] = useState([]);
   useLayoutEffect(() => {
-    document.documentElement.classList.toggle('chg-only', only);
-  }, [only]);
-  const choose = (on) => {
+    if (!comparison) return undefined;
+    const [made, undo] = marksOf(comparison);
+    setMarks(made);
+    return () => {
+      undo();
+      setMarks([]);
+    };
+  }, [comparison]);
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('chg-only', only && Boolean(comparison));
+  }, [only, comparison]);
+  return (
+    <>
+      {hosts.strip && (comparison || error) ? createPortal(<Strip cfg={{ comparison, error }} />, hosts.strip) : null}
+      {marks.map((m) => <Mark key={`${m.block ? 'block' : 'row'}:${m.row.dom}`} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
+    </>
+  );
+}
+
+// Remembers the first thing in view, and returns what puts it back where it was once the page around it has changed.
+function holdPlace() {
+  if (!window.scrollY) return () => {};
+  const top = (el) => el.getBoundingClientRect().top;
+  const el = [...document.querySelectorAll('main :is(h2, h4, p, li, textarea)')].find((n) => top(n) > 0 && shown(n) && !n.closest('.chg-strip, .chg-box'));
+  const was = el && top(el);
+  return () => { if (el && el.isConnected) window.scrollBy({ top: top(el) - was, behavior: 'instant' }); };
+}
+
+const ACTIVE_EVERY_MS = 5 * 60 * 1000;
+
+// Records the visit: opening the page (again for another reviewer), then that
+// the reader is still at it, at most every few minutes.
+function useVisit(page) {
+  const client = useApolloClient();
+  const review = useReview();
+  const reviewer = review && review.reviewer && review.reviewer.id;
+  const [visit, setVisit] = useState(null);
+  useEffect(() => {
+    if (!reviewer) return undefined;
+    let gone = false;
+    let last = Date.now();
+    const send = (variables) => client.mutate({ mutation: doc(VISIT), variables });
+    const done = (v) => { if (!gone) setVisit(v); };
+    send({ page }).then((r) => done(r.data.visit), () => done({ failed: true }));
+    const active = () => {
+      if (Date.now() - last < ACTIVE_EVERY_MS) return;
+      last = Date.now();
+      send({}).catch(() => {});
+    };
+    const on = ['pointerdown', 'keydown', 'scroll'];
+    for (const t of on) window.addEventListener(t, active, { passive: true, capture: true });
+    return () => {
+      gone = true;
+      for (const t of on) window.removeEventListener(t, active, { capture: true });
+    };
+  }, [client, reviewer, page]);
+  return visit;
+}
+
+// The view on a served page: the choice (the address has it too), and the
+// comparison for it, in the page already or asked of the server.
+function ServedChanges({ cfg, hosts, only: first }) {
+  const [source, setSource] = useState(cfg.source || LAST_VISIT);
+  const [only, setOnly] = useState(first);
+  const [drawn, setDrawn] = useState(cfg); // what is on the page: stays until the next one is here
+  const page = window.REVIEW_SERVER.version;
+  const visit = useVisit(page);
+  const baked = source === cfg.source && Boolean(cfg.comparison || cfg.error);
+  const ask = !baked && source !== OFF && (source !== LAST_VISIT || Boolean(visit && visit.changed));
+  const { data, error } = useQuery(doc(CHANGES), { variables: { source, page }, skip: !ask });
+  const comparison = baked ? cfg.comparison : (ask && data && data.changes) || null;
+  const problem = baked ? cfg.error : (ask && error && error.message) || null;
+  const waiting = ask && !data && !error;
+  useEffect(() => {
+    if (waiting || (drawn.comparison === comparison && drawn.error === problem)) return undefined;
+    const t = setTimeout(() => {
+      const putBack = holdPlace();
+      flushSync(() => setDrawn({ comparison, error: problem }));
+      putBack();
+      if (hosts.control) hosts.control.dispatchEvent(new Event('change', { bubbles: true })); // the phone menu says what it did
+    });
+    return () => clearTimeout(t);
+  }, [waiting, comparison, problem, drawn, hosts]);
+  const chooseOnly = (on) => {
     setOnly(on);
-    const u = new URL(location.href);
-    if (on) u.searchParams.set('only', '1'); else u.searchParams.delete('only');
-    try { history.replaceState(history.state, '', u.toString()); } catch {}
+    setParams({ only: on && '1' });
+  };
+  const choose = (next) => {
+    setSource(next);
+    setOnly(false);
+    setParams({ changes: next !== LAST_VISIT && next, only: null });
   };
   return (
     <>
-      {hosts.control && cfg.mode === 'server' ? createPortal(<Control cfg={cfg} hasComparison={hasComparison} only={only} onOnly={choose} />, hosts.control) : null}
-      {hosts.strip && (hasComparison || cfg.error) ? createPortal(<Strip cfg={cfg} />, hosts.strip) : null}
-      {marks.map((m) => <Mark key={`${m.block ? 'block' : 'row'}:${m.row.dom}`} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
+      {hosts.control ? createPortal(<Control source={source} onSource={choose} visit={visit} waiting={waiting} problem={problem} hasComparison={Boolean(drawn.comparison)} only={only} onOnly={chooseOnly} />, hosts.control) : null}
+      <Comparison comparison={drawn.comparison} error={drawn.error} hosts={hosts} only={only} />
     </>
   );
 }
@@ -375,9 +490,10 @@ function unfold(node) {
 // cases that didn't change fold away, each run of them behind "N unchanged cases".
 function openOnCases(node, row) {
   const fold = node.querySelector(':scope > details[data-cases-fold]');
-  if (!fold || fold.hasAttribute('data-fill-from') || fold.querySelector('.chg-unchanged')) return;
+  if (!fold || fold.hasAttribute('data-fill-from') || fold.querySelector('.chg-unchanged')) return [];
   const shown = new Set(row.cases.map((c) => c.label));
   let run = [];
+  const folds = [];
   const flush = () => {
     if (!run.length) return;
     const d = document.createElement('details');
@@ -387,6 +503,7 @@ function openOnCases(node, row) {
     d.appendChild(sum);
     run[0].parentNode.insertBefore(d, run[0]);
     for (const n of run) d.appendChild(n);
+    folds.push(d);
     run = [];
   };
   for (const sec of fold.querySelectorAll('section.gk-case')) {
@@ -399,16 +516,26 @@ function openOnCases(node, row) {
   }
   flush();
   fold.open = true;
+  return folds;
 }
 
 // Marks the changed items and sections on the page and makes the hosts their tags and boxes go in.
+// Returns the marks and what takes them off again; the folds opened for them stay open.
 function marksOf(cmp) {
   const marks = [];
+  const added = []; // elements of this comparison's own
+  const classed = []; // [element, classes]
+  const folds = [];
+  const addClass = (node, ...names) => {
+    const fresh = names.filter((c) => !node.classList.contains(c));
+    node.classList.add(...fresh);
+    classed.push([node, fresh]);
+  };
   const mark = (node, head, row, block = false) => {
-    if (block) node.classList.add('chg-has', `chg-block-${row.change}`);
-    else node.classList.add('chg', `chg-${row.change}`);
+    if (block) addClass(node, 'chg-has', `chg-block-${row.change}`);
+    else addClass(node, 'chg', `chg-${row.change}`);
     const section = node.closest('.doc-section');
-    if (section) section.classList.add('chg-has');
+    if (section) addClass(section, 'chg-has');
     const tagHost = host('span');
     tagHost.className = 'chg-host';
     let boxHost = null;
@@ -422,6 +549,7 @@ function marksOf(cmp) {
       else if (block) tagHost.insertAdjacentElement('afterend', boxHost);
       else head.insertAdjacentElement('afterend', boxHost);
     }
+    added.push(tagHost, ...(boxHost ? [boxHost] : []));
     marks.push({ row, tagHost, boxHost, block });
   };
   for (const row of cmp.items || []) {
@@ -430,7 +558,7 @@ function marksOf(cmp) {
     const head = node.querySelector('[data-target-head]') || node.firstElementChild;
     if (head) mark(node, head, row);
     unfold(node);
-    if (row.change === 'changed' && row.cases && row.cases.length) openOnCases(node, row);
+    if (row.change === 'changed' && row.cases && row.cases.length) folds.push(...openOnCases(node, row));
   }
   for (const row of cmp.sections || []) {
     const node = document.getElementById(row.dom);
@@ -450,12 +578,18 @@ function marksOf(cmp) {
     copy.className = 'diagram chg-ghostmap';
     copy.setAttribute('data-rv-mount', '');
     copy.innerHTML = html;
-    old.classList.add('chg-replaced');
+    added.push(copy);
+    addClass(old, 'chg-replaced');
     old.insertAdjacentElement('afterend', copy);
     const section = node.closest('.doc-section');
-    if (section) section.classList.add('chg-has');
+    if (section) addClass(section, 'chg-has');
   }
-  return marks;
+  const undo = () => {
+    for (const n of added) n.remove();
+    for (const [n, names] of classed) n.classList.remove(...names);
+    for (const d of folds) d.replaceWith(...[...d.childNodes].slice(1)); // all but its summary
+  };
+  return [marks, undo];
 }
 
 // Draws the view when the page carries a ReviewDoc's changes data; otherwise (no data, or data of another kind) does nothing.
@@ -477,16 +611,15 @@ export function mountChanges(mounts, { commits }) {
       if (top) top.appendChild((hosts.control = host()));
     }
   }
-  if (cmp || cfg.error) {
+  if (cmp || cfg.mode === 'server') {
     const main = document.querySelector('main');
     if (main) main.insertBefore((hosts.strip = host()), main.firstChild);
   }
-  const marks = cmp ? marksOf(cmp) : [];
-  const only = Boolean(cmp) && new URLSearchParams(location.search).get('only') === '1';
+  const only = new URLSearchParams(location.search).get('only') === '1';
   mounts.add(
     'changes',
     <CommitsContext.Provider value={commits}>
-      <Changes cfg={cfg} hosts={hosts} marks={marks} only={only} />
+      {cfg.mode === 'server' ? <ServedChanges cfg={cfg} hosts={hosts} only={only} /> : <Comparison comparison={cmp} error={cfg.error} hosts={hosts} only={only} />}
     </CommitsContext.Provider>,
     document.body,
     { served: cfg.mode === 'server' },

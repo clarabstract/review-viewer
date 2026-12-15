@@ -11,7 +11,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { refsIn, segments, tooltipFor, when } from './git-refs.mjs';
+import { refsIn, segments, when } from './git-refs.mjs';
 
 export const CommitsContext = createContext(null);
 
@@ -34,21 +34,6 @@ export function Refs({ text, compared = false, control = false }) {
   return segments(text, compared, commits.commitOf).map((p, i) => (typeof p === 'string' ? p : (
     <span key={i} className="git-ref" data-git-ref={p.ref} tabIndex={control ? undefined : 0}>{p.ref}</span>
   )));
-}
-
-// The tooltip a comparison source's label gets from the commits it names.
-export function useTooltips() {
-  const commits = useCommits(useContext(CommitsContext));
-  return (text) => (commits ? tooltipFor(text, commits.commitOf) : '');
-}
-
-// Asks for the commits a list of labels name, once, as they change.
-export function useLookUp(texts) {
-  const commits = useContext(CommitsContext);
-  const refs = commits ? texts.flatMap((t) => refsIn(t, true)).join(',') : '';
-  useEffect(() => {
-    if (refs) commits.lookUp(refs.split(','));
-  }, [commits, refs]);
 }
 
 // not React's: scripts' own text is scanned, these are left alone
@@ -149,7 +134,7 @@ export function GitRefs({ commits }) {
   });
 
   useEffect(() => {
-    const { commitOf, lookUp } = commits;
+    const { commitOf } = commits;
     let shownFor = null;
     let openTimer = 0;
     let hideTimer = 0;
@@ -180,23 +165,6 @@ export function GitRefs({ commits }) {
     }
     const hideSoon = () => { clearTimeout(openTimer); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 200); };
 
-    // an option can hold no markup: its commits go in its tooltip, and the list's
-    const optionsOnPage = () => [...document.querySelectorAll('#chg-source option')].filter((o) => !o.closest(OWNED));
-    function options() {
-      const all = optionsOnPage();
-      const refs = all.flatMap((o) => refsIn(o.textContent, true));
-      if (!refs.length) return;
-      lookUp(refs).then(() => {
-        for (const o of all) {
-          const lines = tooltipFor(o.textContent, commitOf);
-          if (lines && o.title !== lines) o.title = lines;
-        }
-        const sel = document.getElementById('chg-source');
-        const chosen = sel && sel.selectedOptions[0];
-        const tip = chosen && chosen.value ? chosen.title : all.filter((o) => o.value && o.title).map((o) => o.title).join('\n\n');
-        if (sel && sel.title !== tip) sel.title = tip;
-      });
-    }
     const look = (roots) => markRefs(roots, commits, SKIP);
 
     // ---- Showing one ----
@@ -253,13 +221,11 @@ export function GitRefs({ commits }) {
           const roots = waiting.filter((n) => n.isConnected);
           waiting = [];
           look(roots);
-          if (roots.some((n) => n.nodeName === 'OPTION' || (n.querySelector && n.querySelector('option')))) options();
         }, 100);
       }
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     look([document.body]);
-    options();
 
     return () => {
       for (const off of offs) off();

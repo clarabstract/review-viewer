@@ -30,14 +30,15 @@ comparison.items.find((i) => i.id === 'a').breaking = { verdict: 'major', why: '
 const reply = (json) => ({ ok: true, status: 200, json: async () => json });
 const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say one', body: '', author: 'Ann', date: '2026-12-01T10:00:00Z' };
 
-async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~1', label: 'Last commit (HEAD~1 → working tree)', detail: 'since the last commit' }], custom: true } } = {}) {
+async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~1', label: 'Last commit (HEAD~1 → working tree)', detail: 'since the last commit' }], custom: true }, visit = { since: null, changed: false }, changes = () => comparison, search = '' } = {}) {
   const calls = []; // what was asked of the server: each GraphQL operation's name, else the path
   const gql = standInGraphql(() => ({ version: 'v1' }), {
     changeSources: () => {
       if (!sources) throw new CommandError('UNAVAILABLE', 'No sources');
       return { repo: true, ...sources };
     },
-    queries: { commits: async (refs) => Object.fromEntries(refs.filter((r) => ['HEAD', 'HEAD~1', 'a1b2c3d'].includes(r)).map((r) => [r, commit])) },
+    commands: { visit: ({ page }) => { calls.push(`visit ${page}`); return visit; } },
+    queries: { versions: async () => [{ sha: commit.sha, date: commit.date, subject: commit.subject }], changes: async (source, page) => { calls.push(`changes ${source} ${page}`); return changes(source); }, commits: async (refs) => Object.fromEntries(refs.filter((r) => ['HEAD', 'HEAD~1', 'a1b2c3d'].includes(r)).map((r) => [r, commit])) },
   });
   const fetch = async (url, opts = {}) => {
     const u = new URL(url, 'http://127.0.0.1:1/');
@@ -46,52 +47,100 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
     throw new Error(`unexpected ${u.pathname}`);
   };
   const html = renderDoc(now, { bodyEnd: changesTags(cfg) });
-  const page = loadPage(html, { url: 'http://127.0.0.1:1/', fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false }; } });
+  const page = loadPage(html, { url: `http://127.0.0.1:1/${search}`, fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false, version: 'v1' }; } });
   windows.push(page.w);
   if (served) {
     // the control lists its sources, and a commit it names has been looked up
-    await waitFor(() => calls.includes('ChangeSources') && page.d.querySelector('.chg-ctl .chg-note'), { message: 'the control never got its sources' });
+    await waitFor(() => calls.includes('ChangeSources') && calls.includes('visit v1') && page.d.querySelector('.chg-opt small'), { message: 'the control never got its sources' });
     if (cfg.comparison || cfg.error) await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
-    if (cfg.source && cfg.comparison) await waitFor(() => (page.d.querySelector('#chg-source')?.title || '').includes('\n'), { message: 'the commit was never looked up' });
   } else await settle(50); // a static copy calls nothing: there is nothing to wait for but the first draw
   return { ...page, calls, navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length };
 }
 const tagsOf = (n) => [...n.querySelectorAll('button.chg-tag')].map((b) => b.textContent);
 
-test('the control is in the sidebar, lists what to compare with, and names the commits in tooltips', async () => {
-  const p = await open({ mode: 'server', source: 'git:HEAD~1', comparison });
-  assert.deepEqual(p.errors.filter((e) => !/navigation/i.test(String(e.message))), []);
+const radio = (p, value) => p.d.querySelector(`.chg-opt input[value="${value}"]`);
+const note = (p, value) => radio(p, value).closest('label').querySelector('small')?.textContent ?? '';
+const changesAsked = (p) => p.calls.filter((c) => c.startsWith('changes '));
+
+test('the control is in the sidebar: four choices, the last visit chosen, and no commit on show until Pick a version is', async () => {
+  const p = await open({ mode: 'server', source: null, comparison: null });
+  assert.deepEqual(p.errors, []);
   const ctl = p.d.querySelector('.chg-slot .chg-ctl');
   assert.equal(ctl.getAttribute('aria-label'), 'Changes');
-  assert.deepEqual([...ctl.children].map((n) => n.tagName + (n.id ? `#${n.id}` : '')), ['LABEL', 'SELECT#chg-source', 'BUTTON', 'P', 'INPUT#chg-custom', 'BUTTON']);
-  assert.equal(ctl.querySelector('label').textContent, 'Changes');
-  const sel = ctl.querySelector('select');
-  assert.deepEqual([...sel.options].map((o) => o.textContent), ['Off', 'Last commit (HEAD~1 → working tree)'], 'no option is marked default: only the selected one is in use');
-  assert.equal(sel.value, 'git:HEAD~1');
-  assert.match(sel.options[1].title, /^HEAD~1: Say one\nAnn, /, 'the commit named in the label');
-  assert.equal(sel.title, sel.options[1].title);
-  assert.equal(ctl.querySelector('input').value, 'HEAD~1');
-  assert.equal(ctl.querySelector('button').getAttribute('aria-pressed'), 'false');
+  assert.deepEqual([...ctl.querySelectorAll('.chg-opt > span')].map((n) => n.firstChild.textContent), ['Since my last visit', 'Last update', 'Pick a version', 'Off']);
+  assert.equal(radio(p, 'last-visit').checked, true);
+  assert.equal(ctl.querySelector('.chg-pick'), null);
+  assert.equal(note(p, 'last-update'), 'Last commit (HEAD~1 → working tree)', 'what the last update is');
+  radio(p, 'pick').click();
+  await waitFor(() => ctl.querySelector('.chg-pick li'), { message: 'the versions never came' });
+  assert.equal(ctl.querySelector('.chg-pick li').textContent, 'a1b2c3d Say one');
+  assert.deepEqual(changesAsked(p), [], 'opening it compares nothing');
 });
 
-test('Compare goes to the typed commit, and an empty box says what to type', async () => {
-  const p = await open({ mode: 'server', source: null, comparison: null });
-  const ctl = p.d.querySelector('.chg-ctl');
-  assert.equal(ctl.querySelector('[aria-pressed]'), null, 'no Changed only without a comparison');
-  const compare = [...ctl.querySelectorAll('button')].find((b) => b.textContent === 'Compare');
-  compare.click();
-  await waitFor(() => ctl.querySelector('.chg-note')?.textContent, { message: 'the hint never showed' });
-  assert.equal(ctl.querySelector('.chg-note').textContent, 'Type a commit, a branch, or a range such as HEAD~3..HEAD.');
+test('a first visit and one with nothing new say so, ask for no comparison and mark nothing', async () => {
+  const first = await open({ mode: 'server', source: null, comparison: null });
+  await waitFor(() => note(first, 'last-visit') === 'This is your first visit: nothing to compare with yet.', { message: 'it never said so' });
+  const same = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: false } });
+  await waitFor(() => /^Nothing has changed since .*2026/.test(note(same, 'last-visit')), { message: 'it never said so' });
+  for (const p of [first, same]) {
+    assert.deepEqual(changesAsked(p), []);
+    assert.equal(p.d.querySelector('.chg, .chg-strip'), null);
+  }
+});
+
+test('a last visit the files changed since is compared without asking for it', async () => {
+  const p = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: true } });
+  await waitFor(() => p.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
+  assert.deepEqual(changesAsked(p), ['changes last-visit v1'], 'for the version the page shows');
+  assert.deepEqual(tagsOf(p.d.getElementById('export-a')), ['• changed', 'breaking']);
+  assert.match(note(p, 'last-visit'), /^You were last here /);
+});
+
+test('switching swaps the marks in place, keeps the choice in the address, and Off takes every one off', async () => {
+  const other = { items: [{ key: 'export:b', id: 'b', dom: 'export-b', title: 'b', change: 'changed', fields: [] }], gone: [], sections: [], counts: { added: 0, changed: 1, removed: 0 } };
+  const p = await open({ mode: 'server', source: 'git:HEAD~1', comparison }, { changes: () => other, search: '?changes=git:HEAD~1&only=1' });
+  const a = p.d.getElementById('export-a');
+  const b = p.d.getElementById('export-b');
+  assert.equal(radio(p, 'pick').checked, true);
+  assert.ok(p.d.documentElement.classList.contains('chg-only'));
+  radio(p, 'last-update').click();
+  await waitFor(() => tagsOf(b).length, { message: 'the other comparison never showed' });
+  assert.equal(p.w.location.search, '?changes=last-update', 'Changed only goes with the comparison it was for');
+  assert.deepEqual(tagsOf(a), []);
+  assert.ok(!a.classList.contains('chg'));
+  radio(p, 'off').click();
+  await waitFor(() => !p.d.querySelector('.chg-strip'), { message: 'the strip never went' });
+  assert.equal(p.d.querySelector('main .chg, main .chg-has, main .chg-host, main .chg-box, main .chg-changed'), null);
+  assert.ok(!p.d.documentElement.classList.contains('chg-only'));
+  assert.equal(p.w.location.search, '?changes=off');
   assert.equal(p.navigations(), 0);
-  const input = ctl.querySelector('input');
+  // back to the one the page came with: it has it already
+  radio(p, 'last-visit').click();
+  await waitFor(() => p.w.location.search === '', { message: 'the address never took it' });
+  assert.deepEqual(changesAsked(p), ['changes last-update v1']);
+});
+
+test('a typed commit is compared on Enter; an empty box offers nothing to press', async () => {
+  const p = await open({ mode: 'server', source: 'off', comparison: null });
+  radio(p, 'pick').click();
+  const input = await waitFor(() => p.d.querySelector('#chg-custom'), { message: 'the box never showed' });
+  const compare = [...p.d.querySelectorAll('.chg-pick button')].find((x) => x.textContent === 'Compare');
+  assert.equal(compare.disabled, true);
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, 'main');
   input.dispatchEvent(new p.w.Event('input', { bubbles: true }));
-  await waitFor(() => input.value === 'main', { message: 'the box never took the text' });
-  await settle(0); // React's own flush of the typed text
+  await waitFor(() => !compare.disabled, { message: 'the box never took the text' });
   input.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  await waitFor(() => p.navigations() >= 1, { message: 'Enter never went' });
-  assert.equal(p.navigations(), 1, 'Enter goes');
-  assert.equal(p.d.querySelector('.chg-strip'), null, 'nothing to show without a comparison');
+  await waitFor(() => p.d.querySelector('.chg-strip'), { message: 'the comparison never showed' });
+  assert.deepEqual(changesAsked(p), ['changes git:main v1']);
+  assert.equal(p.navigations(), 0);
+});
+
+test('a comparison the server refuses says why where it was chosen, and marks nothing', async () => {
+  const p = await open({ mode: 'server', source: 'git:HEAD~1', comparison }, { changes: () => { throw new CommandError('BAD_INPUT', 'Nothing there'); } });
+  radio(p, 'last-update').click();
+  await waitFor(() => p.d.querySelector('.chg-ctl .chg-problem'), { message: 'the reason never showed' });
+  assert.equal(p.d.querySelector('.chg-ctl .chg-problem').textContent, 'Nothing there');
+  await waitFor(() => !p.d.querySelector('main .chg'), { message: 'the old marks stayed' });
 });
 
 test('the strip lists what changed; the changed item has its tags, and the tag opens what changed', async () => {
@@ -146,7 +195,7 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
 test('Changed only hides the rest and keeps itself in the address', async () => {
   const p = await open({ mode: 'server', source: 'git:HEAD~1', comparison });
   const root = p.d.documentElement;
-  const btn = p.d.querySelector('.chg-ctl [aria-pressed]');
+  const btn = p.d.querySelector('.chg-ctl > [aria-pressed]');
   btn.click();
   await waitFor(() => root.classList.contains('chg-only'), { message: 'Changed only never took' });
   assert.ok(root.classList.contains('chg-only'));
@@ -178,16 +227,16 @@ test('a static copy has the strip and the tags but no control and no server call
 test('a failed comparison shows its problem and the control still lists sources; nothing to compare says so', async () => {
   const p = await open({ mode: 'server', source: 'git:nope', comparison: null, error: 'Unknown revision nope' }, { sources: { sources: [], custom: false, note: 'This folder is not a repository.' } });
   assert.equal(p.d.querySelector('.chg-strip .chg-problem').textContent, 'Unknown revision nope');
-  assert.equal(p.d.querySelector('.chg-note').textContent, 'This folder is not a repository.');
-  const sel = p.d.querySelector('#chg-source');
-  assert.equal(sel.disabled, true);
-  assert.deepEqual([...sel.options].map((o) => o.value), ['', 'git:nope'], 'the source in use stays listed');
+  assert.equal(note(p, 'last-update'), 'This folder is not a repository.');
+  assert.equal(radio(p, 'last-update').disabled, true);
+  assert.equal(radio(p, 'pick').checked, true, 'the choice in use stays chosen');
 });
 
 test('a list of sources that could not be read says so, and the control stays', async () => {
   const p = await open({ mode: 'server', source: null, comparison: null }, { sources: null });
-  assert.equal(p.d.querySelector('.chg-note').textContent, 'Could not list what to compare with.');
-  assert.deepEqual([...p.d.querySelector('#chg-source').options].map((o) => o.value), ['']);
+  await waitFor(() => note(p, 'last-update') === 'Could not list what to compare with.', { message: 'it never said so' });
+  assert.equal(radio(p, 'last-update').disabled, true);
+  assert.equal(radio(p, 'off').disabled, false);
 });
 
 test('changes data of another kind (no kind) is left alone', async () => {

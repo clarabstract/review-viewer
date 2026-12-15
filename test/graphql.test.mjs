@@ -183,8 +183,9 @@ test('graphql: changeSources leaves out a commit comparison when the folder\'s f
     const ids = r.data.changeSources.sources.map((x) => x.id);
     assert.ok(!ids.includes('last-commit'), ids.join());
     assert.ok(!ids.includes('since-pull'), ids.join());
-    assert.ok(ids.includes('uncommitted'), 'HEAD to the working tree still compares: everything is new');
-    assert.match(r.data.changeSources.note, /can't be compared: the files weren't in that commit/);
+    assert.deepEqual(ids, [], 'not HEAD to the working tree either: everything would show as new');
+    assert.equal(r.data.changeSources.note, 'No commit has a version of these files to compare with.');
+    assert.deepEqual((await query(s, '{ changeSources { custom } versions { sha } }')).data, { changeSources: { custom: false }, versions: [] });
   } finally {
     await s.close();
   }

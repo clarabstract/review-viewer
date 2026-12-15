@@ -25,8 +25,10 @@ export const typeDefs = /* GraphQL */ `
     "What the commits named on the page are; a ref the repository doesn't have is left out. At most 50."
     commits(refs: [String!]!): [Commit!]!
     changeSources: ChangeSources!
-    "A comparison for the 'what changed' view, as the adapter shapes it."
-    changes(source: String!): JSON!
+    "The commits to pick an earlier version from, newest first: those that changed the files and can be read."
+    versions: [Version!]!
+    "A comparison for the 'what changed' view, as the adapter shapes it. page is the Review.version it will be drawn on; refused when the files have changed since."
+    changes(source: String!, page: String): JSON!
   }
 
   type Mutation {
@@ -36,6 +38,8 @@ export const typeDefs = /* GraphQL */ `
     ask(target: ID!, text: String!, key: String): Question!
     "Adds read marks to the current reviewer's record. Marks only accumulate."
     markSeen(marks: [SeenMarkInput!]!): Reviewer!
+    "The reviewer opened the page (page: the Review.version it shows), or, without page, is still at it."
+    visit(page: String): Visit!
     actOnProposal(question: ID!, action: ProposalAction!, fp: String!): ProposalActed!
     "A factor correction from the attention popup, re-rated at once."
     setFactor(target: ID!, factor: String!, value: String!): RatedAnswer!
@@ -225,6 +229,9 @@ export const typeDefs = /* GraphQL */ `
 
   type Commit { ref: String!, sha: String!, subject: String!, body: String!, author: String!, date: String! }
   type ChangeSources { repo: Boolean!, custom: Boolean!, sources: [ChangeSource!]!, note: String }
+  type Version { sha: String!, date: String!, subject: String! }
+  "since: when the reviewer was last here before this visit, null when never. changed: whether the files have changed since."
+  type Visit { since: String, changed: Boolean! }
   type ChangeSource { id: ID!, label: String!, detail: String }
 `;
 
@@ -272,7 +279,8 @@ const resolvers = {
     reviewerSettings: (_, __, { review }) => run(() => review.queries.reviewerSettings()),
     commits: (_, { refs }, { review }) => run(async () => Object.entries(await review.queries.commits(refs)).map(([ref, c]) => ({ ref, ...c }))),
     changeSources: (_, __, { review }) => run(() => review.queries.changeSources()),
-    changes: (_, { source }, { review }) => run(() => review.queries.changes(source)),
+    versions: (_, __, { review }) => run(() => review.queries.versions()),
+    changes: (_, { source, page }, { review }) => run(() => review.queries.changes(source, page)),
   },
   Mutation: {
     answer: (_, { input, seenVersion }, { review }) => run(() => {
@@ -285,6 +293,7 @@ const resolvers = {
       review.commands.markSeen({ marks: Object.fromEntries(marks.map((m) => [m.id, m.value])) });
       return review.views.reviewer();
     }),
+    visit: (_, { page }, { review }) => run(() => review.commands.visit({ page })),
     actOnProposal: (_, args, { review }) => run(() => {
       const r = review.commands.actOnProposal({ question: args.question, action: args.action, fp: args.fp });
       return { question: r.question, answer: r.entry ? review.views.answer(r.entry) : null };

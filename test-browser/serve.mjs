@@ -85,6 +85,27 @@ export async function serve(doc, { answers = [] } = {}) {
   return s;
 }
 
+// A server for a page of choices drawn from the folder's doc/notes.txt ("key: text" a line), so it changes as the file does.
+const OWN = ['compare', 'changesTags', 'render', 'targets', 'title', 'richText']; // docAdapter's, here
+export const notesAdapter = docAdapter({
+  ...Object.fromEntries(Object.entries(stub).filter(([k]) => !OWN.includes(k))),
+  attention: undefined,
+  doc: (m) => ({
+    title: 'notes-fixture', kicker: 'Notes', summary: 'Notes to compare.',
+    sections: [{ key: 'notes', title: 'Notes', blocks: [{ block: 'items', items: m.notes.map((n) => ({ kind: 'choice', id: n.key, title: n.key, body: n.text, target: { note: n.key }, accepts: ['verdict', 'comment'] })) }] }],
+  }),
+});
+export async function serveNotes(lines) {
+  const dir = mkdtempSync(path.join(tmp, 'folder-'));
+  dirs.push(dir);
+  mkdirSync(path.join(dir, 'doc'));
+  const write = (ls) => writeFileSync(path.join(dir, 'doc', 'notes.txt'), `${ls.join('\n')}\n`);
+  write(lines);
+  const s = await startServer(dir, { adapter: notesAdapter, port: 0, out: () => {}, log: () => {} });
+  servers.push(s);
+  return { ...s, dir, write };
+}
+
 export async function closeAll() {
   for (const s of servers.splice(0)) await s.close();
   for (const d of dirs.splice(0).reverse()) rmSync(d, { recursive: true, force: true, maxRetries: 5 });

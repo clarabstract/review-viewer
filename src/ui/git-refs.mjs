@@ -37,17 +37,6 @@ export function when(iso) {
   return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-// What a comparison source's label says its commits are, for a tooltip.
-export function tooltipFor(text, commitOf) {
-  return refsIn(text, true)
-    .filter((r) => commitOf(r))
-    .map((r) => {
-      const c = commitOf(r);
-      return `${r}: ${c.subject}\n${c.author}, ${when(c.date)}`;
-    })
-    .join('\n');
-}
-
 // The commits looked up so far. `fetchCommits(refs)` asks the server and
 // resolves with { ref: commit } for the refs that are commits (the others are
 // left out), or rejects.

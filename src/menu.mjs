@@ -36,8 +36,8 @@ html.menu-open { overflow: hidden; scrollbar-gutter: stable; }
   .menu-body .toc > summary { display: none; }
   .menu-body .toc-index a { min-height: 44px; display: inline-flex; align-items: center; box-sizing: border-box; }
   .menu-body .toc a { min-height: 44px; display: flex; align-items: center; box-sizing: border-box; }
-  .menu-body .view-ctl button, .menu-body .chg-ctl select, .menu-body .chg-ctl input, .menu-body .chg-ctl button { min-height: 44px; }
-  .menu-body .chg-ctl input, .menu-body .chg-ctl select { font-size: 16px; }
+  .menu-body .view-ctl button, .menu-body .chg-ctl [type=text], .menu-body .chg-ctl button { min-height: 44px; }
+  .menu-body .chg-ctl [type=text] { font-size: 16px; }
   .menu-btn:focus-visible, .menu-close:focus-visible { outline-offset: -3px; }
 }
 @keyframes menu-in { from { transform: translateX(-100%); } to { transform: none; } }
