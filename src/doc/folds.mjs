@@ -21,6 +21,7 @@ export const within = (scope, name) => `${scope} > ${name}`;
 export const domOf = (scope) => scope.split(' ')[0];
 export const foldId = (scope, kind) => `${scope}|${kind}`;
 export const kindOf = (id) => id.slice(id.lastIndexOf('|') + 1);
+export const scopeOf = (id) => id.slice(0, id.lastIndexOf('|'));
 
 // Whether a fold is open when nothing else has opened or closed it. `view`:
 // the detail view, null before the browser has the page. `drawn`: how the

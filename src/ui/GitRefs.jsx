@@ -3,8 +3,8 @@
 // as .git-ref elements that say they are described by this; this is the one
 // popover that shows them all, so one listener on the document hears them.
 
-import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { autoUpdate, flip, offset, shift, size, useDismiss, useFloating } from '@floating-ui/react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { when } from './git-refs.mjs';
 import { useCommits } from '../client/commits.mjs';
@@ -17,12 +17,29 @@ const PLACING = [
 ];
 
 // nothing until the commit is looked up: one the server marked may not have been yet
-function Pop({ target, setPop }) {
+function Pop({ target, setPop, hide }) {
   const commit = useCommits(target.getAttribute('data-git-ref'))(target.getAttribute('data-git-ref'));
-  const { refs, floatingStyles } = useFloating({ elements: { reference: target }, placement: 'bottom-start', strategy: 'fixed', transform: false, middleware: PLACING, whileElementsMounted: autoUpdate });
+  const { refs, floatingStyles, context } = useFloating({
+    open: Boolean(commit),
+    onOpenChange: (_open, e, why) => {
+      if (why === 'escape-key') e.preventDefault(); // closes this, not what it is in
+      hide();
+    },
+    elements: { reference: target },
+    placement: 'bottom-start',
+    strategy: 'fixed',
+    transform: false,
+    middleware: PLACING,
+    whileElementsMounted: autoUpdate,
+  });
+  useDismiss(context, { outsidePress: (e) => !refOf(e.target), ancestorScroll: true, capture: { escapeKey: true } });
+  const setEl = useCallback((el) => {
+    refs.setFloating(el);
+    setPop(el);
+  }, [refs, setPop]);
   if (!commit) return null;
   return (
-    <div className="git-ref-pop" id="git-ref-pop" role="tooltip" style={floatingStyles} ref={(el) => { refs.setFloating(el); setPop(el); }}>
+    <div className="git-ref-pop" id="git-ref-pop" role="tooltip" style={floatingStyles} ref={setEl}>
       <div className="git-ref-subject">{commit.subject}</div>
       <div className="git-ref-by">{`${commit.author} · ${when(commit.date)} · ${commit.sha.slice(0, 10)}`}</div>
       {commit.body ? <div className="git-ref-body">{commit.body}</div> : null}
@@ -69,10 +86,7 @@ export function GitRefs() {
         const from = refOf(e.target) || (now.inPop(e.target) ? now.pop : null);
         if (from && !from.contains(e.relatedTarget)) hideSoon();
       }),
-      on(document, 'pointerdown', (now, e) => {
-        pressed = now.shown;
-        if (now.shown && !refOf(e.target) && !now.inPop(e.target)) hide();
-      }, true),
+      on(document, 'pointerdown', (now) => { pressed = now.shown; }, true),
       on(document, 'focusin', (_now, e) => { const t = refOf(e.target); if (t) show(t); }),
       on(document, 'focusout', (now, e) => { if (refOf(e.target) && !now.inPop(e.relatedTarget)) hideSoon(); }),
       on(document, 'click', (_now, e) => {
@@ -80,13 +94,6 @@ export function GitRefs() {
         if (!t || t.closest('a, button, summary, label')) return;
         if (pressed === t) hide(); else show(t);
       }),
-      on(document, 'keydown', (now, e) => {
-        if (e.key !== 'Escape' || !now.pop) return;
-        e.stopPropagation(); // closes this, not what it is in
-        e.preventDefault();
-        hide();
-      }, true),
-      on(window, 'scroll', (now, e) => { if (now.shown && !now.inPop(e.target)) hide(); }, { passive: true, capture: true }),
       on(window, 'resize', (now) => { if (now.shown) hide(); }),
     ];
     return () => {
@@ -96,5 +103,5 @@ export function GitRefs() {
   }, []);
 
   // a modal dialog covers everything outside it
-  return shown && createPortal(<Pop key={shown.getAttribute('data-git-ref')} target={shown} setPop={setPop} />, shown.closest('dialog') ?? document.body);
+  return shown && createPortal(<Pop key={shown.getAttribute('data-git-ref')} target={shown} setPop={setPop} hide={() => flushSync(() => setShown(null))} />, shown.closest('dialog') ?? document.body);
 }

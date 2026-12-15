@@ -13,6 +13,7 @@ export const closeDocPages = () => { for (const w of windows.splice(0)) w.close(
 
 export async function docPage(html, { navigation = 'navigate', session = {}, local = {}, narrow = false, url = 'http://127.0.0.1:1/doc.html', before } = {}) {
   const scrolls = [];
+  let listening = false;
   const page = loadPage(html, {
     url,
     before(w) {
@@ -41,11 +42,18 @@ export async function docPage(html, { navigation = 'navigate', session = {}, loc
       w.matchMedia = (q) => ({ matches: /max-width:\s*700px/.test(q) ? narrow : /min-width:\s*(701px|61em)/.test(q) ? !narrow : true, addEventListener() {}, removeEventListener() {} });
       for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, v);
       for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, v);
+      const listen = w.addEventListener;
+      w.addEventListener = function (type, ...rest) {
+        if (type === 'pagehide') listening = true;
+        return listen.call(this, type, ...rest);
+      };
       if (before) before(w);
     },
   });
   windows.push(page.w);
   await waitFor(() => page.d.readyState === 'complete', { message: 'the page never finished loading' });
+  // React attaches the page's listeners some time after it has drawn it, later on a busy machine: an event before that is heard by nobody
+  if (page.d.getElementById('root')) await waitFor(() => listening, { message: 'the page never listened' });
   await settle(0);
   return { ...page, scrolls, q: (s) => page.d.querySelector(s), byId: (id) => page.d.getElementById(id) };
 }

@@ -10,8 +10,9 @@
 // where they went, opening them again. The address is React Router's; each
 // of its entries has an id of ours in its state ({ entry }), and what is
 // known of them is kept in sessionStorage:
-//   { [entry]: { n, prev, place } }   its number, the entry it was reached
-//   from, and where the reader was when they last left it
+//   { [entry]: { n, prev, place, card } }   its number, the entry it was
+//   reached from, where the reader was when they last left it, and the item
+//   its jump went to, outlined as one the address names is
 //
 // Around the page, inside its folds (Folds.jsx): it gives what the address
 // names (TargetContext) and the way to go somewhere (JumpContext). A link to
@@ -20,8 +21,8 @@
 import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate, useNavigationType } from 'react-router';
-import { FoldActionsContext, FoldsContext, JumpContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
-import { forView } from '../doc/folds.mjs';
+import { FoldActionsContext, FoldsContext, JumpContext, LandedContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
+import { forView, kindOf, scopeOf } from '../doc/folds.mjs';
 import { useHydrated } from '../doc/hooks.mjs';
 import { decoded, focusOn, here, scrollToPlace } from './place.mjs';
 
@@ -46,9 +47,9 @@ const trailOf = (key) => ({
     const all = read(key) ?? {};
     if (all[id]) write(key, { ...all, [id]: { ...all[id], place } });
   },
-  add: (id, prev) => {
+  add: (id, prev, card = null) => {
     const all = read(key) ?? {};
-    write(key, { ...all, [id]: { n: all[prev] ? all[prev].n + 1 : 0, prev: all[prev] ? prev : null } });
+    write(key, { ...all, [id]: { n: all[prev] ? all[prev].n + 1 : 0, prev: all[prev] ? prev : null, card } });
   },
 });
 
@@ -65,6 +66,11 @@ export function between(trail, from, to) {
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const closedAround = (spot) => spot.around.filter((f) => !f.open).map((f) => f.id);
+// the item a spot is in, innermost, as its scope: each has a fold of its own around it
+const cardOf = (spot) => {
+  const fold = spot.around.findLast((f) => kindOf(f.id) === 'shown');
+  return fold ? scopeOf(fold.id) : null;
+};
 const reached = () => performance.getEntriesByType?.('navigation')[0]?.type;
 
 export function ReaderPlace({ children }) {
@@ -83,6 +89,7 @@ export function ReaderPlace({ children }) {
   const named = decoded(location.hash.slice(1)) || null;
   const entry = location.state?.entry ?? null;
   const [at, setAt] = useState(null); // the entry the page shows
+  const [landed, setLanded] = useState(null); // the item its jump went to
   // where the page is to be, once it is drawn: { place }, or { named } for what the address names
   const [going, setGoing] = useState(null);
   const [kept, setKept] = useState(null); // the place from before a reload, for when the page has grown above it
@@ -102,14 +109,16 @@ export function ReaderPlace({ children }) {
     trail.leave(at, from);
     const next = newId();
     const closed = [...new Set([...closedAround(spot), ...closedAround(fold)])];
+    const card = pass ? null : cardOf(spot);
     const go = (hash) => {
-      trail.add(next, at);
+      trail.add(next, at, card);
       navigate({ search: location.search, hash }, { state: { entry: next } });
       setAt(next);
     };
     const moves = Boolean(spot.at) && spot.at !== named;
     flushSync(() => {
       setKept(null);
+      setLanded(card);
       if (closed.length) openFolds(closed, next);
       if (moves) go(`#${encodeURI(spot.at)}`);
     });
@@ -122,6 +131,7 @@ export function ReaderPlace({ children }) {
   // an entry nobody here made: the first one, or an address typed in
   const adopt = (id, prev) => {
     trail.add(id, prev);
+    setLanded(null);
     navigate({ search: location.search, hash: location.hash }, { replace: true, state: { ...location.state, entry: id } });
     setAt(id);
   };
@@ -138,7 +148,10 @@ export function ReaderPlace({ children }) {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     const known = entry !== null && Boolean(trail.get()[entry]);
     const id = known ? entry : newId();
-    if (known) setAt(id); else adopt(id, null);
+    if (known) {
+      setAt(id);
+      setLanded(trail.get()[id].card ?? null);
+    } else adopt(id, null);
     const saved = reached() === 'reload' || reached() === 'back_forward' ? read(PLACE) : null;
     if (saved?.folds) {
       putFolds(saved.view === view ? saved.folds : forView(saved.folds));
@@ -165,6 +178,7 @@ export function ReaderPlace({ children }) {
     }
     moveFolds(...between(all, at, entry));
     setAt(entry);
+    setLanded(all[entry].card ?? null);
     setGoing(all[entry].place ? { place: all[entry].place } : { named });
   });
   useLayoutEffect(() => travel(), [location]);
@@ -246,7 +260,9 @@ export function ReaderPlace({ children }) {
 
   return (
     <TargetContext.Provider value={live ? named : null}>
-      <JumpContext.Provider value={jump}>{children}</JumpContext.Provider>
+      <LandedContext.Provider value={landed}>
+        <JumpContext.Provider value={jump}>{children}</JumpContext.Provider>
+      </LandedContext.Provider>
     </TargetContext.Provider>
   );
 }

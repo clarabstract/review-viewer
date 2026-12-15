@@ -39,7 +39,8 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { ActionsContext, DraftsContext, OffContext, OpenPillContext, ReviewContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { selectReview } from '../select-review.mjs';
-import { Drafts, notSaved, nowSaved, onItsWay, textNow } from './drafts.jsx';
+import { createDrafts } from '../client/drafts.mjs';
+import { notSaved, nowSaved, onItsWay } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
 import { useReview } from './LiveRoot.jsx';
 import { indexReview } from './review-index.mjs';
@@ -57,12 +58,10 @@ const dropOld = (key) => { try { localStorage.removeItem(key); } catch {} };
 
 const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 
-export const ReviewShared = ({ children }) => <Drafts><Shared>{children}</Shared></Drafts>;
-
-function Shared({ children }) {
+export function ReviewShared({ children }) {
+  const [drafts] = useState(() => createDrafts());
   const review = useReview();
   const { connection, pageVersion } = useLive();
-  const { change: changeDraft } = useContext(DraftsContext);
   const index = useMemo(() => indexReview(review, wordsOf(window.REVIEW_SERVER)), [review]);
   const selection = useMemo(() => (review ? selectReview(review, review) : null), [review]);
   const ratings = useMemo(() => Object.fromEntries(((review && review.attention && review.attention.items) || []).map((r) => [r.target, r])), [review]);
@@ -82,18 +81,18 @@ function Shared({ children }) {
     return saveAnswer(id, box ? box.change(box.text) : change, opts).then(() => {
       setFails((f) => (f[id] ? without(f, id) : f));
       if (box) {
-        const now = textNow(box.draft);
-        changeDraft(box.draft, nowSaved(box.text));
-        if (now == null || now === box.text) box.onSaved(box.text);
+        const now = drafts.now(box.draft);
+        nowSaved(drafts, box.draft, box.text);
+        if (!now || now.text === box.text) box.onSaved(box.text);
       }
       return '';
     }, (err) => {
       const message = errorText(err);
-      if (box) changeDraft(box.draft, notSaved);
+      if (box) notSaved(drafts, box.draft, box.text);
       setFails((f) => ({ ...f, [id]: { message, change, opts } }));
       return message;
     });
-  }, [saveAnswer, changeDraft]);
+  }, [saveAnswer, drafts]);
 
   const actions = useMemo(() => ({
     save,
@@ -105,16 +104,18 @@ function Shared({ children }) {
       return markSeen(marks);
     },
     retry(id, { change, opts }) {
-      const box = opts.box && { ...opts.box, text: textNow(opts.box.draft) ?? opts.box.text };
+      const draft = opts.box && drafts.now(opts.box.draft);
       setFails((f) => without(f, id));
-      if (box) changeDraft(box.draft, onItsWay(box.text));
+      if (opts.box && !draft) return undefined; // typed back to what is saved: nothing is left to send
+      const box = draft && { ...opts.box, text: draft.text };
+      if (box) onItsWay(drafts, box.draft, box.text);
       return save(id, change, { ...opts, box });
     },
     togglePill: (next) => setPill((now) => (next && now && now.key === next.key ? null : next)),
     openPanel: (target, el, preview) => panel.current?.openFrom(target, el, preview),
     openThread: (target, mode, from) => panel.current?.openThread(target, mode, from) ?? false,
     panel,
-  }), [save, changeDraft, markSeen, pageVersion]);
+  }), [save, drafts, markSeen, pageVersion]);
 
   // the one-time handover of what this browser kept before the server did
   useEffect(() => {
@@ -133,9 +134,11 @@ function Shared({ children }) {
   return (
     <OffContext.Provider value={whyNot(connection)}>
       <ActionsContext.Provider value={actions}>
-        <OpenPillContext.Provider value={pill}>
-          <ReviewContext.Provider value={value}>{children}</ReviewContext.Provider>
-        </OpenPillContext.Provider>
+        <DraftsContext.Provider value={drafts}>
+          <OpenPillContext.Provider value={pill}>
+            <ReviewContext.Provider value={value}>{children}</ReviewContext.Provider>
+          </OpenPillContext.Provider>
+        </DraftsContext.Provider>
       </ActionsContext.Provider>
     </OffContext.Provider>
   );

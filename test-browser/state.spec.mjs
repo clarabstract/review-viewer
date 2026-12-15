@@ -242,3 +242,35 @@ test('Escape over an open panel closes the preview first, then the panel', async
   await page.keyboard.press('Escape');
   await expect(page.locator('.ia-panel')).toBeHidden();
 });
+
+test('a jump from the progress panel outlines the item it lands on, a copy too, and Back takes the outline away', async ({ page }) => {
+  // the first place the choice shows is a copy
+  const s = await serve({ ...PLAN, sections: [{ key: 'about', title: 'About', blocks: [{ block: 'prose', text: 'Before anything else.' }, { block: 'items', items: [{ ref: 'note:a' }] }] }, ...PLAN.sections] });
+  await page.goto(s.url);
+  await ready(page);
+  const outlined = () => page.locator('main .doc-target').evaluateAll((all) => all.map((n) => `${n.dataset.target}${n.classList.contains('doc-occurrence') ? ' copy' : ''}`));
+  expect(await outlined()).toEqual([]);
+  await page.locator('.pw-pill').click();
+  await page.locator('.pw-panel .pw-item', { hasText: 'Choice a' }).first().click();
+  await expect.poll(outlined).toEqual(['note:a copy']);
+  await page.reload();
+  await ready(page);
+  expect(await outlined()).toEqual(['note:a copy']);
+  await page.goBack();
+  await expect.poll(outlined).toEqual([]);
+});
+
+test('a comment saved as soon as it is typed leaves the page where it is', async ({ page }) => {
+  const s = await serve(WITH_FOLDS);
+  await page.goto(s.url);
+  await ready(page);
+  await item(page, 'on:x5').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const panel = await comment(page, 'on:x5');
+  const y = await page.evaluate(() => window.scrollY);
+  expect(y).toBeGreaterThan(50);
+  await panel.locator('textarea').fill('Quick.');
+  await panel.locator('.ia-submit').click();
+  await expect(panel.locator('textarea')).toBeHidden();
+  await page.waitForTimeout(500); // the box had focus this long ago
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});

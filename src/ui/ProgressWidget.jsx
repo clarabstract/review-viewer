@@ -3,7 +3,8 @@
 // decide, and every question asked. On every page the server serves, never
 // in a static copy or on the error page.
 //
-// Its foot has the open-only filter, stale entries and problems. What is left
+// Its foot has the open-only filter, stale entries, problems, and text typed
+// for what has gone from the page (DraftsLeft.jsx). What is left
 // to decide, and in what order, is the review's selection (select-review.mjs).
 //
 // Questions: a reply is "new" until its thread is opened, by the same rule
@@ -18,6 +19,7 @@ import { flushSync } from 'react-dom';
 import { FiltersContext, JumpContext, SpotsContext } from '../doc/context.mjs';
 import { foldId } from '../doc/folds.mjs';
 import { useLive } from '../live/live-context.mjs';
+import { DraftsLeft, useDraftsLeft } from './DraftsLeft.jsx';
 import { leftText } from './ItemState.jsx';
 import { Refs } from './Refs.jsx';
 import { allMarks } from './review-index.mjs';
@@ -51,7 +53,7 @@ function labelsOf(state) {
 }
 
 // Everything the widget shows, from the review, its selection and what has been read (review-index.mjs).
-function viewOf(index, selection, words) {
+function viewOf(index, selection, words, nDrafts) {
   const state = index.review;
   const labels = labelsOf(state);
   const { rows, left, first, total } = selection;
@@ -92,14 +94,14 @@ function viewOf(index, selection, words) {
     qTitle: qs.length ? [nWait ? `${nWait} waiting` : '', nNew ? plural(nNew, 'new reply', 'new replies') : '', `${qs.length - nWait - nNew} answered`].filter(Boolean).join(' · ') : 'Questions',
     stale: stale ? { n: stale, answers: st.answers || [], questions: st.questions || [] } : null,
     problems,
-    // the pill's flag is for problems only: entries left behind by a plan revision are normal, and the fold lists them
-    notices: problems.length,
+    // the pill's flag is for problems, and text of the reader's that isn't saved and has lost its box: entries left behind by a plan revision are normal, and the fold lists them
+    notices: problems.length + nDrafts,
     canClear: Boolean(nFresh),
     pillLabel: pillText
       + (nNew ? `, ${plural(nNew, 'new reply', 'new replies')}` : '')
       + (nOut ? `, ${plural(nOut, 'new outcome')}` : '')
       + (nWait ? `, ${plural(nWait, 'question')} waiting` : '')
-      + (problems.length ? `, ${plural(problems.length, 'notice')}` : ''),
+      + (problems.length + nDrafts ? `, ${plural(problems.length + nDrafts, 'notice')}` : ''),
   };
 }
 
@@ -173,7 +175,8 @@ export function ProgressWidget() {
   const list = useRef(null);
   const qList = useRef(null);
 
-  const view = state ? viewOf(index, shared.selection, words) : null;
+  const draftsLeft = useDraftsLeft();
+  const view = state ? viewOf(index, shared.selection, words, draftsLeft.length) : null;
 
   function showMenu(on, refocus) {
     flushSync(() => setMenu(on));
@@ -395,6 +398,7 @@ export function ProgressWidget() {
         <div className="pw-foot">
           <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => setOpenOnly(!openOnly)}>Hide finished items</button>
           <div className="pw-extra">
+            <DraftsLeft keys={draftsLeft} />
             {v.stale ? (
               <details className="pw-stale" open={staleOpen} onToggle={(e) => setStaleOpen(e.currentTarget.open)}>
                 <summary>{`${v.stale.n} saved ${v.stale.n === 1 ? 'entry points' : 'entries point'} at things no longer in the ${words.work}`}</summary>

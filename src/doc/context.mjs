@@ -21,11 +21,12 @@
 //   SpotsContext      where things are on the page, for a jump to them (spots.mjs)
 //   FiltersContext    { openOnly, setOpenOnly, chooseView }: Hide finished items, and the detail view's choice
 //   TargetContext     the element id the address names, null for none (ReaderPlace.jsx)
+//   LandedContext     the item a jump went to, where it was shown, as its scope; null when it went elsewhere (ReaderPlace.jsx)
 //   DiagramContext    opens a diagram full-screen, null where none can be
 //   ComparisonContext what changed, by element id (src/ui/comparison.mjs), null when nothing is compared
 //   ChangesContext    { control, strip, tally, only } or null: the "what changed" control, its strip and its words (Changes.jsx)
 //   JumpContext       jump(spot, options): goes to something on the page (src/client/ReaderPlace.jsx)
-//   DraftsContext     what is typed and not saved (src/ui/drafts.jsx)
+//   DraftsContext     what is typed and not saved (src/client/drafts.mjs), the same throughout; null without a server to save to
 
 import { createContext, useContext } from 'react';
 import { holdersOf, navOf, placesOf } from '../document-data.mjs';
@@ -53,6 +54,7 @@ export const AroundContext = createContext(NONE);
 export const SpotsContext = createContext(null);
 export const FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, chooseView: nothing });
 export const TargetContext = createContext(null);
+export const LandedContext = createContext(null);
 export const DiagramContext = createContext(null);
 export const ComparisonContext = createContext(null);
 export const ChangesContext = createContext(null);

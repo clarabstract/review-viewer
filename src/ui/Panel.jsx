@@ -8,13 +8,13 @@
 // their other fields; questions are sent as they are. What is typed is kept
 // (drafts.jsx) until it is saved.
 
-import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react';
-import { useActionState, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { autoUpdate, flip, offset, shift, useDismiss, useFloating } from '@floating-ui/react';
+import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
 import { Preview } from '../doc/Preview.jsx';
 import { isSendKey, keyHint } from '../live/keys.mjs';
-import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, textNow, typed, useDraft } from './drafts.jsx';
+import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, typed, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
 import { newMarks, targetOf } from './review-index.mjs';
 import { useActOnProposal, useAsk, useSaveAnswer, useSendKeys } from './review-saves.mjs';
@@ -123,6 +123,112 @@ const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', re
 const NEXT = { focus: false, submitted: null, for: null, turn: null };
 const SENT = { turn: -1, status: '', retry: false };
 
+const NO_NOTE = { turn: -1, text: '' };
+// What is typed in the panel, and sending it: a part of its own, so that a
+// key pressed draws this again and not the thread and the rest of the panel.
+// `saved`: the comment saved on what the panel is about; `label`: its name.
+function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, onFocus, boxRef }) {
+  const off = useContext(OffContext);
+  const drafts = useContext(DraftsContext);
+  const saveAnswer = useSaveAnswer();
+  const ask = useAsk();
+  const sendKeys = useSendKeys(); // a question sent again after "Not sent" goes with its first key
+  const boxId = useId();
+  const [note, setNote] = useState(NO_NOTE); // said at once beside the button (offline, nothing to send), until the panel shows something else
+  const [sendingKey, setSendingKey] = useState(null); // target|mode|text on its way: a second press doesn't send it again
+  // what was typed and not sent; else, for a comment, the one saved
+  const commenting = view.mode === 'comment';
+  const draft = useDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null, commenting ? saved : null, { about: () => `${commenting ? 'Your comment' : 'Your question'} on ${label}` });
+  const { text } = draft;
+  const carried = carry && view.open && view.mode === 'comment' && carry.target === view.target ? carry : null;
+
+  // ---- Sending (Ask and Comment) ----
+  const [sent, dispatchSend] = useActionState(async (_prev, s) => {
+    let msg;
+    const answered = (key) => (key === `${s.id}|${s.mode}|${s.text}` ? null : key); // another may be on its way by now
+    try {
+      if (s.mode === 'comment') {
+        const now = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict } : { comment: s.text.trim() });
+        msg = now && now.comment ? 'Comment saved' : 'Comment removed';
+        if (s.verdict) {
+          msg = `${msg}, with the verdict ${s.verdict === 'accept' ? 'Accept' : 'Overrule'}`;
+          setCarry((c) => (c && c.target === s.id ? null : c));
+        }
+      } else {
+        const q = await ask(s.id, s.text, s.key);
+        sendKeys.done(`${s.id}|${s.text}`);
+        if (q) onAsked(q.id);
+        msg = 'Question sent';
+      }
+    } catch (err) {
+      setSendingKey(answered);
+      notSaved(drafts, s.draft, s.text);
+      // the text stays in the box; the button becomes Retry
+      return { turn: s.turn, status: `${s.mode === 'comment' ? 'Not saved: ' : 'Not sent: '}${errorText(err)}. What you typed is kept.`, retry: true };
+    }
+    setSendingKey(answered);
+    // typed on while it was on its way: that stays in the box, unsaved
+    const now = drafts.now(s.draft);
+    const since = Boolean(now) && now.text !== s.text;
+    nowSaved(drafts, s.draft, s.text);
+    onSent(msg, s, s.turn, since);
+    return since ? { turn: s.turn, status: `${msg}. What you typed since is not.`, retry: false } : SENT;
+  }, SENT);
+
+  // what is sent: the form's action, after onSubmit let it. The same function from key to key, since React writes a new one to the page.
+  const draftKey = `ia:${view.target}|${view.mode}`;
+  const verdict = carried?.on ? carried.verdict : null;
+  const { target: id, mode, turn } = view;
+  const send = useCallback(() => {
+    const now = drafts.now(draftKey)?.text ?? (mode === 'comment' ? saved : '');
+    dispatchSend({ id, mode, text: now, turn, draft: draftKey, verdict, key: mode === 'ask' ? sendKeys.keyFor(`${id}|${now}`) : null });
+  }, [id, mode, turn, draftKey, verdict, saved, drafts, sendKeys, dispatchSend]);
+  function onSubmit(e) {
+    const why = off || (view.mode === 'ask' && !text.trim() ? 'Write a question first' : draft.newer != null ? CHOOSE_FIRST : '');
+    const key = `${view.target}|${view.mode}|${text}`;
+    setNote({ turn: view.turn, text: why });
+    if (why || view.mode === 'view' || sendingKey === key) { e.preventDefault(); return; } // a second press doesn't send it twice
+    setSendingKey(key);
+    onItsWay(drafts, draftKey, text);
+  }
+
+  const pendingHere = Boolean(sendingKey) && sendingKey.startsWith(`${view.target}|${view.mode}|`);
+  const status = pendingHere ? (view.mode === 'comment' ? 'Saving…' : 'Sending…') : (note.turn === view.turn && note.text) || (sent.turn === view.turn ? sent.status : '');
+  const retry = sent.retry && sent.turn === view.turn;
+  return (
+    <form className="ia-form" hidden={view.mode === 'view'} onSubmit={onSubmit} action={send}>
+      <p className="ia-kinds">A question gets an answer here. A comment goes to whoever fixes it.</p>
+      <p className="ia-hint" role="note" hidden={!view.hint}>{view.hint}</p>
+      {carried ? (
+        <label className="ia-carry">
+          <input type="checkbox" checked={carried.on} onChange={(e) => setCarry({ ...carried, on: e.target.checked })} />
+          {` Also record the verdict: ${carried.verdict === 'accept' ? 'Accept' : 'Overrule'}`}
+        </label>
+      ) : null}
+      <label className="ia-label" htmlFor={boxId}>{view.mode === 'comment' ? 'Your comment' : 'Your question'}</label>
+      <textarea
+        className="ia-text"
+        rows={4}
+        id={boxId}
+        ref={boxRef}
+        value={text}
+        onChange={(e) => { draft.type(e.target.value); setNote(NO_NOTE); }}
+        onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}
+        onFocus={onFocus}
+      />
+      <NewerSaved box={draft} button="ia-btn" />
+      <div className="ia-row-btns">
+        <button type="submit" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined}>
+          {retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
+        </button>
+        <button type="button" className="ia-btn ia-cancel" onClick={onClose}>Close</button>
+        <span className="ia-status" aria-live="polite">{status}</span>
+        <span className="ia-key">{keyHint(false, view.mode === 'ask' ? 'send' : 'save')}</span>
+      </div>
+    </form>
+  );
+}
+
 // `peek`: the preview on show (Peek.jsx), for a bubble in it
 export function Panel({ peek }) {
   const shared = useReviewShared();
@@ -131,10 +237,7 @@ export function Panel({ peek }) {
   const off = useContext(OffContext);
   const jump = useContext(JumpContext);
   const spots = useContext(SpotsContext);
-  const { change: changeDraft } = useContext(DraftsContext);
-  const saveAnswer = useSaveAnswer();
-  const ask = useAsk();
-  const sendKeys = useSendKeys(); // a question sent again after "Not sent" goes with its first key
+  const drafts = useContext(DraftsContext);
   const act = useActOnProposal();
   // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
   const [view, setView] = useState(CLOSED);
@@ -142,8 +245,6 @@ export function Panel({ peek }) {
   const [moved, setMoved] = useState(null); // { x, y } in the window, once moved by its title bar
   const [drag, setDrag] = useState(null); // { id, dx, dy } while the title bar is dragged
   const [cue, setCue] = useState(false);
-  const [note, setNote] = useState(''); // said at once beside the button (offline, nothing to send)
-  const [sendingKey, setSendingKey] = useState(null); // target|mode|text on its way: a second press doesn't send it again
   const [propStatus, setPropStatus] = useState({}); // question id -> { text, retry } after a failed or refused click
   const [asked, setAsked] = useState(null); // the question sent from here, until its reply is shown
   const [drawn, setDrawn] = useState(null); // { target, replies, sig }: the thread as last drawn
@@ -153,65 +254,18 @@ export function Panel({ peek }) {
   const th = useRef(null);
   const box = useRef(null);
   const closeBtn = useRef(null);
-  const boxId = useId();
 
-  // what was typed and not sent; else, for a comment, the one saved
-  const a = (view.open && index.answer(view.target)) || {};
-  const commenting = view.mode === 'comment';
-  const draft = useDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null, commenting ? a.comment : '');
-  const { text } = draft;
+  const saved = (view.open && index.answer(view.target)?.comment) || ''; // the comment
   // a verdict Edit first brought with a proposal: saved with the comment unless the reviewer unticks it
   const [carry, setCarry] = useState(null); // { target, verdict, on }
-  const carried = carry && view.open && view.mode === 'comment' && carry.target === view.target ? carry : null;
-
-  // ---- Sending (Ask and Comment) ----
-  const [sent, dispatchSend] = useActionState(async (_prev, s) => {
-    let msg;
-    try {
-      if (s.mode === 'comment') {
-        const saved = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict } : { comment: s.text.trim() });
-        msg = saved && saved.comment ? 'Comment saved' : 'Comment removed';
-        if (s.verdict) {
-          msg = `${msg}, with the verdict ${s.verdict === 'accept' ? 'Accept' : 'Overrule'}`;
-          setCarry((c) => (c && c.target === s.id ? null : c));
-        }
-      } else {
-        const q = await ask(s.id, s.text, s.key);
-        sendKeys.done(`${s.id}|${s.text}`);
-        if (q) setAsked(q.id);
-        msg = 'Question sent';
-      }
-    } catch (err) {
-      setSendingKey(null);
-      changeDraft(s.draft, notSaved);
-      // the text stays in the box; the button becomes Retry
-      return { turn: s.turn, status: `${s.mode === 'comment' ? 'Not saved: ' : 'Not sent: '}${errorText(err)}. What you typed is kept.`, retry: true };
-    }
-    setSendingKey(null);
-    // typed on while it was on its way: that stays in the box, unsaved
-    const now = textNow(s.draft);
-    const since = now != null && now !== s.text;
-    changeDraft(s.draft, nowSaved(s.text));
-    // back to the thread, with the entry sent in view, if the panel is still as it was when it was sent
-    setNext({ focus: !since, submitted: s.mode === 'comment' ? 'comment' : 'ask', for: s.id, turn: s.turn });
-    if (!since) setView((v) => (v.open && v.target === s.id && (v.mode === 'view' || v.turn === s.turn) ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
-    return since ? { turn: s.turn, status: `${msg}. What you typed since is not.`, retry: false } : SENT;
-  }, SENT);
-
-  // what is sent: the form's action, after onSubmit let it
-  const sending = { id: view.target, mode: view.mode, text, turn: view.turn, draft: `ia:${view.target}|${view.mode}`, verdict: commenting && carried && carried.on ? carried.verdict : null };
-  const send = () => dispatchSend({ ...sending, key: view.mode === 'ask' ? sendKeys.keyFor(`${view.target}|${text}`) : null });
-  function onSubmit(e) {
-    const why = off || (view.mode === 'ask' && !text.trim() ? 'Write a question first' : draft.newer != null ? CHOOSE_FIRST : '');
-    const key = `${view.target}|${view.mode}|${text}`;
-    setNote(why);
-    if (why || view.mode === 'view' || sendingKey === key) { e.preventDefault(); return; } // a second press doesn't send it twice
-    setSendingKey(key);
-    changeDraft(sending.draft, onItsWay(text));
-  }
+  // a question or a comment is sent: back to the thread, with the entry sent in view, if
+  // the panel is still as it was when it was sent. `since`: more was typed meanwhile, and stays.
+  const onSent = useCallback((msg, q, turn, since) => {
+    setNext({ focus: !since, submitted: q.mode === 'comment' ? 'comment' : 'ask', for: q.id, turn });
+    if (!since) setView((v) => (v.open && v.target === q.id && (v.mode === 'view' || v.turn === turn) ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
+  }, []);
 
   function setMode(mode, focus, hint = '') {
-    setNote('');
     flushSync(() => {
       if (focus) setNext((n) => ({ ...n, focus: true, for: null, turn: null }));
       setView((v) => ({ ...v, mode, hint, done: mode !== 'view' ? '' : v.done, turn: v.turn + 1 }));
@@ -220,8 +274,9 @@ export function Panel({ peek }) {
 
   // ---- Where it sits ----
   // By the bubble it opened from, or beside the item; moved by the reader, where they put it.
-  const { refs, floatingStyles, update } = useFloating({
+  const { refs, floatingStyles, update, context } = useFloating({
     open: view.open,
+    onOpenChange: () => close(false),
     placement: view.wide ? 'bottom-start' : 'bottom-end',
     strategy: view.pinned ? 'fixed' : 'absolute',
     transform: false,
@@ -230,6 +285,9 @@ export function Panel({ peek }) {
     whileElementsMounted: (reference, floating, updateNow) => autoUpdate(reference, floating, updateNow, { ancestorScroll: false, layoutShift: false }),
   });
   useLayoutEffect(() => refs.setPositionReference(view.anchor), [refs, view.anchor]);
+  // A click elsewhere closes it, but never while there's a box to type in, nor one that opens another.
+  // (Escape is heard below: what is over the panel, opened before it or after, has it first.)
+  useDismiss(context, { escapeKey: false, outsidePress: (e) => view.mode === 'view' && !e.target.closest?.('.ia-acts') });
   const setPanel = useMemo(() => (el) => {
     refs.setFloating(el);
     setRoot(el);
@@ -307,6 +365,7 @@ export function Panel({ peek }) {
     const form = box.current.form;
     const vv = window.visualViewport;
     const r = form.getBoundingClientRect();
+    if (!r.height) return; // sent or closed since the box got focus
     const top = vv ? vv.offsetTop : 0;
     const bottom = top + (vv ? vv.height : window.innerHeight);
     // a moved panel doesn't scroll with the page: it moves up itself, as far as its handle allows
@@ -320,7 +379,6 @@ export function Panel({ peek }) {
     const from = preview && peek ? opener.closest('[data-preview]').getBoundingClientRect() : null;
     const anchor = from ? anchorOf(peek.trigger, from) : anchorOf(opener);
     flushSync(() => {
-      setNote('');
       setNext({ ...NEXT, focus: true });
       setView((v) => ({
         open: true, target, mode, hint, done: '', readOnly, preview, anchor, opener,
@@ -386,13 +444,13 @@ export function Panel({ peek }) {
       const answer = spots.find(`answer:note:${t.note}`);
       if (!answer) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
       close(false);
-      flushSync(() => changeDraft(`note:${t.note}|answer`, typed(f.answer, index.answer(target)?.answer || '')));
+      flushSync(() => drafts.change(`note:${t.note}|answer`, typed(f.answer, index.answer(target)?.answer || '', `Your answer to ${index.label(target)}`)));
       jump(answer); // opens any fold around it; Back returns from here
       return;
     }
     // a verdict, a comment, or both: the comment box in this panel, on the target
     const here = view.open && view.target === target;
-    if (f.comment) changeDraft(`ia:${target}|comment`, typed(f.comment, index.answer(target)?.comment || ''));
+    if (f.comment) drafts.change(`ia:${target}|comment`, typed(f.comment, index.answer(target)?.comment || '', `Your comment on ${index.label(target)}`));
     // a proposed verdict comes along, ticked, and is saved with the comment
     setCarry(f.verdict ? { target, verdict: f.verdict, on: true } : null);
     const hint = f.verdict
@@ -407,7 +465,7 @@ export function Panel({ peek }) {
     act(qid, action, fp).then((r) => {
       setPropStatus(({ [qid]: _, ...rest }) => rest);
       // the server recorded an entry the reviewer chose but did not type: the note's answer box shows it now, over any text kept there
-      if (action === 'use' && r && r.answer) changeDraft(`${r.answer.target}|answer`, dropped);
+      if (action === 'use' && r && r.answer) drafts.change(`${r.answer.target}|answer`, dropped);
     }, (err) => {
       // a refusal (out of date, changed since shown) is said as it is; a failed save can be retried
       const refused = err && err.errors && err.errors.some((x) => x.extensions && x.extensions.code === 'CONFLICT');
@@ -422,12 +480,6 @@ export function Panel({ peek }) {
     e.preventDefault();
     close(true);
   });
-  // A click elsewhere closes it, but never while there's a box to type in
-  const onDown = useEffectEvent((e) => {
-    if (!view.open || root.contains(e.target) || view.mode !== 'view') return;
-    if (e.target.closest && e.target.closest('.ia-acts')) return; // opening another
-    close(false);
-  });
   const onViewport = useEffectEvent((resized) => {
     if (resized) document.documentElement.style.setProperty('--ia-vvh', `${viewport().h}px`);
     if (view.open) keepInWindow();
@@ -440,7 +492,6 @@ export function Panel({ peek }) {
     };
     const offs = [
       on(document, 'keydown', (e) => onKey(e)),
-      on(document, 'pointerdown', (e) => onDown(e), true),
       on(window, 'resize', () => onViewport(false)),
     ];
     // the thread box shrinks with the on-screen keyboard, so the form below it stays in view with it
@@ -500,20 +551,16 @@ export function Panel({ peek }) {
   // Each mark goes once while the panel is open on the target: one the server
   // refuses goes back to unread in the cache, which must not send it again
   // (and again, as fast as the server answers); opening the thread again tries once more.
-  const sentHere = useRef({ seq: -1, marks: {} });
+  const [sentHere, setSentHere] = useState({ seq: -1, marks: {} });
   useLayoutEffect(() => {
     if (!view.open) return;
-    if (sentHere.current.seq !== view.seq) sentHere.current = { seq: view.seq, marks: {} };
-    const done = sentHere.current.marks;
-    const marks = {};
-    for (const [k, v] of Object.entries(newMarks(index, qs, view.target))) if (done[k] !== v) marks[k] = v;
-    Object.assign(done, marks);
+    const done = sentHere.seq === view.seq ? sentHere.marks : {};
+    const marks = Object.fromEntries(Object.entries(newMarks(index, qs, view.target)).filter(([k, v]) => done[k] !== v));
+    if (!Object.keys(marks).length) return;
+    setSentHere({ seq: view.seq, marks: { ...done, ...marks } });
     shared.markSeen(marks);
   }, [view.open, view.target, view.seq, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pendingHere = Boolean(sendingKey) && sendingKey.startsWith(`${view.target}|${view.mode}|`);
-  const status = pendingHere ? (view.mode === 'comment' ? 'Saving…' : 'Sending…') : note || (sent.turn === view.turn ? sent.status : '');
-  const retry = sent.retry && sent.turn === view.turn;
   const label = view.target ? index.label(view.target) : '';
   const ariaLabel = view.open ? `${view.mode === 'ask' ? 'Ask about ' : view.mode === 'comment' ? 'Comment on ' : 'What you said on '}${label}` : undefined;
 
@@ -579,39 +626,21 @@ export function Panel({ peek }) {
       >
         New reply below ↓
       </button>
-      <form className="ia-form" hidden={view.mode === 'view'} onSubmit={onSubmit} action={send}>
-        <p className="ia-kinds">A question gets an answer here. A comment goes to whoever fixes it.</p>
-        <p className="ia-hint" role="note" hidden={!view.hint}>{view.hint}</p>
-        {carried ? (
-          <label className="ia-carry">
-            <input type="checkbox" checked={carried.on} onChange={(e) => setCarry({ ...carried, on: e.target.checked })} />
-            {` Also record the verdict: ${carried.verdict === 'accept' ? 'Accept' : 'Overrule'}`}
-          </label>
-        ) : null}
-        <label className="ia-label" htmlFor={boxId}>{view.mode === 'comment' ? 'Your comment' : 'Your question'}</label>
-        <textarea
-          className="ia-text"
-          rows={4}
-          id={boxId}
-          ref={box}
-          value={text}
-          onChange={(e) => { draft.type(e.target.value); setNote(''); }}
-          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}
-          onFocus={() => setTimeout(() => keepInView(), 350)}
-        />
-        <NewerSaved box={draft} button="ia-btn" />
-        <div className="ia-row-btns">
-          <button type="submit" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined}>
-            {retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
-          </button>
-          <button type="button" className="ia-btn ia-cancel" onClick={() => close(true)}>Close</button>
-          <span className="ia-status" aria-live="polite">{status}</span>
-          <span className="ia-key">{keyHint(false, view.mode === 'ask' ? 'send' : 'save')}</span>
-        </div>
-      </form>
+      <Form
+        view={view}
+        label={label}
+        saved={saved}
+        carry={carry}
+        setCarry={setCarry}
+        onAsked={setAsked}
+        onSent={onSent}
+        onClose={() => close(true)}
+        onFocus={() => setTimeout(() => keepInView(), 350)}
+        boxRef={box}
+      />
       <div className="ia-p-acts" hidden={view.mode !== 'view' || view.readOnly}>
         <button type="button" className="ia-btn" data-mode="ask" onClick={() => setMode('ask', true)}>Ask a question</button>
-        <button type="button" className="ia-btn" data-mode="comment" onClick={() => setMode('comment', true)}>{a.comment ? 'Edit comment' : 'Add a comment'}</button>
+        <button type="button" className="ia-btn" data-mode="comment" onClick={() => setMode('comment', true)}>{saved ? 'Edit comment' : 'Add a comment'}</button>
         <span className="ia-status ia-done" aria-live="polite">{view.done}</span>
       </div>
     </div>

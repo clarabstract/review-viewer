@@ -1,7 +1,7 @@
 // Built by scripts/build.mjs (npm run build). Do not edit.
 
 // src/doc/App.jsx
-import { useContext as useContext15, useMemo as useMemo6, useState as useState9 } from "react";
+import { useCallback as useCallback4, useContext as useContext15, useMemo as useMemo5, useState as useState8 } from "react";
 import useLocalStorageState2 from "use-local-storage-state";
 
 // src/ui/Menu.jsx
@@ -215,6 +215,7 @@ var AroundContext = createContext(NONE);
 var SpotsContext = createContext(null);
 var FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, chooseView: nothing });
 var TargetContext = createContext(null);
+var LandedContext = createContext(null);
 var DiagramContext = createContext(null);
 var ComparisonContext = createContext(null);
 var ChangesContext = createContext(null);
@@ -409,7 +410,7 @@ function Folds({ view, children }) {
 }
 
 // src/doc/Page.jsx
-import { Fragment as Fragment11, memo, useContext as useContext14, useEffect as useEffect6, useMemo as useMemo5, useRef as useRef6, useState as useState8 } from "react";
+import { Fragment as Fragment11, memo, useContext as useContext14, useEffect as useEffect7, useMemo as useMemo4, useRef as useRef6, useState as useState7 } from "react";
 
 // src/client/ReturnOffer.jsx
 import { useContext as useContext3, useEffect as useEffect3, useEffectEvent as useEffectEvent2, useState as useState4 } from "react";
@@ -796,7 +797,7 @@ function LevelMark({ mark, view, about }) {
 }
 
 // src/ui/NoteControls.jsx
-import { useActionState, useContext as useContext10, useId as useId2, useState as useState6 } from "react";
+import { useActionState, useCallback as useCallback3, useContext as useContext10, useEffect as useEffect4, useId as useId2, useState as useState5 } from "react";
 
 // src/doc/Fold.jsx
 import { useCallback as useCallback2, useContext as useContext8, useEffectEvent as useEffectEvent3, useLayoutEffect as useLayoutEffect2, useMemo as useMemo3, useRef as useRef3 } from "react";
@@ -851,62 +852,49 @@ function keyHint(single, verb, platform = typeof navigator !== "undefined" && na
 }
 
 // src/ui/drafts.jsx
-import { useCallback as useCallback3, useContext as useContext9, useLayoutEffect as useLayoutEffect3, useMemo as useMemo4, useState as useState5 } from "react";
-
-// src/live/drafts.mjs
-function createDrafts(prefix, storage = () => window.sessionStorage) {
-  const full = (k) => `${prefix}${location.pathname}|${k}`;
-  return {
-    get(k) {
-      try {
-        return storage().getItem(full(k));
-      } catch {
-        return null;
-      }
-    },
-    set(k, v) {
-      try {
-        storage().setItem(full(k), v);
-      } catch {
-      }
-    },
-    clear(k) {
-      try {
-        storage().removeItem(full(k));
-      } catch {
-      }
-    }
-  };
-}
-
-// src/ui/drafts.jsx
+import { useContext as useContext9 } from "react";
 import { jsx as jsx10, jsxs as jsxs7 } from "react/jsx-runtime";
-var texts = createDrafts("review-draft:");
-var bases = createDrafts("review-draft-base:");
 var asKept = (s) => (s || "").replace(/\r\n?/g, "\n").trim();
-var typed = (text, base = null) => (was) => ({ text, base: was ? was.base : base, sent: was?.sent ?? null });
-var onItsWay = (text) => (d) => d && { ...d, sent: text };
-var nowSaved = (text) => (d) => d && d.text !== text ? { ...d, base: text, sent: null } : null;
+var typed = (text, base = null, about = null) => (was) => ({ text, base: was ? was.base : base, sent: was?.sent ?? [], about: was ? was.about : about });
 var dropped = () => null;
-var isNewer = (d, saved) => Boolean(d) && d.base != null && ![d.base, d.text, d.sent].some((x) => x != null && asKept(x) === asKept(saved));
-function useDraft(key, saved = "", { fresh = false } = {}) {
-  const { of, change } = useContext9(DraftsContext);
-  const d = key ? of(key) : null;
-  const now = saved || "";
+function sameField(key) {
+  const [, panel] = /^ia:(note:.*)\|comment$/.exec(key) ?? [];
+  const [, overrule] = /^(note:.*)\|overrule$/.exec(key) ?? [];
+  return panel ? [key, `${panel}|overrule`] : overrule ? [key, `ia:${overrule}|comment`] : [key];
+}
+var each = (f) => (drafts, key, text) => {
+  for (const k of sameField(key)) drafts.change(k, (d) => d && f(d, text, k === key));
+};
+var notOnItsWay = (d, text) => {
+  const i = d.sent.indexOf(text);
+  return i < 0 ? d.sent : d.sent.toSpliced(i, 1);
+};
+var onItsWay = each((d, text) => ({ ...d, sent: [...d.sent, text] }));
+var notSaved = each((d, text) => ({ ...d, sent: notOnItsWay(d, text) }));
+var nowSaved = each((d, text, own) => {
+  const sent = notOnItsWay(d, text);
+  const nothing2 = d.text === text || d.base == null && !d.text;
+  return own && nothing2 && !sent.length ? null : { ...d, base: d.base == null ? null : text, sent };
+});
+var isNewer = (d, saved) => Boolean(d) && d.base != null && ![d.base, d.text, ...d.sent].some((x) => asKept(x) === asKept(saved));
+function useDraft(key, saved = null, { fresh = saved == null, about } = {}) {
+  const drafts = useContext9(DraftsContext);
+  const d = drafts.useDraftOf(key);
+  const now = saved ?? "";
   return {
     draft: d ? d.text : null,
     text: d ? d.text : fresh ? "" : now,
-    sent: d ? d.sent : null,
-    newer: isNewer(d, now) ? now : null,
+    sending: Boolean(d?.sent.includes(d.text)),
+    newer: saved != null && isNewer(d, now) ? now : null,
     type(text) {
       const none = fresh ? !text : text === now;
-      change(key, (was) => none && !was?.sent ? null : typed(text, now)(was));
+      drafts.change(key, (was) => none && !was?.sent.length ? null : typed(text, saved, was ? null : about?.())(was));
     },
     takeSaved() {
-      if (fresh) change(key, () => ({ text: now, base: now, sent: null }));
-      else change(key, dropped);
+      if (fresh) drafts.change(key, (was) => ({ ...was, text: now, base: now }));
+      else drafts.change(key, dropped);
     },
-    keepMine: () => change(key, (was) => was && { ...was, base: now })
+    keepMine: () => drafts.change(key, (was) => was && { ...was, base: now })
   };
 }
 var CHOOSE_FIRST = "Choose between the saved text and yours first";
@@ -936,20 +924,26 @@ function findingText(a, { state, listId }) {
   return listId ? "Agreed when you approve the list" : "Not decided";
 }
 function said({ box, saved, fresh, sending, result, landed, fail }) {
-  if (box.sent != null ? box.sent === box.text : sending) return "Saving…";
+  if (box.draft != null ? box.sending : sending) return "Saving…";
   if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}` : "";
   return landed != null && box.draft == null && (fresh || asKept(saved) === asKept(landed)) ? "Saved" : "";
 }
-function TextBox({ view, label, button, change, check = () => "", onSaved, savedIn = () => "", single = false, fresh = false, draft, className = "", answer = false, spot = null }) {
+function TextBox({ view, label, button, change, check = () => "", onSaved, savedIn = null, about, single = false, fresh = false, draft, className = "", answer = false, spot = null }) {
   const off = useContext10(OffContext);
   const { save } = useContext10(ActionsContext);
-  const { change: changeDraft } = useContext10(DraftsContext);
+  const drafts = useContext10(DraftsContext);
   const id = `rv-${useId2()}`;
-  const saved = savedIn(view.answer ?? {});
-  const box = useDraft(draft, saved, { fresh });
+  const saved = savedIn ? savedIn(view.answer ?? {}) ?? "" : null;
+  const box = useDraft(draft, saved, { fresh, about: () => `${about} ${view.name}` });
   const ref = useSpot([spot]);
-  const [refused, setRefused] = useState6("");
-  const [landed, setLanded] = useState6(null);
+  const [inUse, setInUse] = useState5(false);
+  const [caughtUp, setCaughtUp] = useState5(box.text);
+  useEffect4(() => {
+    const t = setTimeout(() => setCaughtUp(box.text), 200);
+    return () => clearTimeout(t);
+  }, [box.text]);
+  const [refused, setRefused] = useState5("");
+  const [landed, setLanded] = useState5(null);
   const done = (text) => {
     setLanded(text);
     onSaved?.();
@@ -958,14 +952,15 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
     const error = await save(view.target, null, { box: { draft, text, change, savedIn, onSaved: done } });
     return { text, error };
   }, null);
+  const action = useCallback3(() => send(drafts.now(draft)?.text ?? (fresh ? "" : saved ?? "")), [send, drafts, draft, fresh, saved]);
   const onSubmit = (e) => {
     const why = off || (box.newer != null ? CHOOSE_FIRST : check(box.text));
     setRefused(why);
-    if (why || sending && (box.sent == null || box.sent === box.text)) e.preventDefault();
-    else changeDraft(draft, onItsWay(box.text));
+    if (why || (box.draft != null ? box.sending : sending)) e.preventDefault();
+    else onItsWay(drafts, draft, box.text);
   };
   const Box = single ? "input" : "textarea";
-  return /* @__PURE__ */ jsxs8("form", { className: `rv-field${className ? ` ${className}` : ""}`, onSubmit, action: () => send(box.text), children: [
+  return /* @__PURE__ */ jsxs8("form", { className: `rv-field${className ? ` ${className}` : ""}`, onSubmit, action, children: [
     /* @__PURE__ */ jsx11("label", { htmlFor: id, children: label }),
     /* @__PURE__ */ jsx11(
       Box,
@@ -975,9 +970,15 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
         ref,
         type: single ? "text" : void 0,
         rows: single ? void 0 : 3,
-        value: box.text,
+        value: inUse || box.draft == null ? box.text : caughtUp,
+        onFocus: () => setInUse(true),
+        onBlur: () => {
+          setInUse(false);
+          setCaughtUp(box.text);
+        },
         "data-rv-answer": answer ? "" : void 0,
         onChange: (e) => {
+          setInUse(true);
           box.type(e.target.value);
           setRefused("");
         },
@@ -1000,7 +1001,7 @@ function Wrap({ view, cls, children }) {
   const { target: id, fail } = view;
   const { retry } = useContext10(ActionsContext);
   const box = fail?.opts.box;
-  const choose = useDraft(box?.draft ?? null, box?.savedIn(view.answer ?? {})).newer != null;
+  const choose = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? "" : null).newer != null;
   return /* @__PURE__ */ jsxs8("div", { className: `rv ${cls}`, "data-rv": id, children: [
     children,
     fail ? /* @__PURE__ */ jsxs8("p", { className: "rv-fail", role: "alert", children: [
@@ -1017,9 +1018,9 @@ function NoteBox({ view, answerable }) {
   const { save } = useContext10(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
-  const [asking, setAsking] = useState6(false);
+  const [asking, setAsking] = useState5(false);
   if (answerable) {
-    return /* @__PURE__ */ jsx11(Wrap, { view, cls: "rv-note", children: /* @__PURE__ */ jsx11(TextBox, { view, label: "Your answer", button: "Save answer", answer: true, spot: `answer:${id}`, savedIn: (x) => x.answer, draft: `${id}|answer`, change: (answer) => ({ answer }) }) });
+    return /* @__PURE__ */ jsx11(Wrap, { view, cls: "rv-note", children: /* @__PURE__ */ jsx11(TextBox, { view, label: "Your answer", button: "Save answer", answer: true, about: "Your answer to", spot: `answer:${id}`, savedIn: (x) => x.answer, draft: `${id}|answer`, change: (answer) => ({ answer }) }) });
   }
   const verdict = (v) => {
     const same = a.verdict === v;
@@ -1046,6 +1047,7 @@ function NoteBox({ view, answerable }) {
           label: "To overrule, say what to do instead",
           button: "Overrule",
           fresh: true,
+          about: "What to do instead of",
           savedIn: (x) => x.comment,
           draft: `${id}|overrule`,
           check: (text) => text.trim() ? "" : "Say what to do instead first: an overrule needs it.",
@@ -1131,6 +1133,7 @@ function ReqBox({ view }) {
           button: "Add",
           single: true,
           fresh: true,
+          about: "A missing case of",
           className: "rv-add-case",
           draft: `${id}|missing`,
           check: (text) => text.trim() ? "" : "Say what the case is first",
@@ -1142,7 +1145,7 @@ function ReqBox({ view }) {
 }
 
 // src/ui/Marks.jsx
-import { Fragment as Fragment5, useEffect as useEffect4, useRef as useRef4, useState as useState7 } from "react";
+import { Fragment as Fragment5, useEffect as useEffect5, useRef as useRef4, useState as useState6 } from "react";
 
 // src/ui/Refs.jsx
 import { createContext as createContext2, useContext as useContext11 } from "react";
@@ -1275,10 +1278,10 @@ function Tag({ row, open, toggle, tagRef }) {
 }
 var NO_MARK = { className: "", tag: null, box: null };
 function useMark(row, as = "item") {
-  const [opened, setOpened] = useState7(null);
+  const [opened, setOpened] = useState6(null);
   const tag = useRef4(null);
   const open = Boolean(row) && opened === row;
-  useEffect4(() => {
+  useEffect5(() => {
     if (!open) return void 0;
     const onKey = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -1299,7 +1302,7 @@ function useMark(row, as = "item") {
 }
 
 // src/ui/OutcomeBlock.jsx
-import { useContext as useContext13, useEffect as useEffect5, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
+import { useContext as useContext13, useEffect as useEffect6, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
 
 // src/ui/ThreadView.jsx
 import { createContext as createContext3, useContext as useContext12 } from "react";
@@ -1515,7 +1518,7 @@ function OutcomeBlock({ view }) {
   const read = useEffectEvent4(() => {
     if (view.outcomeNew) markSeen({ [`o:${view.target}`]: a.resolved || "yes" });
   });
-  useEffect5(() => {
+  useEffect6(() => {
     if (typeof IntersectionObserver !== "function") {
       read();
       return void 0;
@@ -1736,7 +1739,7 @@ function Fields2({ fields }) {
 var flaggedLines = (item) => (item.fields ?? []).flatMap((f) => Array.isArray(f.value) ? f.value.filter((v) => markOf(v) === "check").map((v) => ({ v, list: f.label })) : []);
 var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function useFilled(open) {
-  const [opened, setOpened] = useState8(false);
+  const [opened, setOpened] = useState7(false);
   const hydrated = useHydrated();
   if (open && hydrated && !opened) setOpened(true);
   return opened || open && hydrated;
@@ -1872,9 +1875,9 @@ var ItemCard = memo(function ItemCard2({ item, compact, copy, grouped, view, sco
   const { setFold } = useContext14(FoldActionsContext);
   const outside = useContext14(AroundContext);
   const shown2 = foldId(scope, "shown");
-  const around = useMemo5(() => [...outside, { id: shown2, open: !folded }], [outside, shown2, folded]);
+  const around = useMemo4(() => [...outside, { id: shown2, open: !folded }], [outside, shown2, folded]);
   const mark = useMark(row);
-  const changedCases = useMemo5(() => row?.change === "changed" && row.cases?.length ? new Set(row.cases.map((c) => c.label)) : null, [row]);
+  const changedCases = useMemo4(() => row?.change === "changed" && row.cases?.length ? new Set(row.cases.map((c) => c.label)) : null, [row]);
   const level = levelOf(item, view);
   const body = /* @__PURE__ */ jsxs12(Fragment12, { children: [
     item.brief ? /* @__PURE__ */ jsx18(Brieffed, { item, level, compact }) : /* @__PURE__ */ jsxs12(Fragment12, { children: [
@@ -1914,6 +1917,7 @@ var Item = memo(function Item2({ entry, grouped, nth = 0 }) {
   const outside = useContext14(ScopeContext);
   const own = isOwn(entry) && place === "page";
   const scope = own ? item.dom : within(outside, `${item.dom}${nth ? ` ${nth + 1}` : ""}`);
+  const landed = useContext14(LandedContext) === scope && place !== "preview";
   const isTarget = own && target === item.dom;
   const named = isTarget || own && target != null && Boolean(holders.get(target)?.items.includes(item.dom));
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
@@ -1924,7 +1928,7 @@ var Item = memo(function Item2({ entry, grouped, nth = 0 }) {
     if (own && finishedState(view)) folded = "done";
     if (item.target && hasLevels && collapse && !grouped && hiddenInView(detail, levelOf(item, view))) folded = "view";
   }
-  return /* @__PURE__ */ jsx18(ItemCard, { item, compact: Boolean(entry.compact), copy: !own, grouped, view, scope, folded, hidden: left, isTarget, row });
+  return /* @__PURE__ */ jsx18(ItemCard, { item, compact: Boolean(entry.compact), copy: !own, grouped, view, scope, folded, hidden: left, isTarget: isTarget || landed, row });
 });
 var hasFlags = (item) => flaggedLines(item).length > 0;
 var nounOf = (noun) => {
@@ -1984,8 +1988,8 @@ function Items2({ block }) {
   ] });
 }
 function DiagramHints({ of }) {
-  const [wide, setWide] = useState8(false);
-  useEffect6(() => {
+  const [wide, setWide] = useState7(false);
+  useEffect7(() => {
     const measure = () => setWide(of.current.scrollWidth > of.current.clientWidth + 1);
     measure();
     window.addEventListener("resize", measure);
@@ -2005,7 +2009,7 @@ function Diagram({ drawn }) {
   const openDiagram = useContext14(DiagramContext);
   const redrawn = useContext14(ComparisonContext)?.maps.get(drawn);
   const shown2 = own && redrawn ? redrawn : drawn.svg;
-  const markup = useMemo5(() => {
+  const markup = useMemo4(() => {
     const of = (m) => html(own ? m : withoutIds(m));
     return { svg: of(shown2), legend: drawn.legend ? of(drawn.legend) : null };
   }, [shown2, drawn, own]);
@@ -2215,7 +2219,7 @@ var Header = memo(function Header2({ tools = null }) {
   const changes = useContext14(ChangesContext);
   const comparison = useContext14(ComparisonContext);
   const mark = useMark(comparison?.rows.get("top") ?? null, "block");
-  const here2 = useMemo5(() => comparison && { ...comparison, only: false }, [comparison]);
+  const here2 = useMemo4(() => comparison && { ...comparison, only: false }, [comparison]);
   const spot = useSpot([at != null && `card:at:${at}`], { at: "top" });
   return /* @__PURE__ */ jsxs12("header", { className: `top${mark.className}`, id: "top", children: [
     doc2.kicker && /* @__PURE__ */ jsxs12("p", { className: "kicker", children: [
@@ -2272,18 +2276,24 @@ function GroupHead({ head }) {
 
 // src/doc/App.jsx
 import { Fragment as Fragment13, jsx as jsx19, jsxs as jsxs13 } from "react/jsx-runtime";
-var KEPT = { serializer: { parse: String, stringify: String } };
-function useDetailView() {
-  const [kept, choose] = useLocalStorageState2("review-view", KEPT);
-  return [["high", "default", "all"].includes(kept) ? kept : "default", choose];
+var KEPT = { storageSync: false, serializer: { parse: String, stringify: String } };
+function useDetailView(hydrated) {
+  const [kept, keep] = useLocalStorageState2("review-view", KEPT);
+  const [chosen, setChosen] = useState8(null);
+  if (hydrated && chosen === null) setChosen(["high", "default", "all"].includes(kept) ? kept : "default");
+  const choose = useCallback4((next) => {
+    setChosen(next);
+    keep(next);
+  }, [keep]);
+  return [chosen ?? "default", choose];
 }
 function PageState({ document: document2, children }) {
-  const value = useMemo6(() => documentValue(document2), [document2]);
-  const [spots] = useState9(createSpots);
-  const [openOnly, setOpenOnly] = useState9(false);
-  const [detail, chooseView] = useDetailView();
-  const filters = useMemo6(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, chooseView]);
+  const value = useMemo5(() => documentValue(document2), [document2]);
+  const [spots] = useState8(createSpots);
+  const [openOnly, setOpenOnly] = useState8(false);
   const hydrated = useHydrated();
+  const [detail, chooseView] = useDetailView(hydrated);
+  const filters = useMemo5(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, chooseView]);
   const view = hydrated && value.nav?.view === "ctl" ? detail : null;
   return /* @__PURE__ */ jsx19(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx19(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx19(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx19(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx19(Folds, { view, children }) }) }) }) });
 }
@@ -2312,7 +2322,7 @@ var App = ({ document: document2 }) => /* @__PURE__ */ jsx19(PageState, { docume
 
 // src/ui/Banner.jsx
 import { useQuery as useQuery2 } from "@apollo/client/react";
-import { useEffect as useEffect9, useState as useState12 } from "react";
+import { useEffect as useEffect10, useState as useState11 } from "react";
 
 // src/client/apollo.mjs
 import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, gql } from "@apollo/client";
@@ -2540,7 +2550,7 @@ var LiveContext = createContext4({
 var useLive = () => useContext16(LiveContext);
 
 // src/live/TopBars.jsx
-import { useEffect as useEffect7, useLayoutEffect as useLayoutEffect4, useRef as useRef7, useState as useState10 } from "react";
+import { useEffect as useEffect8, useLayoutEffect as useLayoutEffect3, useRef as useRef7, useState as useState9 } from "react";
 import { jsx as jsx20 } from "react/jsx-runtime";
 function fit(nodes, rootClass, vars) {
   const root = document.documentElement;
@@ -2553,16 +2563,16 @@ function fit(nodes, rootClass, vars) {
   }
 }
 function TopBars({ bars, rootClass, vars }) {
-  const [shown2, setShown] = useState10(() => /* @__PURE__ */ new Set());
+  const [shown2, setShown] = useState9(() => /* @__PURE__ */ new Set());
   const adding = bars.filter((b) => b.show && !shown2.has(b.key));
   if (adding.length) setShown(/* @__PURE__ */ new Set([...shown2, ...adding.map((b) => b.key)]));
   const nodes = useRef7([]);
   const refit = () => fit(bars.map((_, i) => nodes.current[i]), rootClass, vars);
   const latest = useRef7(refit);
   latest.current = refit;
-  useLayoutEffect4(refit);
+  useLayoutEffect3(refit);
   const sizes = useRef7(null);
-  useEffect7(() => {
+  useEffect8(() => {
     if (typeof ResizeObserver !== "function") return void 0;
     sizes.current = new ResizeObserver(() => latest.current());
     for (const n of nodes.current) if (n) sizes.current.observe(n);
@@ -2590,7 +2600,7 @@ function UpdateNotice({ text, actions, messageClass, buttonClass }) {
 
 // src/ui/LiveRoot.jsx
 import { useApolloClient, useQuery } from "@apollo/client/react";
-import { useEffect as useEffect8, useReducer, useState as useState11 } from "react";
+import { useEffect as useEffect9, useReducer, useState as useState10 } from "react";
 import { flushSync as flushSync2 } from "react-dom";
 import { jsx as jsx22 } from "react/jsx-runtime";
 function useReview() {
@@ -2603,8 +2613,8 @@ import { jsx as jsx23 } from "react/jsx-runtime";
 var TopBars2 = (props) => /* @__PURE__ */ jsx23(TopBars, { rootClass: "rv-conn-on", vars: { first: "--banner-h", total: "--conn-h" }, ...props });
 var UpdateNotice2 = (props) => /* @__PURE__ */ jsx23(UpdateNotice, { messageClass: "rv-update-msg", buttonClass: "rv-btn", ...props });
 function useNow(on, ms = 1e3) {
-  const [now, setNow] = useState12(() => Date.now());
-  useEffect9(() => {
+  const [now, setNow] = useState11(() => Date.now());
+  useEffect10(() => {
     if (!on) return void 0;
     setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), ms);
@@ -2830,8 +2840,9 @@ var PROGRESS_CSS = [
   ".pw-menuitem:hover, .pw-menuitem:focus-visible { background: var(--accent-tint); }",
   ".pw-extra p { margin: 6px 0 0; }",
   ".pw-waiting { color: var(--muted); }",
-  ".pw-stale { margin-top: 6px; }",
-  ".pw-stale > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }",
+  ".pw-stale, .pw-drafts { margin-top: 6px; }",
+  ".pw-drafts ul { margin: 0; padding: 0; list-style: none; max-height: 14rem; overflow-y: auto; overflow-wrap: anywhere; } .pw-drafts p { margin: 0.2rem 0; } .pw-drafts blockquote { margin: 0.2rem 0; padding-left: 0.6rem; border-left: 1px solid var(--rule); white-space: pre-wrap; }",
+  ".pw-stale > summary, .pw-drafts > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }",
   ".pw-stale ul { margin: 0; padding-left: 1.2rem; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }",
   ".pw-problem { overflow-wrap: anywhere; }",
   "aside.note:focus, article.req:focus { outline: 2px solid var(--accent); outline-offset: 2px; }",
@@ -2998,7 +3009,7 @@ var CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION
 // src/ui/Attention.jsx
 import { autoUpdate, flip, offset, shift, size, useDismiss, useFloating, useInteractions } from "@floating-ui/react";
 import { useMutation as useMutation2 } from "@apollo/client/react";
-import { Fragment as Fragment15, useContext as useContext17, useEffect as useEffect10, useEffectEvent as useEffectEvent5, useMemo as useMemo7, useState as useState14 } from "react";
+import { Fragment as Fragment15, useContext as useContext17, useEffect as useEffect11, useEffectEvent as useEffectEvent5, useMemo as useMemo7, useState as useState13 } from "react";
 
 // src/ui/error-text.mjs
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from "@apollo/client/errors";
@@ -3018,7 +3029,7 @@ function errorText(error) {
 }
 
 // src/ui/review-saves.mjs
-import { useCallback as useCallback4, useState as useState13 } from "react";
+import { useCallback as useCallback5, useMemo as useMemo6, useState as useState12 } from "react";
 import { useApolloClient as useApolloClient2, useMutation } from "@apollo/client/react";
 
 // src/ui/review-index.mjs
@@ -3041,8 +3052,8 @@ function newSendKey() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 }
 function useSendKeys() {
-  const [keys, setKeys] = useState13({});
-  return {
+  const [keys, setKeys] = useState12({});
+  return useMemo6(() => ({
     keyFor(what) {
       if (keys[what]) return keys[what];
       const key = newSendKey();
@@ -3056,7 +3067,7 @@ function useSendKeys() {
         return rest;
       });
     }
-  };
+  }), [keys]);
 }
 
 // src/ui/Attention.jsx
@@ -3094,8 +3105,8 @@ function findQuestion(items, questions, id) {
   return found;
 }
 function Factor({ f, id, v, editable, finding, act }) {
-  const [status, setStatus] = useState14("");
-  const [picked, setPicked] = useState14(null);
+  const [status, setStatus] = useState13("");
+  const [picked, setPicked] = useState13(null);
   const corr = v.corrections || {};
   const rated = v.factors[f.key] || {};
   let now = corr[f.key] || rated.value;
@@ -3136,16 +3147,19 @@ function Factor({ f, id, v, editable, finding, act }) {
 }
 var hintKey = (id) => `att:${id}|hint`;
 var decisionKey = (id) => `att:${id}|decision`;
-function FindPanel({ id, q, act }) {
-  const [status, setStatus] = useState14("");
-  const hint = useDraft(hintKey(id));
-  const typed2 = useDraft(decisionKey(id));
+function FindPanel({ id, q, asking, decided, act }) {
+  const { index } = useContext17(ReviewContext);
+  const [status, setStatus] = useState13("");
+  const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
+  const typed2 = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;
   const reply = (html2) => /* @__PURE__ */ jsx24(Html, { className: "rv-att-reply", html: html2 });
   const statusEl = /* @__PURE__ */ jsx24("span", { className: "rv-att-status", "aria-live": "polite", children: status });
   let found = null;
-  if (!q) {
-    found = /* @__PURE__ */ jsx24("p", { children: "Asking where you said it…" });
+  if (decided) {
+    found = /* @__PURE__ */ jsx24("p", { children: "It is not part of the decision recorded above, and a recorded decision is not replaced from here." });
+  } else if (!q) {
+    found = asking && /* @__PURE__ */ jsx24("p", { children: "Asking where you said it…" });
   } else if (q.status !== "answered") {
     found = /* @__PURE__ */ jsx24("p", { children: q.wakeFailed ? "Nobody could look for it: the answerer failed. Type the decision below instead." : q.answering ? "Looking for where you said it…" : "Asked where you said it; waiting for an answer." });
   } else if (p && p.status === "open") {
@@ -3175,17 +3189,16 @@ function FindPanel({ id, q, act }) {
     ] });
   }
   return /* @__PURE__ */ jsxs15("section", { className: "rv-att-find", "aria-label": "Where you decided it", children: [
-    /* @__PURE__ */ jsx24("p", { className: "rv-att-find-head", children: "You say you already decided this." }),
+    /* @__PURE__ */ jsx24("p", { className: "rv-att-find-head", children: decided ? "You typed more about your decision." : "You say you already decided this." }),
     found,
     /* @__PURE__ */ jsxs15("form", { action: () => {
-      const t = typed2.text.trim();
-      if (t) act.say(id, t, setStatus);
+      if (!decided && typed2.text.trim()) act.say(id, typed2.text, setStatus);
     }, children: [
       /* @__PURE__ */ jsx24("textarea", { value: typed2.text, onChange: (e) => typed2.type(e.target.value), className: "rv-att-input", rows: 2, "aria-label": "The decision, in your words", placeholder: "Or type the decision, in your words" }),
       /* @__PURE__ */ jsxs15("p", { children: [
-        /* @__PURE__ */ jsx24("button", { type: "submit", className: "rv-att-btn", children: "Save as decided" }),
+        !decided && /* @__PURE__ */ jsx24("button", { type: "submit", className: "rv-att-btn", children: "Save as decided" }),
         " ",
-        /* @__PURE__ */ jsx24("button", { type: "button", className: "rv-att-btn", onClick: () => act.neverMind(id, q), children: "Never mind: it wasn’t decided" }),
+        /* @__PURE__ */ jsx24("button", { type: "button", className: "rv-att-btn", onClick: () => act.neverMind(id, q), children: decided ? "Discard it" : "Never mind: it wasn’t decided" }),
         statusEl
       ] })
     ] })
@@ -3193,12 +3206,14 @@ function FindPanel({ id, q, act }) {
 }
 function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
   const v = items[id];
+  const fq = findQuestion(items, questions, id);
+  const unsaved = useDraft(decisionKey(id)).draft != null;
   const why = mark ? `Marked ${mark} by whoever wrote it; the rater hasn’t rated it.` : "";
   const markLine = mark ? /* @__PURE__ */ jsx24("p", { className: "rv-att-sr", children: v ? `${why} It is about ${id.slice(id.lastIndexOf(".") + 1).replace(/^on:/, "")}, rated below. Correcting a factor re-rates that.` : `${why} Nothing it is about has been rated, so there are no factors to show.` }) : null;
   if (!v) return markLine;
   const ss = v.specialistState;
+  const looking = !v.decision && Boolean(finding[id] || fq && !putAside[fq.id]);
   const editable = att.canCorrect ? att.correctable || [] : [];
-  const fq = findQuestion(items, questions, id);
   return /* @__PURE__ */ jsxs15(Fragment16, { children: [
     markLine,
     /* @__PURE__ */ jsxs15("p", { className: "rv-att-head", children: [
@@ -3213,7 +3228,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       ss.why ? /* @__PURE__ */ jsx24("p", { className: "rv-att-sr rv-att-why", children: /* @__PURE__ */ jsx24(Refs, { text: ss.why }) }) : null
     ] }) : null,
     /* @__PURE__ */ jsx24("dl", { className: "rv-att-factors", children: FACTORS.map((f) => /* @__PURE__ */ jsx24(Fragment15, { children: /* @__PURE__ */ jsx24(Factor, { f, id, v, editable: editable.indexOf(f.key) >= 0, finding: finding[id], act }) }, f.key)) }),
-    !v.decision && (finding[id] || fq && !putAside[fq.id]) ? /* @__PURE__ */ jsx24(FindPanel, { id, q: fq, act }) : null,
+    looking || unsaved ? /* @__PURE__ */ jsx24(FindPanel, { id, q: fq, asking: Boolean(finding[id]), decided: Boolean(v.decision), act }) : null,
     !att.canCorrect ? /* @__PURE__ */ jsx24("p", { className: "rv-att-note", children: "Read-only: correcting a factor needs the attention-rater skill, which this server could not load." }) : null
   ] });
 }
@@ -3224,18 +3239,18 @@ function Attention() {
   const items = useMemo7(() => Object.fromEntries((att && att.items || []).map((r) => [r.target, r])), [att]);
   const open = useContext17(OpenPillContext);
   const { togglePill } = useContext17(ActionsContext);
-  const { change: changeDraft } = useContext17(DraftsContext);
+  const drafts = useContext17(DraftsContext);
   const spots = useContext17(SpotsContext);
   const { ownChange } = useLive();
-  const [finding, setFinding] = useState14({});
-  const [putAside, setPutAside] = useState14({});
+  const [finding, setFinding] = useState13({});
+  const [putAside, setPutAside] = useState13({});
   const [setFactor] = useMutation2(doc(SET_FACTOR));
   const [findDecision] = useMutation2(doc(FIND_DECISION));
   const sendKeys = useSendKeys();
   const [sayDecision] = useMutation2(doc(SAY_DECISION));
   const [actOnProposal] = useMutation2(doc(ACT_ON_PROPOSAL));
   const gone = Boolean(open) && !items[open.id] && !open.mark;
-  useEffect10(() => {
+  useEffect11(() => {
     if (gone) togglePill(null);
   }, [gone, togglePill]);
   const { refs, floatingStyles, context } = useFloating({
@@ -3261,7 +3276,7 @@ function Attention() {
     e.preventDefault();
     togglePill(null);
   });
-  useEffect10(() => {
+  useEffect11(() => {
     const onKey = (e) => onEscape(e);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -3273,9 +3288,11 @@ function Attention() {
     const now = await own.redraw();
     if (!now || levelOf2(now.attention?.items, id) === before) return;
     scrollToPlace(place);
-    togglePill(null);
     const pill = spots.find(`pill:${id}`)?.el;
-    if (pill && shown(pill)) pill.focus({ preventScroll: true });
+    const typing = drafts.now(decisionKey(id)) && refs.floating.current?.contains(document.activeElement);
+    togglePill(null);
+    if (typing && pill) togglePill({ ...open, el: pill });
+    else if (pill && shown(pill)) pill.focus({ preventScroll: true });
   };
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
@@ -3311,14 +3328,16 @@ function Attention() {
     say(id, text, setStatus) {
       setStatus(" Saving…");
       const own = ownChange();
-      sayDecision({ variables: { target: id, text } }).then(() => {
+      onItsWay(drafts, decisionKey(id), text);
+      sayDecision({ variables: { target: id, text: text.trim() } }).then(() => {
         setFinding((f) => without(f, id));
-        changeDraft(decisionKey(id), nowSaved(text));
-        changeDraft(hintKey(id), dropped);
+        nowSaved(drafts, decisionKey(id), text);
+        drafts.change(hintKey(id), dropped);
         setStatus("");
         return regroup(id, own);
       }, (err) => {
         own.none();
+        notSaved(drafts, decisionKey(id), text);
         setStatus(` Not saved: ${errorText(err)}`);
       });
     },
@@ -3336,8 +3355,8 @@ function Attention() {
     },
     neverMind(id, q) {
       setFinding((f) => without(f, id));
-      changeDraft(decisionKey(id), dropped);
-      changeDraft(hintKey(id), dropped);
+      drafts.change(decisionKey(id), dropped);
+      drafts.change(hintKey(id), dropped);
       if (q) setPutAside((o) => ({ ...o, [q.id]: true }));
     }
   };
@@ -3346,16 +3365,88 @@ function Attention() {
 }
 
 // src/ui/ProgressWidget.jsx
-import { useContext as useContext19, useEffect as useEffect12, useEffectEvent as useEffectEvent6, useLayoutEffect as useLayoutEffect5, useRef as useRef9, useState as useState16 } from "react";
+import { useContext as useContext20, useEffect as useEffect13, useEffectEvent as useEffectEvent6, useLayoutEffect as useLayoutEffect4, useRef as useRef9, useState as useState16 } from "react";
 import { flushSync as flushSync3 } from "react-dom";
 
+// src/ui/DraftsLeft.jsx
+import { useContext as useContext18, useState as useState14 } from "react";
+import { jsx as jsx25, jsxs as jsxs16 } from "react/jsx-runtime";
+function boxOf(key) {
+  const [, about, panel] = /^ia:(.+)\|(ask|comment)$/.exec(key) ?? [];
+  if (about) return { target: about, box: panel };
+  const [, rated] = /^att:(.+)\|(?:decision|hint)$/.exec(key) ?? [];
+  if (rated) return { target: rated, box: "rating" };
+  const [, target, box] = /^(.+)\|(answer|missing|overrule)$/.exec(key) ?? [];
+  return target ? { target, box } : null;
+}
+function hasBox({ target, box }, { index, selection, ratings }, items) {
+  const accepts = items.find((i) => i.target === target)?.accepts;
+  switch (box) {
+    case "rating":
+      return Boolean(ratings[target]);
+    case "answer":
+      return Boolean(accepts?.includes("answer"));
+    case "missing":
+      return Boolean(accepts?.includes("cases")) && selection.get(target).level === "high";
+    case "overrule":
+      return Boolean(accepts) && !accepts.includes("answer") && !index.answer(target)?.comment;
+    default:
+      return index.known(target, false);
+  }
+}
+function useDraftsLeft() {
+  const review = useContext18(ReviewContext);
+  const { document: document2 } = useContext18(DocumentContext);
+  const drafts = useContext18(DraftsContext);
+  const kept = drafts.useKept();
+  if (!review || !kept.length) return [];
+  const items = Object.values(document2.items);
+  return kept.filter((key) => {
+    const at = boxOf(key);
+    return at && drafts.now(key)?.text.trim() && !hasBox(at, review, items);
+  });
+}
+function Left({ id }) {
+  const { index } = useContext18(ReviewContext);
+  const drafts = useContext18(DraftsContext);
+  const d = drafts.useDraftOf(id);
+  const [copied, setCopied] = useState14("");
+  if (!d) return null;
+  const copy = () => navigator.clipboard.writeText(d.text).then(() => setCopied("Copied"), () => setCopied("Not copied: select the text instead"));
+  return /* @__PURE__ */ jsxs16("li", { children: [
+    /* @__PURE__ */ jsx25("p", { children: d.about ?? index.label(boxOf(id).target) }),
+    /* @__PURE__ */ jsx25("blockquote", { children: d.text }),
+    /* @__PURE__ */ jsxs16("p", { children: [
+      navigator.clipboard && /* @__PURE__ */ jsx25("button", { type: "button", className: "rv-btn rv-small", onClick: copy, children: "Copy" }),
+      " ",
+      /* @__PURE__ */ jsx25("button", { type: "button", className: "rv-btn rv-small", onClick: () => drafts.change(id, () => null), children: "Discard" }),
+      " ",
+      /* @__PURE__ */ jsx25("span", { role: "status", children: copied })
+    ] })
+  ] });
+}
+function DraftsLeft({ keys }) {
+  if (!keys.length) return null;
+  return /* @__PURE__ */ jsxs16("details", { className: "pw-drafts", children: [
+    /* @__PURE__ */ jsx25("summary", { children: `${keys.length} unsaved ${keys.length === 1 ? "text" : "texts"} with no box on the page now` }),
+    /* @__PURE__ */ jsx25("ul", { children: keys.map((key) => /* @__PURE__ */ jsx25(Left, { id: key }, key)) })
+  ] });
+}
+
 // src/ui/ReviewShared.jsx
-import { useCallback as useCallback5, useContext as useContext18, useEffect as useEffect11, useMemo as useMemo8, useRef as useRef8, useState as useState15 } from "react";
-import { jsx as jsx25 } from "react/jsx-runtime";
-var useReviewShared = () => ({ ...useContext18(ReviewContext), ...useContext18(ActionsContext) });
+import { useCallback as useCallback6, useContext as useContext19, useEffect as useEffect12, useMemo as useMemo8, useRef as useRef8, useState as useState15 } from "react";
+
+// src/client/drafts.mjs
+import { makeVar } from "@apollo/client";
+import { useReactiveVar } from "@apollo/client/react";
+var NONE2 = makeVar(null);
+
+// src/ui/ReviewShared.jsx
+import { jsx as jsx26 } from "react/jsx-runtime";
+var useReviewShared = () => ({ ...useContext19(ReviewContext), ...useContext19(ActionsContext) });
 
 // src/ui/ProgressWidget.jsx
-import { Fragment as Fragment17, jsx as jsx26, jsxs as jsxs16 } from "react/jsx-runtime";
+import { Fragment as Fragment17, jsx as jsx27, jsxs as jsxs17 } from "react/jsx-runtime";
 var KIND = { choice: "Choice", inferred: "Inferred", provisional: "Provisional", unresolved: "Unresolved", "left-out": "Left out" };
 var STATE = { new: "New reply", waiting: "Waiting", answered: "Answered" };
 var tid = (e) => e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`;
@@ -3378,7 +3469,7 @@ function labelsOf(state) {
   for (const w of state.walkthrough || []) labels[`at:${w.at}`] = w.block ? w.name : w.at === "summary" ? "the summary" : `section: ${w.name}`;
   return labels;
 }
-function viewOf2(index, selection, words) {
+function viewOf2(index, selection, words, nDrafts) {
   const state = index.review;
   const labels = labelsOf(state);
   const { rows, left, first, total } = selection;
@@ -3415,41 +3506,41 @@ function viewOf2(index, selection, words) {
     qTitle: qs.length ? [nWait ? `${nWait} waiting` : "", nNew ? plural2(nNew, "new reply", "new replies") : "", `${qs.length - nWait - nNew} answered`].filter(Boolean).join(" · ") : "Questions",
     stale: stale ? { n: stale, answers: st.answers || [], questions: st.questions || [] } : null,
     problems,
-    // the pill's flag is for problems only: entries left behind by a plan revision are normal, and the fold lists them
-    notices: problems.length,
+    // the pill's flag is for problems, and text of the reader's that isn't saved and has lost its box: entries left behind by a plan revision are normal, and the fold lists them
+    notices: problems.length + nDrafts,
     canClear: Boolean(nFresh),
-    pillLabel: pillText + (nNew ? `, ${plural2(nNew, "new reply", "new replies")}` : "") + (nOut ? `, ${plural2(nOut, "new outcome")}` : "") + (nWait ? `, ${plural2(nWait, "question")} waiting` : "") + (problems.length ? `, ${plural2(problems.length, "notice")}` : "")
+    pillLabel: pillText + (nNew ? `, ${plural2(nNew, "new reply", "new replies")}` : "") + (nOut ? `, ${plural2(nOut, "new outcome")}` : "") + (nWait ? `, ${plural2(nWait, "question")} waiting` : "") + (problems.length + nDrafts ? `, ${plural2(problems.length + nDrafts, "notice")}` : "")
   };
 }
 function LeftRow({ row, onPick }) {
-  const button = (id, children) => /* @__PURE__ */ jsx26("li", { children: /* @__PURE__ */ jsx26("button", { type: "button", className: "pw-item", "data-id": id, onClick: () => onPick(row), children }) });
+  const button = (id, children) => /* @__PURE__ */ jsx27("li", { children: /* @__PURE__ */ jsx27("button", { type: "button", className: "pw-item", "data-id": id, onClick: () => onPick(row), children }) });
   if (row.kind === "list") {
-    return button(`approve:${row.list.at}`, /* @__PURE__ */ jsxs16(Fragment17, { children: [
-      /* @__PURE__ */ jsx26("span", { className: "pw-meta", children: /* @__PURE__ */ jsx26("span", { className: "pw-kind", children: "Findings" }) }),
-      /* @__PURE__ */ jsx26("span", { className: "pw-name", children: `Dismiss what isn’t a problem, then approve the list (${plural2(row.findings, "finding")})` })
+    return button(`approve:${row.list.at}`, /* @__PURE__ */ jsxs17(Fragment17, { children: [
+      /* @__PURE__ */ jsx27("span", { className: "pw-meta", children: /* @__PURE__ */ jsx27("span", { className: "pw-kind", children: "Findings" }) }),
+      /* @__PURE__ */ jsx27("span", { className: "pw-name", children: `Dismiss what isn’t a problem, then approve the list (${plural2(row.findings, "finding")})` })
     ] }));
   }
   if (row.kind === "finding") {
-    return button(row.id, /* @__PURE__ */ jsxs16(Fragment17, { children: [
-      /* @__PURE__ */ jsx26("span", { className: "pw-meta", children: /* @__PURE__ */ jsx26("span", { className: "pw-kind", children: "Finding" }) }),
-      /* @__PURE__ */ jsx26("span", { className: "pw-name", children: /* @__PURE__ */ jsx26(Refs, { text: row.finding.name || row.finding.finding, control: true }) })
+    return button(row.id, /* @__PURE__ */ jsxs17(Fragment17, { children: [
+      /* @__PURE__ */ jsx27("span", { className: "pw-meta", children: /* @__PURE__ */ jsx27("span", { className: "pw-kind", children: "Finding" }) }),
+      /* @__PURE__ */ jsx27("span", { className: "pw-name", children: /* @__PURE__ */ jsx27(Refs, { text: row.finding.name || row.finding.finding, control: true }) })
     ] }));
   }
   if (row.kind === "cases") {
     const key = row.item.dom.replace(/^requirement-/, "");
-    return button(`cases:${key}`, /* @__PURE__ */ jsxs16(Fragment17, { children: [
-      /* @__PURE__ */ jsx26("span", { className: "pw-meta", children: /* @__PURE__ */ jsx26("span", { className: "pw-high", children: "Look" }) }),
-      /* @__PURE__ */ jsx26("span", { className: "pw-name", children: `Read the ${plural2(row.item.casesCount, "test case")} of ${key}${row.again ? " again: changed since checked" : ""}` })
+    return button(`cases:${key}`, /* @__PURE__ */ jsxs17(Fragment17, { children: [
+      /* @__PURE__ */ jsx27("span", { className: "pw-meta", children: /* @__PURE__ */ jsx27("span", { className: "pw-high", children: "Look" }) }),
+      /* @__PURE__ */ jsx27("span", { className: "pw-name", children: `Read the ${plural2(row.item.casesCount, "test case")} of ${key}${row.again ? " again: changed since checked" : ""}` })
     ] }));
   }
   const n = row.note;
-  return button(n.note, /* @__PURE__ */ jsxs16(Fragment17, { children: [
-    /* @__PURE__ */ jsxs16("span", { className: "pw-meta", children: [
-      /* @__PURE__ */ jsx26("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
-      row.level === "high" ? /* @__PURE__ */ jsx26("span", { className: "pw-high", children: "Look" }) : null,
-      n.on ? /* @__PURE__ */ jsx26("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
+  return button(n.note, /* @__PURE__ */ jsxs17(Fragment17, { children: [
+    /* @__PURE__ */ jsxs17("span", { className: "pw-meta", children: [
+      /* @__PURE__ */ jsx27("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
+      row.level === "high" ? /* @__PURE__ */ jsx27("span", { className: "pw-high", children: "Look" }) : null,
+      n.on ? /* @__PURE__ */ jsx27("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
     ] }),
-    /* @__PURE__ */ jsx26("span", { className: "pw-name", children: /* @__PURE__ */ jsx26(Refs, { text: n.name || n.note, control: true }) })
+    /* @__PURE__ */ jsx27("span", { className: "pw-name", children: /* @__PURE__ */ jsx27(Refs, { text: n.name || n.note, control: true }) })
   ] }));
 }
 function ProgressWidget() {
@@ -3463,9 +3554,9 @@ function ProgressWidget() {
   const [menu, setMenu] = useState16(false);
   const [away, setAway] = useState16(false);
   const [staleOpen, setStaleOpen] = useState16(false);
-  const { openOnly, setOpenOnly } = useContext19(FiltersContext);
-  const jump = useContext19(JumpContext);
-  const spots = useContext19(SpotsContext);
+  const { openOnly, setOpenOnly } = useContext20(FiltersContext);
+  const jump = useContext20(JumpContext);
+  const spots = useContext20(SpotsContext);
   const [focused, setFocused] = useState16(null);
   const root = useRef9(null);
   const pill = useRef9(null);
@@ -3476,7 +3567,8 @@ function ProgressWidget() {
   const tabQs = useRef9(null);
   const list = useRef9(null);
   const qList = useRef9(null);
-  const view = state ? viewOf2(index, shared.selection, words) : null;
+  const draftsLeft = useDraftsLeft();
+  const view = state ? viewOf2(index, shared.selection, words, draftsLeft.length) : null;
   function showMenu(on, refocus) {
     flushSync3(() => setMenu(on));
     if (on) allRead.current.focus({ preventScroll: true });
@@ -3505,7 +3597,7 @@ function ProgressWidget() {
     if (refocus) pill.current.focus({ preventScroll: true });
   }
   if (view && !view.canClear && menu) setMenu(false);
-  useLayoutEffect5(() => {
+  useLayoutEffect4(() => {
     if (!focused) return;
     const ul = (focused === "qs" ? qList : list).current;
     const a = document.activeElement;
@@ -3527,7 +3619,7 @@ function ProgressWidget() {
     setAway(isAway);
     if (isAway && open) closePanel(false);
   });
-  useEffect12(() => {
+  useEffect13(() => {
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown, true);
     function typing() {
@@ -3614,8 +3706,8 @@ function ProgressWidget() {
   const q = tab === "qs";
   const v = view || { rows: [], qs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", pillLabel: "", fill: "0%", title: "", qTitle: "" };
   const cls = ["pw", open ? "pw-is-open" : "", off ? "pw-offline-on" : "", away ? "pw-away" : ""].filter(Boolean).join(" ");
-  return /* @__PURE__ */ jsxs16("div", { className: cls, hidden: !view, ref: root, children: [
-    /* @__PURE__ */ jsxs16(
+  return /* @__PURE__ */ jsxs17("div", { className: cls, hidden: !view, ref: root, children: [
+    /* @__PURE__ */ jsxs17(
       "div",
       {
         className: "pw-panel",
@@ -3628,23 +3720,23 @@ function ProgressWidget() {
           if (menu && !e.target.closest(".pw-menu, .pw-more")) showMenu(false);
         },
         children: [
-          /* @__PURE__ */ jsxs16("div", { className: "pw-head", children: [
-            /* @__PURE__ */ jsxs16("div", { className: "pw-tabs", role: "tablist", "aria-label": "Lists", onKeyDown: onTabsKey, children: [
-              /* @__PURE__ */ jsx26("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
-              /* @__PURE__ */ jsxs16("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
+          /* @__PURE__ */ jsxs17("div", { className: "pw-head", children: [
+            /* @__PURE__ */ jsxs17("div", { className: "pw-tabs", role: "tablist", "aria-label": "Lists", onKeyDown: onTabsKey, children: [
+              /* @__PURE__ */ jsx27("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
+              /* @__PURE__ */ jsxs17("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
                 `Questions (${v.qs.length})`,
-                v.nNew ? /* @__PURE__ */ jsx26("span", { className: "pw-dot", "aria-label": plural2(v.nNew, "new reply", "new replies") }) : null
+                v.nNew ? /* @__PURE__ */ jsx27("span", { className: "pw-dot", "aria-label": plural2(v.nNew, "new reply", "new replies") }) : null
               ] })
             ] }),
-            /* @__PURE__ */ jsx26("button", { type: "button", className: "pw-more", "aria-haspopup": "menu", "aria-expanded": menu ? "true" : "false", "aria-label": "More", hidden: !v.canClear, ref: more, onClick: () => showMenu(!menu), children: "⋯" }),
-            /* @__PURE__ */ jsx26("button", { type: "button", className: "pw-close", "aria-label": "Close", ref: closeBtn, onClick: () => closePanel(true), children: "×" }),
-            /* @__PURE__ */ jsx26("div", { className: "pw-menu", role: "menu", "aria-label": "More", hidden: !menu, onKeyDown: (e) => {
+            /* @__PURE__ */ jsx27("button", { type: "button", className: "pw-more", "aria-haspopup": "menu", "aria-expanded": menu ? "true" : "false", "aria-label": "More", hidden: !v.canClear, ref: more, onClick: () => showMenu(!menu), children: "⋯" }),
+            /* @__PURE__ */ jsx27("button", { type: "button", className: "pw-close", "aria-label": "Close", ref: closeBtn, onClick: () => closePanel(true), children: "×" }),
+            /* @__PURE__ */ jsx27("div", { className: "pw-menu", role: "menu", "aria-label": "More", hidden: !menu, onKeyDown: (e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
                 showMenu(false, true);
               }
-            }, children: /* @__PURE__ */ jsx26(
+            }, children: /* @__PURE__ */ jsx27(
               "button",
               {
                 type: "button",
@@ -3659,50 +3751,51 @@ function ProgressWidget() {
               }
             ) })
           ] }),
-          /* @__PURE__ */ jsxs16("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
-            /* @__PURE__ */ jsx26("p", { className: "pw-title", id: "pw-title", children: v.title }),
-            /* @__PURE__ */ jsx26("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, ref: list, ...track("notes"), children: v.rows.map((r) => /* @__PURE__ */ jsx26(LeftRow, { row: r, onPick: pick }, r.id)) }),
-            /* @__PURE__ */ jsx26("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
+          /* @__PURE__ */ jsxs17("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
+            /* @__PURE__ */ jsx27("p", { className: "pw-title", id: "pw-title", children: v.title }),
+            /* @__PURE__ */ jsx27("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, ref: list, ...track("notes"), children: v.rows.map((r) => /* @__PURE__ */ jsx27(LeftRow, { row: r, onPick: pick }, r.id)) }),
+            /* @__PURE__ */ jsx27("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
           ] }),
-          /* @__PURE__ */ jsxs16("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
-            /* @__PURE__ */ jsx26("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
-            /* @__PURE__ */ jsx26("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, ref: qList, ...track("qs"), children: v.qs.map((x) => /* @__PURE__ */ jsx26("li", { children: /* @__PURE__ */ jsxs16("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, onClick: () => pickQuestion(x.target), children: [
-              /* @__PURE__ */ jsxs16("span", { className: "pw-meta", children: [
-                /* @__PURE__ */ jsx26("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
-                /* @__PURE__ */ jsx26("span", { className: "pw-on", children: `on ${x.on}` }),
-                x.st === "waiting" && answeringText(x.q, words) ? /* @__PURE__ */ jsx26("span", { className: "pw-answering", children: answeringText(x.q, words) }) : null
+          /* @__PURE__ */ jsxs17("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
+            /* @__PURE__ */ jsx27("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
+            /* @__PURE__ */ jsx27("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, ref: qList, ...track("qs"), children: v.qs.map((x) => /* @__PURE__ */ jsx27("li", { children: /* @__PURE__ */ jsxs17("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, onClick: () => pickQuestion(x.target), children: [
+              /* @__PURE__ */ jsxs17("span", { className: "pw-meta", children: [
+                /* @__PURE__ */ jsx27("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
+                /* @__PURE__ */ jsx27("span", { className: "pw-on", children: `on ${x.on}` }),
+                x.st === "waiting" && answeringText(x.q, words) ? /* @__PURE__ */ jsx27("span", { className: "pw-answering", children: answeringText(x.q, words) }) : null
               ] }),
-              /* @__PURE__ */ jsx26("span", { className: "pw-name", children: /* @__PURE__ */ jsx26(Refs, { text: x.text, control: true }) })
+              /* @__PURE__ */ jsx27("span", { className: "pw-name", children: /* @__PURE__ */ jsx27(Refs, { text: x.text, control: true }) })
             ] }) }, x.q.id)) }),
-            /* @__PURE__ */ jsx26("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
+            /* @__PURE__ */ jsx27("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
           ] }),
-          /* @__PURE__ */ jsxs16("div", { className: "pw-foot", children: [
-            /* @__PURE__ */ jsx26("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => setOpenOnly(!openOnly), children: "Hide finished items" }),
-            /* @__PURE__ */ jsxs16("div", { className: "pw-extra", children: [
-              v.stale ? /* @__PURE__ */ jsxs16("details", { className: "pw-stale", open: staleOpen, onToggle: (e) => setStaleOpen(e.currentTarget.open), children: [
-                /* @__PURE__ */ jsx26("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
-                /* @__PURE__ */ jsxs16("ul", { children: [
-                  v.stale.answers.map((s, i) => /* @__PURE__ */ jsx26("li", { children: /* @__PURE__ */ jsx26(Refs, { text: `Answer: ${s.reason}` }) }, `a${i}`)),
-                  v.stale.questions.map((s, i) => /* @__PURE__ */ jsx26("li", { children: /* @__PURE__ */ jsx26(Refs, { text: `Question ${s.id}: ${s.reason}` }) }, `q${i}`))
+          /* @__PURE__ */ jsxs17("div", { className: "pw-foot", children: [
+            /* @__PURE__ */ jsx27("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => setOpenOnly(!openOnly), children: "Hide finished items" }),
+            /* @__PURE__ */ jsxs17("div", { className: "pw-extra", children: [
+              /* @__PURE__ */ jsx27(DraftsLeft, { keys: draftsLeft }),
+              v.stale ? /* @__PURE__ */ jsxs17("details", { className: "pw-stale", open: staleOpen, onToggle: (e) => setStaleOpen(e.currentTarget.open), children: [
+                /* @__PURE__ */ jsx27("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
+                /* @__PURE__ */ jsxs17("ul", { children: [
+                  v.stale.answers.map((s, i) => /* @__PURE__ */ jsx27("li", { children: /* @__PURE__ */ jsx27(Refs, { text: `Answer: ${s.reason}` }) }, `a${i}`)),
+                  v.stale.questions.map((s, i) => /* @__PURE__ */ jsx27("li", { children: /* @__PURE__ */ jsx27(Refs, { text: `Question ${s.id}: ${s.reason}` }) }, `q${i}`))
                 ] })
               ] }) : null,
-              v.problems.map((p, i) => /* @__PURE__ */ jsx26("p", { className: "pw-problem", children: /* @__PURE__ */ jsx26(Refs, { text: p }) }, i))
+              v.problems.map((p, i) => /* @__PURE__ */ jsx27("p", { className: "pw-problem", children: /* @__PURE__ */ jsx27(Refs, { text: p }) }, i))
             ] })
           ] })
         ]
       }
     ),
-    /* @__PURE__ */ jsxs16("button", { type: "button", className: "pw-pill", "aria-expanded": open ? "true" : "false", "aria-controls": "pw-panel", "aria-label": v.pillLabel || void 0, ref: pill, onClick: () => {
+    /* @__PURE__ */ jsxs17("button", { type: "button", className: "pw-pill", "aria-expanded": open ? "true" : "false", "aria-controls": "pw-panel", "aria-label": v.pillLabel || void 0, ref: pill, onClick: () => {
       if (open) closePanel(true);
       else openPanel();
     }, children: [
-      /* @__PURE__ */ jsxs16("span", { className: "pw-pill-row", children: [
-        /* @__PURE__ */ jsx26("span", { className: "pw-pill-text", children: v.pillText }),
-        /* @__PURE__ */ jsx26("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
-        /* @__PURE__ */ jsx26("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
-        /* @__PURE__ */ jsx26("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
+      /* @__PURE__ */ jsxs17("span", { className: "pw-pill-row", children: [
+        /* @__PURE__ */ jsx27("span", { className: "pw-pill-text", children: v.pillText }),
+        /* @__PURE__ */ jsx27("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
+        /* @__PURE__ */ jsx27("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
+        /* @__PURE__ */ jsx27("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
       ] }),
-      /* @__PURE__ */ jsx26("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx26("span", { className: "pw-fill", style: { width: v.fill } }) })
+      /* @__PURE__ */ jsx27("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx27("span", { className: "pw-fill", style: { width: v.fill } }) })
     ] })
   ] });
 }

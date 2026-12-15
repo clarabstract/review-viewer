@@ -1,83 +1,76 @@
 // What is typed on the page and not saved, held once around the page
-// (DraftsContext), so every box for the same thing shows the same text: a
-// note shown twice has one draft. Kept in the tab too (src/live/drafts.mjs,
-// under the keys open tabs already use: review-draft:<page path>|<key>), so
-// it is there after a reload. A draft goes only once what it holds is saved.
+// (DraftsContext, from src/client/drafts.mjs), so every box for the same
+// thing shows the same text: a note shown twice has one draft. It is there
+// after a reload too. A draft goes only once what it holds is saved.
 //
-// A draft is { text, base, sent }. `base`: what was saved there when the
-// typing began, so that a newer saved text (from another tab, say) is
-// noticed: the box then shows it, and saves nothing until the reader has
-// chosen one (NewerSaved). `sent`: the text on its way, which is not newer.
+// A draft is { text, base, sent, about }. `base`: what was saved there when
+// the typing began (null where nothing saved shows, such as a question's), so
+// that a newer saved text (from another tab, say) is noticed: the box then shows it, and saves nothing until the reader has
+// chosen one (NewerSaved). `sent`: the texts on their way from here, which
+// are nobody else's. `about`: what it is about, for when that has gone from
+// the page (DraftsLeft.jsx).
 
-import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { useContext } from 'react';
 import { DraftsContext } from '../doc/context.mjs';
-import { createDrafts } from '../live/drafts.mjs';
-
-const texts = createDrafts('review-draft:');
-const bases = createDrafts('review-draft-base:');
-const kept = (key) => {
-  const text = texts.get(key);
-  return text == null ? null : { text, base: bases.get(key), sent: null };
-};
 
 // as the server keeps a text
 export const asKept = (s) => (s || '').replace(/\r\n?/g, '\n').trim();
 
-export function Drafts({ children }) {
-  const [drafts, setDrafts] = useState({}); // key -> the draft, or null for none; absent: as the tab has it
-  const change = useCallback((key, f) => setDrafts((all) => {
-    const was = key in all ? all[key] : kept(key);
-    const next = f(was);
-    return next === was ? all : { ...all, [key]: next };
-  }), []);
-  const value = useMemo(() => ({ change, of: (key) => (key in drafts ? drafts[key] : kept(key)) }), [change, drafts]);
-  useLayoutEffect(() => {
-    for (const [key, d] of Object.entries(drafts)) {
-      if (d) texts.set(key, d.text); else texts.clear(key);
-      if (d && d.base != null) bases.set(key, d.base); else bases.clear(key);
-    }
-  }, [drafts]);
-  return <DraftsContext.Provider value={value}>{children}</DraftsContext.Provider>;
-}
-
-// What happens to a draft, for `change(key, ...)`:
-export const typed = (text, base = null) => (was) => ({ text, base: was ? was.base : base, sent: was?.sent ?? null });
-export const onItsWay = (text) => (d) => d && { ...d, sent: text };
-export const notSaved = (d) => d && { ...d, sent: null };
-// it goes, unless more was typed meanwhile
-export const nowSaved = (text) => (d) => (d && d.text !== text ? { ...d, base: text, sent: null } : null);
+// What happens to a draft, for `drafts.change(key, ...)`:
+export const typed = (text, base = null, about = null) => (was) => ({ text, base: was ? was.base : base, sent: was?.sent ?? [], about: was ? was.about : about });
 export const dropped = () => null;
-// what the tab has under a key by now, asked after a wait
-export const textNow = (key) => texts.get(key);
 
-// whether `saved` is neither what the draft began from, nor what it says
-const isNewer = (d, saved) => Boolean(d) && d.base != null && ![d.base, d.text, d.sent].some((x) => x != null && asKept(x) === asKept(saved));
+// A comment can be typed in two boxes, the thread panel's and the one
+// Overrule opens, each with its own draft: what is saved from one is no
+// news to the other.
+function sameField(key) {
+  const [, panel] = /^ia:(note:.*)\|comment$/.exec(key) ?? [];
+  const [, overrule] = /^(note:.*)\|overrule$/.exec(key) ?? [];
+  return panel ? [key, `${panel}|overrule`] : overrule ? [key, `ia:${overrule}|comment`] : [key];
+}
+const each = (f) => (drafts, key, text) => { for (const k of sameField(key)) drafts.change(k, (d) => d && f(d, text, k === key)); };
+const notOnItsWay = (d, text) => {
+  const i = d.sent.indexOf(text);
+  return i < 0 ? d.sent : d.sent.toSpliced(i, 1);
+};
+// What became of the text sent from the box of `key`. Saved, the draft goes, unless more was typed meanwhile.
+export const onItsWay = each((d, text) => ({ ...d, sent: [...d.sent, text] }));
+export const notSaved = each((d, text) => ({ ...d, sent: notOnItsWay(d, text) }));
+export const nowSaved = each((d, text, own) => {
+  const sent = notOnItsWay(d, text);
+  const nothing = d.text === text || (d.base == null && !d.text); // nothing more to save
+  return own && nothing && !sent.length ? null : { ...d, base: d.base == null ? null : text, sent };
+});
 
-// The draft under `key` of what is saved as `saved`. `fresh`: the box starts
-// empty whatever is saved, such as a new entry's.
+// whether `saved` is neither what the draft began from, nor what it says, nor sent from here
+const isNewer = (d, saved) => Boolean(d) && d.base != null && ![d.base, d.text, ...d.sent].some((x) => asKept(x) === asKept(saved));
+
+// The draft under `key` of what is saved as `saved`: null for a box that adds
+// something new, such as a question's, so nothing saved is ever newer than it.
+// `fresh`: the box starts empty whatever is saved. `about()`: what it is about, in words.
 //   draft      what is typed and not saved, null for nothing
 //   text       what the box shows
-//   sent       the text on its way, null for none
+//   sending    what the box shows is on its way
 //   newer      the saved text, when it is newer than what the typing began from; else null
 //   type(text), takeSaved(), keepMine()
-export function useDraft(key, saved = '', { fresh = false } = {}) {
-  const { of, change } = useContext(DraftsContext);
-  const d = key ? of(key) : null;
-  const now = saved || '';
+export function useDraft(key, saved = null, { fresh = saved == null, about } = {}) {
+  const drafts = useContext(DraftsContext);
+  const d = drafts.useDraftOf(key);
+  const now = saved ?? '';
   return {
     draft: d ? d.text : null,
     text: d ? d.text : fresh ? '' : now,
-    sent: d ? d.sent : null,
-    newer: isNewer(d, now) ? now : null,
+    sending: Boolean(d?.sent.includes(d.text)),
+    newer: saved != null && isNewer(d, now) ? now : null,
     type(text) {
       // typed back to what is there: nothing is unsaved
       const none = fresh ? !text : text === now;
-      change(key, (was) => (none && !was?.sent ? null : typed(text, now)(was)));
+      drafts.change(key, (was) => (none && !was?.sent.length ? null : typed(text, saved, was ? null : about?.())(was)));
     },
     takeSaved() {
-      if (fresh) change(key, () => ({ text: now, base: now, sent: null })); else change(key, dropped);
+      if (fresh) drafts.change(key, (was) => ({ ...was, text: now, base: now })); else drafts.change(key, dropped);
     },
-    keepMine: () => change(key, (was) => was && { ...was, base: now }),
+    keepMine: () => drafts.change(key, (was) => was && { ...was, base: now }),
   };
 }
 

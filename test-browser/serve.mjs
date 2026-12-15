@@ -97,7 +97,8 @@ const servers = [];
 const dirs = [];
 
 // A server for `doc`; `answers`: entries written to review/answers.yaml first.
-export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = stub.attention.targetOf } = {}) {
+// `profile`: the text of a reviewer's, who the page is then for.
+export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = stub.attention.targetOf, profile = null } = {}) {
   const dir = mkdtempSync(path.join(tmp, 'folder-'));
   dirs.push(dir);
   cpSync(path.join(HERE, '..', 'test', 'fixture'), dir, { recursive: true });
@@ -105,7 +106,14 @@ export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = s
   writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(ratings));
   if (answers.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${answers.map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
   const adapter = docAdapter({ ...stub, attention: { ...stub.attention, targetOf }, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
-  const start = (port) => startServer(dir, { adapter, port, out: () => {}, log: () => {}, watchFiles: false });
+  let reviewer = {};
+  if (profile !== null) {
+    const reviewersRoot = path.join(dir, 'reviewers');
+    mkdirSync(path.join(reviewersRoot, 'ann'), { recursive: true });
+    writeFileSync(path.join(reviewersRoot, 'ann', 'profile.md'), profile);
+    reviewer = { reviewersRoot, reviewer: 'ann' };
+  }
+  const start = (port) => startServer(dir, { ...reviewer, adapter, port, out: () => {}, log: () => {}, watchFiles: false });
   const s = await start(0);
   s.stop = s.close;
   // the same folder again at the same address, for a page that lost its server

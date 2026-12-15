@@ -104,23 +104,23 @@ const profileKey = (v) => `profile:${v?.reviewer}`;
 
 function Profile({ v }) {
   const [saveProfile] = useMutation(doc(SAVE_PROFILE));
-  const { change } = useContext(DraftsContext);
+  const drafts = useContext(DraftsContext);
   const saved = v.profile.text || '';
-  const box = useDraft(profileKey(v), saved);
+  const box = useDraft(profileKey(v), saved, { about: () => `The profile of ${v.reviewer}` });
   const [refused, setRefused] = useState('');
   const [result, save, saving] = useActionState(async (_was, { key, text, hash }) => {
     try {
       await saveProfile({ variables: { text, hash } });
-      change(key, nowSaved(text));
+      nowSaved(drafts, key, text);
       return { text, said: ' Saved.' };
     } catch (err) {
-      change(key, notSaved);
+      notSaved(drafts, key, text);
       return { text, said: ` ${errorText(err)}` };
     }
   }, null);
   const onSubmit = (e) => {
     setRefused(box.newer != null ? ` ${CHOOSE_FIRST}.` : '');
-    if (saving || box.newer != null) e.preventDefault(); else change(profileKey(v), onItsWay(box.text));
+    if (saving || box.newer != null) e.preventDefault(); else onItsWay(drafts, profileKey(v), box.text);
   };
   const status = refused || (saving ? ' Saving…' : result && (box.draft == null || result.text === box.text) ? result.said : '');
   return (
@@ -170,17 +170,17 @@ export function ReviewerSettings() {
   const opener = useRef(null); // what had focus when the dialog opened: it has it again when the dialog closes
   const [asked, setAsked] = useState(false); // the dialog has been opened: the settings are read from then on
   const settings = useQuery(doc(REVIEWER_SETTINGS), { skip: !asked, fetchPolicy: 'network-only', notifyOnNetworkStatusChange: true });
-  const { change } = useContext(DraftsContext);
+  const drafts = useContext(DraftsContext);
   const view = (!settings.loading && !settings.error && settings.data && settings.data.reviewerSettings) || null;
   const message = settings.loading ? 'Loading…' : settings.error ? `Could not load the settings: ${errorText(settings.error)}` : '';
   const hasEditor = Boolean(view && view.root && view.reviewer && view.reviewers.indexOf(view.reviewer) >= 0 && view.profile);
-  const { draft } = useDraft(hasEditor ? profileKey(view) : null, view?.profile?.text);
+  const { draft } = useDraft(hasEditor ? profileKey(view) : null, view?.profile?.text ?? '');
   const dirty = () => draft != null;
   // whether to go on without what is typed, which then goes
   const leave = (question) => {
     if (!dirty()) return true;
     if (!window.confirm(question)) return false;
-    change(profileKey(view), dropped);
+    drafts.change(profileKey(view), dropped);
     return true;
   };
   const CLOSE = 'Close without saving your profile changes?';

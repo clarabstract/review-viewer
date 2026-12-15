@@ -144,15 +144,16 @@ test('text that arrives later is marked; hover, tap and Escape show and hide the
   assert.match(pop().querySelector('.git-ref-by').textContent, /^Ann · .*2026/);
   point('pointerout', 'mouse');
   await waitFor(() => pop() === null, { message: 'the commit never hid' });
-  assert.equal(pop(), null);
+  assert.ok(!pop());
   tap();
   assert.ok(pop(), 'a tap opens it');
   tap();
-  assert.equal(pop(), null, 'a second tap closes it');
+  assert.ok(!pop(), 'a second tap closes it');
   tap();
   assert.ok(pop());
-  d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(pop(), null);
+  await settle(0); // it listens once it is drawn
+  d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.ok(!pop(), 'Escape closes it');
   await settle(300);
   assert.equal(d.querySelectorAll('.git-ref-pop .git-ref').length, 0);
 });

@@ -9,7 +9,7 @@
 // Between the two, the browser puts what knows the address and the server
 // (ReaderPlace.jsx, Changes.jsx).
 
-import { useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
 import useLocalStorageState from 'use-local-storage-state';
 import { Menu, useInMenu } from '../ui/Menu.jsx';
 import { Contents, useContents } from './Contents.jsx';
@@ -20,19 +20,27 @@ import { Header, Main } from './Page.jsx';
 import { createSpots } from './spots.mjs';
 
 // the detail view chosen on any page of this browser, kept as its bare name
-const KEPT = { serializer: { parse: String, stringify: String } };
-function useDetailView() {
-  const [kept, choose] = useLocalStorageState('review-view', KEPT);
-  return [['high', 'default', 'all'].includes(kept) ? kept : 'default', choose];
+// for the next one to open: pages already open stay as they are
+const KEPT = { storageSync: false, serializer: { parse: String, stringify: String } };
+function useDetailView(hydrated) {
+  const [kept, keep] = useLocalStorageState('review-view', KEPT);
+  // `kept` is read again whenever this is drawn, and another page may have changed it since: it counts once
+  const [chosen, setChosen] = useState(null);
+  if (hydrated && chosen === null) setChosen(['high', 'default', 'all'].includes(kept) ? kept : 'default');
+  const choose = useCallback((next) => {
+    setChosen(next);
+    keep(next);
+  }, [keep]);
+  return [chosen ?? 'default', choose];
 }
 
 export function PageState({ document, children }) {
   const value = useMemo(() => documentValue(document), [document]);
   const [spots] = useState(createSpots);
   const [openOnly, setOpenOnly] = useState(false);
-  const [detail, chooseView] = useDetailView();
-  const filters = useMemo(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, chooseView]);
   const hydrated = useHydrated();
+  const [detail, chooseView] = useDetailView(hydrated);
+  const filters = useMemo(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, chooseView]);
   const view = hydrated && value.nav?.view === 'ctl' ? detail : null;
   return (
     <DocumentContext.Provider value={value}>

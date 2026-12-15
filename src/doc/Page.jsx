@@ -20,7 +20,7 @@ import { ApproveBox, FindingBox, NoteBox, ReqBox, finishedState } from '../ui/No
 import { useMark } from '../ui/Marks.jsx';
 import { OutcomeBlock } from '../ui/OutcomeBlock.jsx';
 import { Code, Refs } from '../ui/Refs.jsx';
-import { AroundContext, ChangesContext, ComparisonContext, DiagramContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
+import { AroundContext, ChangesContext, ComparisonContext, DiagramContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, LandedContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
 import { Details, Fold, useFold } from './Fold.jsx';
 import { foldId, hiddenInView, within } from './folds.mjs';
 import { Gherkin } from './Gherkin.jsx';
@@ -467,6 +467,7 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const outside = useContext(ScopeContext);
   const own = isOwn(entry) && place === 'page';
   const scope = own ? item.dom : within(outside, `${item.dom}${nth ? ` ${nth + 1}` : ''}`);
+  const landed = useContext(LandedContext) === scope && place !== 'preview'; // a jump went to it, here
   const isTarget = own && target === item.dom;
   const named = isTarget || (own && target != null && Boolean(holders.get(target)?.items.includes(item.dom)));
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
@@ -477,7 +478,7 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
     if (own && finishedState(view)) folded = 'done';
     if (item.target && hasLevels && collapse && !grouped && hiddenInView(detail, levelOf(item, view))) folded = 'view';
   }
-  return <ItemCard item={item} compact={Boolean(entry.compact)} copy={!own} grouped={grouped} view={view} scope={scope} folded={folded} hidden={left} isTarget={isTarget} row={row} />;
+  return <ItemCard item={item} compact={Boolean(entry.compact)} copy={!own} grouped={grouped} view={view} scope={scope} folded={folded} hidden={left} isTarget={isTarget || landed} row={row} />;
 });
 
 // An item with a line to check stays on show, whatever its level.

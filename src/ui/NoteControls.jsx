@@ -13,7 +13,7 @@
 // saved keeps its text when the state comes back, in every place the target
 // is shown and over a reload (drafts.jsx).
 
-import { useActionState, useContext, useId, useState } from 'react';
+import { useActionState, useCallback, useContext, useEffect, useId, useState } from 'react';
 import { ActionsContext, DraftsContext, OffContext } from '../doc/context.mjs';
 import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
@@ -42,7 +42,7 @@ function findingText(a, { state, listId }) {
 // or when something else is saved there since.
 // `landed`: the text that was saved last, by the box or by Retry.
 function said({ box, saved, fresh, sending, result, landed, fail }) {
-  if (box.sent != null ? box.sent === box.text : sending) return 'Saving…';
+  if (box.draft != null ? box.sending : sending) return 'Saving…';
   if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}` : '';
   return landed != null && box.draft == null && (fresh || asKept(saved) === asKept(landed)) ? 'Saved' : '';
 }
@@ -51,16 +51,25 @@ function said({ box, saved, fresh, sending, result, landed, fail }) {
 // of `view`. `change(text)`: the fields of its entry the text makes.
 // `check(text)`: why it can't be sent, or ''. `onSaved`: called once what is
 // in the box is saved, and not when more was typed meanwhile. `savedIn(answer)`:
-// what is saved there, out of the entry; `fresh`: the box starts empty all the same. `draft`:
-// the key it is kept under (drafts.jsx). `spot`: what a jump to the box calls it.
-function TextBox({ view, label, button, change, check = () => '', onSaved, savedIn = () => '', single = false, fresh = false, draft, className = '', answer = false, spot = null }) {
+// what is saved there, out of the entry, for a box that shows it; `fresh`: the
+// box starts empty all the same. `about`: what is typed there, in words,
+// before what it is on. `draft`: the key it is kept under (drafts.jsx).
+// `spot`: what a jump to the box calls it.
+function TextBox({ view, label, button, change, check = () => '', onSaved, savedIn = null, about, single = false, fresh = false, draft, className = '', answer = false, spot = null }) {
   const off = useContext(OffContext);
   const { save } = useContext(ActionsContext);
-  const { change: changeDraft } = useContext(DraftsContext);
+  const drafts = useContext(DraftsContext);
   const id = `rv-${useId()}`;
-  const saved = savedIn(view.answer ?? {});
-  const box = useDraft(draft, saved, { fresh });
+  const saved = savedIn ? savedIn(view.answer ?? {}) ?? '' : null;
+  const box = useDraft(draft, saved, { fresh, about: () => `${about} ${view.name}` });
   const ref = useSpot([spot]);
+  // the same box elsewhere on the page follows what is typed in this one at the next pause, so a key lays out one box
+  const [inUse, setInUse] = useState(false);
+  const [caughtUp, setCaughtUp] = useState(box.text);
+  useEffect(() => {
+    const t = setTimeout(() => setCaughtUp(box.text), 200);
+    return () => clearTimeout(t);
+  }, [box.text]);
   const [refused, setRefused] = useState(''); // why the last press sent nothing
   const [landed, setLanded] = useState(null);
   const done = (text) => {
@@ -71,16 +80,18 @@ function TextBox({ view, label, button, change, check = () => '', onSaved, saved
     const error = await save(view.target, null, { box: { draft, text, change, savedIn, onSaved: done } });
     return { text, error };
   }, null);
+  // what is in the box when it is called; the same function from key to key, since React writes a new one to the page
+  const action = useCallback(() => send(drafts.now(draft)?.text ?? (fresh ? '' : saved ?? '')), [send, drafts, draft, fresh, saved]);
   const onSubmit = (e) => {
     const why = off || (box.newer != null ? CHOOSE_FIRST : check(box.text));
     setRefused(why);
     // a second press doesn't send it twice
-    if (why || (sending && (box.sent == null || box.sent === box.text))) e.preventDefault();
-    else changeDraft(draft, onItsWay(box.text));
+    if (why || (box.draft != null ? box.sending : sending)) e.preventDefault();
+    else onItsWay(drafts, draft, box.text);
   };
   const Box = single ? 'input' : 'textarea';
   return (
-    <form className={`rv-field${className ? ` ${className}` : ''}`} onSubmit={onSubmit} action={() => send(box.text)}>
+    <form className={`rv-field${className ? ` ${className}` : ''}`} onSubmit={onSubmit} action={action}>
       <label htmlFor={id}>{label}</label>
       <Box
         id={id}
@@ -88,9 +99,12 @@ function TextBox({ view, label, button, change, check = () => '', onSaved, saved
         ref={ref}
         type={single ? 'text' : undefined}
         rows={single ? undefined : 3}
-        value={box.text}
+        value={inUse || box.draft == null ? box.text : caughtUp}
+        onFocus={() => setInUse(true)}
+        onBlur={() => { setInUse(false); setCaughtUp(box.text); }}
         data-rv-answer={answer ? '' : undefined}
         onChange={(e) => {
+          setInUse(true); // dictated or filled in, perhaps, without focus
           box.type(e.target.value);
           setRefused('');
         }}
@@ -115,7 +129,7 @@ function Wrap({ view, cls, children }) {
   const { target: id, fail } = view;
   const { retry } = useContext(ActionsContext);
   const box = fail?.opts.box;
-  const choose = useDraft(box?.draft ?? null, box?.savedIn(view.answer ?? {})).newer != null;
+  const choose = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? '' : null).newer != null;
   return (
     <div className={`rv ${cls}`} data-rv={id}>
       {children}
@@ -142,7 +156,7 @@ export function NoteBox({ view, answerable }) {
   if (answerable) {
     return (
       <Wrap view={view} cls="rv-note">
-        <TextBox view={view} label="Your answer" button="Save answer" answer spot={`answer:${id}`} savedIn={(x) => x.answer} draft={`${id}|answer`} change={(answer) => ({ answer })} />
+        <TextBox view={view} label="Your answer" button="Save answer" answer about="Your answer to" spot={`answer:${id}`} savedIn={(x) => x.answer} draft={`${id}|answer`} change={(answer) => ({ answer })} />
       </Wrap>
     );
   }
@@ -170,6 +184,7 @@ export function NoteBox({ view, answerable }) {
             label="To overrule, say what to do instead"
             button="Overrule"
             fresh
+            about="What to do instead of"
             savedIn={(x) => x.comment}
             draft={`${id}|overrule`}
             check={(text) => (text.trim() ? '' : 'Say what to do instead first: an overrule needs it.')}
@@ -280,6 +295,7 @@ export function ReqBox({ view }) {
           button="Add"
           single
           fresh
+          about="A missing case of"
           className="rv-add-case"
           draft={`${id}|missing`}
           check={(text) => (text.trim() ? '' : 'Say what the case is first')}

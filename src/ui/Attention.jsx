@@ -12,9 +12,9 @@ import { Fragment, useContext, useEffect, useEffectEvent, useMemo, useState } fr
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
 import { here, scrollToPlace, shown } from '../client/place.mjs';
-import { ActionsContext, DraftsContext, OpenPillContext, SpotsContext } from '../doc/context.mjs';
+import { ActionsContext, DraftsContext, OpenPillContext, ReviewContext, SpotsContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
-import { dropped, nowSaved, useDraft } from './drafts.jsx';
+import { dropped, nowSaved, onItsWay, notSaved, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
 import { levelText } from './LevelPill.jsx';
 import { useReview } from './LiveRoot.jsx';
@@ -108,16 +108,19 @@ function Factor({ f, id, v, editable, finding, act }) {
 // ---- "Already decided" set to yes: find where the reviewer said it ----
 const hintKey = (id) => `att:${id}|hint`;
 const decisionKey = (id) => `att:${id}|decision`;
-function FindPanel({ id, q, act }) {
+function FindPanel({ id, q, asking, decided, act }) {
+  const { index } = useContext(ReviewContext);
   const [status, setStatus] = useState('');
-  const hint = useDraft(hintKey(id));
-  const typed = useDraft(decisionKey(id));
+  const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
+  const typed = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;
   const reply = (html) => <Html className="rv-att-reply" html={html} />; // rendered and escaped by the server, as in the thread view
   const statusEl = <span className="rv-att-status" aria-live="polite">{status}</span>;
   let found = null;
-  if (!q) {
-    found = <p>Asking where you said it…</p>;
+  if (decided) {
+    found = <p>It is not part of the decision recorded above, and a recorded decision is not replaced from here.</p>;
+  } else if (!q) {
+    found = asking && <p>Asking where you said it…</p>;
   } else if (q.status !== 'answered') {
     found = <p>{q.wakeFailed ? 'Nobody could look for it: the answerer failed. Type the decision below instead.' : q.answering ? 'Looking for where you said it…' : 'Asked where you said it; waiting for an answer.'}</p>;
   } else if (p && p.status === 'open') {
@@ -149,14 +152,14 @@ function FindPanel({ id, q, act }) {
   }
   return (
     <section className="rv-att-find" aria-label="Where you decided it">
-      <p className="rv-att-find-head">You say you already decided this.</p>
+      <p className="rv-att-find-head">{decided ? 'You typed more about your decision.' : 'You say you already decided this.'}</p>
       {found}
-      <form action={() => { const t = typed.text.trim(); if (t) act.say(id, t, setStatus); }}>
+      <form action={() => { if (!decided && typed.text.trim()) act.say(id, typed.text, setStatus); }}>
       <textarea value={typed.text} onChange={(e) => typed.type(e.target.value)} className="rv-att-input" rows={2} aria-label="The decision, in your words" placeholder="Or type the decision, in your words" />
       <p>
-        <button type="submit" className="rv-att-btn">Save as decided</button>
+        {!decided && <button type="submit" className="rv-att-btn">Save as decided</button>}
         {' '}
-        <button type="button" className="rv-att-btn" onClick={() => act.neverMind(id, q)}>Never mind: it wasn’t decided</button>
+        <button type="button" className="rv-att-btn" onClick={() => act.neverMind(id, q)}>{decided ? 'Discard it' : 'Never mind: it wasn’t decided'}</button>
         {statusEl}
       </p>
       </form>
@@ -167,6 +170,8 @@ function FindPanel({ id, q, act }) {
 // What the popup shows, kept while it is open; a different item starts clean (its key is the item).
 function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
   const v = items[id];
+  const fq = findQuestion(items, questions, id);
+  const unsaved = useDraft(decisionKey(id)).draft != null; // typed, and not saved as the decision
   const why = mark ? `Marked ${mark} by whoever wrote it; the rater hasn’t rated it.` : '';
   const markLine = mark ? (
     <p className="rv-att-sr">
@@ -175,8 +180,8 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
   ) : null;
   if (!v) return markLine;
   const ss = v.specialistState;
+  const looking = !v.decision && Boolean(finding[id] || (fq && !putAside[fq.id]));
   const editable = att.canCorrect ? att.correctable || [] : [];
-  const fq = findQuestion(items, questions, id);
   return (
     <>
       {markLine}
@@ -196,7 +201,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       <dl className="rv-att-factors">
         {FACTORS.map((f) => <Fragment key={f.key}><Factor f={f} id={id} v={v} editable={editable.indexOf(f.key) >= 0} finding={finding[id]} act={act} /></Fragment>)}
       </dl>
-      {!v.decision && (finding[id] || (fq && !putAside[fq.id])) ? <FindPanel id={id} q={fq} act={act} /> : null}
+      {looking || unsaved ? <FindPanel id={id} q={fq} asking={Boolean(finding[id])} decided={Boolean(v.decision)} act={act} /> : null}
       {!att.canCorrect ? <p className="rv-att-note">Read-only: correcting a factor needs the attention-rater skill, which this server could not load.</p> : null}
     </>
   );
@@ -209,7 +214,7 @@ export function Attention() {
   const items = useMemo(() => Object.fromEntries(((att && att.items) || []).map((r) => [r.target, r])), [att]);
   const open = useContext(OpenPillContext); // { id, el, mark }: mark is the label of a level mark that isn't a rating
   const { togglePill } = useContext(ActionsContext);
-  const { change: changeDraft } = useContext(DraftsContext);
+  const drafts = useContext(DraftsContext);
   const spots = useContext(SpotsContext);
   const { ownChange } = useLive();
   // "already decided" set to yes: the find panel for these targets is open,
@@ -266,9 +271,12 @@ export function Attention() {
     const now = await own.redraw();
     if (!now || levelOf(now.attention?.items, id) === before) return;
     scrollToPlace(place);
-    togglePill(null);
     const pill = spots.find(`pill:${id}`)?.el;
-    if (pill && shown(pill)) pill.focus({ preventScroll: true });
+    // still typing in the popup: it stays, by the pill where that is now
+    const typing = drafts.now(decisionKey(id)) && refs.floating.current?.contains(document.activeElement);
+    togglePill(null);
+    if (typing && pill) togglePill({ ...open, el: pill });
+    else if (pill && shown(pill)) pill.focus({ preventScroll: true });
   };
 
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
@@ -305,14 +313,16 @@ export function Attention() {
     say(id, text, setStatus) {
       setStatus(' Saving…');
       const own = ownChange();
-      sayDecision({ variables: { target: id, text } }).then(() => {
+      onItsWay(drafts, decisionKey(id), text);
+      sayDecision({ variables: { target: id, text: text.trim() } }).then(() => {
         setFinding((f) => without(f, id));
-        changeDraft(decisionKey(id), nowSaved(text));
-        changeDraft(hintKey(id), dropped);
+        nowSaved(drafts, decisionKey(id), text);
+        drafts.change(hintKey(id), dropped);
         setStatus('');
         return regroup(id, own);
       }, (err) => {
         own.none();
+        notSaved(drafts, decisionKey(id), text);
         setStatus(` Not saved: ${errorText(err)}`);
       });
     },
@@ -330,8 +340,8 @@ export function Attention() {
     },
     neverMind(id, q) {
       setFinding((f) => without(f, id));
-      changeDraft(decisionKey(id), dropped);
-      changeDraft(hintKey(id), dropped);
+      drafts.change(decisionKey(id), dropped);
+      drafts.change(hintKey(id), dropped);
       if (q) setPutAside((o) => ({ ...o, [q.id]: true }));
     },
   };

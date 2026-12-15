@@ -22,7 +22,7 @@
 //                     returns what it filed instead of asking twice.
 //   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useApolloClient, useMutation } from '@apollo/client/react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN, REVIEW as REVIEW_QUERY } from '../client/documents.mjs';
@@ -119,7 +119,7 @@ export function newSendKey() {
 
 export function useSendKeys() {
   const [keys, setKeys] = useState({}); // what -> key, for sends not yet known to have arrived
-  return {
+  return useMemo(() => ({
     keyFor(what) {
       if (keys[what]) return keys[what];
       const key = newSendKey();
@@ -133,7 +133,7 @@ export function useSendKeys() {
         return rest;
       });
     },
-  };
+  }), [keys]);
 }
 
 export function useAsk() {
