@@ -552,7 +552,7 @@ async function serve() {
     w(at, { recursive: true }, (ev, f) => {
       if (!f) return;
       const rel = (base ? `${base}/` : '') + String(f).replace(/\\/g, '/');
-      if (!/\.tmp-\d+$/.test(rel) && globsMatch(globs, rel)) note(path.join(at, String(f)));
+      if (!/\.(tmp-)?\d+$|\.lock$/.test(rel) && globsMatch(globs, rel)) note(path.join(at, String(f)));
     });
   }
 
