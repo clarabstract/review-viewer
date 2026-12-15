@@ -577,7 +577,7 @@ function FactValue({ value }) {
       <ul>
         {Object.entries(value).map(([k, v]) => (
           <li key={k}>
-            <strong>{k}:</strong> <FactValue value={v} />
+            <strong>{`${k}:`}</strong> <FactValue value={v} />
           </li>
         ))}
       </ul>

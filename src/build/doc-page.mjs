@@ -1702,10 +1702,7 @@ function FactValue({ value }) {
     return /* @__PURE__ */ jsx16("ul", { children: value.map((v, i) => /* @__PURE__ */ jsx16("li", { children: /* @__PURE__ */ jsx16(FactValue, { value: v }) }, i)) });
   if (value !== null && typeof value === "object")
     return /* @__PURE__ */ jsx16("ul", { children: Object.entries(value).map(([k, v]) => /* @__PURE__ */ jsxs10("li", { children: [
-      /* @__PURE__ */ jsxs10("strong", { children: [
-        k,
-        ":"
-      ] }),
+      /* @__PURE__ */ jsx16("strong", { children: `${k}:` }),
       " ",
       /* @__PURE__ */ jsx16(FactValue, { value: v })
     ] }, k)) });
