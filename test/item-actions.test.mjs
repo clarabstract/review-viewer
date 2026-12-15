@@ -64,7 +64,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
   assert.equal(panel.hidden, false);
   assert.equal(panel.getAttribute('aria-label'), 'Ask about choice Pick A');
   assert.equal(panel.querySelector('.ia-p-title').textContent, 'choice Pick A');
-  assert.equal(panel.querySelector('.ia-label').textContent, 'Ask the planner');
+  assert.equal(panel.querySelector('.ia-label').textContent, 'Your question');
   assert.equal(panel.querySelector('.ia-submit').textContent, 'Send question');
   assert.equal(panel.querySelector('.ia-key').textContent, 'Ctrl+Enter to send');
   const box = panel.querySelector('.ia-text');

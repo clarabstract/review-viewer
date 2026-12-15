@@ -732,6 +732,7 @@ function Panel() {
         New reply below ↓
       </button>
       <div className="ia-form" hidden={view.mode === 'view'}>
+        <p className="ia-kinds">A question gets an answer here. A comment goes to whoever fixes it.</p>
         <p className="ia-hint" role="note" hidden={!view.hint}>{view.hint}</p>
         {carried ? (
           <label className="ia-carry">
@@ -739,7 +740,7 @@ function Panel() {
             {` Also record the verdict: ${carried.verdict === 'accept' ? 'Accept' : 'Overrule'}`}
           </label>
         ) : null}
-        <label className="ia-label" htmlFor={boxId}>{view.mode === 'comment' ? 'Your comment' : `Ask the ${words.agent}`}</label>
+        <label className="ia-label" htmlFor={boxId}>{view.mode === 'comment' ? 'Your comment' : 'Your question'}</label>
         <textarea
           className="ia-text"
           rows={4}

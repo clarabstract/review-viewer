@@ -35,11 +35,11 @@
        "body": "{schema.Mutation.confirmBooking} says nothing about a cancelled booking.",
        "fields": [
         {
-         "label": "Breaks",
+         "label": "Affects",
          "value": "`entities.booking.lifecycles.status.transitions.confirm`, in {entities.booking.lifecycles.status}"
         },
         {
-         "label": "Cites",
+         "label": "Evidence",
          "value": [
           "`spec/schema.graphql:155`"
          ]
