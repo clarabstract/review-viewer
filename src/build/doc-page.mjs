@@ -33,10 +33,15 @@ function InlineProse({ text, links }) {
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Fragment as Fragment2, jsx as jsx2, jsxs } from "react/jsx-runtime";
 var VIEWS = [
-  ["high", "Review only"],
-  ["default", "Default"],
-  ["all", "Everything"]
+  ["high", "Must look"],
+  ["default", "Normal"],
+  ["all", "All"]
 ];
+var HIDES = {
+  high: "Hides the detail of items rated Maybe or Skip: folded away, or cut down to a heading with a Show button.",
+  default: "Hides the detail of items rated Skip: folded away, or cut down to a heading with a Show button.",
+  all: "Hides nothing: every fold of items and notes is open."
+};
 function ViewControl({ live, view, choose }) {
   const ref = useRef(null);
   const onKeyDown = (e) => {
@@ -161,7 +166,10 @@ function Sidebar({ nav, live = false, indexHref = null }) {
   const onToggle = (dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen });
   return /* @__PURE__ */ jsxs(Fragment2, { children: [
     indexHref && /* @__PURE__ */ jsx2("p", { className: "toc-index", children: /* @__PURE__ */ jsx2("a", { href: indexHref, children: "← All reviews" }) }),
-    nav.view === "ctl" ? /* @__PURE__ */ jsx2(ViewControl, { live, view, choose }) : /* @__PURE__ */ jsx2("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
+    nav.view === "ctl" ? /* @__PURE__ */ jsxs(Fragment2, { children: [
+      /* @__PURE__ */ jsx2(ViewControl, { live, view, choose }),
+      /* @__PURE__ */ jsx2("p", { className: "view-hint", hidden: !live, children: HIDES[view] })
+    ] }) : /* @__PURE__ */ jsx2("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
     /* @__PURE__ */ jsx2("div", { className: "chg-slot" }),
     /* @__PURE__ */ jsxs("details", { className: "toc", open: true, ref: listRef, children: [
       /* @__PURE__ */ jsx2("summary", { children: "Contents" }),
@@ -427,8 +435,8 @@ function Cases({ entry, view }) {
   const c = item.cases;
   return /* @__PURE__ */ jsxs3("details", { className: "doc-cases", "data-fill-from": copy ? dom : void 0, "data-cases-fold": "", open: Boolean(c.open) && !copy, children: [
     /* @__PURE__ */ jsxs3("summary", { children: [
-      c.summary != null ? /* @__PURE__ */ jsx5(InlineProse, { text: c.summary, links: view.links }) : c.body?.error ? "cases unavailable" : plural(casesCount(c), "case"),
-      c.unreviewed && /* @__PURE__ */ jsx5("span", { className: "doc-case-state", "data-case-state": "", children: " · unreviewed" })
+      c.summary != null ? /* @__PURE__ */ jsx5(InlineProse, { text: c.summary, links: view.links }) : c.body?.error ? "cases unavailable" : plural(casesCount(c), "test case"),
+      c.unreviewed && /* @__PURE__ */ jsx5("span", { className: "doc-case-state", "data-case-state": "", children: " · unchecked" })
     ] }),
     /* @__PURE__ */ jsx5("div", { className: "doc-cases-body", children: copy ? /* @__PURE__ */ jsx5("p", { children: /* @__PURE__ */ jsx5("a", { href: `#${dom}`, children: item.title }) }) : /* @__PURE__ */ jsxs3(Fragment6, { children: [
       c.text && /* @__PURE__ */ jsx5(Prose, { text: c.text, links: view.links }),

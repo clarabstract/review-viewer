@@ -4,10 +4,15 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Fragment as Fragment2, jsx, jsxs } from "react/jsx-runtime";
 var VIEWS = [
-  ["high", "Review only"],
-  ["default", "Default"],
-  ["all", "Everything"]
+  ["high", "Must look"],
+  ["default", "Normal"],
+  ["all", "All"]
 ];
+var HIDES = {
+  high: "Hides the detail of items rated Maybe or Skip: folded away, or cut down to a heading with a Show button.",
+  default: "Hides the detail of items rated Skip: folded away, or cut down to a heading with a Show button.",
+  all: "Hides nothing: every fold of items and notes is open."
+};
 function ViewControl({ live, view, choose }) {
   const ref = useRef(null);
   const onKeyDown = (e) => {
@@ -132,7 +137,10 @@ function Sidebar({ nav, live = false, indexHref = null }) {
   const onToggle = (dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen });
   return /* @__PURE__ */ jsxs(Fragment2, { children: [
     indexHref && /* @__PURE__ */ jsx("p", { className: "toc-index", children: /* @__PURE__ */ jsx("a", { href: indexHref, children: "← All reviews" }) }),
-    nav.view === "ctl" ? /* @__PURE__ */ jsx(ViewControl, { live, view, choose }) : /* @__PURE__ */ jsx("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
+    nav.view === "ctl" ? /* @__PURE__ */ jsxs(Fragment2, { children: [
+      /* @__PURE__ */ jsx(ViewControl, { live, view, choose }),
+      /* @__PURE__ */ jsx("p", { className: "view-hint", hidden: !live, children: HIDES[view] })
+    ] }) : /* @__PURE__ */ jsx("p", { className: "view-none", children: "No attention ratings yet, so there is no detail filter and every item shows in full." }),
     /* @__PURE__ */ jsx("div", { className: "chg-slot" }),
     /* @__PURE__ */ jsxs("details", { className: "toc", open: true, ref: listRef, children: [
       /* @__PURE__ */ jsx("summary", { children: "Contents" }),
@@ -618,7 +626,6 @@ var CHANGES_CSS = [
   ".chg-box { border-left: 3px solid var(--chg-mod); padding: 0.3rem 0.6rem; margin: 0.4rem 0; font-size: 0.88rem; }",
   ".chg-box dt { font-weight: 600; } .chg-box dd { margin: 0 0 0.4rem; overflow-wrap: anywhere; }",
   ".chg-box ul.chg-sub { margin: 0.2rem 0; padding-left: 1.1rem; }",
-  ".chg-strip .chg-type { display: inline-block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--rule); padding: 0.1rem 0.3rem; margin-right: 0.3rem; }",
   ".chg-strip .chg-sum { color: var(--muted); font-size: 0.9rem; }",
   ".chg-case { border-left: 2px solid var(--rule); padding-left: 0.5rem; margin: 0.35rem 0; }",
   ".chg-case > p { margin: 0.2rem 0; } .chg-case .chg-table { color: var(--muted); font-size: 0.85rem; }",
@@ -826,6 +833,7 @@ var ITEM_ACTIONS_CSS = [
   "[data-ia-outcome] > .ia-outcome { margin-top: 0.5rem; }",
   ".ia-empty { color: var(--muted); margin: 0.5rem 0; }",
   ".ia-hint { margin: 0.5rem 0 0; padding: 0.25rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.85rem; }",
+  ".ia-kinds { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.85rem; }",
   ".ia-label { display: block; margin: 0.5rem 0 0.2rem; color: var(--muted); }",
   ".ia-text { font: inherit; width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 3px; padding: 0.35rem; resize: vertical; }",
   ".ia-row-btns, .ia-p-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.4rem; }",
@@ -1127,7 +1135,7 @@ function Icon({ name, size = 14, className = "rv-icon", ...rest }) {
 
 // src/ui/Attention.jsx
 import { Fragment as Fragment5, jsx as jsx8, jsxs as jsxs4 } from "react/jsx-runtime";
-var LABEL = { review: "Review", maybe: "Maybe", skip: "Skip" };
+var LABEL = { review: "Look", maybe: "Maybe", skip: "Skip" };
 var FACTORS = [
   { key: "decided", name: "Already decided", values: ["yes", "partly", "no"] },
   { key: "uncertainty", name: "Agent uncertainty", values: ["high", "medium", "low"] },
@@ -1647,14 +1655,14 @@ function NoteRow({ n, findings, onPick }) {
   }
   if (n.dom && n.key) {
     return /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": `cases:${n.key}`, "data-cases": n.dom, onClick: onPick, children: [
-      /* @__PURE__ */ jsx10("span", { className: "pw-meta", children: /* @__PURE__ */ jsx10("span", { className: "pw-high", children: "Review" }) }),
-      /* @__PURE__ */ jsx10("span", { className: "pw-name", children: `Read the ${plural(n.n, "case")} of ${n.key}${n.again ? " again: changed since reviewed" : ""}` })
+      /* @__PURE__ */ jsx10("span", { className: "pw-meta", children: /* @__PURE__ */ jsx10("span", { className: "pw-high", children: "Look" }) }),
+      /* @__PURE__ */ jsx10("span", { className: "pw-name", children: `Read the ${plural(n.n, "test case")} of ${n.key}${n.again ? " again: changed since checked" : ""}` })
     ] }) });
   }
   return /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": n.note, "data-key": n.note, onClick: onPick, children: [
     /* @__PURE__ */ jsxs5("span", { className: "pw-meta", children: [
       /* @__PURE__ */ jsx10("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
-      n.level === "high" ? /* @__PURE__ */ jsx10("span", { className: "pw-high", children: "Review" }) : null,
+      n.level === "high" ? /* @__PURE__ */ jsx10("span", { className: "pw-high", children: "Look" }) : null,
       n.on ? /* @__PURE__ */ jsx10("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
     ] }),
     /* @__PURE__ */ jsx10("span", { className: "pw-name", children: /* @__PURE__ */ jsx10(Refs, { text: n.name || n.note, control: true }) })
@@ -1912,7 +1920,7 @@ function ProgressWidget({ footRef }) {
           /* @__PURE__ */ jsxs5("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
             /* @__PURE__ */ jsx10("p", { className: "pw-title", id: "pw-title", children: v.title }),
             /* @__PURE__ */ jsx10("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, ref: list, ...track("notes"), children: v.rows.map((n) => /* @__PURE__ */ jsx10(NoteRow, { n, findings: v.findings, onPick: pickNote }, rowKey(n))) }),
-            /* @__PURE__ */ jsx10("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Review are reviewed." })
+            /* @__PURE__ */ jsx10("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
           ] }),
           /* @__PURE__ */ jsxs5("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
             /* @__PURE__ */ jsx10("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
@@ -1927,7 +1935,7 @@ function ProgressWidget({ footRef }) {
             /* @__PURE__ */ jsx10("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
           ] }),
           /* @__PURE__ */ jsxs5("div", { className: "pw-foot", children: [
-            /* @__PURE__ */ jsx10("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => document.documentElement.classList.toggle("rv-open-only"), children: "Show only what’s open" }),
+            /* @__PURE__ */ jsx10("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => document.documentElement.classList.toggle("rv-open-only"), children: "Hide finished items" }),
             /* @__PURE__ */ jsxs5("div", { className: "pw-extra", children: [
               v.stale ? /* @__PURE__ */ jsxs5("details", { className: "pw-stale", children: [
                 /* @__PURE__ */ jsx10("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
