@@ -66,6 +66,7 @@ function anchorOf(el, from) {
     getBoundingClientRect() {
       const now = el.isConnected ? el.getBoundingClientRect() : null;
       if (!now || (!now.width && !now.height)) return moved(page.left - window.scrollX, page.top - window.scrollY);
+      if (!from) return now;
       return moved(box.left + now.left - start.left, box.top + now.top - start.top);
     },
   };

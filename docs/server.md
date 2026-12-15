@@ -49,7 +49,7 @@ The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with
 
 ## Commits named on the page
 
-A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/Refs.jsx`) asks the `commits(refs:)` query for those it finds, at most 50 at a time and each once, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. In a reply or an outcome the server marks them itself, as it finds them (the page is sent the text again once they are found). `HEAD` alone counts only in the changes view.
+A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/Refs.jsx`, `src/client/commits.mjs`) asks the `commits(refs:)` query for those it finds, at most 50 at a time and each once, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. In a reply or an outcome the server marks them itself, as it finds them (the page is sent the text again once they are found). `HEAD` alone counts only in the changes view.
 
 ## Revisions in progress
 

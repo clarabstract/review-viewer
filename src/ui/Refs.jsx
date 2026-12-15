@@ -3,25 +3,16 @@
 // repository doesn't have stays plain text. GitRefs.jsx shows a marked one's
 // message on hover, focus or tap.
 
-import { useQuery } from '@apollo/client/react';
 import { createContext, useContext } from 'react';
-import { doc } from '../client/apollo.mjs';
-import { COMMITS } from '../client/documents.mjs';
 import { markRefs, refsIn, refsInHtml, segments } from './git-refs.mjs';
 
-// whether there is a server to ask
-export const CommitsContext = createContext(false);
-
-const MOST = 40; // in one text: the server takes 50 at once
-// Finds a commit by its ref, among `refs` (a string: "a,b"), or gives null. A
-// ref is asked for once (src/client/apollo.mjs); while it is, and when it
-// can't be, its text stays plain.
-export function useCommits(refs) {
-  const { data } = useQuery(doc(COMMITS), { variables: { refs: refs.split(',').slice(0, MOST) } });
-  return (ref) => data?.commits.find((c) => c.ref === ref) ?? null;
-}
+// The hook that finds a commit (src/client/commits.mjs), or null with no server
+// to ask. Given by the page, so that the server, which draws this too, doesn't
+// load the page's GraphQL client.
+export const CommitsContext = createContext(null);
 
 function Marked({ text, refs, compared, control }) {
+  const useCommits = useContext(CommitsContext);
   return segments(text, compared, useCommits(refs)).map((p, i) => (typeof p === 'string' ? p : (
     <span key={i} className="git-ref" data-git-ref={p.ref} aria-describedby="git-ref-pop" tabIndex={control ? undefined : 0}>{p.ref}</span>
   )));
@@ -38,6 +29,7 @@ export function Refs({ text, compared = false, control = false }) {
 }
 
 function MarkedCode({ html, refs, className }) {
+  const useCommits = useContext(CommitsContext);
   return <code className={className} dangerouslySetInnerHTML={{ __html: markRefs(html, useCommits(refs)) }} />;
 }
 // Code highlighted by the server.

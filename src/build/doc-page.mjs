@@ -398,8 +398,8 @@ function Folds({ view, children }) {
   const actions = useMemo2(() => ({
     // the reader opened or closed one: it is no jump's any more
     setFold: (id, open) => setFolds((f) => ({ ...f, [id]: { open } })),
-    // opens these, for the jump `by` when there is one
-    openFolds: (ids, by) => setFolds((f) => ({ ...f, ...Object.fromEntries(ids.map((id) => [id, by ? { open: true, by } : { open: true }])) })),
+    // opens these, for the jump `by` when there is one; an item a jump shows whole stays so, whatever Back does
+    openFolds: (ids, by) => setFolds((f) => ({ ...f, ...Object.fromEntries(ids.map((id) => [id, by && kindOf(id) !== "shown" ? { open: true, by } : { open: true }])) })),
     // Back and Forward: what the jumps `undone` opened closes, what those `redone` opened opens again
     moveFolds: (undone, redone) => setFolds((f) => changeAll(f, (x) => undone.includes(x.by) ? { ...x, open: false } : redone.includes(x.by) ? { ...x, open: true } : x)),
     // those kept from before a reload
@@ -418,9 +418,9 @@ import useLocalStorageState from "use-local-storage-state";
 // src/client/place.mjs
 var stableId = (id) => Boolean(id) && !/^(rv|ia)-/.test(id);
 var shown = (el) => el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
-function scrollAnchor(doc2 = document) {
+function scrollAnchor(doc = document) {
   let best = null;
-  for (const el of doc2.querySelectorAll("main [id], .top [id]")) {
+  for (const el of doc.querySelectorAll("main [id], .top [id]")) {
     const r = el.getBoundingClientRect();
     if (!r.height || r.top > 1 || best && r.top <= best.top) continue;
     if (!stableId(el.id) || !shown(el) || getComputedStyle(el).position === "sticky") continue;
@@ -1138,219 +1138,7 @@ function ReqBox({ view }) {
 import { Fragment as Fragment5, useEffect as useEffect4, useRef as useRef4, useState as useState7 } from "react";
 
 // src/ui/Refs.jsx
-import { useQuery } from "@apollo/client/react";
 import { createContext as createContext2, useContext as useContext11 } from "react";
-
-// src/client/apollo.mjs
-import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, gql } from "@apollo/client";
-import { BatchLink } from "@apollo/client/link/batch";
-import { RetryLink } from "@apollo/client/link/retry";
-import { print } from "graphql";
-import { createClient } from "graphql-sse";
-import { Observable, combineLatest, map, tap } from "rxjs";
-var parsed = /* @__PURE__ */ new Map();
-var doc = (source) => {
-  if (!parsed.has(source)) parsed.set(source, gql(source));
-  return parsed.get(source);
-};
-
-// src/client/documents.mjs
-var REVIEW_FIELDS = (
-  /* GraphQL */
-  `
-  fragment AnswerFields on Answer {
-    target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved status proposedBy casesChanged factors
-    decision { quote date how question }
-  }
-  fragment QuestionFields on Question {
-    id target note on at finding kind text asked status answering wakeFailed
-    reply replied replyHtml replyHead replyFoot proposalDropped
-    proposalView {
-      fp kind status target targetName elsewhere replace used reason gone
-      fields { verdict answer comment quote date }
-      recorded { verdict answer comment quote date }
-    }
-  }
-  fragment RatingFields on Rating {
-    target ref level page route step factors corrections specialist
-    rated { level route }
-    decision { quote date how question }
-    specialistState { state specialist decision why date }
-  }
-  fragment ReviewerFields on Reviewer { id name seen { id value } }
-  fragment ReviewFields on Review {
-    version build solution
-    revision { status started reason newChecks }
-    reviewer { ...ReviewerFields }
-    notes { note kind level on name dom }
-    items { on type dom level casesCount }
-    walkthrough
-    findings { finding name dom level listId }
-    cards { target holds }
-    lists { key targets }
-    summaryLive { targets }
-    answers { ...AnswerFields }
-    questions { ...QuestionFields }
-    stale { answers { entry reason } questions { id reason } }
-    attention { canCorrect correctable items { ...RatingFields } }
-    problems
-  }
-`
-);
-var REVIEW_EVENTS = (
-  /* GraphQL */
-  `
-  subscription ReviewEvents {
-    events {
-      ... on StateChanged { review { ...ReviewFields } }
-      ... on FilesChanged { unreadable }
-      ... on Heartbeat { at }
-    }
-  }
-  ${REVIEW_FIELDS}
-`
-);
-var REVIEW = (
-  /* GraphQL */
-  `
-  query Review { review { ...ReviewFields } }
-  ${REVIEW_FIELDS}
-`
-);
-var REDRAW = (
-  /* GraphQL */
-  `
-  query Redraw { document review { ...ReviewFields } }
-  ${REVIEW_FIELDS}
-`
-);
-var RATED_ANSWER = (
-  /* GraphQL */
-  `
-  fragment RatedAnswerFields on Answer {
-    target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved status proposedBy casesChanged factors
-    decision { quote date how question }
-  }
-`
-);
-var RATED_RATING = (
-  /* GraphQL */
-  `
-  fragment RatedRatingFields on Rating {
-    target ref level page route step factors corrections specialist
-    rated { level route }
-    decision { quote date how question }
-    specialistState { state specialist decision why date }
-  }
-`
-);
-var ASKED_QUESTION = (
-  /* GraphQL */
-  `
-  fragment AskedQuestionFields on Question {
-    id target note on at finding kind text asked status answering wakeFailed
-    reply replied replyHtml replyHead replyFoot proposalDropped
-    proposalView {
-      fp kind status target targetName elsewhere replace used reason gone
-      fields { verdict answer comment quote date }
-      recorded { verdict answer comment quote date }
-    }
-  }
-`
-);
-var SET_FACTOR = (
-  /* GraphQL */
-  `
-  mutation SetFactor($target: ID!, $factor: String!, $value: String!) {
-    setFactor(target: $target, factor: $factor, value: $value) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
-  }
-  ${RATED_ANSWER}
-  ${RATED_RATING}
-`
-);
-var FIND_DECISION = (
-  /* GraphQL */
-  `
-  mutation FindDecision($target: ID!, $hint: String, $key: String) {
-    findDecision(target: $target, hint: $hint, key: $key) { on question { ...AskedQuestionFields } }
-  }
-  ${ASKED_QUESTION}
-`
-);
-var SAY_DECISION = (
-  /* GraphQL */
-  `
-  mutation SayDecision($target: ID!, $text: String!) {
-    sayDecision(target: $target, text: $text) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
-  }
-  ${RATED_ANSWER}
-  ${RATED_RATING}
-`
-);
-var ACT_ON_PROPOSAL = (
-  /* GraphQL */
-  `
-  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!) {
-    actOnProposal(question: $question, action: $action, fp: $fp) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
-  }
-  ${ASKED_QUESTION}
-  ${RATED_ANSWER}
-`
-);
-var SETTINGS_FIELDS = (
-  /* GraphQL */
-  `
-  fragment ReviewerSettingsFields on ReviewerSettings {
-    root rootFrom reviewer reviewerFrom problem settingsFile reviewers ratedFor
-    profile { text hash } log canEdit
-  }
-`
-);
-var REVIEWER_SETTINGS = (
-  /* GraphQL */
-  `
-  query ReviewerSettings { reviewerSettings { ...ReviewerSettingsFields } }
-  ${SETTINGS_FIELDS}
-`
-);
-var CHOOSE_REVIEWER = (
-  /* GraphQL */
-  `
-  mutation ChooseReviewer($name: String!) { chooseReviewer(name: $name) { ...ReviewerSettingsFields } }
-  ${SETTINGS_FIELDS}
-`
-);
-var SAVE_PROFILE = (
-  /* GraphQL */
-  `
-  mutation SaveProfile($text: String!, $hash: String!) { saveProfile(text: $text, hash: $hash) { ...ReviewerSettingsFields } }
-  ${SETTINGS_FIELDS}
-`
-);
-var COMMITS = (
-  /* GraphQL */
-  `
-  query Commits($refs: [String!]!) { commits(refs: $refs) { ref sha subject body author date } }
-`
-);
-var ANSWER = (
-  /* GraphQL */
-  `
-  mutation Answer($input: AnswerInput!, $seenVersion: String) {
-    answer(input: $input, seenVersion: $seenVersion) { ...RatedAnswerFields }
-  }
-  ${RATED_ANSWER}
-`
-);
-var ASK = (
-  /* GraphQL */
-  `
-  mutation Ask($target: ID!, $text: String!, $key: String) { ask(target: $target, text: $text, key: $key) { ...AskedQuestionFields } }
-  ${ASKED_QUESTION}
-`
-);
 
 // src/ui/git-refs.mjs
 var BEFORE = "(?<![\\w/@#-]|(?<!\\.)\\.)";
@@ -1389,13 +1177,9 @@ function markRefs(html2, commitOf) {
 
 // src/ui/Refs.jsx
 import { jsx as jsx12 } from "react/jsx-runtime";
-var CommitsContext = createContext2(false);
-var MOST = 40;
-function useCommits(refs) {
-  const { data } = useQuery(doc(COMMITS), { variables: { refs: refs.split(",").slice(0, MOST) } });
-  return (ref) => data?.commits.find((c) => c.ref === ref) ?? null;
-}
+var CommitsContext = createContext2(null);
 function Marked({ text, refs, compared, control }) {
+  const useCommits = useContext11(CommitsContext);
   return segments(text, compared, useCommits(refs)).map((p, i) => typeof p === "string" ? p : /* @__PURE__ */ jsx12("span", { className: "git-ref", "data-git-ref": p.ref, "aria-describedby": "git-ref-pop", tabIndex: control ? void 0 : 0, children: p.ref }, i));
 }
 function Refs({ text, compared = false, control = false }) {
@@ -1406,6 +1190,7 @@ function Refs({ text, compared = false, control = false }) {
   return refs ? /* @__PURE__ */ jsx12(Marked, { text: s, refs, compared, control }) : s;
 }
 function MarkedCode({ html: html2, refs, className }) {
+  const useCommits = useContext11(CommitsContext);
   return /* @__PURE__ */ jsx12("code", { className, dangerouslySetInnerHTML: { __html: markRefs(html2, useCommits(refs)) } });
 }
 function Code({ html: html2 }) {
@@ -2367,8 +2152,8 @@ function Section2({ section: s }) {
   ] }) });
 }
 var Header = memo(function Header2({ tools = null }) {
-  const doc2 = useDocument();
-  const { summaryTarget: at } = doc2;
+  const doc = useDocument();
+  const { summaryTarget: at } = doc;
   const hydrated = useHydrated();
   const { nav } = useContext14(DocumentContext);
   const changes = useContext14(ChangesContext);
@@ -2377,38 +2162,38 @@ var Header = memo(function Header2({ tools = null }) {
   const here = useMemo5(() => comparison && { ...comparison, only: false }, [comparison]);
   const spot = useSpot([at != null && `card:at:${at}`], { at: "top" });
   return /* @__PURE__ */ jsxs12("header", { className: `top${mark.className}`, id: "top", children: [
-    doc2.kicker && /* @__PURE__ */ jsxs12("p", { className: "kicker", children: [
-      doc2.kindIcon && /* @__PURE__ */ jsx18(Icon, { name: doc2.kindIcon, size: 15 }),
-      /* @__PURE__ */ jsx18(Refs, { text: doc2.kicker })
+    doc.kicker && /* @__PURE__ */ jsxs12("p", { className: "kicker", children: [
+      doc.kindIcon && /* @__PURE__ */ jsx18(Icon, { name: doc.kindIcon, size: 15 }),
+      /* @__PURE__ */ jsx18(Refs, { text: doc.kicker })
     ] }),
     /* @__PURE__ */ jsxs12("div", { className: "doc-title-row", children: [
-      /* @__PURE__ */ jsx18("h1", { children: doc2.titleCode ? /* @__PURE__ */ jsx18("code", { children: doc2.title }) : /* @__PURE__ */ jsx18(Refs, { text: doc2.title }) }),
-      hydrated && /* @__PURE__ */ jsx18(ReturnOffer, { name: doc2.titleCode ? doc2.title.trim() : doc2.pageTitle ?? doc2.title }),
-      doc2.status && /* @__PURE__ */ jsxs12("span", { className: `doc-status${doc2.status.draft ? " doc-status-draft" : ""}`, children: [
-        /* @__PURE__ */ jsx18(Icon, { name: doc2.status.draft ? "draft" : "approved" }),
-        doc2.status.text
+      /* @__PURE__ */ jsx18("h1", { children: doc.titleCode ? /* @__PURE__ */ jsx18("code", { children: doc.title }) : /* @__PURE__ */ jsx18(Refs, { text: doc.title }) }),
+      hydrated && /* @__PURE__ */ jsx18(ReturnOffer, { name: doc.titleCode ? doc.title.trim() : doc.pageTitle ?? doc.title }),
+      doc.status && /* @__PURE__ */ jsxs12("span", { className: `doc-status${doc.status.draft ? " doc-status-draft" : ""}`, children: [
+        /* @__PURE__ */ jsx18(Icon, { name: doc.status.draft ? "draft" : "approved" }),
+        doc.status.text
       ] }),
       /* @__PURE__ */ jsx18(LeftToDecide, {}),
       /* @__PURE__ */ jsx18("span", { className: "doc-tools", "data-head-tools": "", children: tools })
     ] }),
-    (doc2.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs12("p", { className: "doc-line", children: [
+    (doc.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs12("p", { className: "doc-line", children: [
       l.label != null && /* @__PURE__ */ jsx18("strong", { children: l.label }),
       l.label != null && l.text ? " " : null,
       l.text != null && /* @__PURE__ */ jsx18(InlineProse, { text: l.text })
     ] }, i)),
-    doc2.summary && /* @__PURE__ */ jsxs12("div", { className: "summary", ref: spot, ...address(at, COMMENT), "data-target-head": at != null ? "" : void 0, children: [
+    doc.summary && /* @__PURE__ */ jsxs12("div", { className: "summary", ref: spot, ...address(at, COMMENT), "data-target-head": at != null ? "" : void 0, children: [
       /* @__PURE__ */ jsx18(PartHead, { at, how: "head" }),
-      /* @__PURE__ */ jsx18("div", { className: "summary-text", children: /* @__PURE__ */ jsx18(Prose, { text: doc2.summary }) }),
+      /* @__PURE__ */ jsx18("div", { className: "summary-text", children: /* @__PURE__ */ jsx18(Prose, { text: doc.summary }) }),
       at != null && /* @__PURE__ */ jsx18("span", { className: "summary-tags", children: mark.tag })
     ] }),
     mark.box,
-    doc2.summaryLive && /* @__PURE__ */ jsx18(SummaryLive, {}),
-    /* @__PURE__ */ jsx18(ScopeContext.Provider, { value: "top", children: /* @__PURE__ */ jsx18(ComparisonContext.Provider, { value: here, children: /* @__PURE__ */ jsx18(Blocks2, { blocks: doc2.topBlocks }) }) }),
+    doc.summaryLive && /* @__PURE__ */ jsx18(SummaryLive, {}),
+    /* @__PURE__ */ jsx18(ScopeContext.Provider, { value: "top", children: /* @__PURE__ */ jsx18(ComparisonContext.Provider, { value: here, children: /* @__PURE__ */ jsx18(Blocks2, { blocks: doc.topBlocks }) }) }),
     /* @__PURE__ */ jsxs12("p", { className: "counts", "data-progress-after": "", children: [
-      doc2.counts ?? null,
-      doc2.countsLink && /* @__PURE__ */ jsxs12(Fragment12, { children: [
-        doc2.counts ? " · " : null,
-        /* @__PURE__ */ jsx18("a", { href: `#${doc2.countsLink.dom}`, children: doc2.countsLink.text })
+      doc.counts ?? null,
+      doc.countsLink && /* @__PURE__ */ jsxs12(Fragment12, { children: [
+        doc.counts ? " · " : null,
+        /* @__PURE__ */ jsx18("a", { href: `#${doc.countsLink.dom}`, children: doc.countsLink.text })
       ] })
     ] }),
     !nav && changes?.control

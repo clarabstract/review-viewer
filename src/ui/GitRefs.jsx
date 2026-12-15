@@ -7,7 +7,7 @@ import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui
 import { useEffect, useEffectEvent, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { when } from './git-refs.mjs';
-import { useCommits } from './Refs.jsx';
+import { useCommits } from '../client/commits.mjs';
 
 const PLACING = [
   offset(4),

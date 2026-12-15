@@ -38,6 +38,7 @@ import { LiveRoot } from '../ui/LiveRoot.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { CommitsContext } from '../ui/Refs.jsx';
+import { useCommits } from './commits.mjs';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { ReviewShared } from '../ui/ReviewShared.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
@@ -120,7 +121,7 @@ function start() {
       <ApolloProvider client={client}>
         <LiveRoot {...live}>
           <ReviewShared>
-            <CommitsContext.Provider value>
+            <CommitsContext.Provider value={useCommits}>
               {shown && <ServedPage changes={changes} />}
             </CommitsContext.Provider>
           </ReviewShared>

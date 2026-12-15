@@ -53,6 +53,23 @@ test('folds the reader set, and those a jump opened, are there after a reload; B
   await expect(skipped).toHaveAttribute('open');
 });
 
+test('an item a jump shows whole stays whole after Back', async ({ page }) => {
+  const s = await serveKind('library');
+  await page.goto(s.url);
+  await ready(page);
+  const folded = item(page, 'on:parseRoomCode');
+  const height = async () => (await folded.boundingBox()).height;
+  const before = await height();
+  const id = await folded.getAttribute('id');
+  await page.evaluate((to) => { [...document.querySelectorAll('main a.ref')].find((a) => a.getAttribute('href') === `#${to}` && a.checkVisibility()).click(); }, id);
+  await expect(page).toHaveURL(new RegExp(`#${id}$`));
+  await expect.poll(height).toBeGreaterThan(before);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#/);
+  await page.waitForTimeout(200);
+  expect(await height()).toBeGreaterThan(before);
+});
+
 test('an item shown twice has one draft: typed in one, it is in the other, and saved from either it goes', async ({ page }) => {
   const s = await serveKind('plan');
   await page.goto(s.url);
