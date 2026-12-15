@@ -14,19 +14,6 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const out = (f) => path.join(ROOT, 'src', 'build', f);
 const BANNER = '// Built by scripts/build.mjs (npm run build). Do not edit.';
 
-// esbuild leaves strings as they are, so the spaces that mean nothing in the
-// GraphQL documents, and "; " at the end of each rule of the controls' CSS,
-// go here. Neither has a string of its own with braces in it. The rest of a
-// rule stays as written: the skills' tests look for it.
-const shortText = {
-  name: 'short-text',
-  setup(b) {
-    const load = (filter, shorten) => b.onLoad({ filter }, ({ path: file }) => ({ contents: shorten(readFileSync(file, 'utf8')), loader: 'js' }));
-    load(/[\\/]src[\\/]client[\\/]documents\.mjs$/, (js) => js.replace(/\/\* GraphQL \*\/ `[^`]*`/g, (t) => t.replace(/\s+/g, ' ').replace(/ ?([{}():,]) ?/g, '$1')));
-    load(/[\\/]src[\\/]ui[\\/]css\.mjs$/, (js) => js.replace(/^ +'.*',?(?= *(?:\/\/.*)?$)/gm, (line) => line.replace(/;? \}/g, '}')));
-  },
-};
-
 export async function outputs() {
   const common = { bundle: true, write: false, jsx: 'automatic', charset: 'utf8', legalComments: 'none', logLevel: 'silent', banner: { js: BANNER } };
   const page = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'Page.jsx')], format: 'esm', platform: 'node', packages: 'external' });
@@ -38,7 +25,6 @@ export async function outputs() {
     platform: 'browser',
     target: 'es2020',
     minify: true,
-    plugins: [shortText],
     define: { 'process.env.NODE_ENV': '"production"' },
   });
   // inlined in a <script> element: nothing in it may close the element
