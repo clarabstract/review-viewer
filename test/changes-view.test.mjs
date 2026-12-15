@@ -99,7 +99,7 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
   const strip = p.d.querySelector('main > [data-rv-mount] > .chg-strip#changes');
   assert.ok(strip, 'first in main');
   assert.equal(p.d.querySelector('main').firstElementChild.contains(strip), true);
-  assert.deepEqual([...strip.querySelectorAll('li')].map((li) => li.textContent), ['• a', '+ c', '− gone', '• API (section)']);
+  assert.deepEqual([...strip.querySelectorAll('li')].map((li) => li.textContent), ['• a changed', '+ c added', '− gone removed', '• A section changed: API']);
   assert.equal(strip.querySelector('li a').getAttribute('href'), '#export-a');
   assert.match(strip.querySelector('.chg-meta').textContent, /^Uncommitted changes \(HEAD → Working tree\) · 1 added, 1 changed, 1 removed\.$/);
   assert.deepEqual([...strip.querySelectorAll('.git-ref')].map((n) => n.textContent), ['HEAD'], 'HEAD alone counts where commits are compared');
@@ -268,7 +268,7 @@ test('section rows have tag and box with nested entries, and are listed in the s
   await opened(p, section);
   assert.equal(section.querySelector('.chg-box ul.chg-sub li').textContent, 'in section');
   const lis = [...p.d.querySelectorAll('.chg-strip li')].map((li) => li.textContent);
-  assert.ok(lis.includes('• Other (section)'));
+  assert.ok(lis.includes('• A section changed: Other'));
 });
 
 test('block rows mark the block, lead it with a tag, open a box, and are listed; a removed one is listed unlinked', async () => {
@@ -285,9 +285,9 @@ test('block rows mark the block, lead it with a tag, open a box, and are listed;
   assert.equal(added.querySelector('.chg-box'), null, 'an added block has no box');
   const lis = [...p.d.querySelectorAll('.chg-strip li')];
   const byText = (t) => lis.find((li) => li.textContent === t);
-  assert.equal(byText('• The prose (block)').querySelector('a').getAttribute('href'), '#api-prose');
-  assert.equal(byText('+ A block (block)').querySelector('a').getAttribute('href'), '#api-map');
-  assert.equal(byText('− Taken out (block)').querySelector('a'), null);
+  assert.equal(byText('• The prose changed').querySelector('a').getAttribute('href'), '#api-prose');
+  assert.equal(byText('+ A block was added').querySelector('a').getAttribute('href'), '#api-map');
+  assert.equal(byText('− Taken out was removed').querySelector('a'), null);
 });
 
 test('cmp.maps[dom] hides the diagram in that element and draws the given one after it', async () => {
@@ -308,9 +308,8 @@ test('rows say their kind and reason, and counts.text words the tally', async ()
   cmp.items[0].summary = 'steps changed';
   const p = await openRich(cmp);
   const li = p.d.querySelector('.chg-strip li');
-  assert.equal(li.querySelector('.chg-type').textContent, 'export');
-  assert.equal(li.querySelector('.chg-sum').textContent, ' steps changed');
-  assert.equal(li.textContent, '• exporta steps changed');
+  assert.equal(li.querySelector('.chg-sum').textContent, ': steps changed');
+  assert.equal(li.textContent, '• Export a changed: steps changed');
   assert.match(p.d.querySelector('.chg-strip .chg-meta').textContent, /^1 export changed, 1 story change\.$/);
 });
 

@@ -232,19 +232,41 @@ function ItemLink({ row, gone }) {
   return gone ? name : <a href={`#${row.dom}`}>{name}</a>;
 }
 
-// A section or block row: linked to its element unless it is gone.
+// A row reads as a sentence: "Section 3 changed: the request flow", "Component x changed: statement changed".
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const VERB = { added: 'added', changed: 'changed', removed: 'removed' };
+// the row's reason, without repeating its verb ("added; possibly renamed from x" says "possibly renamed from x")
+const reasonOf = (row, change = row.change) => {
+  const s = row.summary ? String(row.summary) : '';
+  return s === change ? '' : s.replace(new RegExp(`^${change}; `), '');
+};
+
+// A section or block row: linked to its element unless it is gone. A section says its number, a block
+// says its section, and a part that is no block of a section (the summary, a fact) is its own subject.
 function PartLink({ row, noun }) {
-  const name = <Refs text={`${row.title || `A ${noun}`} (${noun})`} compared control={row.change !== 'removed'} />;
-  return row.change === 'removed' || !row.dom ? name : <a href={`#${row.dom}`}>{name}</a>;
+  const title = row.title ? <Refs text={row.title} compared control={row.change !== 'removed'} /> : noun === 'block' ? 'A block' : null;
+  const link = title && row.change !== 'removed' && row.dom ? <a href={`#${row.dom}`}>{title}</a> : title;
+  const verb = VERB[row.change] || row.change;
+  const reason = reasonOf(row);
+  const tail = reason ? <span className="chg-sum">{` (${reason})`}</span> : null;
+  const sec = noun === 'section' ? /^section-(\d+)$/.exec(row.dom || '') : /^s(\d+)-b/.exec(row.dom || '');
+  const n = row.number != null ? row.number : sec ? sec[1] : null;
+  if (noun === 'section') {
+    return <span>{n != null ? `Section ${n} ${verb}` : `A section ${row.change === 'changed' ? verb : `was ${verb}`}`}{link ? <>{': '}{link}</> : null}{tail}</span>;
+  }
+  if (n != null) return <span>{`A part of section ${n} ${row.change === 'changed' ? verb : `was ${verb}`}`}{link ? <>{': '}{link}</> : null}{tail}</span>;
+  return <span>{link} {row.change === 'changed' ? verb : `was ${verb}`}{tail}</span>;
 }
 
-// A row of the strip: its kind (row.kind) before it, its one-line reason (row.summary) after it.
-function Said({ row, children }) {
+// An item row: "Component x changed: its one-line reason" (row.kind names the sort of item, row.summary the reason).
+function Said({ row, change = row.change, children }) {
+  const reason = reasonOf(row, change);
   return (
     <span>
-      {row.kind ? <span className="chg-type">{row.kind}</span> : null}
+      {row.kind ? `${cap(String(row.kind))} ` : null}
       {children}
-      {row.summary ? <span className="chg-sum">{` ${row.summary}`}</span> : null}
+      {` ${VERB[change] || change}`}
+      {reason ? <span className="chg-sum">{`: ${reason}`}</span> : null}
     </span>
   );
 }
@@ -271,7 +293,7 @@ function Strip({ cfg }) {
   }
   const rows = [
     ...(cmp.items || []).map((r) => [r.change, <Said row={r}><ItemLink row={r} /></Said>]),
-    ...(cmp.gone || []).map((r) => ['removed', <Said row={r}>{r.breaking ? (
+    ...(cmp.gone || []).map((r) => ['removed', <Said row={r} change="removed">{r.breaking ? (
       <span>
         <ItemLink row={r} gone />
         {' '}
@@ -285,8 +307,8 @@ function Strip({ cfg }) {
         <span className="chg-why"><Refs text={`${VERDICT_TEXT[v.verdict]}: ${v.why}`} compared /></span>
       </span>
     )]),
-    ...(cmp.sections || []).map((r) => [r.change, <Said row={r}><PartLink row={r} noun="section" /></Said>]),
-    ...(cmp.blocks || []).map((r) => [r.change, <Said row={r}><PartLink row={r} noun="block" /></Said>]),
+    ...(cmp.sections || []).map((r) => [r.change, <PartLink row={r} noun="section" />]),
+    ...(cmp.blocks || []).map((r) => [r.change, <PartLink row={r} noun="block" />]),
   ];
   const c = cmp.counts || {};
   // counts.text, when the comparison words its own tally, else the numbers
