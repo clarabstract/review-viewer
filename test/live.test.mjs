@@ -326,7 +326,7 @@ test('a page whose "what changed" control listed nothing at load still offers "R
   };
   const s = await serve({ git: true, adapter: withControl });
   const p = await load(s);
-  await waitFor(() => p.d.querySelector('.chg-opt input[value="last-update"] + span small'), { timeout: 15000, message: 'the control never listed its sources' });
+  await waitFor(() => /^No/.test(p.d.querySelector('.chg-opt input[value="last-update"] + span small')?.textContent ?? ''), { timeout: 15000, message: 'the control never listed its sources' });
   assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 1);
   edit(s.dir, 'The first note', 'The first note, changed');
   await waitFor(() => p.notice(), { timeout: 5000, message: 'the notice never showed' });

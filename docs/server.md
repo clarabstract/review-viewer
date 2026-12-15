@@ -36,7 +36,7 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 | --- | --- |
 | `Query.review` | Everything the page draws from: `version`, `build`, `reviewer` (with its `seen` marks), `notes`, `items`, `walkthrough`, `findings`, `answers`, `questions`, `stale`, `attention`, `problems` |
 | `Query.reviewerSettings`, `commits(refs)`, `changeSources`, `versions`, `changes(source, page)` | The settings box, commits named on the page, and the changes view's sources, commits to pick from and comparison |
-| `Mutation.visit(page)` | Records that the reviewer is here, for "Since my last visit"; answers `{ since, changed }` |
+| `Mutation.visit(page)` | Records that the reviewer is here, for "Since my last visit"; answers `{ since, changed, first }` |
 | `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
 | `Subscription.events` | Over server-sent events (`graphql-sse`, one POST with `Accept: text/event-stream`). The first event is the review as it is (`StateChanged`) or `FilesChanged` with `unreadable` when the files can't be read; then each change, and a `Heartbeat` every 15 seconds so a silent connection shows |
 
@@ -44,7 +44,7 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 
 A command the server refuses fails with `extensions.code` `BAD_INPUT`, `CONFLICT` (the file changed since the page read it) or `UNAVAILABLE` (the plan can't be read); any other failure says only "Unexpected error." and the server's log has the rest.
 
-The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with `?changes=<source>` for a comparison: `last-update`, `revision`, `git:<ref>`, `git:A..B`, or `off`), the agent-side `/api/watch`, `/api/watch/heartbeat` and `/api/watch/presence`, and `/hub/register`. The agent-side routes need the folder's secret (`X-Review-Secret`, from `review/server.json`, or `hub.json` for `/hub/register`); the secret is never in a URL.
+The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with `?changes=<source>` for a comparison: `last-update`, `revision`, `git:<ref>`, `git:A..B`, `pick` or `off`), the agent-side `/api/watch`, `/api/watch/heartbeat` and `/api/watch/presence`, and `/hub/register`. The agent-side routes need the folder's secret (`X-Review-Secret`, from `review/server.json`, or `hub.json` for `/hub/register`); the secret is never in a URL.
 
 ## Commits named on the page
 
@@ -190,10 +190,12 @@ The "new" badges (a reply or outcome not yet opened) are kept by the server, per
 
 The Changes control marks what differs from an earlier version. Choosing another comparison swaps the marks in place, without a reload, and puts the choice in the address.
 
-- **Since my last visit** (the default; nothing in the address) compares with the files as this reviewer last saw them. The server keeps that in `review/visits/visits.json`, per reviewer: when they were last here, and the text of the files then. The folder ignores itself in git. A visit ends after an hour with nothing done on any of the reviewer's pages, so a reload, a second tab or another device doesn't move what is compared with. On a first visit it says there is nothing to compare with; if the files change during it, it compares with what was seen first. With no reviewer set, everyone on the page shares one record.
+- **Since my last visit** (the default; nothing in the address) compares with the files as this reviewer last saw them. The server keeps that in `review/visits/visits.json`, per reviewer: when they were last here, and the text of the files then (the adapter's `files.kept`). Files over 2 MB in all are not kept, and the page says so when there is something to compare. The folder ignores itself in git. A visit ends after an hour with nothing done on any of the reviewer's pages, so a reload, a second tab or another device doesn't move what is compared with. On a first visit it says there is nothing to compare with; if the files change during it, it compares with what was seen first and says that. With no reviewer set, everyone on the page shares one record.
 - **Last update** is the newest of: the revision that just ended, drafts beside approved files, uncommitted changes, the last commit to these files, the last pull or merge.
-- **Pick a version** lists the last commits that changed the files (at most 20 looked at), with a box for any ref or `A..B`.
+- **Pick a version** (`?changes=pick` until one is picked, with nothing marked) lists the last commits that changed the files (at most 20 looked at), less the newest when the files are still as it left them, with a box for any ref or `A..B`.
 - **Off** marks nothing.
+
+Back and Forward compare with what the address they land on says.
 
 Only comparisons that can be made are offered: a commit the work can't be read at is left out. `changes(source, page)` refuses when the files have changed since `page` was drawn, since the marks wouldn't fit it.
 

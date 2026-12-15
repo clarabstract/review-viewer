@@ -36,8 +36,8 @@ const EFFECT_TEXT = {
 
 // ---- The control ------------------------------------------------------------
 
-// What ?changes= says: nothing for the last visit, else one of these, or a
-// source of the server's (git:<ref>, revision...).
+// What ?changes= says: nothing for the last visit, else one of these (pick:
+// nothing picked yet), or a source of the server's (git:<ref>, revision...).
 const LAST_VISIT = 'last-visit';
 const LAST_UPDATE = 'last-update';
 const PICK = 'pick';
@@ -45,7 +45,7 @@ const OFF = 'off';
 // which choice a source belongs to
 const choiceOf = (source) => {
   if (source === LAST_VISIT || source === OFF) return source;
-  return [LAST_UPDATE, 'revision', 'draft', 'uncommitted', 'last-commit'].includes(source) ? LAST_UPDATE : PICK;
+  return [LAST_UPDATE, 'revision', 'draft', 'uncommitted', 'last-commit', 'since-pull'].includes(source) ? LAST_UPDATE : PICK;
 };
 
 function setParams(params) {
@@ -57,7 +57,13 @@ function setParams(params) {
 // The versions to pick from, asked for once "Pick a version" is open, and a box for any other commit or range.
 function Versions({ source, onSource }) {
   const { data, error } = useQuery(doc(VERSIONS));
-  const [ref, setRef] = useState(source.startsWith('git:') ? source.slice(4) : '');
+  const refOf = (s) => (s.startsWith('git:') ? s.slice(4) : '');
+  const [ref, setRef] = useState(refOf(source));
+  const [from, setFrom] = useState(source);
+  if (from !== source) { // picked from the list, or Back
+    setFrom(source);
+    setRef(refOf(source));
+  }
   const submit = () => {
     const v = ref.trim();
     if (v) onSource(v.startsWith('git:') ? v : `git:${v}`);
@@ -68,7 +74,7 @@ function Versions({ source, onSource }) {
         <ul>
           {data.versions.map((c) => {
             const id = `git:${c.sha.slice(0, 10)}`;
-            return <li key={id}><button type="button" aria-pressed={String(id === source)} title={when(c.date)} onClick={() => { setRef(id.slice(4)); onSource(id); }}><code>{c.sha.slice(0, 7)}</code> {c.subject}</button></li>;
+            return <li key={id}><button type="button" aria-pressed={String(id === source)} title={when(c.date)} onClick={() => onSource(id)}><code>{c.sha.slice(0, 7)}</code> {c.subject}</button></li>;
           })}
         </ul>
       ) : <small>{error ? 'Could not list the versions.' : 'Listing versions…'}</small>}
@@ -88,29 +94,28 @@ function Versions({ source, onSource }) {
   );
 }
 
-// `visit`: { since, changed } once the server has recorded it, { failed } if it couldn't, else null
+// `visit`: { since, changed, first } once the server has recorded it, { failed } if it couldn't, else null
 const visitNote = (visit) => {
   if (!visit) return '';
   if (visit.failed) return 'Could not tell what you saw last.';
   if (!visit.since) return 'This is your first visit: nothing to compare with yet.';
+  if (visit.first) return visit.changed ? 'This is your first visit: what changed since you first opened the page.' : 'This is your first visit: nothing has changed since you first opened the page.';
   return visit.changed ? `You were last here ${when(visit.since)}.` : `Nothing has changed since ${when(visit.since)}.`;
 };
 
 function Control({ source, onSource, visit, waiting, problem, hasComparison, only, onOnly }) {
   const { data, error } = useQuery(doc(CHANGE_SOURCES));
   const listed = data && data.changeSources;
-  const update = listed && listed.sources[0];
-  const [picking, setPicking] = useState(choiceOf(source) === PICK);
-  const chosen = picking ? PICK : choiceOf(source);
-  const choose = (value) => {
-    setPicking(value === PICK);
-    if (value !== PICK) onSource(value); // picking changes nothing until a version is picked
-  };
-  const unlisted = error ? 'Could not list what to compare with.' : '';
+  const chosen = choiceOf(source);
+  const newest = listed && listed.sources[0];
+  // an address may name one of the updates itself, which needn't be the newest
+  const named = chosen === LAST_UPDATE && source !== LAST_UPDATE;
+  const update = named ? listed && listed.sources.find((s) => s.id === source) : newest;
+  const unlisted = error ? 'Could not list what to compare with.' : 'Checking…';
   const choices = [
     [LAST_VISIT, 'Since my last visit', visitNote(visit)],
-    [LAST_UPDATE, 'Last update', update ? update.label : listed ? listed.note : unlisted, !update],
-    [PICK, 'Pick a version', listed && !listed.custom ? 'No earlier version is committed.' : unlisted, !(listed && listed.custom)],
+    [LAST_UPDATE, 'Last update', update ? update.label : listed ? !named && listed.note : unlisted, !newest],
+    [PICK, 'Pick a version', listed ? !listed.custom && 'No earlier version is committed.' : unlisted, !(listed && listed.custom)],
     [OFF, 'Off'],
   ];
   return (
@@ -120,10 +125,10 @@ function Control({ source, onSource, visit, waiting, problem, hasComparison, onl
       {choices.map(([value, label, note, disabled]) => (
         <Fragment key={value}>
           <label className="chg-opt">
-            <input type="radio" name="chg-source" value={value} checked={chosen === value} disabled={Boolean(disabled) && chosen !== value} onChange={() => choose(value)} />
+            <input type="radio" name="chg-source" value={value} checked={chosen === value} disabled={Boolean(disabled) && chosen !== value} onChange={() => onSource(value)} />
             <span>{label}{note ? <small aria-live="polite"><Refs text={note} compared control /></small> : null}</span>
           </label>
-          {value === PICK && picking ? <Versions source={source} onSource={onSource} /> : null}
+          {value === PICK && chosen === PICK ? <Versions source={source} onSource={onSource} /> : null}
         </Fragment>
       ))}
       {hasComparison ? <button type="button" aria-pressed={String(only)} onClick={() => onOnly(!only)}>Changed only</button> : null}
@@ -441,7 +446,7 @@ function ServedChanges({ cfg, hosts, only: first }) {
   const page = window.REVIEW_SERVER.version;
   const visit = useVisit(page);
   const baked = source === cfg.source && Boolean(cfg.comparison || cfg.error);
-  const ask = !baked && source !== OFF && (source !== LAST_VISIT || Boolean(visit && visit.changed));
+  const ask = !baked && source !== OFF && source !== PICK && (source !== LAST_VISIT || Boolean(visit && visit.changed));
   const { data, error } = useQuery(doc(CHANGES), { variables: { source, page }, skip: !ask });
   const comparison = baked ? cfg.comparison : (ask && data && data.changes) || null;
   const problem = baked ? cfg.error : (ask && error && error.message) || null;
@@ -456,6 +461,16 @@ function ServedChanges({ cfg, hosts, only: first }) {
     });
     return () => clearTimeout(t);
   }, [waiting, comparison, problem, drawn, hosts]);
+  // Back and Forward: the address says what is compared
+  useEffect(() => {
+    const onBack = () => {
+      const q = new URLSearchParams(location.search);
+      setSource(q.get('changes') || LAST_VISIT);
+      setOnly(q.get('only') === '1');
+    };
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, []);
   const chooseOnly = (on) => {
     setOnly(on);
     setParams({ only: on && '1' });

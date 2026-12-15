@@ -30,7 +30,7 @@ comparison.items.find((i) => i.id === 'a').breaking = { verdict: 'major', why: '
 const reply = (json) => ({ ok: true, status: 200, json: async () => json });
 const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say one', body: '', author: 'Ann', date: '2026-12-01T10:00:00Z' };
 
-async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~1', label: 'Last commit (HEAD~1 → working tree)', detail: 'since the last commit' }], custom: true }, visit = { since: null, changed: false }, changes = () => comparison, search = '' } = {}) {
+async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~1', label: 'Last commit (HEAD~1 → working tree)', detail: 'since the last commit' }], custom: true }, visit = { since: null, changed: false, first: true }, changes = () => comparison, search = '' } = {}) {
   const calls = []; // what was asked of the server: each GraphQL operation's name, else the path
   const gql = standInGraphql(() => ({ version: 'v1' }), {
     changeSources: () => {
@@ -75,12 +75,13 @@ test('the control is in the sidebar: four choices, the last visit chosen, and no
   await waitFor(() => ctl.querySelector('.chg-pick li'), { message: 'the versions never came' });
   assert.equal(ctl.querySelector('.chg-pick li').textContent, 'a1b2c3d Say one');
   assert.deepEqual(changesAsked(p), [], 'opening it compares nothing');
+  assert.equal(p.w.location.search, '?changes=pick');
 });
 
 test('a first visit and one with nothing new say so, ask for no comparison and mark nothing', async () => {
   const first = await open({ mode: 'server', source: null, comparison: null });
   await waitFor(() => note(first, 'last-visit') === 'This is your first visit: nothing to compare with yet.', { message: 'it never said so' });
-  const same = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: false } });
+  const same = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: false, first: false } });
   await waitFor(() => /^Nothing has changed since .*2026/.test(note(same, 'last-visit')), { message: 'it never said so' });
   for (const p of [first, same]) {
     assert.deepEqual(changesAsked(p), []);
@@ -89,7 +90,7 @@ test('a first visit and one with nothing new say so, ask for no comparison and m
 });
 
 test('a last visit the files changed since is compared without asking for it', async () => {
-  const p = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: true } });
+  const p = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: true, first: false } });
   await waitFor(() => p.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
   assert.deepEqual(changesAsked(p), ['changes last-visit v1'], 'for the version the page shows');
   assert.deepEqual(tagsOf(p.d.getElementById('export-a')), ['• changed', 'breaking']);
@@ -118,6 +119,46 @@ test('switching swaps the marks in place, keeps the choice in the address, and O
   radio(p, 'last-visit').click();
   await waitFor(() => p.w.location.search === '', { message: 'the address never took it' });
   assert.deepEqual(changesAsked(p), ['changes last-update v1']);
+});
+
+test('Pick a version with nothing picked takes the old marks off, and so does an address that says so', async () => {
+  const p = await open({ mode: 'server', source: 'last-update', comparison }, { search: '?changes=last-update' });
+  assert.ok(p.d.querySelector('.chg-strip'));
+  radio(p, 'pick').click();
+  await waitFor(() => !p.d.querySelector('.chg-strip, main .chg'), { message: 'the old marks stayed' });
+  const q = await open({ mode: 'server', source: 'pick', comparison: null }, { search: '?changes=pick' });
+  assert.equal(radio(q, 'pick').checked, true);
+  assert.ok(q.d.querySelector('#chg-custom'));
+  assert.deepEqual([...changesAsked(p), ...changesAsked(q)], []);
+});
+
+test('Back makes the marks what the address says', async () => {
+  const p = await open({ mode: 'server', source: 'last-update', comparison }, { search: '?changes=last-update' });
+  p.w.history.pushState(null, '', '#export-b'); // a link in the page
+  radio(p, 'off').click();
+  await waitFor(() => !p.d.querySelector('.chg-strip'), { message: 'the strip never went' });
+  p.w.history.back();
+  await waitFor(() => p.d.querySelector('.chg-strip'), { message: 'the marks never came back' });
+  assert.equal(p.w.location.search, '?changes=last-update');
+  assert.equal(radio(p, 'last-update').checked, true);
+  p.w.history.forward();
+  await waitFor(() => !p.d.querySelector('.chg-strip'), { message: 'Forward left the marks' });
+  assert.equal(radio(p, 'off').checked, true);
+});
+
+test('Last update names the update on show: the one the address asks for, and none when there is no such one', async () => {
+  const sources = { repo: true, sources: [{ id: 'draft', label: 'Drafts against approved files' }, { id: 'uncommitted', label: 'Uncommitted changes' }], custom: true };
+  const p = await open({ mode: 'server', source: 'uncommitted', comparison }, { sources, search: '?changes=uncommitted' });
+  await waitFor(() => !['', 'Checking…'].includes(note(p, 'last-update')), { message: 'never named' });
+  assert.equal(note(p, 'last-update'), 'Uncommitted changes');
+  const gone = await open({ mode: 'server', source: 'revision', comparison: null, error: 'There is no revision to compare with' }, { sources, search: '?changes=revision' });
+  assert.equal(note(gone, 'last-update'), '');
+});
+
+test('a change during a first visit is not called a visit before', async () => {
+  const p = await open({ mode: 'server', source: null, comparison: null }, { visit: { since: '2026-12-01T10:00:00Z', changed: true, first: true } });
+  await waitFor(() => note(p, 'last-visit'), { message: 'it said nothing' });
+  assert.equal(note(p, 'last-visit'), 'This is your first visit: what changed since you first opened the page.');
 });
 
 test('a typed commit is compared on Enter; an empty box offers nothing to press', async () => {

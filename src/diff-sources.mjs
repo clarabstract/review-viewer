@@ -194,9 +194,12 @@ async function commitsTouching(repo, files, limit) {
     return { sha, date, subject: subject.join('\x1f') };
   });
 }
+// `same`: the files are still as that commit left them.
 export async function listCommits(dir, files, limit) {
   const repo = await findRepo(dir);
-  return repo && (await resolveCommit(repo, 'HEAD')) ? commitsTouching(repo, files, limit) : [];
+  if (!repo || !(await resolveCommit(repo, 'HEAD'))) return [];
+  const [commits, changes] = await Promise.all([commitsTouching(repo, files, limit), workingChanges(repo, files)]);
+  return commits.map((c, i) => ({ ...c, same: i === 0 && !changes.length }));
 }
 
 // Changed or untracked files under the folder that matter to the page.
@@ -242,7 +245,7 @@ function workingTreeDiffers(disk, commit, files) {
 // ---- the API -------------------------------------------------------------
 
 const LABELS = {
-  'last-visit': () => 'Since your last visit',
+  'last-visit': (first) => (first ? 'Since you first opened this page' : 'Since your last visit'),
   revision: () => 'What the last revision changed',
   draft: () => 'Drafts against approved files',
   uncommitted: () => 'Uncommitted changes (HEAD → working tree)',
@@ -259,7 +262,7 @@ const LABELS = {
 // showed before the agent's last revision, which the review server keeps
 // once a revision ends (review-revision.mjs). Then the first source is
 // 'revision', from that version to the files now: what the revision changed,
-// whatever git holds. Likewise `lastVisit` (a reader): what the reviewer saw on
+// whatever git holds. Likewise `lastVisit` ({ reader, first } or { problem }): what the reviewer saw on
 // their last visit (review-visits.mjs), for the source 'last-visit', which is
 // never listed here: whether there is one depends on who is looking.
 export async function listSources(dir, files, reader = folderReader(dir)) {
@@ -271,18 +274,16 @@ export async function listSources(dir, files, reader = folderReader(dir)) {
   }
   const repo = await findRepo(dir);
   if (repo) {
-    const head = await resolveCommit(repo, 'HEAD');
+    const [head, parent, orig] = await Promise.all(['HEAD', 'HEAD~1', 'ORIG_HEAD'].map((ref) => resolveCommit(repo, ref)));
     if (head) {
-      const changes = await workingChanges(repo, files);
+      // HEAD may be a commit to something else in the repository: then the last one to change these files
+      const [changes, [last]] = await Promise.all([workingChanges(repo, files), commitsTouching(repo, files, 1)]);
       if (changes.length) {
         sources.push({
           id: 'uncommitted', label: LABELS.uncommitted(),
           detail: `${changes.length} changed file${changes.length === 1 ? '' : 's'}: ${changes.slice(0, 5).map((c) => c.rel).join(', ')}${changes.length > 5 ? ', …' : ''}`,
         });
       }
-      const parent = await resolveCommit(repo, 'HEAD~1');
-      // HEAD may be a commit to something else in the repository: then the last one to change these files
-      const [last] = await commitsTouching(repo, files, 1);
       const before = last && last.sha !== head ? await resolveCommit(repo, `${last.sha}~1`) : null;
       if (before) {
         sources.push({ id: `git:${before}..${last.sha}`, label: `Last commit to these files (${SHORT(before)} → ${SHORT(last.sha)})`, detail: last.subject });
@@ -290,7 +291,6 @@ export async function listSources(dir, files, reader = folderReader(dir)) {
         const { stdout } = await git(repo.top, ['log', '-1', '--no-show-signature', '--format=%s', head]);
         sources.push({ id: 'last-commit', label: LABELS['last-commit'](parent, head), detail: stdout.trim() });
       }
-      const orig = await resolveCommit(repo, 'ORIG_HEAD');
       if (orig) {
         sources.push({ id: 'since-pull', label: LABELS['since-pull'](orig, head), detail: 'ORIG_HEAD → HEAD, as left by the last pull, merge, rebase or reset' });
       }
@@ -322,10 +322,12 @@ export async function resolveSides(dir, sourceId, files, reader = folderReader(d
   }
 
   if (sourceId === 'last-visit') {
-    if (!reader.lastVisit) throw new SourceError('There is no earlier visit to compare with');
+    const last = reader.lastVisit;
+    if (!last) throw new SourceError('There is no earlier visit to compare with');
+    if (last.problem) throw new SourceError(last.problem);
     return {
-      id: 'last-visit', label: LABELS['last-visit'](), oldLabel: '', newLabel: 'Now',
-      old: { reader: reader.lastVisit, label: 'What you saw on your last visit' }, new: { reader, label: 'Now' },
+      id: 'last-visit', label: LABELS['last-visit'](last.first), oldLabel: '', newLabel: 'Now',
+      old: { reader: last.reader, label: last.first ? 'What you saw first' : 'What you saw on your last visit' }, new: { reader, label: 'Now' },
     };
   }
 

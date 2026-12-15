@@ -38,7 +38,7 @@ test('a first visit says so; once the files change, the last visit is compared w
   await expect(marked(second)).toHaveCount(1);
   await page.reload();
   await expect(marked(page)).toHaveCount(1);
-  await expect(lastVisit(page)).toContainText('You were last here');
+  await expect(lastVisit(page)).toContainText('what changed since you first opened the page');
 });
 
 test('switching keeps the page: no reload, the draft, the open fold and the scroll position', async ({ page }) => {

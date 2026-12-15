@@ -230,8 +230,8 @@ export const typeDefs = /* GraphQL */ `
   type Commit { ref: String!, sha: String!, subject: String!, body: String!, author: String!, date: String! }
   type ChangeSources { repo: Boolean!, custom: Boolean!, sources: [ChangeSource!]!, note: String }
   type Version { sha: String!, date: String!, subject: String! }
-  "since: when the reviewer was last here before this visit, null when never. changed: whether the files have changed since."
-  type Visit { since: String, changed: Boolean! }
+  "since: when the reviewer was last here before this visit, null when never. changed: whether the files have changed since. first: this is their first visit, and since is from earlier in it."
+  type Visit { since: String, changed: Boolean!, first: Boolean! }
   type ChangeSource { id: ID!, label: String!, detail: String }
 `;
 

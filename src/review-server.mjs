@@ -46,7 +46,7 @@ import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag, hasClientBundle } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
-import { lastVisitReader, recordVisit, versionOf } from './review-visits.mjs';
+import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
@@ -491,7 +491,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const reader = st.status === 'holding' ? heldReader(dir) : folderReader(dir);
     try {
       drawnFrom.delete(version);
-      drawnFrom.set(version, versionOf(reader, adapter.files.snapshot(reader)));
+      const texts = adapter.files.kept?.(reader) ?? Object.fromEntries(adapter.files.snapshot(reader).map((rel) => [rel, reader.read(rel)]));
+      drawnFrom.set(version, versionOf(texts));
       if (drawnFrom.size > MAX_DRAWN) drawnFrom.delete(drawnFrom.keys().next().value);
     } catch (e) {
       log(`Couldn't keep the files of this version: ${e.message}`); // its visit goes unrecorded
@@ -555,7 +556,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const comparisonFor = async (source) => {
     try {
       let reader = compareReader();
-      if (source === 'last-visit') reader = Object.assign(reader ?? folderReader(dir), { lastVisit: lastVisitReader(dir, reviewDir, seenName()) });
+      if (source === 'last-visit') reader = Object.assign(reader ?? folderReader(dir), { lastVisit: lastVisit(dir, reviewDir, seenName()) });
       if (source === 'last-update') {
         const { sources, note } = await changeSources();
         if (!sources.length) throw new SourceError(note);
@@ -572,33 +573,47 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // Whether the work can be read as it was at a commit. One that only holds
   // some other file of the folder's (its package.json, say) has nothing to
   // compare with: everything would show as new.
-  const readable = new Set(); // the commits found to be, which they stay
+  const readable = new Map(); // commit -> whether it can be, which never changes
   const readableAt = async (ref) => {
+    if (readable.has(ref)) return readable.get(ref);
+    let at;
     try {
-      if (readable.has(ref)) return true;
-      const { sha, reader } = await readerAtRef(dir, ref, adapter.files);
-      if (!readable.has(sha)) adapter.load(dir, reader);
-      readable.add(sha);
-      return true;
+      at = await readerAtRef(dir, ref, adapter.files);
     } catch {
-      return false;
+      return false; // git's failure, or no such commit: asked again next time
     }
+    if (!readable.has(at.sha)) {
+      let ok = true;
+      try {
+        adapter.load(dir, at.reader);
+      } catch {
+        ok = false;
+      }
+      readable.set(at.sha, ok);
+    }
+    return readable.get(at.sha);
   };
-  // The commits to pick a version from, newest first: those that changed the files and can be read
-  const versions = async (limit = MAX_VERSIONS) => {
+  // The commits that changed the files and can be read, newest first, until
+  // there are `limit` the files have changed since (the rest are `same`)
+  const readableCommits = async (limit) => {
     const out = [];
-    for (const c of await listCommits(dir, adapter.files, MAX_VERSIONS)) {
-      if (out.length < limit && await readableAt(c.sha)) out.push(c);
+    const listed = await listCommits(dir, adapter.files, MAX_VERSIONS);
+    for (let i = 0; i < listed.length && out.filter((c) => !c.same).length < limit; i += 4) {
+      const some = listed.slice(i, i + 4);
+      const ok = await Promise.all(some.map((c) => readableAt(c.sha)));
+      out.push(...some.filter((c, j) => ok[j]));
     }
     return out;
   };
+  // The versions to pick from: one the files are still the same as shows no changes
+  const versions = async () => (await readableCommits(MAX_VERSIONS)).filter((c) => !c.same);
   // The sources to offer: those listed, less a comparison that can't be
   // made (a folder whose files were never committed has no last commit to
   // compare with), each tried once per listing. `custom`: there is a version to pick.
   const OLD_SIDE = { uncommitted: 'HEAD', 'last-commit': 'HEAD~1', 'since-pull': 'ORIG_HEAD' };
   const tried = new Map(); // source id + label (the label names the commits) -> error or null
   const changeSources = async () => {
-    const listed = await listSources(dir, adapter.files, compareReader());
+    const [listed, commits] = await Promise.all([listSources(dir, adapter.files, compareReader()), readableCommits(1)]);
     const ok = [];
     const failed = [];
     for (const s of listed.sources) {
@@ -611,8 +626,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       if (!tried.has(key)) tried.set(key, ['draft', 'revision', 'uncommitted'].includes(s.id) ? null : (await comparisonFor(s.id)).error);
       if (tried.get(key)) failed.push(s.label); else ok.push(s);
     }
-    const custom = listed.custom && (await versions(1)).length > 0;
-    if (!ok.length && custom) return { ...listed, custom, sources: [], note: 'No update since these files were first committed.' };
+    const custom = listed.custom && commits.some((c) => !c.same);
+    if (!ok.length && commits.length) return { ...listed, custom, sources: [], note: 'No update since these files were first committed.' };
     if (!failed.length) return { ...listed, custom };
     const why = `${failed.join(' and ')} can't be compared: the files weren't in that commit.`;
     return { ...listed, custom, sources: ok, note: ok.length ? why : 'No commit has a version of these files to compare with.' };
@@ -1276,13 +1291,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const c = current();
         if (c.error) return html(res, 500, errorPage(c.error));
         // ?changes=<source>: the same page with the comparison baked in. With
-        // none, off or last-visit there is nothing to bake: the page asks for
-        // the last once it has recorded this visit.
+        // none, off, pick (nothing picked yet) or last-visit there is nothing to
+        // bake: the page asks for the last once it has recorded this visit.
         const source = query.get('changes');
         const files = readClientNow();
         const fresh = (page) => page.replace(BUNDLE_MARK, () => files[CLIENT_BUNDLE]);
         const tags = clientTags(false, files, c.html, c.version);
-        if (!source || source === 'off' || source === 'last-visit') return html(res, 200, fresh(c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', source, files }) + tags)));
+        if (!source || ['off', 'pick', 'last-visit'].includes(source)) return html(res, 200, fresh(c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', source, files }) + tags)));
         const { comparison, error } = await comparisonFor(source);
         return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + tags, bundle: BUNDLE_MARK })));
       }

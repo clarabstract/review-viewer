@@ -69,7 +69,7 @@ export const CHANGE_SOURCES = /* GraphQL */ `
 export const VERSIONS = /* GraphQL */ `query Versions { versions { sha date subject } }`;
 export const CHANGES = /* GraphQL */ `query Changes($source: String!, $page: String) { changes(source: $source, page: $page) }`;
 // With page: the reviewer opened it. Without: they are still at it.
-export const VISIT = /* GraphQL */ `mutation Visit($page: String) { visit(page: $page) { since changed } }`;
+export const VISIT = /* GraphQL */ `mutation Visit($page: String) { visit(page: $page) { since changed first } }`;
 
 // Marks only accumulate, so sending one again is harmless: the one operation retried.
 export const MARK_SEEN = /* GraphQL */ `
