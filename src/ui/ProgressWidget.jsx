@@ -497,6 +497,8 @@ function SummaryLive({ selection, targets, words }) {
 
 // whether there is, or was, something to decide on a target: it gets a state icon, and fades once decided
 const asks = (id, t) => /^(note|finding):/.test(id) || t.needsCases;
+// a target the page doesn't have gets no icon
+const known = (selection, id) => Boolean(selection.targets[id]);
 
 export function ItemStates() {
   const { index, selection } = useReviewShared();
@@ -516,7 +518,7 @@ export function ItemStates() {
     const cards = [];
     for (const node of all('[data-accepts][data-target]')) {
       const id = node.getAttribute('data-target');
-      if (!asks(id, selection.get(id))) continue;
+      if (!known(selection, id) || !asks(id, selection.get(id))) continue;
       const head = node.querySelector(':scope > [data-target-head]') || (node.hasAttribute('data-target-head') ? node : null);
       if (!head) continue;
       let host = hosts.get(head);
@@ -537,6 +539,7 @@ export function ItemStates() {
   useLayoutEffect(() => {
     if (!selection) return;
     for (const { el, id } of places.rows) {
+      if (!known(selection, id)) continue;
       const { state } = selection.get(id);
       el.setAttribute('data-state', state);
       el.closest('[data-state-row]')?.setAttribute('data-state', state);
@@ -560,7 +563,7 @@ export function ItemStates() {
   return (
     <>
       {places.left ? createPortal(<LeftToDecide selection={selection} />, places.left) : null}
-      {places.rows.map((r, i) => createPortal(<StateIcon state={selection.get(r.id).state} />, r.el, `row${i}`))}
+      {places.rows.filter((r) => known(selection, r.id)).map((r, i) => createPortal(<StateIcon state={selection.get(r.id).state} />, r.el, `row${i}`))}
       {places.cards.map((c, i) => {
         const { state } = selection.get(c.id);
         return createPortal(<span className="doc-state doc-card-state" data-state={state} title={STATE_LABEL[state]}><StateIcon state={state} /></span>, c.host, `card${i}`);

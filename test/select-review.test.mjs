@@ -44,6 +44,11 @@ test('a target counts once, however many rows of a list name it or times the doc
   assert.equal(s.total, 4);
 });
 
+test('a target the page doesn\'t have is left out of both counts', () => {
+  const s = select({ notes: [{ note: 'a' }] });
+  assert.deepEqual(s.count(['note:a', 'on:gone']), { open: 1, total: 1 });
+});
+
 // ---- Cases ---------------------------------------------------------------
 
 test('cases wait for a tick only on an item rated Look that has some; a tick made before they changed counts as none', () => {
@@ -135,7 +140,7 @@ test('the rows: lists, what is rated Look (notes, then cases), then the other no
 test('an id the page doesn\'t have has nothing to decide', () => {
   const s = select({});
   assert.deepEqual(s.get('on:gone'), { state: 'decided', level: null, needsCases: false, listId: null, done: true });
-  assert.deepEqual([s.left, s.total, s.rows, s.count(['on:gone'])], [0, 0, [], { open: 0, total: 1 }]);
+  assert.deepEqual([s.left, s.total, s.rows, s.count(['on:gone'])], [0, 0, [], { open: 0, total: 0 }]);
 });
 
 test('an item is done when neither it nor anything it holds is open; one with no address goes by its element', () => {

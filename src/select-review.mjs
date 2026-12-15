@@ -16,7 +16,8 @@
 // The selection:
 //   targets   { [id]: { state, level, needsCases, listId, done } }
 //   get(id)   the same, with "nothing to decide" for an id it doesn't know
-//   count(ids) -> { open, total }, leaving out undecided notes rated Skip
+//   count(ids) -> { open, total }, each target once, leaving out undecided notes
+//             rated Skip and ids the page doesn't have
 //   rows      what is left to decide, in the order to take it: lists of
 //             findings, what is rated Look, then the other notes. Each is
 //             { kind: 'list' | 'finding' | 'note' | 'cases', id, ... }
@@ -144,7 +145,8 @@ export function selectReview(document, review = {}) {
     targets,
     get,
     count(ids) {
-      const asked = [...new Set(ids)].map(get).filter((t) => t.state !== 'skip');
+      // each target once; one the page doesn't have is not counted
+      const asked = [...new Set(ids)].filter((id) => targets[id]).map(get).filter((t) => t.state !== 'skip');
       return { open: asked.filter((t) => t.state === 'open').length, total: asked.length };
     },
     rows,

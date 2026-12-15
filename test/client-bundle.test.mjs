@@ -79,6 +79,24 @@ test('run in a browser: the sidebar is live, React has one root, and window.revi
   for (const f of ['savePlace', 'restoreScroll', 'jumpTo']) assert.equal(typeof w.reviewPage[f], 'function', f);
 });
 
+test('a list row naming a target the page doesn\'t have gets no state icon, and one it has does', async () => {
+  const named = { ...doc, topBlocks: [{ block: 'list', callout: true, title: 'First', count: 2, rows: [{ text: 'known', target: 'note:LIMIT' }, { text: 'ghost', target: 'note:ghost' }] }] };
+  const s = await startServer(folder(), { adapter: docAdapter({ ...stub, render: undefined, targets: undefined, doc: () => named }), out: () => {}, log: () => {}, watchFiles: false });
+  let closing = null;
+  try {
+    const html = await (await fetch(s.url)).text();
+    const { w, d, errors } = loadPage(html, { url: s.url, fetch: (u, o) => fetch(new URL(u, s.url), o) });
+    closing = w;
+    await waitFor(() => d.querySelector('[data-state-of="note:LIMIT"] svg'), { message: 'the known row never got its icon' });
+    assert.deepEqual(errors, []);
+    assert.equal(d.querySelector('[data-state-of="note:ghost"]').children.length, 0);
+    assert.equal(d.querySelector('[data-state-of="note:ghost"]').hasAttribute('data-state'), false);
+  } finally {
+    closing?.close(); // its event stream would hold the server open
+    await s.close();
+  }
+});
+
 test('a page with its own window.reviewPage keeps it', async () => {
   const mine = () => 'mine';
   const { w } = loadPage(`<!doctype html><body><script>window.reviewPage = { savePlace: ${mine} };</script><main></main>${renderDoc({ title: 'x', sections: [] }).match(/<script data-review-client>[\s\S]*?<\/script>/)[0]}</body>`);
