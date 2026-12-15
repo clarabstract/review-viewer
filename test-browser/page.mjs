@@ -8,11 +8,12 @@ import { closeAll } from './serve.mjs';
 
 const OPEN = '<script data-review-client>';
 let bundle;
+export const devBundle = async () => (bundle ??= await clientText({ dev: true }));
 
 export { expect };
 export const test = base.extend({
   page: async ({ page }, use) => {
-    bundle ??= await clientText({ dev: true });
+    await devBundle();
     const said = [];
     page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) said.push(`${m.text()} ${m.location()?.url ?? ''}`); });
     page.on('pageerror', (e) => said.push(e.stack ?? String(e)));

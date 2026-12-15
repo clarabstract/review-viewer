@@ -3,8 +3,9 @@
 // light and dark, every control on it saves, what is typed survives other
 // saves and a lost connection, links and Back reach into closed folds, and
 // previews and copies are the items drawn again, with no element id twice.
-import { expect, test } from './page.mjs';
-import { KINDS, gql, serveKind } from './serve.mjs';
+import { renderDoc } from '../src/review-doc.mjs';
+import { devBundle, expect, test } from './page.mjs';
+import { KINDS, gql, kind as fixture, serveKind } from './serve.mjs';
 
 const ANSWER = 'mutation($input: AnswerInput!) { answer(input: $input) { target } }';
 const REVIEW = '{ review { answers { target verdict answer comment missing cases } questions { target text } } }';
@@ -229,3 +230,32 @@ for (const kind of KINDS) {
     });
   });
 }
+
+test('a static copy, with no server: the folds, previews and copies work from the data in it', async ({ page }) => {
+  const html = renderDoc(fixture('plan').doc, { bundle: await devBundle() });
+  await page.route('http://static.test/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto('http://static.test/');
+  await expect(page.locator('[data-preview]')).toBeAttached();
+  await openAll(page);
+  expect(await page.locator('main .doc-occurrence [data-filled]').count()).toBeGreaterThan(0);
+  await page.locator('main a.ref[href^="#"]:visible').first().focus();
+  await expect(page.locator('[data-preview]')).toBeVisible();
+  await expect(page.locator('.ia-bubble, .rv, .pw')).toHaveCount(0);
+  expect(await repeated(page)).toEqual([]);
+});
+
+test('saving one answer draws again only what it changed', async ({ page }) => {
+  const s = await serveKind('plan');
+  await open(page, s);
+  await openAll(page);
+  const note = await firstWith(page, '[data-verdict="accept"]');
+  await page.evaluate(() => {
+    window.touched = new Set();
+    new MutationObserver((list) => { for (const m of list) window.touched.add(m.target); }).observe(document.querySelector('main'), { childList: true, subtree: true, attributes: true, characterData: true });
+  });
+  await controls(page, note).locator('[data-verdict="accept"]').click();
+  await expect(controls(page, note).locator('[data-verdict="accept"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(500); // the save's own event comes back
+  const elsewhere = await page.evaluate((t) => [...window.touched].filter((n) => !(n.nodeType === 1 ? n : n.parentElement).closest(`[data-target="${t}"]`)).length, note);
+  expect(elsewhere).toBeLessThan(40); // the cards and lists that hold it
+});
