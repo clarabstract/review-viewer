@@ -2893,7 +2893,6 @@ var ATTENTION_CSS = [
   ".rv-att-reply p { margin: 0.2rem 0; }"
 ].join("\n");
 var PROGRESS_CSS = [
-  "html:has(.pw) body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }",
   ".pw { position: fixed; z-index: 15; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); font-size: 0.9rem; pointer-events: none; transition: transform 0.15s ease, opacity 0.15s ease; }",
   ".pw > * { pointer-events: auto; }",
   ".pw[hidden], .pw-panel[hidden], .pw-flag[hidden], .pw-list[hidden], .pw-empty[hidden], .pw-pane[hidden], .pw-new[hidden] { display: none; }",
@@ -2931,7 +2930,7 @@ var PROGRESS_CSS = [
   ".pw-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 0.8rem; color: var(--muted); }",
   ".pw-kind { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg); }",
   ".pw-high { font-weight: 700; color: var(--accent); }",
-  ".pw-on, html:has(.pw) { overflow-wrap: anywhere; }",
+  ".pw-on { overflow-wrap: anywhere; }",
   ".pw-answering { font-style: italic; }",
   ".pw-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }",
   ".pw-empty { margin: 0; padding: 12px; color: var(--muted); }",

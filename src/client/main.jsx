@@ -32,7 +32,7 @@ import { selectReview } from '../select-review.mjs';
 import { Attention } from '../ui/Attention.jsx';
 import { ReviewBars } from '../ui/Banner.jsx';
 import { Changes, changesConfig } from '../ui/Changes.jsx';
-import { CSS } from '../ui/css.mjs';
+import { CSS, WITH_PROGRESS_CSS } from '../ui/css.mjs';
 import { GitRefs } from '../ui/GitRefs.jsx';
 import { LiveRoot } from '../ui/LiveRoot.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -106,6 +106,7 @@ function start() {
   const server = window.REVIEW_SERVER; // none on a static copy
   const shown = pageDocument();
   if (!server && !shown) return;
+  if (server && shown) style.textContent += WITH_PROGRESS_CSS;
   const changes = changesConfig();
   let tree;
   if (server) {
