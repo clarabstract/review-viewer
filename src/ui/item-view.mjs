@@ -8,7 +8,7 @@ import { reviewedNow } from '../select-review.mjs';
 const isDecision = (target) => /^(note|finding):/.test(target);
 
 export function viewOf(review, target) {
-  const { index, selection, ratings, fails, adopted } = review;
+  const { index, selection, ratings, fails } = review;
   const answer = index.answer(target);
   const questions = index.questions(target);
   const { state, level, needsCases, listId } = selection.get(target);
@@ -33,7 +33,6 @@ export function viewOf(review, target) {
     waiting: questions.filter((q) => q.status !== 'answered').length,
     fresh: questions.filter(index.isNew).length + (outcomeNew ? 1 : 0),
     fail: fails[target] ?? null,
-    adopted: adopted[target] ?? 0,
   };
 }
 

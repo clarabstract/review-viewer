@@ -58,6 +58,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
   const box = panel.querySelector('.ia-text');
   assert.equal(p.d.activeElement, box);
   panel.querySelector('.ia-submit').click();
+  await settle(0);
   assert.equal(panel.querySelector('.ia-status').textContent, 'Write a question first');
   p.type(box, 'Why A?');
   assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|ask'), 'Why A?', 'kept per tab');
@@ -123,6 +124,7 @@ test('a comment that fails keeps what was typed, in the box and the tab\'s draft
   assert.equal(submit.title, 'Not connected to the review server; nothing can be saved yet');
   assert.equal(submit.textContent, 'Retry');
   p.key(panel.querySelector('.ia-text'), 'Enter', { ctrlKey: true });
+  await settle(0);
   assert.equal(panel.querySelector('.ia-status').textContent, 'Not connected to the review server; nothing can be saved yet');
   // a reload of the page finds the draft
   p.server.offline = false;
@@ -138,6 +140,7 @@ test('a send that gets no answer is given up: it keeps what was typed and says s
   const panel = p.panel();
   p.type(panel.querySelector('.ia-text'), 'Still there?');
   panel.querySelector('.ia-submit').click();
+  await settle(0);
   assert.equal(panel.querySelector('.ia-status').textContent, 'Sending…');
   await p.waitFor(() => panel.querySelector('.ia-status').textContent.startsWith('Not sent'), 'the send was never given up');
   assert.equal(panel.querySelector('.ia-status').textContent, "Not sent: Can't reach the review server. What you typed is kept.");
@@ -186,6 +189,7 @@ test('the keyboard: Ctrl+Enter sends from the panel, plain Enter is a new line, 
   p.key(box, 'Enter');
   assert.equal(p.server.posts.length, 0);
   p.key(box, 'Enter', { ctrlKey: true });
+  await settle(0);
   p.key(box, 'Enter', { metaKey: true });
   await p.waitFor(() => p.server.posts.some(([u]) => u === 'ask'), 'the question was never sent');
   await settle(10); // a second send, if there were one, would be on its way
@@ -299,8 +303,10 @@ test('the progress widget opens a question on something gone by its pill, to rea
 
 test('the panel opens beside its item when there is room, and never under the bars at the top', async () => {
   const layout = (w) => {
+    Object.defineProperty(w.HTMLHtmlElement.prototype, 'clientHeight', { configurable: true, get: () => 768 });
     Object.defineProperty(w.HTMLHtmlElement.prototype, 'clientWidth', { configurable: true, get: () => 1200 });
     Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return this.classList.contains('ia-panel') ? 450 : 0; } });
+    Object.defineProperty(w.HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return this.classList.contains('ia-panel') ? 448 : 0; } });
     const rect = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t });
     w.HTMLElement.prototype.getBoundingClientRect = function () {
       if (this.id === 'note-a') return rect(100, 480, 500, 580);
@@ -311,35 +317,37 @@ test('the panel opens beside its item when there is room, and never under the ba
   const p = await page({ before: layout });
   p.openOn('note:A', 'comment');
   const panel = p.panel();
+  await settle(0);
   assert.equal(panel.style.left, '512px', 'beside the note, which stays readable');
   assert.equal(panel.style.top, '310px', 'and within the window');
   // narrower: above its opener, as no room is below
   p.key(p.d.body, 'Escape');
   Object.defineProperty(p.d.documentElement, 'clientWidth', { configurable: true, get: () => 600 });
   p.openOn('note:A', 'comment');
+  await settle(0);
   assert.equal(panel.style.top, '44px');
-  assert.equal(panel.style.width, '448px');
   // with a bar pinned at the top, never under it
   p.key(p.d.body, 'Escape');
   p.d.documentElement.style.setProperty('--conn-h', '60px');
   p.openOn('note:A', 'comment');
+  await settle(0);
   assert.equal(panel.style.top, '68px');
 });
 
 test('the reader\'s place is put back once, after the first state is applied and the actions are drawn', async () => {
-  const calls = [];
+  const calls = []; // how many actions were drawn at each scroll
   const p = await page({
-    before(w) { // the page gives itself restoreScroll: count its calls
-      let restore;
-      w.reviewPage = {
-        get restoreScroll() { return restore && (() => { calls.push(w.document.querySelectorAll('.ia-acts').length); return restore(); }); },
-        set restoreScroll(f) { restore = f; },
-      };
+    before(w) {
+      w.performance.getEntriesByType = (t) => (t === 'navigation' ? [{ type: 'reload' }] : []);
+      w.sessionStorage.setItem(`review-place:/:${docOf(STATE).title}`, JSON.stringify({ y: 300, anchor: null, folds: {}, view: 'default', at: null }));
+      w.scrollTo = () => calls.push(w.document.querySelectorAll('.ia-acts').length);
     },
   });
+  await p.waitFor(() => calls.includes(4), 'never, with the actions in place');
   await settle(20);
-  assert.deepEqual(calls, [4], 'once, with the actions in place');
+  const n = calls.length;
+  assert.equal(calls.filter((c) => c === 4).length, 1, 'once, with the actions in place');
   await p.push({ ...STATE, version: 'v2' });
   await settle(40);
-  assert.deepEqual(calls, [4], 'not again on a later state');
+  assert.equal(calls.length, n, 'not again on a later state');
 });

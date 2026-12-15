@@ -1,6 +1,4 @@
-// The styles of what the page's behaviours draw (page.jsx), added only on
-// a page whose behaviours they are: a page with its own window.reviewPage
-// styles its own.
+// The styles of what only the browser draws on a page.
 export const PAGE_CSS = [
   // back to where you were, under the title
   '.rv-return { display: flex; align-items: center; gap: 0.25rem; margin: 0.25rem 0 0.75rem; font-size: 0.92rem; }',
@@ -24,7 +22,7 @@ export const PAGE_CSS = [
   '.rv-viewer-bar { display: flex; gap: 0.5rem; justify-content: flex-end; padding: 0.5rem; border-bottom: 1px solid var(--rule); }',
   '.rv-viewer-bar button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); border-radius: 4px; }',
   '.rv-viewer-pane { flex: 1; overflow: auto; padding: 0.5rem; -webkit-overflow-scrolling: touch; }',
-  '.rv-viewer-pane svg { display: block; max-width: none; color: var(--fg); font-family: var(--sans); }',
+  '.rv-viewer-pane svg { display: block; width: var(--svg-w, auto); height: auto; max-width: none; color: var(--fg); font-family: var(--sans); }',
   // the preview popover
   '.rv-peek { position: absolute; z-index: 30; max-width: min(30rem, calc(100vw - 16px)); max-height: min(26rem, calc(100vh - 16px)); overflow: auto; background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.4rem 0.7rem; font-size: 0.92rem; }',
   '.rv-peek[hidden] { display: none; }',

@@ -25,14 +25,12 @@ test('kept on leaving: the open folds by name, the scroll position by the neares
   const p = await docPage(renderDoc(placeDoc));
   assert.deepEqual(p.errors, []);
   p.q('#part-b details.doc-body').open = true;
+  await settle(0); // the browser says a fold opened in a task of its own
   p.w.scrollTo(0, p.byId('part-b').getBoundingClientRect().top + 30);
   p.w.dispatchEvent(new p.w.Event('pagehide'));
   const kept = JSON.parse(storage(p.w.sessionStorage)[KEY]);
   assert.deepEqual(kept.anchor, { id: 'part-b', offset: 30 });
-  const open = Object.entries(kept.open).filter(([, v]) => v).map(([k]) => k);
-  assert.ok(open.some((k) => k.startsWith('part-b|doc-body|')), 'the opened body is named by its item');
-  assert.ok(open.some((k) => k.startsWith('part-c|doc-body|')), 'a high one, open by default, too');
-  assert.ok(!open.some((k) => k.startsWith('part-a|')), 'a closed one is kept closed');
+  assert.deepEqual(kept.folds, { 'part-b|body': { open: true } }, 'what differs from the detail view, by item and kind');
 });
 
 test('a reload puts the folds and the place back, by the anchor, even when content above it moved', async () => {
@@ -40,6 +38,7 @@ test('a reload puts the folds and the place back, by the anchor, even when conte
   first.q('#part-b details.doc-body').open = true;
   first.q('#part-c details.doc-body').open = false;
   first.q('details[data-fold="low"]').open = true;
+  await settle(0);
   first.w.scrollTo(0, first.byId('part-e').getBoundingClientRect().top + 12);
   first.w.dispatchEvent(new first.w.Event('pagehide'));
   const session = storage(first.w.sessionStorage);
@@ -53,12 +52,12 @@ test('a reload puts the folds and the place back, by the anchor, even when conte
   assert.equal(p.q('details[data-fold="low"]').open, true);
   await settle(10); // and again on load
   assert.equal(p.byId('part-e').getBoundingClientRect().top, -12, 'back to 12px past the anchor');
-  assert.equal(typeof p.w.reviewPage.restoreScroll, 'function');
 });
 
 test('a fresh visit starts from the defaults', async () => {
   const first = await docPage(renderDoc(placeDoc));
   first.q('#part-b details.doc-body').open = true;
+  await settle(0);
   first.w.scrollTo(0, 400);
   first.w.dispatchEvent(new first.w.Event('pagehide'));
   const p = await docPage(renderDoc(placeDoc), { navigation: 'navigate', session: storage(first.w.sessionStorage) });
@@ -69,5 +68,6 @@ test('a fresh visit starts from the defaults', async () => {
 test('an address with a hash opens the folds around what it names', async () => {
   const p = await docPage(renderDoc(placeDoc), { url: 'http://127.0.0.1:1/doc.html#part-e' });
   assert.equal(p.q('details[data-fold="low"]').open, true);
-  assert.ok(p.byId('part-e').classList.contains('rv-open'));
+  assert.ok(p.byId('part-e').classList.contains('doc-target'));
+  assert.ok(!p.byId('part-e').classList.contains('doc-folded-view'), 'shown whole');
 });

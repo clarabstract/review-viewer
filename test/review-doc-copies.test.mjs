@@ -28,13 +28,15 @@ const doc = {
     ] },
   ],
 };
+// a closed copy holds only a link to the item
+const filled = (fold) => !/^<p><a href="#[^"]*">[^<]*<\/a><\/p>$/.test(fold.querySelector(':scope > div').innerHTML);
 const main = (html) => html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
 
 test('a compact copy: the brief fold and the cases fold link to the item, and draw nothing else yet', () => {
   const story = main(drawn(doc)).split('id="section-ref"')[0];
-  assert.match(story, /<article class="doc-item doc-part doc-occurrence" data-target="on:parts\.p1" data-accepts="comment" data-attention="normal"><div class="doc-head" data-target-head="flex"><h4><a class="ref" href="#part-p1">p1<\/a><\/h4><button type="button" class="doc-show">show<\/button><\/div><details class="doc-body" data-body="normal" data-fill-from="part-p1"><summary class="doc-brief"><span class="doc-brief-text">What p1 does\.<\/span> <span class="doc-brief-counts">2 needs<\/span><\/summary><div class="doc-body-inner"><p><a href="#part-p1">p1<\/a><\/p><\/div><\/details><ul class="doc-flags">/);
-  assert.match(story, /data-fill-from="part-p2" open="">/, 'a high copy is open');
-  assert.match(story, /<details class="doc-cases" data-fill-from="need-r2" data-cases-fold=""><summary>2 test cases<\/summary><div class="doc-cases-body"><p><a href="#need-r2">r2<\/a><\/p><\/div><\/details>/);
+  assert.match(story, /<article class="doc-item doc-part doc-occurrence" data-target="on:parts\.p1" data-accepts="comment" data-attention="normal"><div class="doc-head" data-target-head="flex"><h4><a class="ref" href="#part-p1">p1<\/a><\/h4><\/div><details class="doc-body"><summary class="doc-brief"><span class="doc-brief-text">What p1 does\.<\/span> <span class="doc-brief-counts">2 needs<\/span><\/summary><div class="doc-body-inner"><p><a href="#part-p1">p1<\/a><\/p><\/div><\/details><ul class="doc-flags">/);
+  assert.match(story, /data-target="on:parts\.p2"[^]*?<details class="doc-body" open="">/, 'a high copy is open');
+  assert.match(story, /<details class="doc-cases" data-cases-fold=""><summary>2 test cases<\/summary><div class="doc-cases-body"><p><a href="#need-r2">r2<\/a><\/p><\/div><\/details>/);
   assert.doesNotMatch(story.slice(story.indexOf('</h2>')), / id="/, 'copies have no ids');
 });
 
@@ -42,19 +44,19 @@ test('in the browser: opening a copy fills it from the item, ids renamed; open c
   const { d } = loadPage(renderDoc(doc));
   const [c1, c2] = d.querySelectorAll('#section-story details.doc-body');
   // the high one was open: filled when the bundle started, and the copies of needs inside it with it
-  await waitFor(() => c2.hasAttribute('data-filled'), { message: 'the open copy was never filled' });
+  await waitFor(() => filled(c2), { message: 'the open copy was never filled' });
   assert.ok(!c2.querySelector('#p2-needs'), 'the needs in the copy are not the needs themselves');
   assert.equal(d.querySelectorAll('#p2-needs').length, 1);
   const inner = c2.querySelector('.doc-occurrence[data-target="on:needs.r2"] details.doc-cases');
-  assert.ok(inner && !inner.hasAttribute('data-filled'), 'a closed copy inside stays as it is');
-  assert.equal(c1.hasAttribute('data-filled'), false);
+  assert.ok(inner && !filled(inner), 'a closed copy inside stays as it is');
+  assert.equal(filled(c1), false);
   c1.open = true;
-  await waitFor(() => c1.hasAttribute('data-filled'), { message: 'opening never filled it' });
+  await waitFor(() => filled(c1), { message: 'opening never filled it' });
   assert.match(c1.querySelector('.doc-body-inner').innerHTML, /<dt>Owns<\/dt>[\s\S]*the log[\s\S]*class="doc-level-groups"/);
   // a copy of a need's cases, opened, holds the need's cases
   const cases = d.querySelector('#section-story > .doc-items > .doc-occurrence[data-target="on:needs.r2"] details.doc-cases');
   cases.open = true;
-  await waitFor(() => cases.hasAttribute('data-filled'), { message: 'the cases copy never filled' });
+  await waitFor(() => filled(cases), { message: 'the cases copy never filled' });
   assert.match(cases.textContent, /The cases of r2\./);
   assert.equal(new Set([...d.querySelectorAll('[id]')].map((n) => n.id)).size, d.querySelectorAll('[id]').length, 'no id twice');
 });
@@ -67,7 +69,7 @@ test('served: what an opened copy draws has the review controls', async () => {
   const before = bubbles('on:needs.r1');
   const c1 = p.d.querySelector('#section-story details.doc-body');
   c1.open = true;
-  await p.waitFor(() => c1.hasAttribute('data-filled') && bubbles('on:needs.r1') > before, 'the opened copy never got its actions');
+  await p.waitFor(() => filled(c1) && bubbles('on:needs.r1') > before, 'the opened copy never got its actions');
 });
 
 test('All opens the folds in a copy too, though they are drawn after it was chosen; Normal and Must look set them back', async () => {

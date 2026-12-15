@@ -179,7 +179,7 @@ test('a refused save says why beside the button and keeps what was typed', async
   await click(p.d.querySelector('.rv-rs-gear'));
   await type(p.w, p.body().querySelector('textarea'), 'Mine');
   await click([...p.body().querySelectorAll('button')].find((b) => b.textContent === 'Save profile'));
-  assert.equal(p.body().querySelector('section:nth-of-type(3) .rv-rs-status').textContent, ' Not saved: it changed');
+  await waitFor(() => p.body().querySelector('section:nth-of-type(3) .rv-rs-status').textContent === ' Not saved: it changed', { message: 'it never said why' });
   assert.equal(p.body().querySelector('textarea').value, 'Mine');
 });
 
@@ -251,10 +251,9 @@ test('on a real server: the dialog reads the settings, and picking someone and s
     assert.equal(body().querySelector('textarea').value, '# Ana\n');
     assert.equal(body().querySelector('select').value, 'ana');
     await type(page.w, body().querySelector('textarea'), '# Ana, edited\n');
-    const typed = body().querySelector('textarea');
     [...body().querySelectorAll('button')].find((b) => b.textContent === 'Save profile').click();
     await waitFor(() => readFileSync(path.join(root, 'ana', 'profile.md'), 'utf8') === '# Ana, edited\n', { message: 'the profile was never saved' });
-    await waitFor(() => body().querySelector('textarea') !== typed, { message: 'the saved profile was never drawn' }); // the controls start afresh
+    await waitFor(() => body().querySelector('section:nth-of-type(3) .rv-rs-status').textContent === ' Saved.', { message: 'the page never said it was saved' });
     assert.equal(body().querySelector('textarea').value, '# Ana, edited\n');
     assert.equal(f.count('POST', new URL(s.url).pathname + 'graphql', 'SaveProfile'), 1);
     await type(page.w, body().querySelector('select'), '');

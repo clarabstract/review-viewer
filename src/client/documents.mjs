@@ -68,6 +68,12 @@ export const REVIEW = /* GraphQL */ `
 // What the page draws (src/document-data.mjs). The page carries it, and puts it in the cache itself.
 export const DOCUMENT = /* GraphQL */ `query Document { document }`;
 
+// Both at once, so that they are of one version: after the reader changed what the document is drawn by.
+export const REDRAW = /* GraphQL */ `
+  query Redraw { document review { ...ReviewFields } }
+  ${REVIEW_FIELDS}
+`;
+
 export const CHANGE_SOURCES = /* GraphQL */ `
   query ChangeSources { changeSources { repo custom note sources { id label detail } } }
 `;

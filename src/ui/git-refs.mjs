@@ -1,5 +1,5 @@
 // Commits named on the page (a hash, a version tag, HEAD~2): finding them in
-// text, and looking them up from the review server (the commits query).
+// text. Refs.jsx looks them up from the review server (the commits query).
 // What looks like a ref and is not a commit the folder's repository has stays
 // plain text.
 
@@ -10,7 +10,6 @@ const SOME = '(?:ORIG_)?HEAD(?:[~^]\\d*)+|ORIG_HEAD|v\\d+(?:\\.\\d+)+|[0-9a-f]{7
 export const ANYWHERE = new RegExp(`${BEFORE}(?:${SOME})${AFTER}`, 'g');
 // HEAD alone is a ref where commits are compared; in prose it is as likely HTTP's
 export const COMPARED = new RegExp(`${BEFORE}(?:${SOME}|HEAD)${AFTER}`, 'g');
-export const BATCH = 40; // the server's own limit is 50
 
 const reOf = (compared) => (compared ? COMPARED : ANYWHERE);
 
@@ -43,51 +42,11 @@ export function markRefs(html, commitOf) {
       if (/^<\/?a[\s>]/i.test(s)) inLink = s[1] !== '/';
       return s;
     }
-    return segments(s, false, commitOf).map((p) => (typeof p === 'string' ? p : `<span class="git-ref" data-git-ref="${p.ref}"${inLink ? '' : ' tabindex="0"'}>${p.ref}</span>`)).join('');
+    return segments(s, false, commitOf).map((p) => (typeof p === 'string' ? p : `<span class="git-ref" data-git-ref="${p.ref}" aria-describedby="git-ref-pop"${inLink ? '' : ' tabindex="0"'}>${p.ref}</span>`)).join('');
   }).join('');
 }
 
 export function when(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-// The commits looked up so far. `fetchCommits(refs)` asks the server and
-// resolves with { ref: commit } for the refs that are commits (the others are
-// left out), or rejects.
-// A ref is asked once; one that failed to be asked (network, status) is asked
-// again when its text next turns up.
-export function createCommits(fetchCommits) {
-  const known = new Map(); // ref -> commit, or null when there is none; absent: not asked
-  const pending = new Map(); // ref -> the promise of the batch that is asking
-  const listeners = new Set();
-  let version = 0;
-  const emit = () => {
-    version += 1;
-    listeners.forEach((f) => f());
-  };
-  function lookUp(refs) {
-    const ask = [...new Set(refs)].filter((r) => !known.has(r) && !pending.has(r));
-    for (let i = 0; i < ask.length; i += BATCH) {
-      const batch = ask.slice(i, i + BATCH);
-      const done = fetchCommits(batch)
-        .then((found) => { for (const ref of batch) known.set(ref, found[ref] || null); })
-        .catch(() => {}) // stays plain
-        .then(() => {
-          for (const ref of batch) pending.delete(ref);
-          emit();
-        });
-      for (const ref of batch) pending.set(ref, done);
-    }
-    return Promise.all([...new Set(refs.map((r) => pending.get(r)).filter(Boolean))]).then(() => {});
-  }
-  return {
-    lookUp,
-    commitOf: (ref) => known.get(ref) || null,
-    version: () => version,
-    subscribe(f) {
-      listeners.add(f);
-      return () => listeners.delete(f);
-    },
-  };
 }

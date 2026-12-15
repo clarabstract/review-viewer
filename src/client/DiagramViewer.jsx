@@ -1,76 +1,49 @@
 // Diagrams on a narrow screen. Below 700px a diagram is scaled to fit the
-// width (page-css.mjs), and a tap on it opens it full-screen at its own
-// size, to pan by scrolling and zoom with the buttons. Inside the viewer,
-// boxes are links as usual, and following one leaves the viewer.
+// width (page-css.mjs), and a tap on it (Diagram in Page.jsx) opens it
+// full-screen at its own size, to pan by scrolling and zoom with the
+// buttons. Inside the viewer, boxes are links as usual, and following one
+// leaves the viewer.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useNarrow } from '../doc/hooks.mjs';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DiagramContext } from '../doc/context.mjs';
+import { useTravelled } from './ReaderPlace.jsx';
+import { focusOn } from './place.mjs';
 
-export function DiagramViewer({ page }) {
-  const narrow = useNarrow();
-  const [shown, setShown] = useState(null); // { svg (a copy), label, width, from }
+// the markup as it is shown here: at a size of the viewer's own, not the page's
+const unsized = (svg) => svg.replace(/^(\s*<svg\b[^>]*?)\sstyle="[^"]*"/, '$1');
+const widthOf = (svg) => Number(/^\s*<svg\b[^>]*?\sviewBox="[\d.-]+ [\d.-]+ ([\d.]+)/.exec(svg)?.[1] ?? 0);
+
+function Viewer({ diagram, onClose }) {
+  const { svg, label, from } = diagram;
   const [zoom, setZoom] = useState(1);
-  const pane = useRef(null);
   const closeBtn = useRef(null);
+  const markup = useMemo(() => ({ __html: unsized(svg) }), [svg]);
+  const width = widthOf(svg);
+  const onKey = useEffectEvent((e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    onClose();
+  });
 
-  useEffect(() => {
-    page.closeViewer = () => setShown(null);
-    return () => {
-      delete page.closeViewer;
-    };
-  }, [page]);
-
-  // a tap on a diagram opens it, before anything in it takes the tap
-  useEffect(() => {
-    if (!narrow || shown) return undefined;
-    const onClick = (e) => {
-      const d = e.target.closest && e.target.closest('.diagram');
-      const svg = d && !d.closest('.rv-viewer') && d.querySelector('svg');
-      if (!svg) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const copy = svg.cloneNode(true);
-      copy.removeAttribute('style');
-      for (const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
-      setZoom(1);
-      setShown({ svg: copy, label: svg.getAttribute('aria-label') || 'Diagram', width: svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0, from: d });
-    };
-    document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
-  }, [narrow, shown]);
-
-  // open: the copy in the pane, the page behind it still, focus on Close, and back on the diagram after
+  // the page behind it is still, focus is on Close, and back on the diagram after
   useLayoutEffect(() => {
-    if (!shown) return undefined;
     const root = document.documentElement;
-    pane.current.textContent = '';
-    pane.current.appendChild(shown.svg);
     root.classList.add('rv-viewer-open');
     closeBtn.current.focus();
-    const onKey = (e) => { if (e.key === 'Escape') setShown(null); };
-    document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('keydown', onKey);
       root.classList.remove('rv-viewer-open');
-      if (shown.from && shown.from.focus) {
-        if (!shown.from.hasAttribute('tabindex')) shown.from.setAttribute('tabindex', '-1');
-        shown.from.focus({ preventScroll: true });
-      }
+      if (from.isConnected) focusOn(from);
     };
-  }, [shown]);
+  }, [from]);
+  useEffect(() => {
+    const on = (e) => onKey(e);
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, []);
 
-  useLayoutEffect(() => {
-    if (!shown || !shown.width) return;
-    shown.svg.style.width = `${Math.round(shown.width * zoom)}px`;
-    shown.svg.style.height = 'auto';
-  }, [shown, zoom]);
-
-  const onPane = (e) => {
-    if (e.target.closest('a[href^="#"]')) setShown(null); // following a box's link leaves the viewer
-  };
   const by = (f) => () => setZoom((z) => Math.max(0.25, Math.min(3, z * f)));
   return (
-    <div className="rv-viewer" data-copy="" role="dialog" aria-modal="true" aria-label={shown ? shown.label : 'Diagram'} hidden={!shown}>
+    <div className="rv-viewer" data-copy="" role="dialog" aria-modal="true" aria-label={label}>
       <div className="rv-viewer-bar">
         <button type="button" aria-label="Zoom out" onClick={by(0.8)}>
           −
@@ -78,11 +51,28 @@ export function DiagramViewer({ page }) {
         <button type="button" aria-label="Zoom in" onClick={by(1.25)}>
           +
         </button>
-        <button type="button" ref={closeBtn} onClick={() => setShown(null)}>
+        <button type="button" ref={closeBtn} onClick={onClose}>
           Close
         </button>
       </div>
-      <div className="rv-viewer-pane" ref={pane} onClick={onPane} />
+      <div
+        className="rv-viewer-pane"
+        style={width ? { '--svg-w': `${Math.round(width * zoom)}px` } : undefined}
+        onClick={(e) => { if (e.target.closest('a[href^="#"]')) onClose(); }} // following a box's link leaves the viewer
+        dangerouslySetInnerHTML={markup}
+      />
     </div>
+  );
+}
+
+// Around the page: DiagramContext opens one, { svg (markup), label, from (the element it is shown in) }.
+export function DiagramViewer({ children }) {
+  const [diagram, setDiagram] = useState(null);
+  useTravelled(() => setDiagram(null));
+  return (
+    <DiagramContext.Provider value={setDiagram}>
+      {children}
+      {diagram && <Viewer diagram={diagram} onClose={() => setDiagram(null)} />}
+    </DiagramContext.Provider>
   );
 }

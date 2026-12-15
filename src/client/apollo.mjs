@@ -10,6 +10,8 @@
 // Links, outermost first:
 //   retry    MarkSeen only (marks accumulate, so a repeat is harmless); every
 //            other failure goes straight to the control that sent it
+//   commits  the Commits queries of one drawing as one request: each text with
+//            refs in it asks for its own
 //   status   tells listeners how each attempt went, as connection.mjs's
 //            events: { type: 'ok' }, { type: 'fail', status } or
 //            { type: 'fail', network: true }; and { type: 'write' } when a
@@ -29,13 +31,16 @@
 // reviewer by id with read marks merged by id (marks only accumulate), the
 // reviewer settings as one entity (what a save sends back replaces it). Every
 // list on the review is replaced as a whole, so an answer or question the
-// server dropped never comes back from the cache.
+// server dropped never comes back from the cache. Commits are kept by the ref
+// they were asked for by, with null for a ref that is none, so each ref is
+// asked once.
 
 import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, gql } from '@apollo/client';
+import { BatchLink } from '@apollo/client/link/batch';
 import { RetryLink } from '@apollo/client/link/retry';
 import { print } from 'graphql';
 import { createClient } from 'graphql-sse';
-import { Observable, tap } from 'rxjs';
+import { Observable, combineLatest, map, tap } from 'rxjs';
 
 export const graphqlUrl = () => new URL('graphql', location.href).href;
 // the window's fetch when the request goes, not when the client was made
@@ -89,7 +94,36 @@ export function failureOf(error) {
   return status ? { type: 'fail', status } : { type: 'fail', network: true };
 }
 
+const REFS_AT_ONCE = 40; // the server's own limit is 50
+// Commits queries together, as few requests as the limit allows
+export function batchCommits(operations, forwards) {
+  const groups = [];
+  operations.forEach((operation, i) => {
+    const { refs } = operation.variables;
+    const last = groups.at(-1);
+    const all = new Set([...(last?.refs ?? []), ...refs]);
+    const member = { i, refs: new Set(refs) };
+    if (last && all.size <= REFS_AT_ONCE) {
+      last.refs = all;
+      last.members.push(member);
+    } else groups.push({ operation, forward: forwards[i], refs: new Set(refs), members: [member] });
+  });
+  return combineLatest(groups.map(({ operation, forward, refs, members }) => {
+    operation.variables = { refs: [...refs] };
+    return forward(operation).pipe(map((result) => members.map((m) => [m.i, { ...result, data: result.data && { commits: result.data.commits.filter((c) => m.refs.has(c.ref)) } }])));
+  })).pipe(map((answers) => answers.flat().sort(([a], [b]) => a - b).map(([, result]) => result)));
+}
+
 const replace = { merge: false };
+const byRef = {
+  keyArgs: false,
+  merge: (existing = {}, incoming, { args, readField }) => ({
+    ...existing,
+    ...Object.fromEntries(args.refs.map((ref) => [ref, null])),
+    ...Object.fromEntries(incoming.map((c) => [readField('ref', c), c])),
+  }),
+  read: (existing = {}, { args }) => (args.refs.every((ref) => ref in existing) ? args.refs.map((ref) => existing[ref]).filter(Boolean) : undefined),
+};
 const byId = {
   merge(existing = [], incoming, { readField }) {
     const marks = new Map();
@@ -101,7 +135,8 @@ const byId = {
 
 export const typePolicies = {
   Subscription: { fields: { events: { merge: false } } }, // each event stands alone
-  Query: { fields: { review: { read: (_, { toReference }) => toReference({ __typename: 'Review' }) } } },
+  Query: { fields: { review: { read: (_, { toReference }) => toReference({ __typename: 'Review' }) }, commits: byRef } },
+  Commit: { keyFields: false },
   Review: {
     keyFields: [],
     fields: { revision: replace, notes: replace, items: replace, findings: replace, cards: replace, lists: replace, summaryLive: replace, answers: replace, questions: replace, stale: replace, attention: replace, problems: replace },
@@ -136,8 +171,10 @@ export function createApollo({ url = graphqlUrl, timeout = REQUEST_TIMEOUT_MS } 
     new HttpLink({ uri: () => url(), fetch: fetchWithin(timeout) }),
   );
 
+  const commits = ApolloLink.split((operation) => operation.operationName === 'Commits', new BatchLink({ batchMax: 0, batchHandler: batchCommits }));
+
   const client = new ApolloClient({
-    link: ApolloLink.from([retry, status, transport]),
+    link: ApolloLink.from([retry, commits, status, transport]),
     cache: new InMemoryCache({ typePolicies, possibleTypes }),
   });
   return { client, status: { listen(f) { listeners.add(f); return () => listeners.delete(f); } } };

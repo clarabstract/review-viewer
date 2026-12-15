@@ -11,18 +11,21 @@
 
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { casesCount, entryDom, isOwn } from '../document-data.mjs';
+import { ReturnOffer } from '../client/ReturnOffer.jsx';
 import { Acts } from '../ui/Acts.jsx';
 import { CardState, LeftToDecide, OpenCount, StateIcon, SummaryLive, useStateOf } from '../ui/ItemState.jsx';
 import { caseMark, sameView, viewOf } from '../ui/item-view.mjs';
 import { LevelMark, LevelPill } from '../ui/LevelPill.jsx';
 import { ApproveBox, FindingBox, NoteBox, ReqBox, finishedState } from '../ui/NoteControls.jsx';
+import { useMark } from '../ui/Marks.jsx';
 import { OutcomeBlock } from '../ui/OutcomeBlock.jsx';
 import { Code, Refs } from '../ui/Refs.jsx';
-import { ReturnOffer } from '../client/ReturnOffer.jsx';
-import { PlaceContext, ReviewContext, useDocument, usePlace } from './context.mjs';
-import { Fold } from './Fold.jsx';
+import { AroundContext, ChangesContext, ComparisonContext, DiagramContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
+import { Details, Fold, useFold } from './Fold.jsx';
+import { foldId, hiddenInView, within } from './folds.mjs';
 import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
+import { useSpot } from './spots.mjs';
 import { Icon } from './icons.jsx';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 
@@ -174,12 +177,13 @@ export const flaggedLines = (item) =>
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// A fold whose body is drawn once it has been open: an item shown again
-// says where its own entry is until then (and without script).
-function useFill(open) {
+// Whether a fold's body is drawn: from when it has first been open (until
+// then an item shown again says where its own entry is, as it does without script).
+function useFilled(open) {
   const [opened, setOpened] = useState(false);
   const hydrated = useHydrated();
-  return [opened || (open && hydrated), () => setOpened(true)];
+  if (open && hydrated && !opened) setOpened(true);
+  return opened || (open && hydrated);
 }
 const Elsewhere = ({ item }) => (
   <p>
@@ -190,28 +194,30 @@ const Elsewhere = ({ item }) => (
 // The fold that holds an item's cases (item.cases): its summary says how
 // many, and, when `unreviewed`, whether they are still to check; in it,
 // `text` (prose) and the cases themselves (`body`, drawn by Gherkin.jsx).
-function Cases({ item, copy, view, children }) {
+// `changed`: the names of the cases that changed, when some did: the others fold away.
+function Cases({ item, copy, view, changed, children }) {
   const c = item.cases;
-  const [filled, fill] = useFill(false);
+  const fold = useFold('cases', { drawn: Boolean(c.open) && !copy });
+  const filled = useFilled(fold.open) || !copy;
   const mark = c.unreviewed ? caseMark(view) : null;
   return (
-    <Fold className="doc-cases" data-fill-from={copy ? item.dom : undefined} data-filled={copy && filled ? '1' : undefined} data-cases-fold="" open={Boolean(c.open) && !copy} onOpen={copy ? fill : undefined}>
+    <Details fold={fold} className="doc-cases" data-cases-fold="">
       <summary>
         {c.summary != null ? <InlineProse text={c.summary} control /> : c.body?.error ? 'cases unavailable' : plural(casesCount(c), 'test case')}
         {mark && <span className="doc-case-state" data-case-state="">{mark}</span>}
       </summary>
       <div className="doc-cases-body">
-        {copy && !filled ? (
-          <Elsewhere item={item} />
-        ) : (
+        {filled ? (
           <>
             {c.text && <Prose text={c.text} />}
-            {c.body && <Gherkin body={c.body} />}
+            {c.body && <Gherkin body={c.body} changed={changed} />}
           </>
+        ) : (
+          <Elsewhere item={item} />
         )}
       </div>
       {children}
-    </Fold>
+    </Details>
   );
 }
 
@@ -244,7 +250,7 @@ function CodeFold({ item }) {
   const narrow = useNarrow();
   if (!item.codeHtml) return null;
   return (
-    <Fold className="doc-code" open={Boolean(item.codeOpen) && !narrow}>
+    <Fold kind="code" className="doc-code" drawn={Boolean(item.codeOpen) && !narrow}>
       <summary>{item.codeLabel ?? 'Declaration'}</summary>
       <pre className="wrap">
         <Code html={item.codeHtml} />
@@ -253,7 +259,8 @@ function CodeFold({ item }) {
   );
 }
 
-const Blocks = ({ blocks }) => blocks.map((b, i) => <Block key={i} block={b} />);
+// `list`: tells one list of an item's blocks from another, for the names of their folds
+const Blocks = ({ blocks, list = 'b' }) => blocks.map((b, i) => <Block key={i} block={b} at={`${list}${i}`} />);
 const Why = ({ item }) => (item.why ? <div className="doc-why-line"><Prose text={item.why} /></div> : null);
 
 // What an item with a brief folds under it.
@@ -268,18 +275,18 @@ function BriefBody({ item }) {
   );
 }
 
-function Brieffed({ item, compact, copy }) {
-  const open = item.level === 'high';
-  const [filled, fill] = useFill(open);
+function Brieffed({ item, level, compact }) {
+  const fold = useFold('body', { high: level === 'high' });
+  const filled = useFilled(fold.open) || !compact;
   const flagged = flaggedLines(item);
   return (
     <>
       <Why item={item} />
-      <Blocks blocks={item.blocks.filter((b) => b.lead)} />
-      <Fold className="doc-body" data-body={open ? 'high' : 'normal'} data-fill-from={compact ? item.dom : undefined} data-filled={compact && filled ? '1' : undefined} open={open} onOpen={compact ? fill : undefined}>
+      <Blocks blocks={item.blocks.filter((b) => b.lead)} list="lead" />
+      <Details fold={fold} className="doc-body">
         <Brief brief={item.brief} />
-        <div className="doc-body-inner">{compact && !filled ? <Elsewhere item={item} /> : <BriefBody item={item} />}</div>
-      </Fold>
+        <div className="doc-body-inner">{filled ? <BriefBody item={item} /> : <Elsewhere item={item} />}</div>
+      </Details>
       {flagged.length > 0 && (
         <ul className="doc-flags">
           {flagged.map((f, i) => (
@@ -293,12 +300,18 @@ function Brieffed({ item, compact, copy }) {
 
 // An item's head: its title (a link to its own entry, when shown again), its
 // tags, and, with a review, where it stands, its rating and its comments.
-export function ItemHead({ item, view, copy = false, collapsible = false, tags = item.tags }) {
+// `onShow`: set when the item is folded away to its head, which then opens it.
+// `mark`: what changed, when it did.
+export function ItemHead({ item, view, copy = false, onShow = null, collapsible = false, mark = null, tags = item.tags }) {
   const inPreview = usePlace() === 'preview';
   const title = <Refs text={item.title} control={copy} />;
   const named = item.code ? <code>{title}</code> : title;
   return (
-    <div className="doc-head" data-target-head="flex">
+    <div
+      className={onShow ? 'doc-head doc-opens' : 'doc-head'}
+      data-target-head="flex"
+      onClick={onShow ? (e) => { if (!e.target.closest('a, input, select, textarea, button')) onShow(); } : undefined}
+    >
       {view && <Acts view={view} how="flex" />}
       {view?.asks && !inPreview && <CardState state={view.state} />}
       {view?.rated && <LevelPill target={item.target} level={view.rating} />}
@@ -306,11 +319,12 @@ export function ItemHead({ item, view, copy = false, collapsible = false, tags =
       <Tags tags={tags} />
       {item.levelMark && <LevelMark mark={item.levelMark} view={view} about={item.about} />}
       {item.where && <span className="doc-where"><Refs text={item.where} /></span>}
-      {collapsible && (
-        <button type="button" className="doc-show">
+      {collapsible && onShow && (
+        <button type="button" className="doc-show" onClick={onShow}>
           show
         </button>
       )}
+      {mark}
     </div>
   );
 }
@@ -332,16 +346,21 @@ function ItemControls({ item, view, copy }) {
   );
 }
 
+// The level an item has on the page: its rating's, else the document's. None means unrated.
+const levelOf = (item, view) => (view?.rated ? view.page : item.level) ?? null;
+
 // The element around an item, with its address and what is known of it.
-export function ItemElement({ item, view, copy = false, inPreview = false, className = '', children }) {
+export function ItemElement({ item, view, copy = false, inPreview = false, hidden = false, around, className = '', children }) {
   const { target } = item;
-  // an item with no level is unrated: every view shows it (a finding, say)
-  const level = view?.rated ? view.page : item.level;
+  const level = levelOf(item, view);
   const Tag = target && /^(note|finding):/.test(target) ? 'aside' : 'article';
+  const spot = useSpot([copy ? null : `dom:${item.dom}`, target && `card:${target}`], { around });
   return (
     <Tag
       className={`doc-item doc-${item.kindSlug}${copy ? ' doc-occurrence' : ''}${className}${item.edge ? ` doc-edge-${item.edge}` : ''}`}
       id={copy || inPreview ? undefined : item.dom}
+      hidden={hidden}
+      ref={spot}
       data-target={target}
       data-card={target ? undefined : `#${item.dom}`}
       data-accepts={target ? item.accepts.join(' ') : undefined}
@@ -361,7 +380,7 @@ export function ItemBody({ item }) {
   return (
     <>
       {item.brief && <Why item={item} />}
-      <Blocks blocks={item.blocks.filter((b) => b.lead)} />
+      <Blocks blocks={item.blocks.filter((b) => b.lead)} list="lead" />
       {item.body && <Prose text={item.body} />}
       {!item.brief && <Why item={item} />}
       <Fields fields={item.fields} />
@@ -371,17 +390,26 @@ export function ItemBody({ item }) {
 }
 
 // Drawn again only when something about this item changed: what it is said
-// of it comes as `view`, plain values compared one by one.
-const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, view }) {
+// of it comes as `view`, plain values compared one by one. `folded`: only its
+// head shows ('view': the detail view hides its level; 'done': a finding
+// someone finished, whose outcome and controls show too). `row`: what changed in it.
+const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, view, scope, folded, hidden, isTarget, row }) {
   const { hasLevels, collapse } = useDocument();
   const inPreview = usePlace() === 'preview';
+  const { setFold } = useContext(FoldActionsContext);
+  const outside = useContext(AroundContext);
+  const shown = foldId(scope, 'shown');
+  const around = useMemo(() => [...outside, { id: shown, open: !folded }], [outside, shown, folded]);
+  const mark = useMark(row);
+  const changedCases = useMemo(() => (row?.change === 'changed' && row.cases?.length ? new Set(row.cases.map((c) => c.label)) : null), [row]);
+  const level = levelOf(item, view);
   const body = (
     <>
       {item.brief ? (
-        <Brieffed item={item} compact={compact} copy={copy} />
+        <Brieffed item={item} level={level} compact={compact} />
       ) : (
         <>
-          <Blocks blocks={item.blocks.filter((b) => b.lead)} />
+          <Blocks blocks={item.blocks.filter((b) => b.lead)} list="lead" />
           {!compact && item.body && <Prose text={item.body} />}
           <Why item={item} />
           {!compact && <Fields fields={item.fields} />}
@@ -389,23 +417,29 @@ const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, view }) 
         </>
       )}
       {item.cases && (
-        <Cases item={item} copy={copy} view={view}>
+        <Cases item={item} copy={copy} view={view} changed={changedCases}>
           {copy && !inPreview && view?.known && view.level === 'high' && item.accepts.includes('cases') && <ReqBox view={view} />}
         </Cases>
       )}
       {!item.brief && !compact && <CodeFold item={item} />}
     </>
   );
+  const className = [grouped || (hasLevels && !collapse) ? ' doc-lv' : '', folded ? ` doc-folded-${folded}` : '', isTarget ? ' doc-target' : '', mark.className].join('');
   // inside a copy, everything is a copy: no ids twice on the page
   return (
-    <ItemElement item={item} view={view} copy={copy} className={grouped || (hasLevels && !collapse) ? ' doc-lv' : ''}>
-      {/* outside the level groups an item folds away to its head in the views that hide its level, unless the document says not to */}
-      <ItemHead item={item} view={view} copy={copy} collapsible={hasLevels && collapse && !grouped} />
-      {copy && !inPreview ? <PlaceContext.Provider value="copy">{body}</PlaceContext.Provider> : body}
-      <ItemControls item={item} view={view} copy={copy} />
-    </ItemElement>
+    <AroundContext.Provider value={around}>
+      <ScopeContext.Provider value={scope}>
+        <ItemElement item={item} view={view} copy={copy} hidden={hidden} around={around} className={className}>
+          {/* outside the level groups an item folds away to its head in the views that hide its level, unless the document says not to */}
+          <ItemHead item={item} view={view} copy={copy} collapsible={hasLevels && collapse && !grouped} onShow={folded ? () => setFold(shown, true) : null} mark={mark.tag} />
+          {mark.box}
+          {copy && !inPreview ? <PlaceContext.Provider value="copy">{body}</PlaceContext.Provider> : body}
+          <ItemControls item={item} view={view} copy={copy} />
+        </ItemElement>
+      </ScopeContext.Provider>
+    </AroundContext.Provider>
   );
-}, (a, b) => a.item === b.item && a.compact === b.compact && a.copy === b.copy && a.grouped === b.grouped && sameView(a.view, b.view));
+}, (a, b) => Object.keys(a).every((k) => (k === 'view' ? sameView(a.view, b.view) : a[k] === b[k])));
 
 // What the review says of an item: null without a review. One with no address only says whether it is done.
 export function useItemView(item) {
@@ -414,13 +448,36 @@ export function useItemView(item) {
   return item.target ? viewOf(review, item.target) : { done: review.selection.get(`#${item.dom}`).done };
 }
 
-// An item of a list: `entry` is its element id, or { ref, compact } where it is shown again.
-const Item = memo(function Item({ entry, grouped }) {
-  const item = useDocument().items[entryDom(entry)];
+// An item of a list: `entry` is its element id, or { ref, compact } where it
+// is shown again, for the `nth` time in the list. What the page shows of it
+// is worked out here: folded by the detail view or because it is finished,
+// left out by Hide finished items or Changed only. What the address names
+// shows all the same, and so does what that is in.
+const Item = memo(function Item({ entry, grouped, nth = 0 }) {
+  const { document, holders } = useContext(DocumentContext);
+  const { hasLevels, collapse } = document;
+  const item = document.items[entryDom(entry)];
   const place = usePlace();
   const view = useItemView(item);
-  const copy = !isOwn(entry) || place !== 'page';
-  return <ItemCard item={item} compact={Boolean(entry.compact)} copy={copy} grouped={grouped} view={view} />;
+  const detail = useContext(ViewContext);
+  const folds = useContext(FoldsContext);
+  const { openOnly } = useContext(FiltersContext);
+  const target = useContext(TargetContext);
+  const comparison = useContext(ComparisonContext);
+  const outside = useContext(ScopeContext);
+  const own = isOwn(entry) && place === 'page';
+  const scope = own ? item.dom : within(outside, `${item.dom}${nth ? ` ${nth + 1}` : ''}`);
+  const isTarget = own && target === item.dom;
+  const named = isTarget || (own && target != null && Boolean(holders.get(target)?.items.includes(item.dom)));
+  const row = own ? comparison?.rows.get(item.dom) ?? null : null;
+  const inPage = place !== 'preview';
+  const left = inPage && ((openOnly && Boolean(view?.done) && !named) || (Boolean(comparison?.only) && !row));
+  let folded = null;
+  if (!isTarget && !folds[foldId(scope, 'shown')]?.open) {
+    if (own && finishedState(view)) folded = 'done';
+    if (item.target && hasLevels && collapse && !grouped && hiddenInView(detail, levelOf(item, view))) folded = 'view';
+  }
+  return <ItemCard item={item} compact={Boolean(entry.compact)} copy={!own} grouped={grouped} view={view} scope={scope} folded={folded} hidden={left} isTarget={isTarget} row={row} />;
 });
 
 // An item with a line to check stays on show, whatever its level.
@@ -439,9 +496,11 @@ const nounOf = (noun) => {
 // nothing else is beside them); the low ones in a closed fold, "N rated Skip".
 function LevelGroups({ block, list }) {
   const { items } = useDocument();
+  const ratings = useContext(ReviewContext)?.ratings;
+  const quiet = useContext(ViewContext) !== 'high'; // the fold of the normal ones is always open, so it doesn't show as one
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
-    return { entry, level: item.level ?? 'normal', flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
+    return { entry, level: ratings?.[item.target]?.page ?? item.level ?? 'normal', flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
   });
   // one the document keeps on show (shown: the prose names it as central) is never folded as Skip
   const skipped = (r) => r.level === 'low' && !r.flagged && !r.shown;
@@ -457,7 +516,7 @@ function LevelGroups({ block, list }) {
       {high.length > 0 && list(high)}
       {/* the rest are on show: a fold of their own (its summary hidden) only so Must look can fold them */}
       {normal.length > 0 && (
-        <Fold className="doc-level-fold doc-level-quiet" data-fold="normal" open>
+        <Fold kind="normal" className={`doc-level-fold${quiet ? ' doc-level-quiet' : ''}`} data-fold="normal">
           <summary>
             {normal.length}
             {high.length ? ' more' : ''} {word(normal.length)}
@@ -466,7 +525,7 @@ function LevelGroups({ block, list }) {
         </Fold>
       )}
       {low.length > 0 && (
-        <Fold className="doc-level-fold" data-fold="low">
+        <Fold kind="low" className="doc-level-fold" data-fold="low">
           <summary>
             <Icon name="skip" />
             {`${low.length} ${word(low.length)} rated Skip`}
@@ -482,11 +541,11 @@ function Items({ block }) {
   const { items: entries, fold } = block;
   const grouped = block.group === 'level';
   // a copy's key: what it shows again, and which showing of it in this list it is
-  const keyOf = (e, i, es) => (isOwn(e) ? e : `copy ${e.ref} ${es.slice(0, i).filter((x) => x.ref === e.ref).length}`);
+  const nth = (e) => (isOwn(e) ? 0 : entries.slice(0, entries.indexOf(e)).filter((x) => x.ref === e.ref).length);
   const list = (es) => (
     <div className={block.ruled ? 'doc-items doc-ruled' : 'doc-items'}>
-      {es.map((e, i) => (
-        <Item key={keyOf(e, i, es)} entry={e} grouped={grouped} />
+      {es.map((e) => (
+        <Item key={isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`} entry={e} nth={nth(e)} grouped={grouped} />
       ))}
     </div>
   );
@@ -497,7 +556,7 @@ function Items({ block }) {
     <>
       {list(open)}
       {folded.length > 0 && (
-        <Fold className="doc-fold">
+        <Fold kind="more" className="doc-fold">
           <summary>{fold.label ?? `${folded.length} more`}</summary>
           {list(folded)}
         </Fold>
@@ -534,16 +593,27 @@ function Diagram({ drawn }) {
   const own = usePlace() === 'page';
   const hydrated = useHydrated();
   const narrow = useNarrow();
+  const openDiagram = useContext(DiagramContext);
+  // redrawn with what was taken out of it, while the page shows what changed
+  const redrawn = useContext(ComparisonContext)?.maps.get(drawn);
+  const shown = own && redrawn ? redrawn : drawn.svg;
   const markup = useMemo(() => {
     const of = (m) => html(own ? m : withoutIds(m));
-    return { svg: of(drawn.svg), legend: drawn.legend ? of(drawn.legend) : null };
-  }, [drawn, own]);
+    return { svg: of(shown), legend: drawn.legend ? of(drawn.legend) : null };
+  }, [shown, drawn, own]);
   const legend = markup.legend && <ul className="legend" aria-label="Legend" dangerouslySetInnerHTML={markup.legend} />;
+  // on a narrow screen a tap opens it full-screen, before anything in it takes the tap
+  const opens = narrow && openDiagram;
+  const onTap = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openDiagram({ svg: withoutIds(shown), label: drawn.label ?? /\saria-label="([^"]*)"/.exec(shown)?.[1] ?? 'Diagram', from: svg.current });
+  };
   return (
     <figure className="doc-diagram">
       {drawn.key != null && legend ? (
         // folded on a narrow screen
-        <Fold className="legend-key" open={drawn.keyOpen !== false && !narrow}>
+        <Fold kind="key" className="legend-key" drawn={drawn.keyOpen !== false && !narrow}>
           <summary>{drawn.key}</summary>
           {legend}
         </Fold>
@@ -551,7 +621,7 @@ function Diagram({ drawn }) {
         legend
       )}
       {own && hydrated && <DiagramHints of={svg} />}
-      <div className="diagram" ref={svg} dangerouslySetInnerHTML={markup.svg} />
+      <div className={own && redrawn ? 'diagram chg-ghostmap' : 'diagram'} ref={svg} onClickCapture={opens ? onTap : undefined} dangerouslySetInnerHTML={markup.svg} />
       {drawn.caption && (
         <figcaption>
           <Prose text={drawn.caption} />
@@ -728,8 +798,11 @@ const COMMENT = ['comment'];
 // A block with an id or an address of its own (block.own) is drawn inside an
 // element that has them (inside a copy, without the id). `label` puts a small
 // heading over it, and `folded` puts it in a closed fold with that summary.
-export function Block({ block }) {
+// `at`: its place among the blocks around it, which names the folds of one without an id.
+export function Block({ block, at: place = 'b' }) {
   const inPage = usePlace() === 'page';
+  const outside = useContext(ScopeContext);
+  const scope = inPage && block.own ? block.own.dom : within(outside, block.own?.dom ?? place);
   let inner = (
     <>
       <BlockBody block={block} />
@@ -752,18 +825,28 @@ export function Block({ block }) {
     );
   if (block.folded != null)
     inner = (
-      <Fold className="doc-marker">
+      <Fold kind="marker" className="doc-marker">
         <summary><Refs text={block.folded} control /></summary>
         <div className="doc-marker-body">{inner}</div>
       </Fold>
     );
-  if (!block.own) return inner;
+  return <ScopeContext.Provider value={scope}>{block.own ? <OwnBlock block={block}>{inner}</OwnBlock> : inner}</ScopeContext.Provider>;
+}
+
+function OwnBlock({ block, children }) {
+  const inPage = usePlace() === 'page';
   const { dom, at } = block.own;
   const accepts = block.accepts ?? COMMENT;
+  const row = useContext(ComparisonContext)?.rows.get(dom);
+  const mark = useMark(inPage && row ? row : null, 'block');
+  const spot = useSpot([`dom:${dom}`, at != null && `card:at:${at}`]);
   return (
-    <div className={`doc-block doc-block-${block.block}`} id={inPage ? dom : undefined} {...address(at, accepts)} data-target-head={at != null ? 'row' : undefined}>
+    <div className={`doc-block doc-block-${block.block}${mark.className}`} id={inPage ? dom : undefined} ref={spot} {...address(at, accepts)} data-target-head={at != null ? 'row' : undefined}>
+      {/* a block has no head of its own: the tag leads it */}
+      {mark.tag}
+      {mark.box}
       <PartHead at={at} how="row" />
-      {inner}
+      {children}
       <Approve at={at} accepts={accepts} />
     </div>
   );
@@ -786,7 +869,12 @@ function BlockBody({ block }) {
 }
 
 export function Section({ section: s }) {
-  const inPage = usePlace() === 'page';
+  const place = usePlace();
+  const inPage = place === 'page';
+  const comparison = useContext(ComparisonContext);
+  const has = inPage && Boolean(comparison?.has.has(s.dom));
+  const mark = useMark((inPage && comparison?.rows.get(s.dom)) || null);
+  const spot = useSpot([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
   const body = (
     <>
       {s.text && <Prose text={s.text} />}
@@ -796,7 +884,8 @@ export function Section({ section: s }) {
   // a section in a group with a heading of its own is a part under that heading
   const H = s.headed ? 'h3' : 'h2';
   return (
-    <section className="doc-section" id={inPage ? s.dom : undefined} {...address(s.at, s.accepts)}>
+    <ScopeContext.Provider value={s.dom}>
+    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} ref={spot} {...address(s.at, s.accepts)}>
       <H data-target-head={s.at != null ? '' : undefined}>
         <PartHead at={s.at} how="head" />
         {s.num != null && (
@@ -811,11 +900,13 @@ export function Section({ section: s }) {
             <small className="doc-count">{String(s.count)}</small>
           </>
         )}
+        {mark.tag}
       </H>
+      {mark.box}
       {/* Approve list is here and again at the end, so the reviewer needn't scroll back up; the same box, from the same answer */}
       <Approve at={s.at} accepts={s.accepts} />
       {s.fold ? (
-        <Fold className="doc-section-fold">
+        <Fold kind="section" className="doc-section-fold">
           <summary>{s.fold}</summary>
           {body}
         </Fold>
@@ -824,6 +915,7 @@ export function Section({ section: s }) {
       )}
       <Approve at={s.at} accepts={s.accepts} />
     </section>
+    </ScopeContext.Provider>
   );
 }
 
@@ -832,8 +924,14 @@ export const Header = memo(function Header({ tools = null }) {
   const doc = useDocument();
   const { summaryTarget: at } = doc;
   const hydrated = useHydrated();
+  const { nav } = useContext(DocumentContext);
+  const changes = useContext(ChangesContext);
+  const comparison = useContext(ComparisonContext);
+  const mark = useMark(comparison?.rows.get('top') ?? null, 'block'); // the summary's: it has no id of its own
+  const here = useMemo(() => comparison && { ...comparison, only: false }, [comparison]); // Changed only is about the sections
+  const spot = useSpot([at != null && `card:at:${at}`], { at: 'top' });
   return (
-    <header className="top" id="top">
+    <header className={`top${mark.className}`} id="top">
       {doc.kicker && (
         <p className="kicker">
           {doc.kindIcon && <Icon name={doc.kindIcon} size={15} />}
@@ -860,16 +958,21 @@ export const Header = memo(function Header({ tools = null }) {
         </p>
       ))}
       {doc.summary && (
-        <div className="summary" {...address(at, COMMENT)} data-target-head={at != null ? '' : undefined}>
+        <div className="summary" ref={spot} {...address(at, COMMENT)} data-target-head={at != null ? '' : undefined}>
           <PartHead at={at} how="head" />
           <div className="summary-text">
             <Prose text={doc.summary} />
           </div>
-          {at != null && <span className="summary-tags" data-chg-slot="" />}
+          {at != null && <span className="summary-tags">{mark.tag}</span>}
         </div>
       )}
+      {mark.box}
       {doc.summaryLive && <SummaryLive />}
-      <Blocks blocks={doc.topBlocks} />
+      <ScopeContext.Provider value="top">
+        <ComparisonContext.Provider value={here}>
+          <Blocks blocks={doc.topBlocks} />
+        </ComparisonContext.Provider>
+      </ScopeContext.Provider>
       <p className="counts" data-progress-after="">
         {doc.counts ?? null}
         {doc.countsLink && (
@@ -879,13 +982,17 @@ export const Header = memo(function Header({ tools = null }) {
           </>
         )}
       </p>
+      {/* a page without contents has the "what changed" control here */}
+      {!nav && changes?.control}
     </header>
   );
 });
 
 export const Main = memo(function Main() {
+  const changes = useContext(ChangesContext);
   return (
     <main>
+      {changes?.strip}
       {useDocument().sections.map((s) => (
         <Fragment key={s.dom}>
           {s.groupHead && <GroupHead head={s.groupHead} />}
@@ -895,8 +1002,11 @@ export const Main = memo(function Main() {
     </main>
   );
 });
-export const GroupHead = ({ head }) => (
-  <h2 className="doc-group-head" id={usePlace() === 'page' ? head.dom : undefined}>
-    {head.title}
-  </h2>
-);
+export function GroupHead({ head }) {
+  const spot = useSpot([`dom:${head.dom}`], { at: head.dom });
+  return (
+    <h2 className="doc-group-head" id={usePlace() === 'page' ? head.dom : undefined} ref={spot}>
+      {head.title}
+    </h2>
+  );
+}

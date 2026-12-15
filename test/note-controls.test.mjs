@@ -108,7 +108,7 @@ test('an overrule needs a comment: with none yet, nothing is saved until one is 
   assert.equal(wrap(q, 'note:A').querySelector('[data-rv-overrule]'), null);
 });
 
-test('an answer: kept in the tab while typed, saved by Ctrl+Enter once, and not overwritten by a state that comes back meanwhile', async () => {
+test('an answer: kept in the tab while typed, saved by Ctrl+Enter once; saved elsewhere meanwhile, it asks which to keep', async () => {
   const p = await page();
   const box = wrap(p, 'note:Q').querySelector('textarea[data-rv-answer]');
   const field = box.closest('.rv-field');
@@ -121,9 +121,18 @@ test('an answer: kept in the tab while typed, saved by Ctrl+Enter once, and not 
   // the state comes back with something else saved: what is typed stays
   await p.push({ ...p.server.state, answers: [{ note: 'Q', answer: 'Someone' }] });
   assert.equal(box.value, 'The platform team');
+  const newer = () => field.querySelector('.rv-newer');
+  assert.equal(newer().querySelector('blockquote').textContent, 'Someone', 'the newer saved text shows');
+  p.key(box, 'Enter', { ctrlKey: true });
+  await settle(20);
+  assert.equal(posts(p).length, 0, 'nothing is saved over it unasked');
+  assert.equal(field.querySelector('.rv-status').textContent, 'Choose between the saved text and yours first');
+  [...newer().querySelectorAll('button')].find((b) => b.textContent === 'Keep mine').click();
+  await p.waitFor(() => !newer(), 'the choice never went');
   p.key(box, 'Enter');
   assert.equal(posts(p).length, 0, 'plain Enter is a new line');
   p.key(box, 'Enter', { ctrlKey: true });
+  await settle(0);
   p.key(box, 'Enter', { ctrlKey: true });
   await p.waitFor(() => field.querySelector('.rv-status').textContent === 'Saved', 'the answer was never saved');
   assert.deepEqual(posts(p), [{ note: 'Q', answer: 'The platform team' }], 'sent once');
@@ -305,7 +314,7 @@ test('Retry saves the answer as the box has it now, not as it was when the save 
   p.type(box, 'The platform team');
   p.key(box, 'Enter', { ctrlKey: true });
   await failed(p, 'note:Q');
-  assert.match(statusOf(box), /^Not saved: /);
+  await p.waitFor(() => /^Not saved: /.test(statusOf(box)), 'the box never said so');
   p.type(box, 'The data team');
   retryOf(p, 'note:Q').click();
   await p.waitFor(() => statusOf(box) === 'Saved', 'the retry was never saved');
@@ -345,11 +354,11 @@ test('"Saved" is said only of what the server has: not of text typed or cleared 
   p.type(box, 'Four ');
   p.key(box, 'Enter', { ctrlKey: true });
   await p.waitFor(() => statusOf(box) === 'Saved', 'the answer was never saved');
-  // saved from another tab while this box is in use, which keeps its text
+  // saved from another tab: nothing here is unsaved, so the box shows it
   box.focus();
   await p.push({ ...p.server.state, answers: [{ note: 'Q', answer: 'Five' }] });
   await p.waitFor(() => statusOf(box) === '', '"Saved" stayed on a text that is no longer the saved one');
-  assert.equal(box.value, 'Four ');
+  assert.equal(box.value, 'Five');
 });
 
 test('an overrule that fails keeps its box, and Retry saves what is in it, or in the one opened since', async () => {

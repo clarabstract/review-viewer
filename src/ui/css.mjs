@@ -26,9 +26,6 @@ export const BARS_CSS = [
   '@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }',
 ].join('\n');
 
-// What the "what changed" view puts between the page's own elements goes in a host that adds no box of its own.
-export const MOUNT_CSS = '[data-rv-mount] { display: contents; }';
-
 // Commits named on the page (GitRefs).
 export const GIT_REFS_CSS = [
   '.git-ref { text-decoration: underline dotted; text-underline-offset: 0.2em; cursor: help; }',
@@ -68,6 +65,7 @@ export const CHANGES_CSS = [
   '.chg-opt { display: flex; gap: 0.4rem; align-items: baseline; cursor: pointer; } .chg-opt:has(:disabled) { color: var(--muted); cursor: default; }',
   '.chg-opt input { margin: 0; accent-color: var(--accent); } .chg-opt small { display: block; color: var(--muted); }',
   '.chg-ctl button, .chg-ctl [type=text] { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--rule); border-radius: 3px; padding: 0.2rem 0.35rem; max-width: 100%; }',
+  '.chg-pick form { display: contents; }',
   '.chg-pick { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; } .chg-pick [type=text] { flex: 1 1 7rem; min-width: 0; font-family: var(--mono); }',
   '.chg-pick ul { flex-basis: 100%; list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; } .chg-pick li button { width: 100%; text-align: left; border-color: transparent; overflow-wrap: anywhere; }',
   '.chg-ctl button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
@@ -98,10 +96,8 @@ export const CHANGES_CSS = [
   '.chg-unchanged { margin: 0.4rem 0; } .chg-unchanged > summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; }',
   '.doc-block.chg-block-added, .doc-block.chg-block-changed { border-left: 3px solid var(--chg-mod); padding-left: 0.6rem; }',
   '.doc-block.chg-block-added { border-left-color: var(--chg-add); } .doc-block.chg-block-changed { border-left-style: dashed; }',
-  '.diagram.chg-replaced { display: none; }',
   'ins.chg-ins { background: var(--chg-add-bg); color: var(--chg-add); text-decoration: none; }',
   'del.chg-del { background: var(--chg-del-bg); color: var(--chg-del); }',
-  'html.chg-only main .doc-item:not(.chg), html.chg-only main .doc-section:not(.chg-has) { display: none; }',
   '@media (pointer: coarse), (max-width: 700px) {',
   '  .chg-opt, .chg-ctl [type=text], .chg-ctl button { min-height: 44px; font-size: 16px; } .chg-opt small { font-size: 0.8rem; }',
   '  button.chg-tag::after { content: ""; position: absolute; inset: -0.7rem -0.35rem; }',
@@ -121,7 +117,7 @@ export const ATTENTION_CSS = [
   '.rv-rs-gear:hover { color: var(--accent); border-color: var(--rule); }',
   '.rv-att-mark { border: 0; cursor: pointer; }',
   '.rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }',
-  '.rv-att-pop p { margin: 0 0 0.4rem; }',
+  '.rv-att-pop p, .rv-att-form { margin: 0 0 0.4rem; }',
   '.rv-att-route { display: inline-block; font-size: 0.75rem; padding: 0 0.4em; border: 1px solid GrayText; border-radius: 3px; }',
   '.rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }',
   '.rv-att-factors dt { font-weight: 600; }',
@@ -137,9 +133,9 @@ export const ATTENTION_CSS = [
   '.rv-att-reply p { margin: 0.2rem 0; }',
 ].join('\n');
 
-// The progress widget (ProgressWidget); html.pw-on while it is on the page.
+// The progress widget (ProgressWidget).
 export const PROGRESS_CSS = [
-  'html.pw-on body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }',
+  'html:has(.pw) body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }',
   '.pw { position: fixed; z-index: 15; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); font-size: 0.9rem; pointer-events: none; transition: transform 0.15s ease, opacity 0.15s ease; }',
   '.pw > * { pointer-events: auto; }',
   '.pw[hidden], .pw-panel[hidden], .pw-flag[hidden], .pw-list[hidden], .pw-empty[hidden], .pw-pane[hidden], .pw-new[hidden] { display: none; }',
@@ -177,7 +173,7 @@ export const PROGRESS_CSS = [
   '.pw-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 0.8rem; color: var(--muted); }',
   '.pw-kind { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg); }',
   '.pw-high { font-weight: 700; color: var(--accent); }',
-  '.pw-on { overflow-wrap: anywhere; }',
+  '.pw-on, html:has(.pw) { overflow-wrap: anywhere; }',
   '.pw-answering { font-style: italic; }',
   '.pw-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }',
   '.pw-empty { margin: 0; padding: 12px; color: var(--muted); }',
@@ -198,10 +194,8 @@ export const PROGRESS_CSS = [
   '.pw-stale > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }',
   '.pw-stale ul { margin: 0; padding-left: 1.2rem; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }',
   '.pw-problem { overflow-wrap: anywhere; }',
-  'aside.note.pw-flash, article.req.pw-flash { animation: pw-flash 1.6s ease-out; }',
   'aside.note:focus, article.req:focus { outline: 2px solid var(--accent); outline-offset: 2px; }',
-  '@keyframes pw-flash { from { box-shadow: 0 0 0 4px var(--accent); } to { box-shadow: 0 0 0 4px transparent; } }',
-  '@media (prefers-reduced-motion: reduce) { .pw, .pw-fill { transition: none; } aside.note.pw-flash, article.req.pw-flash { animation: none; } }',
+  '@media (prefers-reduced-motion: reduce) { .pw, .pw-fill { transition: none; } }',
   '@media (max-width: 700px) {',
   '  .pw { left: calc(12px + env(safe-area-inset-left, 0px)); }',
   '  .pw-panel { width: 100%; max-height: min(65vh, 34rem); }',
@@ -284,7 +278,7 @@ export const ITEM_ACTIONS_CSS = [
   '  :root { --bar1: 44px; --bar2: 44px; }',
   '}',
   // the panel
-  '.ia-panel { position: absolute; z-index: 21; box-sizing: border-box; max-width: calc(100vw - 16px); background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.2rem 0.7rem 0.6rem; font-size: 0.9rem; }',
+  '.ia-panel { position: absolute; z-index: 21; box-sizing: border-box; width: 448px; max-width: calc(100vw - 16px); background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.2rem 0.7rem 0.6rem; font-size: 0.9rem; }',
   '.ia-panel[hidden], .ia-panel [hidden] { display: none; }',
   // the title bar is the drag handle; only it takes touch for itself, so the content still scrolls
   '.ia-p-head { display: flex; align-items: center; gap: 0.4rem; margin: -0.2rem -0.7rem 0; padding: 0 0.3rem 0 0.5rem; border-bottom: 1px solid var(--rule); border-radius: 4px 4px 0 0; background: var(--accent-tint); cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }',
@@ -349,10 +343,10 @@ export const CONTROLS_CSS = [
   '.rv-more > summary { cursor: pointer; color: var(--accent); display: inline-block; }',
   '.rv-more[open] { flex-basis: 100%; }',
   '.rv-missing { margin: 0.2rem 0; }',
+  '.rv-rs-who { margin: 0.25rem 0; }',
+  '.rv-newer { margin: 0.3rem 0; padding: 0.3rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.88rem; overflow-wrap: anywhere; } .rv-newer p { margin: 0.2rem 0; } .rv-newer blockquote { margin: 0.2rem 0; padding-left: 0.6rem; border-left: 1px solid var(--rule); white-space: pre-wrap; max-height: 12rem; overflow: auto; }',
   '.rv-fail { margin: 0.3rem 0; padding: 0.3rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.88rem; overflow-wrap: anywhere; }',
   '.rv-btn:disabled, .ia-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
-  // in the page itself, not in a preview of a finished item; one a link has just gone to shows all the same
-  'html.rv-open-only :is(main, header) [data-rv-done]:not(:target, :has(:target)) { display: none; }',
   '.rv-check { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }',
   '.rv-check input { width: 1.2rem; height: 1.2rem; margin: 0; }',
   '.rv-missing li { overflow-wrap: anywhere; }',
@@ -365,10 +359,4 @@ export const CONTROLS_CSS = [
   '}',
 ].join('\n');
 
-// Item states (select-review.mjs): a finished finding folds to its head, its outcome and its controls; a click on the head opens it.
-export const STATE_CSS = [
-  '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > :not(.doc-head):not(.ia-outcome):not(.rv) { display: none; }',
-  '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > .doc-head { cursor: pointer; }',
-].join('\n');
-
-export const CSS = [MOUNT_CSS, STATE_CSS, BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');
+export const CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');

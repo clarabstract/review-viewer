@@ -13,8 +13,10 @@
 // chosen. "Mark all as read" sits under the panel's "more" menu, since
 // nothing has to be cleared per device.
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { FiltersContext, JumpContext, SpotsContext } from '../doc/context.mjs';
+import { foldId } from '../doc/folds.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { leftText } from './ItemState.jsx';
 import { Refs } from './Refs.jsx';
@@ -156,7 +158,10 @@ export function ProgressWidget() {
   const [tab, setTab] = useState('notes');
   const [menu, setMenu] = useState(false);
   const [away, setAway] = useState(false);
-  const [openOnly, setOpenOnly] = useState(() => document.documentElement.classList.contains('rv-open-only'));
+  const [staleOpen, setStaleOpen] = useState(false);
+  const { openOnly, setOpenOnly } = useContext(FiltersContext);
+  const jump = useContext(JumpContext);
+  const spots = useContext(SpotsContext);
   const [focused, setFocused] = useState(null); // the list a row had focus in, to keep it there across a redraw
   const root = useRef(null);
   const pill = useRef(null);
@@ -181,31 +186,20 @@ export function ProgressWidget() {
   }
   function openPanel() {
     // an unread reply is what the reader most likely came for
+    const q = tab === 'qs' || Boolean(view && view.nNew);
     flushSync(() => {
-      if (view && view.nNew) setTab('qs');
+      if (q) setTab('qs');
       setOpen(true);
     });
-    const q = tabQs.current.getAttribute('aria-selected') === 'true';
     const pane = root.current.querySelector(q ? '#pw-pane-qs' : '#pw-pane-notes');
     const first = pane.querySelector('.pw-item') || (q ? tabQs : tabNotes).current;
     first.focus({ preventScroll: true });
   }
   function closePanel(refocus) {
-    if (root.current.querySelector('.pw-panel').hidden) return;
+    if (!open) return;
     flushSync(() => { setMenu(false); setOpen(false); });
     if (refocus) pill.current.focus({ preventScroll: true });
   }
-
-  useEffect(() => {
-    const html = document.documentElement;
-    html.classList.add('pw-on');
-    const watch = new MutationObserver(() => setOpenOnly(html.classList.contains('rv-open-only')));
-    watch.observe(html, { attributes: true, attributeFilter: ['class'] });
-    return () => {
-      html.classList.remove('pw-on');
-      watch.disconnect();
-    };
-  }, []);
 
   // nothing to clear: the menu goes
   if (view && !view.canClear && menu) setMenu(false);
@@ -221,12 +215,12 @@ export function ProgressWidget() {
   });
 
   // a dialog over the panel (Reviewer settings) is the topmost: Escape and a click in it belong to it
-  const dialogOpen = () => Boolean(document.querySelector('dialog[open]'));
+  const inDialog = (e) => Boolean(e.target.closest?.('dialog'));
   const onKey = useEffectEvent((e) => {
-    if (e.key === 'Escape' && open && !dialogOpen()) { e.preventDefault(); closePanel(true); }
+    if (e.key === 'Escape' && open && !e.defaultPrevented && !inDialog(e)) { e.preventDefault(); closePanel(true); }
   });
   // a click or tap anywhere else closes it
-  const onDown = useEffectEvent((e) => { if (open && root.current && !root.current.contains(e.target) && !dialogOpen()) closePanel(false); });
+  const onDown = useEffectEvent((e) => { if (open && root.current && !root.current.contains(e.target) && !inDialog(e)) closePanel(false); });
   const onAway = useEffectEvent((isAway) => {
     setAway(isAway);
     if (isAway && open) closePanel(false);
@@ -282,50 +276,23 @@ export function ProgressWidget() {
   }, []);
 
   // ---- Jumping ----
-  function show(node, block, fold) {
-    if (!node.hasAttribute('tabindex')) node.setAttribute('tabindex', '-1');
-    window.reviewPage.jumpTo(node, block, fold); // opens any fold around it; Back returns from here
-    node.focus({ preventScroll: true });
-    node.classList.remove('pw-flash');
-    void node.offsetWidth;
-    node.classList.add('pw-flash');
-  }
   // the open-only filter leaves out an item that is done (a section never is)
   const filteredOut = (target) => openOnly && !target.startsWith('at:') && shared.selection.get(target).done;
-  function cardFor(key) {
-    const all = document.querySelectorAll(`[data-accepts][data-target="${CSS.escape(`note:${key}`)}"]`);
-    for (const a of all) {
-      if (a.closest('template, [data-preview], [data-copy], [hidden]')) continue;
-      return a;
-    }
-    return null;
-  }
-  // where a target is on the page, when the item actions can't open its thread
-  function placeOf(target) {
-    const s = state;
-    const i = target.indexOf(':');
-    const kind = target.slice(0, i);
-    const v = target.slice(i + 1);
-    if (kind === 'note') return cardFor(v);
-    const hit = kind === 'on' ? (s.items || []).find((x) => x.on === v) : (s.walkthrough || []).find((w) => w.at === v);
-    if (!hit) return null;
-    return hit.dom ? document.getElementById(hit.dom) : hit.sel ? document.querySelector(hit.sel) : null;
-  }
   const pick = (row) => {
     const { dom } = row.list || row.item || row.finding || {};
-    const node = row.kind === 'note' ? cardFor(row.note.note) : dom ? document.getElementById(dom) : null;
+    const spot = row.kind === 'note' ? spots.find(`card:note:${row.note.note}`) : dom ? spots.find(`dom:${dom}`) : null;
     closePanel(false);
-    if (!node) pill.current.focus({ preventScroll: true });
+    if (!spot) pill.current.focus({ preventScroll: true });
     // a requirement at the top, with its cases open; a list by its start
-    else if (row.kind === 'cases' || row.kind === 'list') show(node, 'start', node.querySelector(':scope > [data-cases-fold]'));
-    else show(node);
+    else if (row.kind === 'cases' || row.kind === 'list') jump(spot, { block: 'start', fold: spots.find(`fold:${foldId(dom, 'cases')}`) ?? undefined });
+    else jump(spot);
   };
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
     if (shared.openThread(target, null, pill.current)) return;
-    const node = placeOf(target);
-    if (node && !filteredOut(target)) show(node); else pill.current.focus({ preventScroll: true });
+    const spot = spots.find(`card:${target}`);
+    if (spot && !filteredOut(target)) jump(spot); else pill.current.focus({ preventScroll: true });
   };
 
   // arrows move between rows
@@ -344,7 +311,7 @@ export function ProgressWidget() {
   const onTabsKey = (e) => {
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) < 0) return;
     e.preventDefault();
-    const toQs = e.key === 'End' || (e.key !== 'Home' && document.activeElement === tabNotes.current);
+    const toQs = e.key === 'End' || (e.key !== 'Home' && tab === 'notes');
     selectTab(toQs ? 'qs' : 'notes', true);
   };
   const track = (which) => ({
@@ -426,10 +393,10 @@ export function ProgressWidget() {
           <p className="pw-empty" hidden={!!v.qs.length}>No questions asked yet. Use Ask on any item.</p>
         </div>
         <div className="pw-foot">
-          <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => document.documentElement.classList.toggle('rv-open-only')}>Hide finished items</button>
+          <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => setOpenOnly(!openOnly)}>Hide finished items</button>
           <div className="pw-extra">
             {v.stale ? (
-              <details className="pw-stale">
+              <details className="pw-stale" open={staleOpen} onToggle={(e) => setStaleOpen(e.currentTarget.open)}>
                 <summary>{`${v.stale.n} saved ${v.stale.n === 1 ? 'entry points' : 'entries point'} at things no longer in the ${words.work}`}</summary>
                 <ul>
                   {v.stale.answers.map((s, i) => <li key={`a${i}`}><Refs text={`Answer: ${s.reason}`} /></li>)}

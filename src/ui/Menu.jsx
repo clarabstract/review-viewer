@@ -11,7 +11,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useHydrated, useMediaQuery } from '../doc/hooks.mjs';
-import { usePageShared } from './PageShared.jsx';
 
 // whether the contents are in the menu: never on the server, nor in a browser without modal dialogs
 export function useInMenu() {
@@ -22,7 +21,9 @@ export function useInMenu() {
 
 const VIEW = { high: 'Must look', all: 'All shown', default: 'Normal' };
 
-// `view`: the detail view, null on a page without the control. `first` and `changes`: see PageShared.jsx.
+// `view`: the detail view, null on a page without the control. `first`: how
+// many things rated Look are left to decide, null when that is not known.
+// `changes`: the comparison on show, { tally, only }, its words and whether only what changed shows.
 export function menuEffect({ view, first, changes }) {
   const out = [];
   if (view) out.push(`${VIEW[view] || VIEW.default}${view === 'high' && first ? `: ${first} to look at first` : ''}`);
@@ -37,12 +38,11 @@ const BarIcon = () => (
 );
 
 // `where`: the section being read. `children`: the contents, while they are in the menu (`inMenu`).
-export function Menu({ inMenu = false, where = '', view = null, onOpen, children = null }) {
+export function Menu({ inMenu = false, where = '', view = null, first = null, changes = null, children = null }) {
   const btn = useRef(null);
   const dlg = useRef(null);
   const body = useRef(null);
   const closeBtn = useRef(null);
-  const { first, changes } = usePageShared();
   const [open, setOpen] = useState(false);
   const [used, setUsed] = useState(false); // the line says nothing until the panel has been opened
 
@@ -54,7 +54,6 @@ export function Menu({ inMenu = false, where = '', view = null, onOpen, children
   };
   const openMenu = () => {
     if (!inMenu || dlg.current.open) return;
-    onOpen?.();
     size();
     flushSync(() => {
       setUsed(true);

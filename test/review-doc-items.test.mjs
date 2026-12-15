@@ -36,9 +36,9 @@ test('an item: tags with tones, a why under the head, the body folded under its 
   const entry = html.match(/<article class="doc-item doc-part" id="part-p1"[\s\S]*?<\/article>(?=<\/div><\/section>)/)[0];
   assert.match(entry, /<span class="doc-tag">service<\/span><span class="doc-tag doc-tag-strong">build<\/span>/);
   assert.match(entry, /<\/div><div class="doc-why-line"><p>Nobody has decided <a class="ref" href="#need-r1"><code>r1<\/code><\/a>\.<\/p><\/div>/);
-  assert.match(entry, /<details class="doc-body" data-body="high" open=""><summary class="doc-brief"><span class="doc-brief-text">Keeps the records\.<\/span> <span class="doc-brief-counts">2 owns, 1 requirement<\/span> <span class="doc-to-check">1 line to check<\/span><\/summary><div class="doc-body-inner"><dl class="doc-fields">/);
+  assert.match(entry, /<details class="doc-body" open=""><summary class="doc-brief"><span class="doc-brief-text">Keeps the records\.<\/span> <span class="doc-brief-counts">2 owns, 1 requirement<\/span> <span class="doc-to-check">1 line to check<\/span><\/summary><div class="doc-body-inner"><dl class="doc-fields">/);
   const low = drawn(doc(part({ level: 'low' })));
-  assert.match(low, /<details class="doc-body" data-body="normal"><summary class="doc-brief">/);
+  assert.match(low, /<details class="doc-body"><summary class="doc-brief">/);
 });
 
 test('fields: lines to check and routine lines, an empty list, link values', () => {
@@ -84,7 +84,7 @@ test('live: the detail control opens and closes folded bodies', async () => {
   d.sections[0].blocks[0].items.push({ id: 'p2', kind: 'part', title: 'p2', level: 'high', brief: { text: 'Two.' }, target: { on: 'parts.p2' } });
   const { d: page } = loadPage(renderDoc(d));
   const ctl = await waitFor(() => page.querySelector('.toc-nav .view-ctl:not([hidden])'));
-  const [low, high] = page.querySelectorAll('details[data-body]');
+  const [low, high] = page.querySelectorAll('details.doc-body');
   assert.equal(low.open, false);
   assert.equal(high.open, true);
   ctl.querySelector('[data-view="all"]').click();

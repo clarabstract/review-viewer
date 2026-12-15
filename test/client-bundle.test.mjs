@@ -72,12 +72,12 @@ test('a page its adapter drew itself is refused, saying why: it has no document 
   }
 });
 
-test('the bundle stays within its size budget (Apollo Client, rxjs and graphql-js are about 225 KB of it; React Router and Floating UI are to come)', () => {
+test('the bundle stays within its size budget (Apollo Client, rxjs and graphql-js are about 225 KB of it)', () => {
   const size = readFileSync(path.join(HERE, '..', 'src', 'build', 'client.js')).length;
   assert.ok(size < 800 * 1024, `${Math.round(size / 1024)} KB`);
 });
 
-test('run in a browser: the contents are live, in the one tree, and window.reviewPage is there', async () => {
+test('run in a browser: the contents are live, in the one tree, and the bundle puts nothing on window', async () => {
   const { w, d, errors } = loadPage(renderDoc(doc));
   await waitFor(() => d.querySelector('.toc-nav .view-ctl:not([hidden])'), { message: 'the contents never went live' });
   assert.deepEqual(errors, []);
@@ -88,7 +88,7 @@ test('run in a browser: the contents are live, in the one tree, and window.revie
   ctl.querySelector('[data-view="high"]').click();
   await waitFor(() => ctl.querySelector('[aria-checked="true"]').getAttribute('data-view') === 'high', { message: 'the detail never changed' });
   assert.equal(ctl.querySelector('[aria-checked="true"]').getAttribute('data-view'), 'high', 'and it answers');
-  for (const f of ['savePlace', 'restoreScroll', 'jumpTo']) assert.equal(typeof w.reviewPage[f], 'function', f);
+  for (const name of ['reviewPage', 'reviewerSettings']) assert.equal(w[name], undefined, name);
 });
 
 test('a list row naming a target the page doesn\'t have gets no state icon, and one it has does', async () => {

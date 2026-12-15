@@ -4,20 +4,21 @@
 // focus rules can't close it while typing; opened from a preview, it shows
 // the same preview at its top. It closes on Escape, its close button, or
 // after a submit shows the result and the reader clicks elsewhere. It can be
-// moved by its title bar. Comments are saved as whole answer entries, keeping
+// moved by its title bar, and stays where it was put. Comments are saved as whole answer entries, keeping
 // their other fields; questions are sent as they are. What is typed is kept
-// in the tab (session-draft.mjs) until it is saved.
+// (drafts.jsx) until it is saved.
 
-import { startTransition, useActionState, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react';
+import { useActionState, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { OffContext, ReviewContext } from '../doc/context.mjs';
+import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
 import { Preview } from '../doc/Preview.jsx';
 import { isSendKey, keyHint } from '../live/keys.mjs';
+import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, textNow, typed, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
 import { newMarks, targetOf } from './review-index.mjs';
 import { useActOnProposal, useAsk, useSaveAnswer, useSendKeys } from './review-saves.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
-import { drafts, useSessionDraft } from './session-draft.mjs';
 import { revealTop, scrollPlan } from './thread-plan.mjs';
 import { ThreadView } from './ThreadView.jsx';
 
@@ -49,7 +50,43 @@ function viewport() {
   const vv = window.visualViewport;
   return { left: vv ? vv.offsetLeft : 0, top: vv ? vv.offsetTop : 0, w: vv ? vv.width : document.documentElement.clientWidth, h: vv ? vv.height : window.innerHeight };
 }
-const pageRect = (r) => ({ left: r.left + window.scrollX, right: r.right + window.scrollX, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY, width: r.width });
+
+// What the panel opened by, for as long as it is open: a bubble, or the top
+// of the preview it is in (`from`), which closes as the panel opens, so that
+// is remembered by where it was beside the name it opened from. When that is
+// gone from the page, or folded away, it is where it last was.
+function anchorOf(el, from) {
+  const at = (r) => ({ x: r.left, y: r.top, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
+  const box = from ? { ...at(from), bottom: from.top, height: 0 } : at(el.getBoundingClientRect());
+  const start = el.getBoundingClientRect();
+  const page = { left: box.left + window.scrollX, top: box.top + window.scrollY };
+  const moved = (left, top) => ({ ...box, x: left, y: top, left, top, right: left + box.width, bottom: top + box.height });
+  return {
+    contextElement: el,
+    getBoundingClientRect() {
+      const now = el.isConnected ? el.getBoundingClientRect() : null;
+      if (!now || (!now.width && !now.height)) return moved(page.left - window.scrollX, page.top - window.scrollY);
+      return moved(box.left + now.left - start.left, box.top + now.top - start.top);
+    },
+  };
+}
+
+// never under the bars pinned at the top (lost connection, revising, updated)
+const barsHeight = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--conn-h')) || 0;
+const padding = () => ({ top: 8 + barsHeight(), right: 8, bottom: 8, left: 8 });
+// beside the item, where the window has room for it there, so the item stays readable
+const besideItem = (item, key) => ({
+  name: 'besideItem',
+  options: key, // compared between draws: the item itself is not
+  fn({ rects, elements }) {
+    if (!item?.isConnected) return {};
+    const { right } = item.getBoundingClientRect();
+    if (document.documentElement.clientWidth - right - 20 < rects.floating.width) return {};
+    const ref = elements.reference.getBoundingClientRect();
+    return { x: right + 12 - ref.left + rects.reference.x, y: rects.reference.y - 4 };
+  },
+});
+const ITEM = '[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]';
 
 // The thread of one target. A reply (or outcome) is shown as new for as long
 // as the panel shows it, though it is marked read as soon as it is shown:
@@ -57,7 +94,7 @@ const pageRect = (r) => ({ left: r.left + window.scrollX, right: r.right + windo
 // while it is open, each as it was then (a later reply is new again). "Mark
 // all as read" ends it (`readAll`: ReviewShared.jsx). Its parent draws it
 // again from scratch (a key) for another target.
-function Thread({ index, target, open, mode, propStatus, off, readAll }) {
+function Thread({ index, target, open, mode, propStatus, off, readAll, onProp }) {
   const words = index.words;
   const qs = open ? index.questions(target) : [];
   const a = (open && index.answer(target)) || {};
@@ -77,19 +114,23 @@ function Thread({ index, target, open, mode, propStatus, off, readAll }) {
   });
   const comment = mode !== 'comment' ? a.comment : '';
   const hasThread = Boolean(comment || a.outcomeHtml || questions.length);
-  if (hasThread) return <ThreadView comment={comment} outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} words={words} />;
+  if (hasThread) return <ThreadView comment={comment} outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} onProp={onProp} words={words} />;
   return mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null;
 }
 
-const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', readOnly: false, preview: null, anchor: null, beside: null, opener: null, trigger: null, seq: 0, turn: 0 };
-const NEXT = { focus: false, submitted: null, for: null };
+const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', readOnly: false, preview: null, anchor: null, wide: false, beside: null, pinned: false, opener: null, trigger: null, seq: 0, turn: 0 };
+const NEXT = { focus: false, submitted: null, for: null, turn: null };
 const SENT = { turn: -1, status: '', retry: false };
 
-export function Panel() {
+// `peek`: the preview on show (Peek.jsx), for a bubble in it
+export function Panel({ peek }) {
   const shared = useReviewShared();
   const { index } = shared;
   const words = index.words;
   const off = useContext(OffContext);
+  const jump = useContext(JumpContext);
+  const spots = useContext(SpotsContext);
+  const { change: changeDraft } = useContext(DraftsContext);
   const saveAnswer = useSaveAnswer();
   const ask = useAsk();
   const sendKeys = useSendKeys(); // a question sent again after "Not sent" goes with its first key
@@ -103,21 +144,21 @@ export function Panel() {
   const [note, setNote] = useState(''); // said at once beside the button (offline, nothing to send)
   const [sendingKey, setSendingKey] = useState(null); // target|mode|text on its way: a second press doesn't send it again
   const [propStatus, setPropStatus] = useState({}); // question id -> { text, retry } after a failed or refused click
-  const [trigger, setTrigger] = useState(null); // the last name a preview opened from ([data-peek])
   const [asked, setAsked] = useState(null); // the question sent from here, until its reply is shown
   const [drawn, setDrawn] = useState(null); // { target, replies, sig }: the thread as last drawn
   const [atEndBefore, setAtEndBefore] = useState(true); // the reader was at the end of the thread
-  const root = useRef(null);
+  const [root, setRoot] = useState(null); // the panel's element
   const head = useRef(null);
   const th = useRef(null);
   const box = useRef(null);
   const closeBtn = useRef(null);
   const boxId = useId();
 
-  // what was typed and not sent, kept in the tab; else, for a comment, the one saved
-  const [draft, setDraft] = useSessionDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null);
+  // what was typed and not sent; else, for a comment, the one saved
   const a = (view.open && index.answer(view.target)) || {};
-  const text = view.mode === 'comment' ? (draft != null ? draft : a.comment || '') : draft || '';
+  const commenting = view.mode === 'comment';
+  const draft = useDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null, commenting ? a.comment : '');
+  const { text } = draft;
   // a verdict Edit first brought with a proposal: saved with the comment unless the reviewer unticks it
   const [carry, setCarry] = useState(null); // { target, verdict, on }
   const carried = carry && view.open && view.mode === 'comment' && carry.target === view.target ? carry : null;
@@ -141,123 +182,94 @@ export function Panel() {
       }
     } catch (err) {
       setSendingKey(null);
+      changeDraft(s.draft, notSaved);
       // the text stays in the box; the button becomes Retry
       return { turn: s.turn, status: `${s.mode === 'comment' ? 'Not saved: ' : 'Not sent: '}${errorText(err)}. What you typed is kept.`, retry: true };
     }
     setSendingKey(null);
-    const key = `ia:${s.id}|${s.mode}`;
-    const kept = drafts.get(key);
     // typed on while it was on its way: that stays in the box, unsaved
-    const since = Boolean(kept) && kept !== s.text;
-    if (!since) drafts.clear(key);
-    // shown in this panel, if it is still on the target: back to the thread, and the entry sent in view
-    setNext({ focus: !since, submitted: s.mode === 'comment' ? 'comment' : 'ask', for: s.id });
-    if (!since) setView((v) => (v.open && v.target === s.id ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
+    const now = textNow(s.draft);
+    const since = now != null && now !== s.text;
+    changeDraft(s.draft, nowSaved(s.text));
+    // back to the thread, with the entry sent in view, if the panel is still as it was when it was sent
+    setNext({ focus: !since, submitted: s.mode === 'comment' ? 'comment' : 'ask', for: s.id, turn: s.turn });
+    if (!since) setView((v) => (v.open && v.target === s.id && (v.mode === 'view' || v.turn === s.turn) ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
     return since ? { turn: s.turn, status: `${msg}. What you typed since is not.`, retry: false } : SENT;
   }, SENT);
 
-  function submit() {
-    const { target: id, mode, turn } = view;
-    if (off) { flushSync(() => setNote(off)); return; }
-    if (mode === 'ask' && !text.trim()) { flushSync(() => setNote('Write a question first')); return; }
-    const key = `${id}|${mode}|${text}`;
-    if (sendingKey === key) return; // a second press doesn't send it twice
-    flushSync(() => {
-      setNote('');
-      setSendingKey(key);
-    });
-    const sendKey = mode === 'ask' ? sendKeys.keyFor(`${id}|${text}`) : null;
-    const verdict = mode === 'comment' && carried && carried.on ? carried.verdict : null;
-    startTransition(() => dispatchSend({ id, mode, text, turn, key: sendKey, verdict }));
+  // what is sent: the form's action, after onSubmit let it
+  const sending = { id: view.target, mode: view.mode, text, turn: view.turn, draft: `ia:${view.target}|${view.mode}`, verdict: commenting && carried && carried.on ? carried.verdict : null };
+  const send = () => dispatchSend({ ...sending, key: view.mode === 'ask' ? sendKeys.keyFor(`${view.target}|${text}`) : null });
+  function onSubmit(e) {
+    const why = off || (view.mode === 'ask' && !text.trim() ? 'Write a question first' : draft.newer != null ? CHOOSE_FIRST : '');
+    const key = `${view.target}|${view.mode}|${text}`;
+    setNote(why);
+    if (why || view.mode === 'view' || sendingKey === key) { e.preventDefault(); return; } // a second press doesn't send it twice
+    setSendingKey(key);
+    changeDraft(sending.draft, onItsWay(text));
   }
 
   function setMode(mode, focus, hint = '') {
     setNote('');
     flushSync(() => {
-      if (focus) setNext((n) => ({ ...n, focus: true, for: null }));
+      if (focus) setNext((n) => ({ ...n, focus: true, for: null, turn: null }));
       setView((v) => ({ ...v, mode, hint, done: mode !== 'view' ? '' : v.done, turn: v.turn + 1 }));
     });
   }
 
   // ---- Where it sits ----
+  // By the bubble it opened from, or beside the item; moved by the reader, where they put it.
+  const { refs, floatingStyles, update } = useFloating({
+    open: view.open,
+    placement: view.wide ? 'bottom-start' : 'bottom-end',
+    strategy: view.pinned ? 'fixed' : 'absolute',
+    transform: false,
+    middleware: [offset(6), flip(() => ({ padding: padding() })), besideItem(view.beside, view.seq), shift(() => ({ padding: padding(), crossAxis: true }))],
+    // it goes with the page as it scrolls, and back into the window when it is drawn again
+    whileElementsMounted: (reference, floating, updateNow) => autoUpdate(reference, floating, updateNow, { ancestorScroll: false, layoutShift: false }),
+  });
+  useLayoutEffect(() => refs.setPositionReference(view.anchor), [refs, view.anchor]);
+  const setPanel = useMemo(() => (el) => {
+    refs.setFloating(el);
+    setRoot(el);
+  }, [refs]);
+  // what moves the item it is about moves it too: folds, filters, a comparison, the review
+  useContext(FoldsContext);
+  useContext(FiltersContext);
+  useContext(ViewContext);
+  useContext(TargetContext);
+  useContext(ComparisonContext);
+  useLayoutEffect(() => { if (view.open && !moved) update(); });
+
   // A moved panel is fixed in the window; its handle always stays in view and,
   // across, the whole panel when it fits.
   function clampMoved(m) {
-    const el = root.current;
     const vp = viewport();
-    const w = el.offsetWidth;
+    const w = root.offsetWidth;
     // how far down the panel the handle ends (its border and margins included)
-    const h = Math.ceil(head.current.getBoundingClientRect().bottom - el.getBoundingClientRect().top) || 44;
+    const h = Math.ceil(head.current.getBoundingClientRect().bottom - root.getBoundingClientRect().top) || 44;
     const minX = vp.left + 8;
     const maxX = Math.max(minX, vp.left + vp.w - Math.min(w, vp.w - 16) - 8);
     return { x: Math.max(minX, Math.min(m.x, maxX)), y: Math.max(vp.top, Math.min(m.y, vp.top + vp.h - h)) };
   }
-  function place() {
-    const el = root.current;
-    if (!el || !view.open || !view.anchor) return;
-    if (moved) {
-      const m = clampMoved(moved);
-      el.style.position = 'fixed';
-      el.style.left = `${m.x}px`;
-      el.style.top = `${m.y}px`;
-      if (m.x !== moved.x || m.y !== moved.y) setMoved(m);
-      return;
-    }
-    el.style.position = '';
-    const vw = document.documentElement.clientWidth;
-    const vh = window.innerHeight;
-    const w = Math.min(448, vw - 16);
-    el.style.width = `${w}px`;
-    // the anchor is kept in page coordinates, so a later redraw doesn't jump
-    const sx = window.scrollX;
-    const sy = window.scrollY;
-    const an = view.anchor;
-    const r = { left: an.left - sx, right: an.right - sx, top: an.top - sy, bottom: an.bottom - sy, width: an.width };
-    const h = el.offsetHeight;
-    let left = Math.max(8, Math.min(r.right - w, vw - w - 8));
-    if (r.width > w) left = Math.max(8, Math.min(r.left, vw - w - 8));
-    const below = vh - r.bottom - 8;
-    // never under the bars pinned at the top (lost connection, revising, updated)
-    const min = 8 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--conn-h')) || 0);
-    let top = below >= h || below >= r.top - min ? r.bottom + 6 : Math.max(min, r.top - h - 6);
-    // beside the item, where the window has room for it there, so the item stays readable
-    if (view.beside && view.beside.isConnected) {
-      const hr = view.beside.getBoundingClientRect().right;
-      if (vw - hr - 20 >= w) { left = hr + 12; top = Math.max(min, Math.min(r.top - 4, vh - h - 8)); }
-    }
-    // never off the bottom of the window when it fits
-    if (h <= vh - min - 8) top = Math.min(top, vh - h - 8);
-    el.style.left = `${left + window.scrollX}px`;
-    el.style.top = `${top + window.scrollY}px`;
-  }
-  // every draw: the panel where it belongs (and within the window)
-  useLayoutEffect(() => { place(); });
+  const keepInWindow = () => setMoved((m) => {
+    if (!m) return m;
+    const next = clampMoved(m);
+    return next.x === m.x && next.y === m.y ? m : next;
+  });
 
   // ---- Moving it ----
   // The title bar is a drag handle (pointer events, so mouse, pen and touch)
   // and takes the arrow keys. A moved panel is fixed to the viewport where it
   // was put, whatever is redrawn, saved or scrolled, and stays there when it
   // is opened on another item; closing it puts it back by its anchor next
-  // time. Where it is now is read from the element itself.
+  // time.
   const fixedAt = () => {
-    const el = root.current;
-    if (el.style.position === 'fixed') return { x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0 };
-    const r = el.getBoundingClientRect();
+    if (moved) return moved;
+    const r = root.getBoundingClientRect();
     return { x: r.left, y: r.top };
   };
-  function moveTo(x, y) {
-    const from = fixedAt();
-    const next = clampMoved({ x: x == null ? from.x : x, y: y == null ? from.y : y });
-    flushSync(() => setMoved(next));
-    // a preview opened from inside the panel moves with it (it already sits above it)
-    const dx = next.x - from.x;
-    const dy = next.y - from.y;
-    const pop = document.querySelector('[data-preview]');
-    if (pop && !pop.hidden && trigger && root.current.contains(trigger) && (dx || dy)) {
-      pop.style.left = `${(parseFloat(pop.style.left) || 0) + dx}px`;
-      pop.style.top = `${(parseFloat(pop.style.top) || 0) + dy}px`;
-    }
-  }
+  const moveTo = (x, y) => setMoved(clampMoved({ x, y }));
   function moveBy(dx, dy) {
     const at = fixedAt();
     moveTo(at.x + dx, at.y + dy);
@@ -267,9 +279,8 @@ export function Panel() {
     if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault(); // no text selection while dragging
     head.current.focus({ preventScroll: true });
-    const at = fixedAt();
-    if (!moved) flushSync(() => setMoved(clampMoved(at)));
-    const m = fixedAt();
+    const m = clampMoved(fixedAt());
+    setMoved(m);
     setDrag({ id: e.pointerId, dx: e.clientX - m.x, dy: e.clientY - m.y });
     try { head.current.setPointerCapture(e.pointerId); } catch {}
   };
@@ -291,44 +302,38 @@ export function Panel() {
 
   // On a phone the on-screen keyboard covers the bottom of the screen
   function keepInView() {
-    const el = root.current;
-    const form = el && el.querySelector('.ia-form');
-    if (!el || el.hidden || !form || form.hidden) return;
+    if (!view.open || view.mode === 'view') return;
+    const form = box.current.form;
     const vv = window.visualViewport;
     const r = form.getBoundingClientRect();
     const top = vv ? vv.offsetTop : 0;
     const bottom = top + (vv ? vv.height : window.innerHeight);
     // a moved panel doesn't scroll with the page: it moves up itself, as far as its handle allows
-    if (el.style.position === 'fixed') { if (r.bottom > bottom - 8) moveBy(0, -(r.bottom - bottom + 8)); return; }
+    if (moved) { if (r.bottom > bottom - 8) moveBy(0, -(r.bottom - bottom + 8)); return; }
     if (r.bottom > bottom - 8) window.scrollBy(0, r.bottom - bottom + 8);
     else if (r.top < top + 8) window.scrollBy(0, r.top - top - 8);
   }
 
   // ---- Opening and closing ----
-  // Uses nothing from this draw but the setters and the DOM, so the opener
-  // given to the other controls once stays right.
   function openAt({ target, mode, opener, preview = null, readOnly = false, hint = '' }) {
-    const pop = preview && opener.closest('[data-preview]');
-    let anchor;
-    let beside = null;
-    if (pop) {
-      const r0 = pop.getBoundingClientRect();
-      anchor = pageRect({ left: r0.left, right: r0.right, top: r0.top, bottom: r0.top, width: r0.width });
-    } else {
-      anchor = pageRect(opener.getBoundingClientRect());
-      beside = (opener.closest && opener.closest('[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]')) || null;
-    }
+    const from = preview && peek ? opener.closest('[data-preview]').getBoundingClientRect() : null;
+    const anchor = from ? anchorOf(peek.trigger, from) : anchorOf(opener);
     flushSync(() => {
       setNote('');
-      setNext({ focus: true, submitted: null, for: null });
-      setView((v) => ({ open: true, target, mode, hint, done: '', readOnly, preview, anchor, beside, opener, trigger: pop ? trigger : null, seq: v.seq + 1, turn: v.turn + 1 }));
+      setNext({ ...NEXT, focus: true });
+      setView((v) => ({
+        open: true, target, mode, hint, done: '', readOnly, preview, anchor, opener,
+        wide: anchor.getBoundingClientRect().width > 448,
+        beside: from ? null : opener.closest(ITEM),
+        pinned: readOnly, // by the pill, which stays where it is in the window
+        trigger: from ? peek.trigger : null,
+        seq: v.seq + 1,
+        turn: v.turn + 1,
+      }));
     });
   }
   function close(refocus) {
-    const el = root.current;
-    if (el.hidden) return;
-    // next time it opens by its anchor again, at the top of its thread
-    el.style.position = '';
+    if (!view.open) return;
     const back = view.opener && view.opener.isConnected && view.opener.offsetParent !== null && !view.opener.closest('[data-preview]') ? view.opener : view.trigger;
     flushSync(() => {
       setMoved(null);
@@ -346,16 +351,15 @@ export function Panel() {
   // actions on the page. A target no longer in the work has no place on the
   // page: with `from` (the widget's row), its thread opens there, to read only.
   function openThread(target, mode, from, hint) {
-    const found = shared.anchorOf(target);
+    const found = spots.find(`bubble:${target}`);
     if (!found && from && !index.hasName(target) && index.questions(target).length) {
       openAt({ target, mode: 'view', opener: from, readOnly: true });
-      moveBy(0, 0); // held in the window like the pill it opened by, not left behind on scroll
       closeBtn.current.focus({ preventScroll: true });
       return true;
     }
     if (!found) return false;
-    window.reviewPage.jumpTo(found);
-    openAt({ target, mode: mode || 'view', opener: found, hint });
+    jump(found);
+    openAt({ target, mode: mode || 'view', opener: found.el, hint });
     return true;
   }
   // what the bubbles and the other controls call it by (ActionsContext)
@@ -378,23 +382,16 @@ export function Panel() {
     const f = pv.fields || {};
     if (f.answer) {
       // an unresolved note's answer: its own box under the note, filled in and left unsaved
-      const answerBox = [...document.querySelectorAll('[data-accepts][data-target^="note:"] [data-rv-answer]')].find((b) => b.closest('[data-accepts]').getAttribute('data-target') === `note:${t.note}`);
-      if (!answerBox) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
+      const answer = spots.find(`answer:note:${t.note}`);
+      if (!answer) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
       close(false);
-      // as typed, so the box marks it unsaved and keeps it as a draft
-      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(answerBox), 'value').set;
-      setter.call(answerBox, f.answer);
-      answerBox.dispatchEvent(new Event('input', { bubbles: true }));
-      window.reviewPage.jumpTo(answerBox); // opens any fold around it; Back returns from here
-      answerBox.focus({ preventScroll: true });
+      flushSync(() => changeDraft(`note:${t.note}|answer`, typed(f.answer, index.answer(target)?.answer || '')));
+      jump(answer); // opens any fold around it; Back returns from here
       return;
     }
     // a verdict, a comment, or both: the comment box in this panel, on the target
     const here = view.open && view.target === target;
-    if (f.comment) {
-      if (here && view.mode === 'comment') setDraft(f.comment);
-      else drafts.set(`ia:${target}|comment`, f.comment);
-    }
+    if (f.comment) changeDraft(`ia:${target}|comment`, typed(f.comment, index.answer(target)?.comment || ''));
     // a proposed verdict comes along, ticked, and is saved with the comment
     setCarry(f.verdict ? { target, verdict: f.verdict, on: true } : null);
     const hint = f.verdict
@@ -409,67 +406,41 @@ export function Panel() {
     act(qid, action, fp).then((r) => {
       setPropStatus(({ [qid]: _, ...rest }) => rest);
       // the server recorded an entry the reviewer chose but did not type: the note's answer box shows it now, over any text kept there
-      if (action === 'use' && r && r.answer) {
-        drafts.clear(`${r.answer.target}|answer`);
-        shared.adopt(r.answer.target);
-      }
+      if (action === 'use' && r && r.answer) changeDraft(`${r.answer.target}|answer`, dropped);
     }, (err) => {
       // a refusal (out of date, changed since shown) is said as it is; a failed save can be retried
       const refused = err && err.errors && err.errors.some((x) => x.extensions && x.extensions.code === 'CONFLICT');
       sayProp(qid, refused ? { text: `Not recorded: ${errorText(err)}.` } : { text: `Not saved: ${errorText(err)}. Nothing was recorded; the proposal is kept.`, retry: action });
     });
   }
-  const onThreadClick = (e) => {
-    const b = e.target.closest && e.target.closest('[data-prop]');
-    if (!b || b.disabled) return;
-    const action = b.getAttribute('data-prop');
-    if (action === 'edit') editFirst(b.getAttribute('data-q'));
-    else proposal(b.getAttribute('data-q'), action, b.getAttribute('data-fp'));
-  };
+  const onProp = (qid, action, fp) => (action === 'edit' ? editFirst(qid) : proposal(qid, action, fp));
 
   // ---- The page around it ----
-  // from a focused name, ArrowDown moves into its preview's actions
-  const onArrow = (e) => {
-    const pop = document.querySelector('[data-preview]');
-    if (!pop || pop.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
-    const t = document.activeElement?.closest('[data-peek]');
-    const b = t && !pop.contains(t) && pop.querySelector('.ia-acts button');
-    if (!b) return;
-    e.preventDefault();
-    b.focus();
-  };
   const onKey = useEffectEvent((e) => {
-    if (e.key === 'Escape' && view.open) { e.preventDefault(); close(true); }
-    if (e.key === 'ArrowDown') onArrow(e);
+    if (e.key !== 'Escape' || !view.open || e.defaultPrevented) return;
+    e.preventDefault();
+    close(true);
   });
   // A click elsewhere closes it, but never while there's a box to type in
   const onDown = useEffectEvent((e) => {
-    if (!view.open || root.current.contains(e.target) || view.mode !== 'view') return;
+    if (!view.open || root.contains(e.target) || view.mode !== 'view') return;
     if (e.target.closest && e.target.closest('.ia-acts')) return; // opening another
     close(false);
   });
-  // the name a preview opens from, so focus can go back to it
-  const onTrigger = useEffectEvent((e) => {
-    const t = e.target.closest && e.target.closest('[data-peek]');
-    const pop = document.querySelector('[data-preview]');
-    if (t && (!pop || !pop.contains(t)) && t !== trigger) setTrigger(t);
-  });
-  const onResize = useEffectEvent(() => place());
   const onViewport = useEffectEvent((resized) => {
     if (resized) document.documentElement.style.setProperty('--ia-vvh', `${viewport().h}px`);
-    if (view.open && moved) place();
+    if (view.open) keepInWindow();
   });
+  const keepFormInView = useEffectEvent(() => keepInView());
   useEffect(() => {
     const on = (target, type, fn, opts) => {
       target.addEventListener(type, fn, opts);
       return () => target.removeEventListener(type, fn, opts);
     };
     const offs = [
-      on(document, 'keydown', onKey),
-      on(document, 'pointerdown', onDown, true),
-      on(document, 'pointerover', onTrigger),
-      on(document, 'focusin', onTrigger),
-      on(window, 'resize', onResize),
+      on(document, 'keydown', (e) => onKey(e)),
+      on(document, 'pointerdown', (e) => onDown(e), true),
+      on(window, 'resize', () => onViewport(false)),
     ];
     // the thread box shrinks with the on-screen keyboard, so the form below it stays in view with it
     const vv = window.visualViewport;
@@ -477,7 +448,7 @@ export function Panel() {
     if (vv) {
       onViewport(true);
       offs.push(
-        on(vv, 'resize', () => { onViewport(true); clearTimeout(soon); soon = setTimeout(keepInView, 50); }),
+        on(vv, 'resize', () => { onViewport(true); clearTimeout(soon); soon = setTimeout(() => keepFormInView(), 50); }),
         on(vv, 'scroll', () => onViewport(false)),
       );
     }
@@ -485,7 +456,7 @@ export function Panel() {
       clearTimeout(soon);
       for (const x of offs) x();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // After each draw of the thread: the reader's place in it, the panel within the window, and what has been read.
   const qs = view.open ? index.questions(view.target) : [];
@@ -513,9 +484,9 @@ export function Panel() {
     if (newReply && asked === newReply) setAsked(null);
     const sig = JSON.stringify(replies);
     if (!again || drawn.sig !== sig) setDrawn({ target: id, replies, sig });
-    if (next.focus) {
+    if (next.focus && (next.turn == null || view.turn <= next.turn + 1)) {
       if (view.mode === 'view') {
-        const askBtn = root.current.querySelector('.ia-p-acts [data-mode="ask"]');
+        const askBtn = root.querySelector('.ia-p-acts [data-mode="ask"]');
         if (askBtn && !view.readOnly) askBtn.focus({ preventScroll: true });
       } else {
         box.current.focus({ preventScroll: true });
@@ -551,11 +522,12 @@ export function Panel() {
       role="dialog"
       hidden={!view.open}
       aria-label={ariaLabel}
-      ref={root}
+      ref={setPanel}
+      style={moved ? { position: 'fixed', left: moved.x, top: moved.y } : floatingStyles}
       onKeyDown={(e) => {
         // Tab stays inside the panel; Escape leaves it
         if (e.key !== 'Tab') return;
-        const f = [...root.current.querySelectorAll('button, textarea, a[href], .ia-p-head')].filter((x) => !x.closest('[hidden]') && x.offsetParent !== null);
+        const f = [...root.querySelectorAll('button, textarea, a[href], .ia-p-head')].filter((x) => !x.closest('[hidden]') && x.offsetParent !== null);
         if (!f.length) return;
         const i = f.indexOf(document.activeElement);
         if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
@@ -586,14 +558,13 @@ export function Panel() {
       <div
         className="ia-thread"
         ref={th}
-        onClick={onThreadClick}
         onScroll={() => {
           const end = atEnd(th.current);
           if (end !== atEndBefore) setAtEndBefore(end);
           if (cue && end) setCue(false);
         }}
       >
-        <Thread key={view.target} index={index} target={view.target} open={view.open} mode={view.mode} propStatus={propStatus} off={off} readAll={shared.readAll} />
+        <Thread key={view.target} index={index} target={view.target} open={view.open} mode={view.mode} propStatus={propStatus} off={off} readAll={shared.readAll} onProp={onProp} />
       </div>
       <button
         type="button"
@@ -607,7 +578,7 @@ export function Panel() {
       >
         New reply below ↓
       </button>
-      <div className="ia-form" hidden={view.mode === 'view'}>
+      <form className="ia-form" hidden={view.mode === 'view'} onSubmit={onSubmit} action={send}>
         <p className="ia-kinds">A question gets an answer here. A comment goes to whoever fixes it.</p>
         <p className="ia-hint" role="note" hidden={!view.hint}>{view.hint}</p>
         {carried ? (
@@ -623,19 +594,20 @@ export function Panel() {
           id={boxId}
           ref={box}
           value={text}
-          onChange={(e) => setDraft(e.target.value)} // kept in the tab: survives a reload
-          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); submit(); } }}
-          onFocus={() => setTimeout(keepInView, 350)}
+          onChange={(e) => { draft.type(e.target.value); setNote(''); }}
+          onKeyDown={(e) => { if (isSendKey(e)) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}
+          onFocus={() => setTimeout(() => keepInView(), 350)}
         />
+        <NewerSaved box={draft} button="ia-btn" />
         <div className="ia-row-btns">
-          <button type="button" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined} onClick={submit}>
+          <button type="submit" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined}>
             {retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
           </button>
           <button type="button" className="ia-btn ia-cancel" onClick={() => close(true)}>Close</button>
           <span className="ia-status" aria-live="polite">{status}</span>
           <span className="ia-key">{keyHint(false, view.mode === 'ask' ? 'send' : 'save')}</span>
         </div>
-      </div>
+      </form>
       <div className="ia-p-acts" hidden={view.mode !== 'view' || view.readOnly}>
         <button type="button" className="ia-btn" data-mode="ask" onClick={() => setMode('ask', true)}>Ask a question</button>
         <button type="button" className="ia-btn" data-mode="comment" onClick={() => setMode('comment', true)}>{a.comment ? 'Edit comment' : 'Add a comment'}</button>

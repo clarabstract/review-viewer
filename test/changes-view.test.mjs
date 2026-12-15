@@ -46,8 +46,10 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
     if (isGraphql(url)) return gql.answer(opts);
     throw new Error(`unexpected ${u.pathname}`);
   };
+  // the server draws a comparison because the address asks for it
+  const address = search || (served && cfg.source ? `?changes=${cfg.source}` : '');
   const html = renderDoc(now, { bodyEnd: changesTags(cfg) });
-  const page = loadPage(html, { url: `http://127.0.0.1:1/${search}`, fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false, version: 'v1' }; } });
+  const page = loadPage(html, { url: `http://127.0.0.1:1/${address}`, fetch, before: (w) => { if (served) w.REVIEW_SERVER = { error: false, version: 'v1' }; } });
   windows.push(page.w);
   if (served) {
     // the control lists its sources, and a commit it names has been looked up
@@ -56,6 +58,8 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
   } else await settle(50); // a static copy calls nothing: there is nothing to wait for but the first draw
   return { ...page, calls, navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length };
 }
+// with Changed only, what did not change is gone from view
+const restHidden = (p) => p.d.getElementById('export-b').hidden;
 const tagsOf = (n) => [...n.querySelectorAll('button.chg-tag')].map((b) => b.textContent);
 
 const radio = (p, value) => p.d.querySelector(`.chg-opt input[value="${value}"]`);
@@ -103,7 +107,7 @@ test('switching swaps the marks in place, keeps the choice in the address, and O
   const a = p.d.getElementById('export-a');
   const b = p.d.getElementById('export-b');
   assert.equal(radio(p, 'pick').checked, true);
-  assert.ok(p.d.documentElement.classList.contains('chg-only'));
+  assert.equal(restHidden(p), true);
   radio(p, 'last-update').click();
   await waitFor(() => tagsOf(b).length, { message: 'the other comparison never showed' });
   assert.equal(p.w.location.search, '?changes=last-update', 'Changed only goes with the comparison it was for');
@@ -112,7 +116,7 @@ test('switching swaps the marks in place, keeps the choice in the address, and O
   radio(p, 'off').click();
   await waitFor(() => !p.d.querySelector('.chg-strip'), { message: 'the strip never went' });
   assert.equal(p.d.querySelector('main .chg, main .chg-has, main .chg-host, main .chg-box, main .chg-changed'), null);
-  assert.ok(!p.d.documentElement.classList.contains('chg-only'));
+  assert.equal(restHidden(p), false);
   assert.equal(p.w.location.search, '?changes=off');
   assert.equal(p.navigations(), 0);
   // back to the one the page came with: it has it already
@@ -170,7 +174,7 @@ test('a typed commit is compared on Enter; an empty box offers nothing to press'
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, 'main');
   input.dispatchEvent(new p.w.Event('input', { bubbles: true }));
   await waitFor(() => !compare.disabled, { message: 'the box never took the text' });
-  input.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  input.form.requestSubmit(); // what Enter in it does
   await waitFor(() => p.d.querySelector('.chg-strip'), { message: 'the comparison never showed' });
   assert.deepEqual(changesAsked(p), ['changes git:main v1']);
   assert.equal(p.navigations(), 0);
@@ -186,12 +190,13 @@ test('a comparison the server refuses says why where it was chosen, and marks no
 
 test('the strip lists what changed; the changed item has its tags, and the tag opens what changed', async () => {
   const p = await open({ mode: 'server', source: 'git:HEAD~1', comparison });
-  const strip = p.d.querySelector('main > [data-rv-mount] > .chg-strip#changes');
+  const strip = p.d.querySelector('main > .chg-strip#changes');
   assert.ok(strip, 'first in main');
-  assert.equal(p.d.querySelector('main').firstElementChild.contains(strip), true);
+  assert.equal(p.d.querySelector('main').firstElementChild, strip);
   assert.deepEqual([...strip.querySelectorAll('li')].map((li) => li.textContent), ['• a changed', '+ c added', '− gone removed', '• A section changed: API']);
   assert.equal(strip.querySelector('li a').getAttribute('href'), '#export-a');
   assert.match(strip.querySelector('.chg-meta').textContent, /^Uncommitted changes \(HEAD → Working tree\) · 1 added, 1 changed, 1 removed\.$/);
+  await waitFor(() => strip.querySelector('.git-ref'), { message: 'the commit was never marked' });
   assert.deepEqual([...strip.querySelectorAll('.git-ref')].map((n) => n.textContent), ['HEAD'], 'HEAD alone counts where commits are compared');
 
   const a = p.d.getElementById('export-a');
@@ -235,25 +240,22 @@ test('the strip lists what changed; the changed item has its tags, and the tag o
 
 test('Changed only hides the rest and keeps itself in the address', async () => {
   const p = await open({ mode: 'server', source: 'git:HEAD~1', comparison });
-  const root = p.d.documentElement;
   const btn = p.d.querySelector('.chg-ctl > [aria-pressed]');
   btn.click();
-  await waitFor(() => root.classList.contains('chg-only'), { message: 'Changed only never took' });
-  assert.ok(root.classList.contains('chg-only'));
+  await waitFor(() => restHidden(p), { message: 'Changed only never took' });
+  assert.equal(p.d.getElementById('export-a').hidden, false);
   assert.equal(btn.getAttribute('aria-pressed'), 'true');
-  assert.equal(p.w.location.search, '?only=1');
+  assert.equal(new URLSearchParams(p.w.location.search).get('only'), '1');
   btn.click();
-  await waitFor(() => !root.classList.contains('chg-only'), { message: 'Changed only never went' });
-  assert.ok(!root.classList.contains('chg-only'));
-  assert.equal(p.w.location.search, '');
+  await waitFor(() => !restHidden(p), { message: 'Changed only never went' });
+  assert.equal(new URLSearchParams(p.w.location.search).get('only'), null);
 });
 
 test('a page opened with only=1 starts with the rest hidden', async () => {
   const html = renderDoc(now, { bodyEnd: changesTags({ mode: 'static', source: 'x', comparison }) });
   const page = loadPage(html, { url: 'http://127.0.0.1:1/?only=1' });
   windows.push(page.w);
-  await waitFor(() => page.d.documentElement.classList.contains('chg-only'), { message: 'the page never started with the rest hidden' });
-  assert.ok(page.d.documentElement.classList.contains('chg-only'));
+  await waitFor(() => restHidden(page), { message: 'the page never started with the rest hidden' });
 });
 
 test('a static copy has the strip and the tags but no control and no server calls', async () => {
@@ -380,15 +382,12 @@ test('block rows mark the block, lead it with a tag, open a box, and are listed;
   assert.equal(byText('− Taken out was removed').querySelector('a'), null);
 });
 
-test('cmp.maps[dom] hides the diagram in that element and draws the given one after it', async () => {
+test('cmp.maps[dom] is drawn in the place of the diagram in that element', async () => {
   const p = await openRich(richCmp({ maps: { 'api-map': '<svg id="redrawn" viewBox="0 0 10 10"><text>gone box</text></svg>', nowhere: '<svg></svg>' } }));
-  const block = p.d.getElementById('api-map');
-  const old = block.querySelector('.diagram.chg-replaced');
-  assert.ok(old, 'the page\'s own diagram is marked replaced');
-  assert.ok(old.querySelector('svg'));
-  const copy = old.nextElementSibling;
-  assert.ok(copy.classList.contains('chg-ghostmap') && copy.classList.contains('diagram'));
-  assert.equal(copy.querySelector('#redrawn text').textContent, 'gone box');
+  const drawn = p.d.getElementById('api-map').querySelectorAll('.diagram');
+  assert.equal(drawn.length, 1);
+  assert.ok(drawn[0].classList.contains('chg-ghostmap'));
+  assert.equal(drawn[0].querySelector('#redrawn text').textContent, 'gone box');
   assert.equal(p.d.querySelectorAll('.chg-ghostmap').length, 1, 'a dom with no element is skipped');
 });
 
@@ -445,7 +444,7 @@ test('the summary row puts its tag beside the summary, not above the page title,
   assert.ok(summary.contains(tag), 'the tag is inside the summary');
   assert.ok(top.firstElementChild !== tag.closest('.chg-host'), 'nothing leads the header');
   assert.equal(top.querySelector('h1').previousElementSibling, null, 'no tag line above the title');
-  assert.equal(summary.nextElementSibling.querySelector('.chg-box').hidden, true, 'the box follows the summary');
+  assert.equal(summary.nextElementSibling.hidden, true, 'the box follows the summary');
   tag.click();
-  await waitFor(() => !summary.nextElementSibling.querySelector('.chg-box').hidden, { message: 'the box never opened' });
+  await waitFor(() => !summary.nextElementSibling.hidden, { message: 'the box never opened' });
 });

@@ -48,10 +48,15 @@ test('fields with col and a fields block with cols are drawn side by side; an it
   assert.match(html, /<h4 class="doc-block-heading">auth<\/h4><p>Grouped\.<\/p>/);
 });
 
-test('levels without collapse: no "show", and a low item keeps its body in every view', () => {
-  assert.match(drawn(doc()), /class="doc-show"/, 'by default a low item outside the groups folds to its head');
+test('levels without collapse: no "show", and a low item keeps its body in every view', async () => {
+  const shows = async (d) => {
+    const p = await docPage(renderDoc(d));
+    await waitFor(() => p.q('.view-ctl:not([hidden])'), { message: 'the contents never went live' });
+    return p.d.querySelectorAll('.doc-show').length;
+  };
+  assert.ok(await shows(doc()) > 0, 'by default a low item outside the groups folds to its head');
+  assert.equal(await shows(doc({ collapse: false })), 0);
   const html = drawn(doc({ collapse: false }));
-  assert.doesNotMatch(html, /class="doc-show"/);
   assert.match(html, /class="doc-item doc-link doc-lv"/);
 });
 

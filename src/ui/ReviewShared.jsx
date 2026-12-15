@@ -9,10 +9,7 @@
 //   selection    where everything stands and what is left to decide
 //                (select-review.mjs), worked out once for all of them
 //   ratings      the attention ratings, by target
-//   fails        { [target]: { message, retry } } after a save that failed
-//   adopted      { [target]: n }: how many entries the server recorded there
-//                that the reviewer chose but did not type (a proposed answer
-//                used): the note's answer box shows the entry over what was typed
+//   fails        { [target]: { message, change, opts } } after a save that failed
 //   readAll      { n, marks }: how many times "Mark all as read" was used, and
 //                every mark it sent ({ <id>: <what was read> }). An open thread
 //                panel lets go of the "new" it holds on to when n changes, and
@@ -20,16 +17,16 @@
 //                cache has the marks yet
 //
 // ActionsContext, what can be done, the same functions for as long as the page is open:
-//   save(target, change, status, { seenVersion, retry })   saves, and keeps a failure with a way
-//                to retry it: `retry()` when it is given (a text box sends what is in it by then),
-//                else the same change again
+//   save(target, change, { seenVersion, box })   saves; resolves to why it was not, '' when it was,
+//                and keeps a failure, for retry. `box`: { draft, text, change(text), savedIn(answer) } for what
+//                was typed: the draft (drafts.jsx) goes once it is saved, and a retry sends what is in it by then
+//   retry(target, fail)   sends again what failed
 //   tickCases(target, on)    ticks the cases as this page shows them
-//   markSeen(marks), markAllRead(marks), adopt(target)
+//   markSeen(marks), markAllRead(marks)
 //   openPanel(target, el, preview)   opens the thread panel (Panel.jsx) by the bubble pressed, with
 //                the preview the bubble is in, if it is; `panel` is the panel's handle
 //   openThread(target, mode, from)   goes to where the target's bubble is and
 //                opens its thread; false when it has none on the page
-//   anchorActs(target, el)   a bubble says where it is, for openThread
 //   togglePill({ key, id, el, mark })   opens or closes a pill's popup (Attention.jsx)
 //
 // OpenPillContext, the pill whose popup is open: { key, id, el, mark }, or null.
@@ -39,12 +36,12 @@
 // review is in, then dropped.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionsContext, OffContext, OpenPillContext, ReviewContext } from '../doc/context.mjs';
+import { ActionsContext, DraftsContext, OffContext, OpenPillContext, ReviewContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { selectReview } from '../select-review.mjs';
+import { Drafts, notSaved, nowSaved, onItsWay, textNow } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
 import { useReview } from './LiveRoot.jsx';
-import { usePageShared } from './PageShared.jsx';
 import { indexReview } from './review-index.mjs';
 import { useMarkSeen, useSaveAnswer } from './review-saves.mjs';
 import { whyNot, wordsOf } from './words.mjs';
@@ -59,72 +56,65 @@ function oldMarks(key) {
 const dropOld = (key) => { try { localStorage.removeItem(key); } catch {} };
 
 const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
-// first on the page first
-const inPageOrder = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
-export function ReviewShared({ children }) {
+export const ReviewShared = ({ children }) => <Drafts><Shared>{children}</Shared></Drafts>;
+
+function Shared({ children }) {
   const review = useReview();
   const { connection, pageVersion } = useLive();
-  const { setFirst } = usePageShared();
+  const { change: changeDraft } = useContext(DraftsContext);
   const index = useMemo(() => indexReview(review, wordsOf(window.REVIEW_SERVER)), [review]);
   const selection = useMemo(() => (review ? selectReview(review, review) : null), [review]);
   const ratings = useMemo(() => Object.fromEntries(((review && review.attention && review.attention.items) || []).map((r) => [r.target, r])), [review]);
-  const first = selection ? selection.first : null;
-  useEffect(() => setFirst(first), [setFirst, first]); // for the phone menu
 
   const [fails, setFails] = useState({});
-  const [adopted, setAdopted] = useState({});
   const [readAll, setReadAll] = useState({ n: 0, marks: {} });
   const [pill, setPill] = useState(null); // the pill whose popup is open
   const [handedOver, setHandedOver] = useState(false);
-  const anchors = useRef(new Map()); // target -> the elements of its bubbles
   const panel = useRef(null); // the panel's handle (Panel.jsx)
   const markSeen = useMarkSeen();
   const saveAnswer = useSaveAnswer();
 
   // Sends the whole entry for a target, with `change` applied: shown at
-  // once, and back to what is really saved if it fails. `status(text)` says
-  // that it is on its way, or failed, on the control it came from; that it is
-  // saved is the control's to say, which knows what it shows by then.
-  // Resolves to whether it was saved.
-  const save = useCallback(function saveOn(id, change, status, opts) {
-    if (status) status('Saving…');
-    return saveAnswer(id, change, opts).then(() => {
+  // once, and back to what is really saved if it fails.
+  const save = useCallback((id, change, opts = {}) => {
+    const { box } = opts;
+    return saveAnswer(id, box ? box.change(box.text) : change, opts).then(() => {
       setFails((f) => (f[id] ? without(f, id) : f));
-      return true;
+      if (box) {
+        const now = textNow(box.draft);
+        changeDraft(box.draft, nowSaved(box.text));
+        if (now == null || now === box.text) box.onSaved(box.text);
+      }
+      return '';
     }, (err) => {
       const message = errorText(err);
-      if (status) status(`Not saved: ${message}`);
-      const retry = () => {
-        setFails((f) => without(f, id));
-        return opts?.retry ? opts.retry() : saveOn(id, change, status, opts);
-      };
-      setFails((f) => ({ ...f, [id]: { message, retry } }));
-      return false;
+      if (box) changeDraft(box.draft, notSaved);
+      setFails((f) => ({ ...f, [id]: { message, change, opts } }));
+      return message;
     });
-  }, [saveAnswer]);
+  }, [saveAnswer, changeDraft]);
 
   const actions = useMemo(() => ({
     save,
     // a tick records the cases as the page shows them, so it says which version that is
-    tickCases: (id, on) => save(id, { cases: on ? 'reviewed' : '', casesChanged: '' }, null, on ? { seenVersion: pageVersion } : {}),
+    tickCases: (id, on) => save(id, { cases: on ? 'reviewed' : '', casesChanged: '' }, on ? { seenVersion: pageVersion } : {}),
     markSeen,
     markAllRead(marks) {
       setReadAll((r) => ({ n: r.n + 1, marks: { ...r.marks, ...marks } }));
       return markSeen(marks);
     },
-    adopt: (id) => setAdopted((a) => ({ ...a, [id]: (a[id] || 0) + 1 })),
+    retry(id, { change, opts }) {
+      const box = opts.box && { ...opts.box, text: textNow(opts.box.draft) ?? opts.box.text };
+      setFails((f) => without(f, id));
+      if (box) changeDraft(box.draft, onItsWay(box.text));
+      return save(id, change, { ...opts, box });
+    },
     togglePill: (next) => setPill((now) => (next && now && now.key === next.key ? null : next)),
     openPanel: (target, el, preview) => panel.current?.openFrom(target, el, preview),
     openThread: (target, mode, from) => panel.current?.openThread(target, mode, from) ?? false,
     panel,
-    anchorActs(target, el) {
-      const of = anchors.current;
-      of.set(target, [...(of.get(target) || []), el]);
-      return () => of.set(target, of.get(target).filter((x) => x !== el));
-    },
-    anchorOf: (target) => (anchors.current.get(target) || []).filter((el) => !el.closest('[hidden]')).sort(inPageOrder)[0] || null,
-  }), [save, markSeen, pageVersion]);
+  }), [save, changeDraft, markSeen, pageVersion]);
 
   // the one-time handover of what this browser kept before the server did
   useEffect(() => {
@@ -139,7 +129,7 @@ export function ReviewShared({ children }) {
     return undefined;
   }, [index, handedOver, markSeen]);
 
-  const value = useMemo(() => (index ? { index, selection, ratings, fails, adopted, readAll } : null), [index, selection, ratings, fails, adopted, readAll]);
+  const value = useMemo(() => (index ? { index, selection, ratings, fails, readAll } : null), [index, selection, ratings, fails, readAll]);
   return (
     <OffContext.Provider value={whyNot(connection)}>
       <ActionsContext.Provider value={actions}>

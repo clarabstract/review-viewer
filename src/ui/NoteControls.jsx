@@ -10,14 +10,16 @@
 //
 // Buttons that send something are off while the server can't be reached; the
 // text boxes stay editable, so nothing typed is lost. A box typed in but not
-// saved keeps its text when the state comes back, and in the tab's drafts.
+// saved keeps its text when the state comes back, in every place the target
+// is shown and over a reload (drafts.jsx).
 
-import { useContext, useEffect, useId, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { ActionsContext, OffContext } from '../doc/context.mjs';
+import { useActionState, useContext, useId, useState } from 'react';
+import { ActionsContext, DraftsContext, OffContext } from '../doc/context.mjs';
+import { Fold } from '../doc/Fold.jsx';
+import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
 import { reviewedNow } from '../select-review.mjs';
-import { drafts, useSessionDraft } from './session-draft.mjs';
+import { CHOOSE_FIRST, NewerSaved, asKept, onItsWay, useDraft } from './drafts.jsx';
 
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
 const changedText = (a) => (a.casesChanged === 'unrecorded'
@@ -25,7 +27,7 @@ const changedText = (a) => (a.casesChanged === 'unrecorded'
   : 'Changed since you marked the cases checked. Read them again, then tick the box.');
 // what the box on a finding says, from where the selection says it stands
 const FINISHED = { moot: 'Moot: nothing to decide', fixed: 'Fixed: nothing to decide' };
-// a finished finding folds to its head and outcome (the page's CSS)
+// a finished finding folds to its head, its outcome and its controls (Page.jsx)
 export const finishedState = (view) => (view?.target?.startsWith('finding:') && FINISHED[view.state] ? view.state : undefined);
 function findingText(a, { state, listId }) {
   if (a.verdict === 'overrule') return 'Dismissed';
@@ -35,105 +37,92 @@ function findingText(a, { state, listId }) {
   return listId ? 'Agreed when you approve the list' : 'Not decided';
 }
 
-const SAVED = 'Saved';
-// as the server keeps a text
-const asKept = (s) => (s || '').replace(/\r\n?/g, '\n').trim();
+// What a box says of its last press. `result`: { text, error } once it is
+// answered. "Saved" is about the text as it was: it goes when more is typed,
+// or when something else is saved there since.
+// `landed`: the text that was saved last, by the box or by Retry.
+function said({ box, saved, fresh, sending, result, landed, fail }) {
+  if (box.sent != null ? box.sent === box.text : sending) return 'Saving…';
+  if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}` : '';
+  return landed != null && box.draft == null && (fresh || asKept(saved) === asKept(landed)) ? 'Saved' : '';
+}
 
-// A labelled text box with a button. `onSave(text, status, retry)` returns a
-// promise of false when it wasn't saved (the text then stays, and nothing
-// overwrites it); `retry` sends what is in the box by then. `onSaved`: called
-// once what is in the box is saved, and not when more was typed meanwhile.
-// `saved`: what is saved there now, shown while nothing unsaved is typed.
-// `draft`: the key it is kept under in the tab.
-// `adopted`: goes up when the server recorded an entry the reviewer chose,
-// which then replaces what was typed.
-function TextBox({ label, button, onSave, onSaved, saved = '', single = false, clear = false, draft, adopted = 0, className = '', answer = false }) {
+// A labelled text box with a button, for part of what is said on the target
+// of `view`. `change(text)`: the fields of its entry the text makes.
+// `check(text)`: why it can't be sent, or ''. `onSaved`: called once what is
+// in the box is saved, and not when more was typed meanwhile. `savedIn(answer)`:
+// what is saved there, out of the entry; `fresh`: the box starts empty all the same. `draft`:
+// the key it is kept under (drafts.jsx). `spot`: what a jump to the box calls it.
+function TextBox({ view, label, button, change, check = () => '', onSaved, savedIn = () => '', single = false, fresh = false, draft, className = '', answer = false, spot = null }) {
   const off = useContext(OffContext);
+  const { save } = useContext(ActionsContext);
+  const { change: changeDraft } = useContext(DraftsContext);
   const id = `rv-${useId()}`;
-  const [kept, setKept, clearKept] = useSessionDraft(draft || null);
-  const [value, setValue] = useState(() => kept || (clear ? '' : saved || ''));
-  const [status, setStatus] = useState('');
-  const [dirty, setDirty] = useState(Boolean(kept)); // typed and not saved
-  const [sending, setSending] = useState(null); // the text on its way, so a second press doesn't send it twice
-  const [box, setBox] = useState(null);
-  // what is saved shows, unless something unsaved is typed or the box is in use
-  useEffect(() => {
-    if (clear || dirty || document.activeElement === box) return;
-    setValue(saved || '');
-  }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
-  // an entry the reviewer chose replaces what was typed or kept
-  const [adoptedSeen, setAdoptedSeen] = useState(adopted);
-  if (adopted !== adoptedSeen) {
-    setAdoptedSeen(adopted);
-    setDirty(false);
-    if (!clear) setValue(saved || '');
-  }
-  // What is in the box now, asked after a wait, so not from this drawing's
-  // state. A box that has gone (Cancel) left its text in the tab, where one
-  // opened since goes on with it.
-  const textNow = () => (box.isConnected ? box.value : (draft && drafts.get(draft)) || box.value);
-  function send() {
-    if (off) { setStatus(off); return; }
-    if (sending !== value) saveText(value);
-  }
-  function saveText(text) {
-    flushSync(() => setSending(text));
-    Promise.resolve(onSave(text, setStatus, () => saveText(textNow()))).then((keep) => {
-      setSending((s) => (s === text ? null : s));
-      if (keep === false) { setDirty(true); return; }
-      if (textNow() !== text) return; // typed on since: that is not saved yet
-      setStatus(SAVED);
-      setDirty(false);
-      if (draft) clearKept();
-      if (clear) setValue('');
-      onSaved?.();
-    });
-  }
-  // "Saved" goes when something else is saved there since (from another tab, say) than the box shows
-  const said = status === SAVED && !clear && asKept(value) !== asKept(saved) ? '' : status;
+  const saved = savedIn(view.answer ?? {});
+  const box = useDraft(draft, saved, { fresh });
+  const ref = useSpot([spot]);
+  const [refused, setRefused] = useState(''); // why the last press sent nothing
+  const [landed, setLanded] = useState(null);
+  const done = (text) => {
+    setLanded(text);
+    onSaved?.();
+  };
+  const [result, send, sending] = useActionState(async (_was, text) => {
+    const error = await save(view.target, null, { box: { draft, text, change, savedIn, onSaved: done } });
+    return { text, error };
+  }, null);
+  const onSubmit = (e) => {
+    const why = off || (box.newer != null ? CHOOSE_FIRST : check(box.text));
+    setRefused(why);
+    // a second press doesn't send it twice
+    if (why || (sending && (box.sent == null || box.sent === box.text))) e.preventDefault();
+    else changeDraft(draft, onItsWay(box.text));
+  };
   const Box = single ? 'input' : 'textarea';
   return (
-    <div className={`rv-field${className ? ` ${className}` : ''}`}>
+    <form className={`rv-field${className ? ` ${className}` : ''}`} onSubmit={onSubmit} action={() => send(box.text)}>
       <label htmlFor={id}>{label}</label>
       <Box
         id={id}
         className="rv-text"
-        ref={setBox}
+        ref={ref}
         type={single ? 'text' : undefined}
         rows={single ? undefined : 3}
-        value={value}
+        value={box.text}
         data-rv-answer={answer ? '' : undefined}
         onChange={(e) => {
-          setValue(e.target.value);
-          setDirty(true);
-          setStatus(''); // "Saved" is about the text as it was
-          if (draft) setKept(e.target.value);
+          box.type(e.target.value);
+          setRefused('');
         }}
         onKeyDown={(e) => {
           if (!isSendKey(e, single)) return;
           e.preventDefault();
-          send(); // not the button: it is off while disconnected, and this says why
+          e.currentTarget.form.requestSubmit(); // not the button: it is off while disconnected, and this says why
         }}
       />
+      <NewerSaved box={box} />
       <div className="rv-row">
-        <button type="button" className="rv-btn" disabled={off ? true : undefined} title={off || undefined} onClick={send}>{button}</button>
-        <span className="rv-status" aria-live="polite">{said}</span>
+        <button type="submit" className="rv-btn" disabled={off ? true : undefined} title={off || undefined}>{button}</button>
+        <span className="rv-status" aria-live="polite">{refused || said({ box, saved, fresh, sending, result, landed, fail: view.fail })}</span>
         <span className="rv-hint">{keyHint(single, /^Send/.test(button) ? 'send' : 'save')}</span>
       </div>
-    </div>
+    </form>
   );
 }
 
 // The controls for one target, and a failed save on it, with Retry.
 function Wrap({ view, cls, children }) {
   const { target: id, fail } = view;
+  const { retry } = useContext(ActionsContext);
+  const box = fail?.opts.box;
+  const choose = useDraft(box?.draft ?? null, box?.savedIn(view.answer ?? {})).newer != null;
   return (
     <div className={`rv ${cls}`} data-rv={id}>
       {children}
       {fail ? (
         <p className="rv-fail" role="alert">
           <span>{`Not saved: ${fail.message}. What you entered is kept. `}</span>
-          <button type="button" className="rv-btn rv-small" onClick={() => fail.retry()}>Retry</button>
+          <button type="button" className="rv-btn rv-small" disabled={choose} title={choose ? CHOOSE_FIRST : undefined} onClick={() => retry(id, fail)}>Retry</button>
         </p>
       ) : null}
     </div>
@@ -153,7 +142,7 @@ export function NoteBox({ view, answerable }) {
   if (answerable) {
     return (
       <Wrap view={view} cls="rv-note">
-        <TextBox label="Your answer" button="Save answer" answer saved={a.answer} adopted={view.adopted} draft={`${id}|answer`} onSave={(v, s, retry) => save(id, { answer: v }, s, { retry })} />
+        <TextBox view={view} label="Your answer" button="Save answer" answer spot={`answer:${id}`} savedIn={(x) => x.answer} draft={`${id}|answer`} change={(answer) => ({ answer })} />
       </Wrap>
     );
   }
@@ -163,11 +152,6 @@ export function NoteBox({ view, answerable }) {
     if (v === 'overrule' && !same && !a.comment) { setAsking(true); return; }
     setAsking(false);
     save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
-  };
-  const overrule = (text, status, retry) => {
-    const comment = text.trim();
-    if (!comment) { status(' Say what to do instead first: an overrule needs it.'); return false; }
-    return save(id, { verdict: 'overrule', comment }, status, { retry });
   };
   const skipped = view.state === 'skip';
   return (
@@ -181,7 +165,17 @@ export function NoteBox({ view, answerable }) {
       {/* there until it is saved: the verdict shows at once, and goes back if the save fails */}
       {asking ? (
         <div className="rv-overrule" data-rv-overrule="">
-          <TextBox label="To overrule, say what to do instead" button="Overrule" clear draft={`${id}|overrule`} onSave={overrule} onSaved={() => setAsking(false)} />
+          <TextBox
+            view={view}
+            label="To overrule, say what to do instead"
+            button="Overrule"
+            fresh
+            savedIn={(x) => x.comment}
+            draft={`${id}|overrule`}
+            check={(text) => (text.trim() ? '' : 'Say what to do instead first: an overrule needs it.')}
+            change={(text) => ({ verdict: 'overrule', comment: text.trim() })}
+            onSaved={() => setAsking(false)}
+          />
           <button type="button" className="rv-btn rv-small" onClick={() => setAsking(false)}>Cancel</button>
         </div>
       ) : null}
@@ -278,44 +272,20 @@ export function ReqBox({ view }) {
       {changed}
       <ul className="rv-missing" data-rv-missing="">{missing}</ul>
       {/* behind a disclosure, so thirty requirements don't show thirty empty boxes */}
-      <details className="rv-more">
+      <Fold kind="missing" className="rv-more">
         <summary>add a missing case</summary>
         <TextBox
+          view={view}
           label="Add a missing case"
           button="Add"
           single
-          clear
+          fresh
           className="rv-add-case"
           draft={`${id}|missing`}
-          onSave={(v, s, retry) => (v.trim() ? save(id, add(v.trim()), s, { retry }) : false)}
+          check={(text) => (text.trim() ? '' : 'Say what the case is first')}
+          change={(text) => add(text.trim())}
         />
-      </details>
+      </Fold>
     </Wrap>
   );
-}
-
-// On a phone the on-screen keyboard covers the bottom of the screen: once
-// it's up, scroll so the box being typed in and its button are above it.
-export function useFieldInView() {
-  useEffect(() => {
-    function keepInView() {
-      const a = document.activeElement;
-      const field = a && a.closest && a.closest('.rv .rv-field');
-      if (!field) return;
-      const vv = window.visualViewport;
-      const r = field.getBoundingClientRect();
-      const top = vv ? vv.offsetTop : 0;
-      const bottom = top + (vv ? vv.height : window.innerHeight);
-      if (r.bottom > bottom - 8) window.scrollBy(0, r.bottom - bottom + 8);
-      else if (r.top < top + 8) window.scrollBy(0, r.top - top - 8);
-    }
-    const onFocus = (e) => { if (e.target.classList && e.target.classList.contains('rv-text')) setTimeout(keepInView, 350); };
-    const onResize = () => setTimeout(keepInView, 50);
-    document.addEventListener('focusin', onFocus);
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
-    return () => {
-      document.removeEventListener('focusin', onFocus);
-      if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize);
-    };
-  }, []);
 }

@@ -6,16 +6,20 @@
 // decided" set to yes asks where it was said (findDecision), takes the
 // reviewer's pick (actOnProposal) or their own words (sayDecision).
 
+import { autoUpdate, flip, offset, shift, size, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useMutation } from '@apollo/client/react';
-import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
+import { here, scrollToPlace, shown } from '../client/place.mjs';
+import { ActionsContext, DraftsContext, OpenPillContext, SpotsContext } from '../doc/context.mjs';
+import { useLive } from '../live/live-context.mjs';
+import { dropped, nowSaved, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
-import { useSendKeys } from './review-saves.mjs';
-import { ActionsContext, OpenPillContext } from '../doc/context.mjs';
 import { levelText } from './LevelPill.jsx';
 import { useReview } from './LiveRoot.jsx';
 import { Html, Refs } from './Refs.jsx';
+import { useSendKeys } from './review-saves.mjs';
 
 const FACTORS = [
   { key: 'decided', name: 'Already decided', values: ['yes', 'partly', 'no'] },
@@ -102,10 +106,12 @@ function Factor({ f, id, v, editable, finding, act }) {
 }
 
 // ---- "Already decided" set to yes: find where the reviewer said it ----
+const hintKey = (id) => `att:${id}|hint`;
+const decisionKey = (id) => `att:${id}|decision`;
 function FindPanel({ id, q, act }) {
   const [status, setStatus] = useState('');
-  const [hint, setHint] = useState('');
-  const [typed, setTyped] = useState('');
+  const hint = useDraft(hintKey(id));
+  const typed = useDraft(decisionKey(id));
   const p = q && q.proposalView;
   const reply = (html) => <Html className="rv-att-reply" html={html} />; // rendered and escaped by the server, as in the thread view
   const statusEl = <span className="rv-att-status" aria-live="polite">{status}</span>;
@@ -133,11 +139,11 @@ function FindPanel({ id, q, act }) {
     found = (
       <>
         {reply(q.replyHtml)}
-        <p>
-          <input value={hint} onChange={(e) => setHint(e.target.value)} type="text" className="rv-att-input" aria-label="Where you think you said it" placeholder="Where you think you said it" />
+        <form className="rv-att-form" action={() => { const h = hint.text.trim(); if (h) act.find(id, h, setStatus); }}>
+          <input value={hint.text} onChange={(e) => hint.type(e.target.value)} type="text" className="rv-att-input" aria-label="Where you think you said it" placeholder="Where you think you said it" />
           {' '}
-          <button type="button" className="rv-att-btn" onClick={() => { const h = hint.trim(); if (h) act.find(id, h, setStatus); }}>Look there</button>
-        </p>
+          <button type="submit" className="rv-att-btn">Look there</button>
+        </form>
       </>
     );
   }
@@ -145,13 +151,15 @@ function FindPanel({ id, q, act }) {
     <section className="rv-att-find" aria-label="Where you decided it">
       <p className="rv-att-find-head">You say you already decided this.</p>
       {found}
-      <textarea value={typed} onChange={(e) => setTyped(e.target.value)} className="rv-att-input" rows={2} aria-label="The decision, in your words" placeholder="Or type the decision, in your words" />
+      <form action={() => { const t = typed.text.trim(); if (t) act.say(id, t, setStatus); }}>
+      <textarea value={typed.text} onChange={(e) => typed.type(e.target.value)} className="rv-att-input" rows={2} aria-label="The decision, in your words" placeholder="Or type the decision, in your words" />
       <p>
-        <button type="button" className="rv-att-btn" onClick={() => { const t = typed.trim(); if (t) act.say(id, t, setStatus); }}>Save as decided</button>
+        <button type="submit" className="rv-att-btn">Save as decided</button>
         {' '}
         <button type="button" className="rv-att-btn" onClick={() => act.neverMind(id, q)}>Never mind: it wasn’t decided</button>
         {statusEl}
       </p>
+      </form>
     </section>
   );
 }
@@ -201,7 +209,9 @@ export function Attention() {
   const items = useMemo(() => Object.fromEntries(((att && att.items) || []).map((r) => [r.target, r])), [att]);
   const open = useContext(OpenPillContext); // { id, el, mark }: mark is the label of a level mark that isn't a rating
   const { togglePill } = useContext(ActionsContext);
-  const popRef = useRef(null);
+  const { change: changeDraft } = useContext(DraftsContext);
+  const spots = useContext(SpotsContext);
+  const { ownChange } = useLive();
   // "already decided" set to yes: the find panel for these targets is open,
   // and these find-decision questions were put aside with Never mind
   const [finding, setFinding] = useState({}); // target -> true
@@ -216,48 +226,50 @@ export function Attention() {
   const gone = Boolean(open) && !items[open.id] && !open.mark;
   useEffect(() => { if (gone) togglePill(null); }, [gone, togglePill]);
 
-  // placed under its pill, or above it when it doesn't fit below; taller
-  // than both, it goes on the roomier side and scrolls inside. Placed again
-  // whenever it is drawn, since what it shows can change its height.
-  useLayoutEffect(() => {
-    if (!open || !popRef.current) return;
-    const pop = popRef.current;
-    const r = open.el.getBoundingClientRect();
-    const gap = 6;
-    const margin = 8;
-    const vh = window.innerHeight || document.documentElement.clientHeight;
-    pop.style.maxHeight = '';
-    pop.style.overflowY = '';
-    const h = pop.offsetHeight;
-    const below = vh - r.bottom - gap - margin;
-    const above = r.top - gap - margin;
-    let top;
-    if (h <= below || below >= above) {
-      top = r.bottom + gap;
-      if (h > below) { pop.style.maxHeight = `${Math.max(120, below)}px`; pop.style.overflowY = 'auto'; }
-    } else if (h <= above) {
-      top = r.top - gap - h;
-    } else {
-      pop.style.maxHeight = `${Math.max(120, above)}px`;
-      pop.style.overflowY = 'auto';
-      top = r.top - gap - pop.offsetHeight;
-    }
-    pop.style.top = `${window.scrollY + top}px`;
-    pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8))}px`;
+  // Under its pill, or above it when it doesn't fit below; taller than both,
+  // it goes on the roomier side and scrolls inside.
+  const { refs, floatingStyles, context } = useFloating({
+    open: Boolean(open) && !gone,
+    onOpenChange: (on) => { if (!on) togglePill(null); },
+    elements: { reference: open?.el },
+    placement: 'bottom-start',
+    transform: false,
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(6),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({ padding: 8, apply: ({ availableHeight, elements }) => Object.assign(elements.floating.style, { maxHeight: `${Math.max(120, availableHeight)}px`, overflowY: 'auto' }) }),
+    ],
   });
-
-  // a click elsewhere and Escape close it; a pill's own click never gets this far (LevelPill.jsx)
+  // a click elsewhere closes it; the pill's own click is LevelPill.jsx's
+  const dismiss = useDismiss(context, { escapeKey: false, outsidePressEvent: 'click' });
+  const { getFloatingProps } = useInteractions([dismiss]);
+  const onEscape = useEffectEvent((e) => {
+    if (!open || e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    togglePill(null);
+  });
   useEffect(() => {
-    if (!open) return undefined;
-    const onClick = (e) => { if (!popRef.current?.contains(e.target)) togglePill(null); };
-    const onKey = (e) => { if (e.key === 'Escape') togglePill(null); };
-    document.addEventListener('click', onClick);
+    const onKey = (e) => onEscape(e);
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('click', onClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open, togglePill]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  // A new level moves the item to where its level is on the page, and the
+  // page is drawn again in place: the reader stays where they are, with
+  // focus on the item's pill, unless it is folded away there.
+  const levelOf = (list, id) => list?.find((r) => r.target === id)?.page;
+  const regroup = async (id, own) => {
+    const before = levelOf(att?.items, id);
+    const place = here();
+    const now = await own.redraw();
+    if (!now || levelOf(now.attention?.items, id) === before) return;
+    scrollToPlace(place);
+    togglePill(null);
+    const pill = spots.find(`pill:${id}`)?.el;
+    if (pill && shown(pill)) pill.focus({ preventScroll: true });
+  };
 
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
@@ -265,15 +277,16 @@ export function Attention() {
     correct(id, factor, value, setStatus) {
       setStatus(' Saving…');
       const before = items[id] ? items[id].page : null;
+      const own = ownChange();
       return setFactor({ variables: { target: id, factor, value } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
-        // a new level regroups the page (folds, filters, counts): the server draws it so, and the page reloads in place
-        if (rating && rating.page !== before) {
-          setStatus(' Saved. Regrouping the page…');
-          if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
-          setTimeout(() => window.location.reload(), 400);
-        }
-      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
+        if (!rating || rating.page === before) return own.none();
+        setStatus(' Saved. Regrouping the page…');
+        return regroup(id, own);
+      }, (err) => {
+        own.none();
+        setStatus(` Not saved: ${errorText(err)}`);
+      });
     },
     find(id, hint, setStatus) {
       if (setStatus) setStatus(' Asking…');
@@ -291,27 +304,41 @@ export function Attention() {
     },
     say(id, text, setStatus) {
       setStatus(' Saving…');
+      const own = ownChange();
       sayDecision({ variables: { target: id, text } }).then(() => {
         setFinding((f) => without(f, id));
+        changeDraft(decisionKey(id), nowSaved(text));
+        changeDraft(hintKey(id), dropped);
         setStatus('');
-      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
+        return regroup(id, own);
+      }, (err) => {
+        own.none();
+        setStatus(` Not saved: ${errorText(err)}`);
+      });
     },
     useQuote(id, q, action, setStatus) {
       setStatus(action === 'use' ? ' Saving…' : '');
+      const own = action === 'use' ? ownChange() : null;
       actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp } }).then(() => {
         if (action === 'use') setFinding((f) => without(f, id));
         setStatus('');
-      }, (err) => setStatus(` Not saved: ${errorText(err)}`));
+        return own && regroup(id, own);
+      }, (err) => {
+        own?.none();
+        setStatus(` Not saved: ${errorText(err)}`);
+      });
     },
     neverMind(id, q) {
       setFinding((f) => without(f, id));
+      changeDraft(decisionKey(id), dropped);
+      changeDraft(hintKey(id), dropped);
       if (q) setPutAside((o) => ({ ...o, [q.id]: true }));
     },
   };
 
   if (!open || gone) return null;
   return (
-    <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={popRef}>
+    <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={refs.setFloating} style={floatingStyles} {...getFloatingProps()}>
       <PopBody key={open.key} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
     </div>
   );

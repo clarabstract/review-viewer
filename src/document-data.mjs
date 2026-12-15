@@ -163,3 +163,25 @@ export function placesOf(document) {
   }
   return places;
 }
+
+// What each element id on the page is in: { section (its element id), items:
+// [element id], outermost first }, for its own entry.
+export function holdersOf(document) {
+  const holders = new Map();
+  const blocks = (list, section, items) => {
+    for (const block of list ?? []) {
+      if (block.own && !holders.has(block.own.dom)) holders.set(block.own.dom, { section, items });
+      if (block.block !== 'items') continue;
+      for (const dom of block.items.filter(isOwn)) {
+        holders.set(dom, { section, items });
+        blocks(document.items[dom].blocks, section, [...items, dom]);
+      }
+    }
+  };
+  blocks(document.topBlocks, null, []);
+  for (const s of document.sections) {
+    holders.set(s.dom, { section: s.dom, items: [] });
+    blocks(s.blocks, s.dom, []);
+  }
+  return holders;
+}

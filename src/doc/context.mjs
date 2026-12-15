@@ -1,6 +1,6 @@
 // What the page's parts read from around them, instead of from the page:
 //
-//   DocumentContext   the document (document-data.mjs), what has each element id on it, and its contents
+//   DocumentContext   the document (document-data.mjs), what has each element id on it, what that is in, and its contents
 //   ReviewContext     the review as it is now, null without one (on the server,
 //                     in a static copy, before the first review is in): see ReviewShared.jsx
 //   ActionsContext    what the controls on the items do; never changes while the page is open
@@ -9,16 +9,31 @@
 //   PlaceContext      'page', 'copy' (an item shown again) or 'preview': a copy
 //                     has no element ids, and a preview only the actions
 //   ViewContext       the detail view the page shows ('high', 'default', 'all'), null before the
-//                     browser has the page and on one without levels: see Fold.jsx
+//                     browser has the page and on one without levels: see folds.mjs
 //   PreviewedContext  in a preview, the element id of what it shows
+//
+// What the page shows of it, held in App.jsx:
+//
+//   FoldsContext      the folds that are not as the view has them, and FoldActionsContext
+//                     what opens and closes them, the same functions throughout (Folds.jsx)
+//   ScopeContext      what a fold here belongs to, which its id starts with
+//   AroundContext     the folds around here, outermost first: [{ id, open }]
+//   SpotsContext      where things are on the page, for a jump to them (spots.mjs)
+//   FiltersContext    { openOnly, setOpenOnly, chooseView }: Hide finished items, and the detail view's choice
+//   TargetContext     the element id the address names, null for none (ReaderPlace.jsx)
+//   DiagramContext    opens a diagram full-screen, null where none can be
+//   ComparisonContext what changed, by element id (src/ui/comparison.mjs), null when nothing is compared
+//   ChangesContext    { control, strip, tally, only } or null: the "what changed" control, its strip and its words (Changes.jsx)
+//   JumpContext       jump(spot, options): goes to something on the page (src/client/ReaderPlace.jsx)
+//   DraftsContext     what is typed and not saved (src/ui/drafts.jsx)
 
 import { createContext, useContext } from 'react';
-import { navOf, placesOf } from '../document-data.mjs';
+import { holdersOf, navOf, placesOf } from '../document-data.mjs';
 
 export const DocumentContext = createContext(null);
 export const useDocument = () => useContext(DocumentContext).document;
 export const usePlaces = () => useContext(DocumentContext).places;
-export const documentValue = (document) => ({ document, places: placesOf(document), nav: navOf(document) });
+export const documentValue = (document) => ({ document, places: placesOf(document), holders: holdersOf(document), nav: navOf(document) });
 
 export const ReviewContext = createContext(null);
 export const ActionsContext = createContext(null);
@@ -28,3 +43,18 @@ export const ViewContext = createContext(null);
 export const PreviewedContext = createContext(null);
 export const PlaceContext = createContext('page');
 export const usePlace = () => useContext(PlaceContext);
+
+const nothing = () => {};
+export const FoldsContext = createContext({});
+export const FoldActionsContext = createContext({ setFold: nothing, openFolds: nothing, moveFolds: nothing, putFolds: nothing });
+export const ScopeContext = createContext('');
+const NONE = [];
+export const AroundContext = createContext(NONE);
+export const SpotsContext = createContext(null);
+export const FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, chooseView: nothing });
+export const TargetContext = createContext(null);
+export const DiagramContext = createContext(null);
+export const ComparisonContext = createContext(null);
+export const ChangesContext = createContext(null);
+export const JumpContext = createContext(nothing);
+export const DraftsContext = createContext(null);

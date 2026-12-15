@@ -32,12 +32,19 @@
 //   config()        { error, build, silentMs? }: the page's settings, read when needed
 //   text            { unreadable(reason) }: the notice's detail when the new version can't be read
 //   contentDetail(review)  a sentence the notice adds about the new version, or null
-//   beforeReload()  keeps the reader's place before a reload
+//
+// A change the reader made here that the document is drawn by (a rating they
+// corrected) makes a new version too, of the reader's own making. ownChange(),
+// called before it is sent, holds the notice back and gives { redraw, none }:
+// redraw() reads the document and the review again, together, and the page is
+// of that version from then on (it resolves to the review); none() when there
+// was no change. A page that was out of date already stays so.
 
 import { useApolloClient, useQuery } from '@apollo/client/react';
 import { useEffect, useReducer, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { doc } from '../client/apollo.mjs';
-import { REVIEW, REVIEW_EVENTS } from '../client/documents.mjs';
+import { REDRAW, REVIEW, REVIEW_EVENTS } from '../client/documents.mjs';
 import { initial, noticeInitial, noticeReduce, reduce } from '../live/connection.mjs';
 import { LiveContext } from '../live/live-context.mjs';
 
@@ -51,7 +58,7 @@ export function useReview() {
 
 const connectionReduce = (s, ev) => reduce(s, ev, ev.now);
 
-export function LiveRoot({ status, config, text, contentDetail = () => null, beforeReload = () => {}, children }) {
+export function LiveRoot({ status, config, text, contentDetail = () => null, children }) {
   const client = useApolloClient();
   const cfg = () => config() || {};
   const [connection, dispatchConnection] = useReducer(connectionReduce, initial);
@@ -63,15 +70,34 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, bef
   const [failures, setFailures] = useState(0); // in a row, for the wait before the next try
   const review = useReview();
   const [pageVersion, setPageVersion] = useState(null);
+  const [redrawing, setRedrawing] = useState(false);
   if (review && pageVersion === null) setPageVersion(review.version);
   const expired = connection.status === 'expired';
 
   function reload(params) {
-    beforeReload();
     if (!params || typeof params !== 'object') return location.reload();
     const p = new URLSearchParams(location.search);
     for (const [k, v] of Object.entries(params)) p.set(k, v);
     return location.assign(`${location.pathname}?${p.toString()}`);
+  }
+  // before the change is sent: the version it makes is the page's own
+  function ownChange() {
+    if (!review || review.version !== pageVersion) return { redraw: () => Promise.resolve(null), none: () => {} };
+    setRedrawing(true);
+    const none = () => setRedrawing(false);
+    return {
+      none,
+      redraw: () => client.query({ query: doc(REDRAW), fetchPolicy: 'network-only' }).then(({ data }) => {
+        flushSync(() => {
+          setPageVersion(data.review.version);
+          none();
+        });
+        return data.review;
+      }, () => {
+        none(); // the notice says there is a newer version
+        return null;
+      }),
+    };
   }
   const restart = () => {
     setEnded(false);
@@ -182,8 +208,8 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, bef
 
   // the notice: a version other than the first, code other than the page's, a version that can't be read
   useEffect(() => {
-    if (review && pageVersion !== null && review.version !== pageVersion) dispatchNotice({ type: 'content', target: review.version, detail: contentDetail(review) });
-  }, [review, pageVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (review && pageVersion !== null && !redrawing && review.version !== pageVersion) dispatchNotice({ type: 'content', target: review.version, detail: contentDetail(review) });
+  }, [review, pageVersion, redrawing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const build = cfg().build;
     if (review && build && review.build && review.build !== build) dispatchNotice({ type: 'build', target: review.build });
@@ -192,6 +218,6 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, bef
     if (unreadable) dispatchNotice({ type: 'content', target: 'unreadable', detail: text.unreadable(unreadable) });
   }, [unreadable]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const value = { connection, notice, unreadable: Boolean(unreadable), pageVersion, dismiss: () => dispatchNotice({ type: 'dismiss' }), reload };
+  const value = { connection, notice, unreadable: Boolean(unreadable), pageVersion, dismiss: () => dispatchNotice({ type: 'dismiss' }), reload, ownChange };
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

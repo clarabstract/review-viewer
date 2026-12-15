@@ -3,31 +3,29 @@
 // source, error, comparison } (see doc-diff.mjs for the comparison). Only
 // that kind is drawn here. A served page has the control that says what to compare with
 // (since the reader's last visit, unless the address says otherwise) and asks the server
-// for a comparison it wasn't served with, so switching never reloads it. Each changed item gets a tag in its head; the tag opens what
-// changed. Items that are gone are listed at the top. Section rows (cmp.sections)
-// and block rows (cmp.blocks, for blocks with an element id) are marked the same
-// way; cmp.maps[dom] holds a redrawn diagram that replaces the one in that
-// element. See "A comparison" in the README.
+// for a comparison it wasn't served with, so switching never reloads it. Items that are gone
+// are listed at the top.
 //
-// The page's own elements are never given React children: what is drawn goes
-// into hosts added next to them (hostIn, hostAfter), and the classes that mark
-// a changed item are set on the item itself.
+// It is around the page: the comparison goes to the page's own parts, which
+// draw what changed in them (comparison.mjs, Marks.jsx), and the control and
+// the strip go where the page has a place for them (ChangesContext).
 
 import { useApolloClient, useQuery } from '@apollo/client/react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { doc } from '../client/apollo.mjs';
 import { CHANGES, CHANGE_SOURCES, VERSIONS, VISIT } from '../client/documents.mjs';
 import { shown } from '../client/place.mjs';
+import { ChangesContext, ComparisonContext, DocumentContext, FoldActionsContext, SpotsContext } from '../doc/context.mjs';
+import { foldId, kindOf } from '../doc/folds.mjs';
+import { useHydrated } from '../doc/hooks.mjs';
+import { comparisonView } from './comparison.mjs';
 import { when } from './git-refs.mjs';
-import { Refs } from './Refs.jsx';
 import { useReview } from './LiveRoot.jsx';
-import { usePageShared } from './PageShared.jsx';
+import { SYMBOL, VERDICT_TEXT } from './Marks.jsx';
+import { Refs } from './Refs.jsx';
 
-const SYMBOL = { added: '+', changed: '•', removed: '−' };
-// breaking-change verdicts (doc-diff.mjs attachVerdicts), as the tag and the explanation say them
-const VERDICT = { major: 'breaking', check: 'check for callers' };
-const VERDICT_TEXT = { major: 'Breaks callers', check: 'May break callers', minor: 'Additive' };
 const EFFECT_TEXT = {
   major: 'Version effect: major (breaks callers).',
   check: 'Version effect: a person decides (some changes may break callers).',
@@ -49,10 +47,16 @@ const choiceOf = (source) => {
   return [LAST_UPDATE, 'revision', 'draft', 'uncommitted', 'last-commit', 'since-pull'].includes(source) ? LAST_UPDATE : PICK;
 };
 
-function setParams(params) {
-  const u = new URL(location.href);
-  for (const [k, v] of Object.entries(params)) if (v) u.searchParams.set(k, v); else u.searchParams.delete(k);
-  try { history.replaceState(history.state, '', u.toString()); } catch {}
+// What the address says is compared, and the way to change it, in place of the entry the reader is on.
+function useChoice() {
+  const { search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(search);
+  const choose = (next) => {
+    for (const [k, v] of Object.entries(next)) if (v) params.set(k, v); else params.delete(k);
+    navigate({ search: params.toString(), hash }, { replace: true, state });
+  };
+  return [{ source: params.get('changes') || LAST_VISIT, only: params.get('only') === '1' }, choose];
 }
 
 // The versions to pick from, asked for once "Pick a version" is open, and a box for any other commit or range.
@@ -65,7 +69,7 @@ function Versions({ source, onSource }) {
     setFrom(source);
     setRef(refOf(source));
   }
-  const submit = () => {
+  const compare = () => {
     const v = ref.trim();
     if (v) onSource(v.startsWith('git:') ? v : `git:${v}`);
   };
@@ -79,6 +83,7 @@ function Versions({ source, onSource }) {
           })}
         </ul>
       ) : <small>{error ? 'Could not list the versions.' : 'Listing versions…'}</small>}
+      <form action={compare}>
       <input
         type="text"
         id="chg-custom"
@@ -88,9 +93,9 @@ function Versions({ source, onSource }) {
         spellCheck="false"
         value={ref}
         onChange={(e) => setRef(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } }}
       />
-      <button type="button" disabled={!ref.trim()} onClick={submit}>Compare</button>
+      <button type="submit" disabled={!ref.trim()}>Compare</button>
+      </form>
     </div>
   );
 }
@@ -136,130 +141,6 @@ function Control({ source, onSource, visit, waiting, problem, hasComparison, onl
       {/* a comparison that failed says so here too, where it was asked for (the strip may be out of view) */}
       {problem ? <p className="chg-problem" role="alert"><Refs text={problem} compared /></p> : null}
     </div>
-  );
-}
-
-// ---- The words of a change -----------------------------------------------------
-
-function Words({ list }) {
-  return (
-    <span className="chg-words">
-      {(list || []).map((w, i) => (
-        <Fragment key={i}>
-          {i ? ' ' : null}
-          {w[0] === '+' ? <ins className="chg-ins"><Refs text={w[1]} /></ins> : w[0] === '-' ? <del className="chg-del"><Refs text={w[1]} /></del> : <Refs text={w[1]} />}
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
-// Nested entries under a field: [{ t, words?, sub? }], each "t: words" with its own entries below it.
-function Entries({ list }) {
-  return (
-    <ul className="chg-sub">
-      {list.map((e, i) => (
-        <li key={i}>
-          <Refs text={e.t} />
-          {e.words ? <>{': '}<Words list={e.words} /></> : null}
-          {e.sub && e.sub.length ? <Entries list={e.sub} /> : null}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// Lines of a diff: [op, text or cells], op '+', '-' or '='; unchanged ones only when `all`.
-function Lines({ list, all }) {
-  return (
-    <ul className="chg-lines">
-      {(list || []).filter((l) => all || l[0] !== '=').map((l, i) => (
-        <li key={i} className={l[0] === '+' ? 'op-add' : l[0] === '-' ? 'op-del' : 'op-same'}>
-          {`${l[0] === '=' ? '  ' : l[0] === '+' ? '+ ' : '− '}${Array.isArray(l[1]) ? `| ${l[1].join(' | ')} |` : l[1]}`}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// The cases that changed (row.cases): each case's label and what changed in it, its tables row by row.
-function CaseChanges({ cases }) {
-  return cases.map((c, i) => (
-    <div key={i} className="chg-case">
-      <p>
-        <span className={`chg-mark chg-mark-${c.change}`}>{SYMBOL[c.change]}</span> {c.label}
-        {c.oldLabel ? ` (was ${c.oldLabel})` : ''}
-        <span className="chg-why">{` ${c.change}`}</span>
-      </p>
-      {c.description ? <Words list={c.description} /> : null}
-      {c.steps ? <Lines list={c.steps} all={c.change === 'changed'} /> : null}
-      {(c.tables || []).map((t, j) => (
-        <Fragment key={j}>
-          <p className="chg-table">{t.label}</p>
-          <Lines list={t.rows} all />
-        </Fragment>
-      ))}
-    </div>
-  ));
-}
-
-function ChangeBox({ row, open }) {
-  return (
-    <div className="chg-box" hidden={!open}>
-      <dl>
-        {row.breaking ? (
-          <>
-            <dt>For callers</dt>
-            <dd><Refs text={`${VERDICT_TEXT[row.breaking.verdict]}: ${row.breaking.why}`} /></dd>
-          </>
-        ) : null}
-        {(row.fields || []).map((f, i) => (
-          <Fragment key={i}>
-            <dt>{f.label}</dt>
-            <dd>
-              {f.note ? <Refs text={f.note} /> : f.words ? <Words list={f.words} /> : null}
-              {f.sub && f.sub.length ? <Entries list={f.sub} /> : null}
-            </dd>
-          </Fragment>
-        ))}
-      </dl>
-      {row.cases && row.cases.length ? <CaseChanges cases={row.cases} /> : null}
-    </div>
-  );
-}
-
-// One marked item or section: its tags go in `tagHost` (in its head), what changed in `boxHost` (after it).
-function Mark({ row, tagHost, boxHost }) {
-  const [open, setOpen] = useState(false);
-  const tag = useRef(null);
-  const changed = row.change === 'changed';
-  const toggle = changed ? () => setOpen((o) => !o) : undefined;
-  // Escape closes an open box and puts focus back on its tag
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      e.preventDefault();
-      setOpen(false);
-      if (tag.current) tag.current.focus({ preventScroll: true });
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
-  const verdict = row.breaking && row.breaking.verdict !== 'minor' ? row.breaking : null;
-  return (
-    <>
-      {createPortal(
-        <>
-          <button type="button" ref={tag} className={`chg-tag chg-tag-${row.change}`} aria-expanded={String(open)} aria-label={`${row.change}: ${row.change === 'added' ? 'new since the comparison' : 'what changed?'}`} title={row.change === 'added' ? 'New since the comparison' : 'What changed?'} onClick={toggle}>
-            {`${SYMBOL[row.change]} ${row.change}`}
-          </button>
-          {verdict ? <button type="button" className={`chg-tag chg-tag-${verdict.verdict}`} aria-expanded="false" title={verdict.why} onClick={toggle}>{VERDICT[verdict.verdict]}</button> : null}
-        </>,
-        tagHost,
-      )}
-      {changed ? createPortal(<ChangeBox row={row} open={open} />, boxHost) : null}
-    </>
   );
 }
 
@@ -378,34 +259,6 @@ function Strip({ cfg }) {
 
 // ---- The whole view --------------------------------------------------------------
 
-// One comparison on the page: the strip, and the marks, which go when it does.
-function Comparison({ comparison, error, hosts, only }) {
-  const [marks, setMarks] = useState([]);
-  useLayoutEffect(() => {
-    if (!comparison) return undefined;
-    const [made, undo] = marksOf(comparison);
-    setMarks(made);
-    return () => {
-      undo();
-      setMarks([]);
-    };
-  }, [comparison]);
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('chg-only', only && Boolean(comparison));
-  }, [only, comparison]);
-  // the phone menu says what is compared
-  const { setChanges } = usePageShared();
-  useEffect(() => {
-    setChanges(comparison ? { tally: tallyOf(comparison), only } : null);
-  }, [setChanges, comparison, only]);
-  return (
-    <>
-      {hosts.strip && (comparison || error) ? createPortal(<Strip cfg={{ comparison, error }} />, hosts.strip) : null}
-      {marks.map((m) => <Mark key={`${m.block ? 'block' : 'row'}:${m.row.dom}`} row={m.row} tagHost={m.tagHost} boxHost={m.boxHost} />)}
-    </>
-  );
-}
-
 // Remembers the first thing in view, and returns what puts it back where it was once the page around it has changed.
 function holdPlace() {
   if (!window.scrollY) return () => {};
@@ -446,15 +299,46 @@ function useVisit(page) {
   return visit;
 }
 
-// The view on a served page: the choice (the address has it too), and the
-// comparison for it, in the page already or asked of the server.
-function ServedChanges({ cfg, hosts, only: first }) {
-  const [source, setSource] = useState(cfg.source || LAST_VISIT);
-  const [only, setOnly] = useState(first);
+// Opens what is folded around the items that changed, and the cases of those whose cases did.
+function useOpenOnChanges(view) {
+  const spots = useContext(SpotsContext);
+  const { openFolds } = useContext(FoldActionsContext);
+  useLayoutEffect(() => {
+    if (!view) return;
+    const around = view.items.flatMap((dom) => (spots.find(`dom:${dom}`)?.around ?? []).filter((f) => !f.open && kindOf(f.id) !== 'shown').map((f) => f.id));
+    const ids = [...new Set([...around, ...view.inCases.map((dom) => foldId(dom, 'cases'))])];
+    if (ids.length) openFolds(ids);
+  }, [view, spots, openFolds]);
+}
+
+// The page with a comparison on it, once the browser has the page: the server draws it without. `control`: the choice of what to compare with, on a served page.
+function Compared({ comparison, error, only, control = null, children }) {
+  const value = useContext(DocumentContext);
+  const live = useHydrated();
+  const all = useMemo(() => comparisonView(comparison, value), [comparison, value]);
+  const view = useMemo(() => all && { ...all, only }, [all, only]);
+  useOpenOnChanges(live ? all : null);
+  const changes = useMemo(() => ({
+    control,
+    strip: comparison || error ? <Strip cfg={{ comparison, error }} /> : null,
+    tally: comparison ? tallyOf(comparison) : null,
+    only,
+  }), [control, comparison, error, only]);
+  return (
+    <ChangesContext.Provider value={live ? changes : null}>
+      <ComparisonContext.Provider value={live ? view : null}>{children}</ComparisonContext.Provider>
+    </ChangesContext.Provider>
+  );
+}
+
+// On a served page: the choice (the address has it), and the comparison for
+// it, in the page already or asked of the server.
+function ServedChanges({ cfg, children }) {
+  const [{ source, only }, choose] = useChoice();
   const [drawn, setDrawn] = useState(cfg); // what is on the page: stays until the next one is here
   const page = window.REVIEW_SERVER.version;
   const visit = useVisit(page);
-  const baked = source === cfg.source && Boolean(cfg.comparison || cfg.error);
+  const baked = source === (cfg.source || LAST_VISIT) && Boolean(cfg.comparison || cfg.error);
   const ask = !baked && source !== OFF && source !== PICK && (source !== LAST_VISIT || Boolean(visit && visit.changed));
   const { data, error } = useQuery(doc(CHANGES), { variables: { source, page }, skip: !ask });
   const comparison = baked ? cfg.comparison : (ask && data && data.changes) || null;
@@ -469,150 +353,25 @@ function ServedChanges({ cfg, hosts, only: first }) {
     });
     return () => clearTimeout(t);
   }, [waiting, comparison, problem, drawn]);
-  // Back and Forward: the address says what is compared
-  useEffect(() => {
-    const onBack = () => {
-      const q = new URLSearchParams(location.search);
-      setSource(q.get('changes') || LAST_VISIT);
-      setOnly(q.get('only') === '1');
-    };
-    window.addEventListener('popstate', onBack);
-    return () => window.removeEventListener('popstate', onBack);
-  }, []);
-  const chooseOnly = (on) => {
-    setOnly(on);
-    setParams({ only: on && '1' });
-  };
-  const choose = (next) => {
-    setSource(next);
-    setOnly(false);
-    setParams({ changes: next !== LAST_VISIT && next, only: null });
-  };
-  return (
-    <>
-      {hosts.control ? createPortal(<Control source={source} onSource={choose} visit={visit} waiting={waiting} problem={problem} hasComparison={Boolean(drawn.comparison)} only={only} onOnly={chooseOnly} />, hosts.control) : null}
-      <Comparison comparison={drawn.comparison} error={drawn.error} hosts={hosts} only={only} />
-    </>
+  const control = (
+    <Control
+      source={source}
+      onSource={(next) => choose({ changes: next !== LAST_VISIT && next, only: null })}
+      visit={visit}
+      waiting={waiting}
+      problem={problem}
+      hasComparison={Boolean(drawn.comparison)}
+      only={only}
+      onOnly={(on) => choose({ only: on && '1' })}
+    />
   );
+  return <Compared comparison={drawn.comparison} error={drawn.error} only={only} control={control}>{children}</Compared>;
 }
 
-// ---- Putting it on the page ------------------------------------------------------
-
-const host = (tag = 'div') => {
-  const n = document.createElement(tag);
-  n.setAttribute('data-rv-mount', '');
-  return n;
-};
-
-// opens every fold the node sits in, so a changed item isn't hidden
-function unfold(node) {
-  for (let p = node.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
-}
-
-// A changed item whose cases changed (row.cases) opens on them: its cases fold is open, and the
-// cases that didn't change fold away, each run of them behind "N unchanged cases".
-function openOnCases(node, row) {
-  const fold = node.querySelector(':scope > details[data-cases-fold]');
-  if (!fold || fold.hasAttribute('data-fill-from') || fold.querySelector('.chg-unchanged')) return [];
-  const shown = new Set(row.cases.map((c) => c.label));
-  let run = [];
-  const folds = [];
-  const flush = () => {
-    if (!run.length) return;
-    const d = document.createElement('details');
-    d.className = 'chg-unchanged';
-    const sum = document.createElement('summary');
-    sum.textContent = `${run.length} unchanged case${run.length === 1 ? '' : 's'}`;
-    d.appendChild(sum);
-    run[0].parentNode.insertBefore(d, run[0]);
-    for (const n of run) d.appendChild(n);
-    folds.push(d);
-    run = [];
-  };
-  for (const sec of fold.querySelectorAll('section.gk-case')) {
-    const h = sec.querySelector(':scope > h5');
-    if (shown.has(h ? h.textContent : '')) flush();
-    else {
-      if (run.length && run[run.length - 1].nextElementSibling !== sec) flush();
-      run.push(sec);
-    }
-  }
-  flush();
-  fold.open = true;
-  return folds;
-}
-
-// Marks the changed items and sections on the page and makes the hosts their tags and boxes go in.
-// Returns the marks and what takes them off again; the folds opened for them stay open.
-function marksOf(cmp) {
-  const marks = [];
-  const added = []; // elements of this comparison's own
-  const classed = []; // [element, classes]
-  const folds = [];
-  const addClass = (node, ...names) => {
-    const fresh = names.filter((c) => !node.classList.contains(c));
-    node.classList.add(...fresh);
-    classed.push([node, fresh]);
-  };
-  const mark = (node, head, row, block = false) => {
-    if (block) addClass(node, 'chg-has', `chg-block-${row.change}`);
-    else addClass(node, 'chg', `chg-${row.change}`);
-    const section = node.closest('.doc-section');
-    if (section) addClass(section, 'chg-has');
-    const tagHost = host('span');
-    tagHost.className = 'chg-host';
-    let boxHost = null;
-    const slot = block && node.querySelector('[data-chg-slot]'); // the summary: its tag goes beside it
-    if (slot) slot.appendChild(tagHost);
-    else if (block) node.insertBefore(tagHost, node.firstChild); // a block has no head of its own: the tag leads it
-    else head.appendChild(tagHost);
-    if (row.change === 'changed') {
-      boxHost = host();
-      if (slot) slot.parentElement.insertAdjacentElement('afterend', boxHost);
-      else if (block) tagHost.insertAdjacentElement('afterend', boxHost);
-      else head.insertAdjacentElement('afterend', boxHost);
-    }
-    added.push(tagHost, ...(boxHost ? [boxHost] : []));
-    marks.push({ row, tagHost, boxHost, block });
-  };
-  for (const row of cmp.items || []) {
-    const node = document.getElementById(row.dom);
-    if (!node) continue;
-    const head = node.querySelector('[data-target-head]') || node.firstElementChild;
-    if (head) mark(node, head, row);
-    unfold(node);
-    if (row.change === 'changed' && row.cases && row.cases.length) folds.push(...openOnCases(node, row));
-  }
-  for (const row of cmp.sections || []) {
-    const node = document.getElementById(row.dom);
-    const head = node && node.querySelector('h2');
-    if (head) mark(node, head, row);
-  }
-  for (const row of cmp.blocks || []) {
-    const node = row.dom && document.getElementById(row.dom);
-    if (node && row.change !== 'removed') mark(node, null, row, true);
-  }
-  // a diagram redrawn with what was taken out of it replaces the one on the page; the markup is the server's, drawn and escaped
-  for (const [dom, html] of Object.entries(cmp.maps || {})) {
-    const node = document.getElementById(dom);
-    const old = node && (node.matches('.diagram') ? node : node.querySelector('.diagram'));
-    if (!old) continue;
-    const copy = document.createElement('div');
-    copy.className = 'diagram chg-ghostmap';
-    copy.setAttribute('data-rv-mount', '');
-    copy.innerHTML = html;
-    added.push(copy);
-    addClass(old, 'chg-replaced');
-    old.insertAdjacentElement('afterend', copy);
-    const section = node.closest('.doc-section');
-    if (section) addClass(section, 'chg-has');
-  }
-  const undo = () => {
-    for (const n of added) n.remove();
-    for (const [n, names] of classed) n.classList.remove(...names);
-    for (const d of folds) d.replaceWith(...[...d.childNodes].slice(1)); // all but its summary
-  };
-  return [marks, undo];
+// A static copy has the comparison it was made with, if any.
+function StaticChanges({ cfg, children }) {
+  const [{ only }] = useChoice();
+  return <Compared comparison={cfg.comparison} error={cfg.comparison ? cfg.error : null} only={only}>{children}</Compared>;
 }
 
 // What the server put in the page for this view, or null: no data, or data of another kind.
@@ -627,25 +386,9 @@ export function changesConfig() {
   }
 }
 
-// `cfg`: changesConfig()'s. The control goes in the contents, where they keep
-// a place for it (PageShared.jsx), or in the header on a page without them;
-// with it (mode server) the view needs the page's Apollo provider around it.
-export function Changes({ cfg }) {
-  const { changesSlot } = usePageShared();
-  const [own, setOwn] = useState({ control: null, strip: null });
-  const served = cfg.mode === 'server';
-  useLayoutEffect(() => {
-    const made = { control: null, strip: null };
-    if (served && !document.querySelector('.chg-slot')) document.querySelector('.top')?.appendChild((made.control = host()));
-    const main = (served || cfg.comparison) && document.querySelector('main');
-    if (main) main.insertBefore((made.strip = host()), main.firstChild);
-    setOwn(made);
-    return () => {
-      made.control?.remove();
-      made.strip?.remove();
-    };
-  }, [cfg, served]);
-  const hosts = { control: changesSlot ?? own.control, strip: own.strip };
-  const [only] = useState(() => new URLSearchParams(location.search).get('only') === '1');
-  return served ? <ServedChanges cfg={cfg} hosts={hosts} only={only} /> : <Comparison comparison={cfg.comparison} error={cfg.error} hosts={hosts} only={only} />;
+// `cfg`: changesConfig()'s. With mode server, the view needs the page's Apollo provider around it.
+export function Changes({ cfg, children }) {
+  if (!cfg) return children;
+  const View = cfg.mode === 'server' ? ServedChanges : StaticChanges;
+  return <View cfg={cfg}>{children}</View>;
 }

@@ -3,17 +3,18 @@
 // (Panel.jsx), which shows the thread and offers a question or a
 // comment. In a preview it opens the panel over it.
 
-import { useCallback, useContext } from 'react';
+import { useContext } from 'react';
 import { ActionsContext, PreviewedContext } from '../doc/context.mjs';
 import { Icon } from '../doc/icons.jsx';
+import { useSpot } from '../doc/spots.mjs';
 
 // `how`: 'flex' in an item's head, 'row' on a block, 'head' in a heading
 export function Acts({ view, how }) {
-  const { openPanel, anchorActs } = useContext(ActionsContext);
+  const { openPanel } = useContext(ActionsContext);
   const preview = useContext(PreviewedContext);
   const { target, name, comments, outcome, questions, waiting, fresh } = view;
   // where a thread opened from elsewhere (the progress widget, Edit first) opens its panel
-  const anchor = useCallback((el) => (preview ? undefined : anchorActs(target, el)), [anchorActs, target, preview]);
+  const anchor = useSpot([`bubble:${target}`]);
   if (!view.known || (preview && target.startsWith('at:'))) return null; // a part of the walkthrough is acted on in the page itself
   // an outcome shows under the comment; on its own (an overruled choice) it counts by itself
   const total = comments + (outcome && !comments ? 1 : 0) + questions;

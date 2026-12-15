@@ -42,7 +42,7 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
   const p = await open(renderDoc(doc));
   assert.deepEqual(p.errors, []);
   const root = p.d.documentElement;
-  assert.ok(root.classList.contains('menu-on'));
+  await waitFor(() => root.classList.contains('menu-on'), { message: 'the contents never moved to the menu' });
   assert.equal(p.d.querySelectorAll('.menu-btn').length, 1);
   assert.equal(p.d.querySelectorAll('dialog.menu-dialog').length, 1);
   const btn = p.btn();

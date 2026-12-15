@@ -1,8 +1,7 @@
 // Jumps on a ReviewDoc page are history entries (src/client/ReaderPlace.jsx):
 // a link to something in a closed fold opens the fold, Back closes it again
 // and returns to where the reader was, Forward opens it again; a fold the
-// reader works themselves stays as they left it; a script's jump
-// (window.reviewPage.jumpTo) is an entry too.
+// reader works themselves stays as they left it.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { renderDoc } from '../src/review-doc.mjs';
@@ -40,7 +39,7 @@ test('a link into a closed fold opens it; Back closes it and returns, Forward op
   p.q('#part-a a.ref[href="#part-e"]').click();
   assert.equal(p.w.location.hash, '#part-e');
   assert.equal(low.open, true, 'the jump opened the fold');
-  assert.ok(p.w.history.state && p.w.history.state.review, 'the entry is stamped');
+  assert.ok(p.w.history.state.usr.entry, 'the entry is stamped');
 
   await back(p);
   await waitFor(() => !low.open, { message: 'Back never closed the fold' });
@@ -56,24 +55,15 @@ test('a fold the reader closed and opened themselves is theirs: Back leaves it o
   const low = p.q('details[data-fold="low"]');
   p.q('#part-a a.ref[href="#part-e"]').click();
   assert.equal(low.open, true);
+  await settle(0);
   low.querySelector(':scope > summary').click(); // closes
+  await settle(0); // the browser says so in a task of its own
   low.querySelector(':scope > summary').click(); // and opens again
+  await settle(0);
   assert.equal(low.open, true);
   await back(p);
   await new Promise((r) => { setTimeout(r, 30); });
   assert.equal(low.open, true);
-});
-
-test('a script jump to something without an id: an entry under its nearest id, folds opened, focus moved', async () => {
-  const p = await docPage(renderDoc(doc));
-  const body = p.q('#part-b details.doc-body');
-  const inner = body.querySelector('.doc-body-inner p');
-  p.w.reviewPage.jumpTo(inner);
-  assert.equal(body.open, true);
-  assert.equal(p.w.location.hash, '#part-b');
-  assert.equal(p.d.activeElement, inner);
-  await back(p);
-  await waitFor(() => !body.open, { message: 'Back never closed what the jump opened' });
 });
 
 test('the detail view sets the folds afresh: Back after a view change leaves them as the view put them', async () => {
@@ -82,7 +72,7 @@ test('the detail view sets the folds afresh: Back after a view change leaves the
   p.q('#part-a a.ref[href="#part-e"]').click();
   assert.equal(low.open, true);
   p.q('.view-ctl [data-view="all"]').click();
-  await waitFor(() => p.d.documentElement.getAttribute('data-view') === 'all', { message: 'the view never changed' });
+  await waitFor(() => p.q('.view-ctl [data-view="all"]').getAttribute('aria-checked') === 'true', { message: 'the view never changed' });
   await back(p);
   await new Promise((r) => { setTimeout(r, 30); });
   assert.equal(low.open, true);

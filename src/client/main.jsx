@@ -11,16 +11,20 @@
 // Around the tree, on a served page: the Apollo Client for the folder's
 // GraphQL API (apollo.mjs), the page's LiveRoot (src/ui/LiveRoot.jsx: the
 // events subscription, the connection and the out-of-date notice) and what
-// the review controls share (src/ui/ReviewShared.jsx). At its end, what
-// floats over the page or draws nothing (Overlays), once React has the page.
+// the review controls share (src/ui/ReviewShared.jsx). Around every page,
+// React Router has the address. Inside what the page shows (PageState in
+// src/doc/App.jsx) come the reader's place (ReaderPlace.jsx) and the
+// comparison (src/ui/Changes.jsx), then the page itself, and what floats
+// over it, once React has the page.
 //
 // The error page is the one served page without a document: it gets the
 // LiveRoot alone, in an element of its own, and only waits for a reload.
 
 import { ApolloProvider, useQuery } from '@apollo/client/react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
-import { App } from '../doc/App.jsx';
+import { BrowserRouter } from 'react-router';
+import { PageState, PageTree } from '../doc/App.jsx';
 import { ReviewContext } from '../doc/context.mjs';
 import { useHydrated } from '../doc/hooks.mjs';
 import { pageDocument, partsOf } from '../document-data.mjs';
@@ -28,112 +32,73 @@ import { selectReview } from '../select-review.mjs';
 import { Attention } from '../ui/Attention.jsx';
 import { ReviewBars } from '../ui/Banner.jsx';
 import { Changes, changesConfig } from '../ui/Changes.jsx';
+import { CSS } from '../ui/css.mjs';
 import { GitRefs } from '../ui/GitRefs.jsx';
-import { LiveRoot, useReview } from '../ui/LiveRoot.jsx';
-import { PageShared, usePageShared } from '../ui/PageShared.jsx';
+import { LiveRoot } from '../ui/LiveRoot.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { CommitsContext } from '../ui/Refs.jsx';
-import { ReviewShared } from '../ui/ReviewShared.jsx';
 import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
-import { CSS } from '../ui/css.mjs';
-import { createCommits } from '../ui/git-refs.mjs';
+import { ReviewShared } from '../ui/ReviewShared.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createApollo, doc } from './apollo.mjs';
 import { DiagramViewer } from './DiagramViewer.jsx';
-import { COMMITS, DOCUMENT } from './documents.mjs';
+import { DOCUMENT } from './documents.mjs';
 import { PAGE_CSS } from './page-css.mjs';
-import { OpenFolded } from './OpenFolded.jsx';
 import { Peek } from './Peek.jsx';
 import { ReaderPlace } from './ReaderPlace.jsx';
-
-// what the parts of the page ask of each other by name: jumpTo, savePlace, restoreScroll (ReaderPlace.jsx), hidePeek, closeViewer
-const page = (window.reviewPage ??= {});
 
 const style = document.createElement('style');
 style.textContent = CSS + PAGE_CSS;
 document.head.appendChild(style);
 
-// the commits query as createCommits asks it: { ref: commit } for the refs that are commits
-const commitsFrom = (client) => (refs) => client
-  .query({ query: doc(COMMITS), variables: { refs }, fetchPolicy: 'network-only' })
-  .then((r) => Object.fromEntries(r.data.commits.map((c) => [c.ref, c])));
-
-// The reader's place from before a reload goes back once, after the first
-// review is in and drawn (the controls it adds move what is below them).
-function RestorePlace() {
-  const review = useReview();
-  const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    if (!review || placed) return;
-    setPlaced(true);
-    setTimeout(() => page.restoreScroll?.());
-  }, [review, placed]);
-  return null;
-}
-
-// A static copy has no review: what there is to decide comes from the document, with no answers.
-function StaticFirst({ document }) {
-  const { setFirst } = usePageShared();
-  const first = useMemo(() => selectReview(partsOf(document)).first, [document]);
-  useEffect(() => setFirst(first), [setFirst, first]);
-  return null;
-}
-
-// What every ReviewDoc page has: the reader's place, previews, diagrams full-screen.
-const PageOverlays = () => (
-  <>
-    <ReaderPlace page={page} />
-    <OpenFolded />
-    <DiagramViewer page={page} />
-    <Peek page={page} />
-  </>
-);
-
-// What a served page has.
-function ServedOverlays({ commits }) {
+// What floats over the page. Escape goes to the topmost: the preview, the
+// rating's popup, the progress panel, the thread panel, in the order they are here.
+function Overlays({ served }) {
+  const [peek, setPeek] = useState(null); // the preview on show (Peek.jsx)
   const ready = useContext(ReviewContext) !== null;
   return (
     <>
-      <ReviewBars />
-      <RestorePlace />
-      <GitRefs commits={commits} />
-      <Attention />
-      <ProgressWidget />
-      {ready && <Panel />}
+      <Peek peek={peek} setPeek={setPeek} />
+      {served && (
+        <>
+          <ReviewBars />
+          <GitRefs />
+          <Attention />
+          <ProgressWidget />
+          {ready && <Panel peek={peek} />}
+        </>
+      )}
     </>
   );
 }
 
 // nothing until React has the page: the server drew none of it
 const OnceHydrated = ({ children }) => (useHydrated() ? children : null);
-
-const closePreview = () => page.hidePeek?.();
 const SETTINGS = <OnceHydrated><ReviewerSettings /></OnceHydrated>;
 
-function ServedPage({ commits, changes }) {
+const Page = ({ document, changes, served = false, ...tree }) => (
+  <PageState document={document}>
+    <ReaderPlace>
+      <Changes cfg={changes}>
+        <DiagramViewer>
+          <PageTree {...tree} />
+          <OnceHydrated><Overlays served={served} /></OnceHydrated>
+        </DiagramViewer>
+      </Changes>
+    </ReaderPlace>
+  </PageState>
+);
+
+function ServedPage({ changes }) {
   const { data } = useQuery(doc(DOCUMENT), { fetchPolicy: 'cache-only' });
-  return (
-    <App document={data.document} indexHref={window.REVIEW_SERVER.hub ? '/' : null} tools={SETTINGS} onMenu={closePreview}>
-      <OnceHydrated>
-        <PageOverlays />
-        <ServedOverlays commits={commits} />
-        {changes && <Changes cfg={changes} />}
-      </OnceHydrated>
-    </App>
-  );
+  return <Page document={data.document} changes={changes} served indexHref={window.REVIEW_SERVER.hub ? '/' : null} tools={SETTINGS} />;
 }
 
+// A static copy has no review: what there is to decide comes from the document, with no answers.
 function StaticPage({ document, changes }) {
-  return (
-    <App document={document} onMenu={closePreview}>
-      <OnceHydrated>
-        <PageOverlays />
-        <StaticFirst document={document} />
-        {changes && <Changes cfg={changes} />}
-      </OnceHydrated>
-    </App>
-  );
+  const first = useMemo(() => selectReview(partsOf(document)).first, [document]);
+  return <Page document={document} changes={changes} first={first} />;
 }
 
 function start() {
@@ -145,27 +110,26 @@ function start() {
   if (server) {
     const { client, status } = createApollo();
     if (shown) client.writeQuery({ query: doc(DOCUMENT), data: { document: shown } });
-    const commits = createCommits(commitsFrom(client));
     const live = {
       status,
       config: () => window.REVIEW_SERVER,
       text: STORE_TEXT,
       contentDetail: (r) => revisionDetail(r.revision, wordsOf(window.REVIEW_SERVER)),
-      beforeReload: () => page.savePlace?.(),
     };
     tree = (
       <ApolloProvider client={client}>
         <LiveRoot {...live}>
           <ReviewShared>
-            <CommitsContext.Provider value={commits}>
-              {shown && <ServedPage commits={commits} changes={changes} />}
+            <CommitsContext.Provider value>
+              {shown && <ServedPage changes={changes} />}
             </CommitsContext.Provider>
           </ReviewShared>
         </LiveRoot>
       </ApolloProvider>
     );
   } else tree = <StaticPage document={shown} changes={changes} />;
-  tree = <PageShared>{tree}</PageShared>;
+  // not in transitions: a jump scrolls to what it has just drawn
+  tree = <BrowserRouter useTransitions={false}>{tree}</BrowserRouter>;
   if (shown) {
     hydrateRoot(document.getElementById('root'), tree);
     return;

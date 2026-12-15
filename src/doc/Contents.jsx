@@ -9,8 +9,9 @@
 // Sections with a group are listed under its name, after a run of sections
 // without one.
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FOLLOWS_VIEW, openInView } from './Fold.jsx';
+import { Fragment, useContext, useEffect, useRef, useState } from 'react';
+import { ChangesContext, FiltersContext, ViewContext } from './context.mjs';
+import { useHydrated } from './hooks.mjs';
 
 const VIEWS = [
   ['high', 'Must look'],
@@ -18,15 +19,15 @@ const VIEWS = [
   ['all', 'All'],
 ];
 
-// what each choice hides, said under the control (the rules are the
-// html[data-view] CSS in review-doc.mjs and the folds set below)
+// what each choice hides, said under the control (the rules: folds.mjs)
 const HIDES = {
   high: 'Hides the detail of items rated Maybe or Skip: folded away, or cut down to a heading with a Show button.',
   default: 'Hides the detail of items rated Skip: folded away, or cut down to a heading with a Show button.',
   all: 'Hides nothing: every fold of items and notes is open.',
 };
 
-function ViewControl({ live, view, choose }) {
+function ViewControl({ live, view }) {
+  const { chooseView: choose } = useContext(FiltersContext);
   const ref = useRef(null);
   const onKeyDown = (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -117,56 +118,25 @@ function runsOf(sections) {
   return runs.length ? runs : [{ group: null, sections: [] }];
 }
 
-const savedView = () => {
-  try {
-    const v = localStorage.getItem('review-view');
-    if (v === 'high' || v === 'default' || v === 'all') return v;
-  } catch {}
-  return 'default';
-};
-
-// What the contents know: the detail view chosen, the section and item being
-// read, and which sections are open. The choice kept in the browser is taken
-// up once the page is the browser's (`live`).
+// What the contents know: the section and item being read, and which sections are open.
 export function useContents(nav) {
-  const [live, setLive] = useState(false);
-  const [view, setView] = useState('default');
+  const live = useHydrated();
   const [where, setWhere] = useState({ section: null, item: null });
   // the one being read opens (and stays open), and the reader can open or close any
   const [opened, setOpened] = useState({});
-  useLayoutEffect(() => {
-    setView(savedView());
-    setLive(true);
-  }, []);
-
-  const choose = (v) => {
-    try {
-      localStorage.setItem('review-view', v);
-    } catch {}
-    setView(v);
-  };
-
-  // the detail choice shows on the whole page, as html[data-view]
-  useLayoutEffect(() => {
-    if (!live || nav?.view !== 'ctl') return;
-    document.documentElement.setAttribute('data-view', view);
-    for (const n of document.querySelectorAll('.doc-item.rv-open')) n.classList.remove('rv-open');
-    // the folds on the page now (openInView, Fold.jsx); one drawn later starts as the view has it
-    for (const d of document.querySelectorAll('details[data-body], details[data-fold]')) d.open = openInView(view, { body: d.getAttribute('data-body'), fold: d.getAttribute('data-fold') });
-    for (const d of document.querySelectorAll(FOLLOWS_VIEW.map((c) => `main details.${c}`).join(', '))) {
-      if (!d.hasAttribute('data-drawn-open')) d.setAttribute('data-drawn-open', String(d.open));
-      d.open = openInView(view, { follows: true, drawn: d.getAttribute('data-drawn-open') === 'true' });
-    }
-  }, [live, nav?.view, view]);
+  const [listOpen, setListOpen] = useState(true); // the whole list
 
   // follow the reading position, once a frame at most
   useEffect(() => {
     if (!live || !nav) return undefined;
     let queued = false;
+    let reading = null;
     const mark = () => {
       queued = false;
       const now = whereNow(nav.sections);
       setWhere((was) => (was.section === now.section && was.item === now.item ? was : now));
+      if (now.section && now.section !== reading) setOpened((o) => ({ ...o, [now.section]: true }));
+      reading = now.section;
     };
     const onScroll = () => {
       if (queued) return;
@@ -178,20 +148,19 @@ export function useContents(nav) {
     return () => window.removeEventListener('scroll', onScroll);
   }, [live, nav]);
 
-  useEffect(() => {
-    if (where.section) setOpened((o) => (o[where.section] ? o : { ...o, [where.section]: true }));
-  }, [where.section]);
-
   const onToggle = (dom, isOpen) => setOpened((o) => (Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen }));
 
-  return { live, view, choose, where, opened, onToggle };
+  return { where, opened, onToggle, listOpen, setListOpen };
 }
 
 // `indexHref`: where the shared server's list of reviews is (null when the
 // page has no such list, as in a static copy), linked at the top.
-// `changesRef` is given the place for the "what changed" control.
-export function Contents({ nav, contents, indexHref = null, changesRef }) {
-  const { live, view, choose, where, opened, onToggle } = contents;
+export function Contents({ nav, contents, indexHref = null }) {
+  const { where, opened, onToggle, listOpen, setListOpen } = contents;
+  const detail = useContext(ViewContext);
+  const changes = useContext(ChangesContext);
+  const live = detail !== null;
+  const view = detail ?? 'default';
   const listRef = useRef(null);
 
   // keep the item being read in view, when the sidebar scrolls on its own
@@ -213,14 +182,14 @@ export function Contents({ nav, contents, indexHref = null, changesRef }) {
       )}
       {nav.view === 'ctl' ? (
         <>
-          <ViewControl live={live} view={view} choose={choose} />
+          <ViewControl live={live} view={view} />
           <p className="view-hint" hidden={!live}>{HIDES[view]}</p>
         </>
       ) : (
         <p className="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>
       )}
-      <div className="chg-slot" ref={changesRef} />
-      <details suppressHydrationWarning className="toc" open ref={listRef}>
+      <div className="chg-slot">{changes?.control}</div>
+      <details suppressHydrationWarning className="toc" open={listOpen} onToggle={(e) => { if (e.target === e.currentTarget) setListOpen(e.currentTarget.open); }} ref={listRef}>
         <summary>Contents</summary>
         {runsOf(nav.sections).map((run, i) => (
           <Fragment key={i}>

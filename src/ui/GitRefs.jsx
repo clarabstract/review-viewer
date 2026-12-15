@@ -1,30 +1,28 @@
 // The message, author and date of a commit named on the page, on hover,
 // focus or tap. Refs.jsx and the server (a reply's HTML) mark the commits,
-// as .git-ref elements; this is the one popover that shows them all.
+// as .git-ref elements that say they are described by this; this is the one
+// popover that shows them all, so one listener on the document hears them.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { when } from './git-refs.mjs';
+import { useCommits } from './Refs.jsx';
 
-function place(pop, target) {
-  const r = target.getBoundingClientRect();
-  const vw = document.documentElement.clientWidth;
-  const vh = window.innerHeight;
-  const below = vh - r.bottom - 12;
-  const above = r.top - 12;
-  pop.style.maxHeight = '';
-  pop.style.left = '0px';
-  pop.style.top = '0px';
-  const up = pop.offsetHeight > below && above > below;
-  pop.style.maxHeight = `${Math.max(80, up ? above : below)}px`;
-  pop.style.left = `${Math.max(8, Math.min(r.left, vw - pop.offsetWidth - 8))}px`;
-  pop.style.top = `${up ? Math.max(8, r.top - pop.offsetHeight - 4) : r.bottom + 4}px`;
-}
+const PLACING = [
+  offset(4),
+  flip({ padding: 8 }),
+  shift({ padding: 8 }),
+  size({ padding: 8, apply: ({ availableHeight, elements }) => Object.assign(elements.floating.style, { maxHeight: `${Math.max(80, availableHeight)}px` }) }),
+];
 
-function Pop({ commit, target, popRef }) {
-  useLayoutEffect(() => { place(popRef.current, target); });
+// nothing until the commit is looked up: one the server marked may not have been yet
+function Pop({ target, setPop }) {
+  const commit = useCommits(target.getAttribute('data-git-ref'))(target.getAttribute('data-git-ref'));
+  const { refs, floatingStyles } = useFloating({ elements: { reference: target }, placement: 'bottom-start', strategy: 'fixed', transform: false, middleware: PLACING, whileElementsMounted: autoUpdate });
+  if (!commit) return null;
   return (
-    <div className="git-ref-pop" id="git-ref-pop" role="tooltip" ref={popRef}>
+    <div className="git-ref-pop" id="git-ref-pop" role="tooltip" style={floatingStyles} ref={(el) => { refs.setFloating(el); setPop(el); }}>
       <div className="git-ref-subject">{commit.subject}</div>
       <div className="git-ref-by">{`${commit.author} · ${when(commit.date)} · ${commit.sha.slice(0, 10)}`}</div>
       {commit.body ? <div className="git-ref-body">{commit.body}</div> : null}
@@ -32,104 +30,71 @@ function Pop({ commit, target, popRef }) {
   );
 }
 
-export function GitRefs({ commits }) {
-  const [shown, setShown] = useState(null); // { target, ref }
-  const popRef = useRef(null);
-  // where the popover is drawn: a host of its own, moved into a modal dialog when the ref is in one
-  const [host] = useState(() => {
-    const n = document.createElement('div');
-    n.setAttribute('data-rv-mount', '');
-    return n;
-  });
+const refOf = (n) => n?.closest?.('.git-ref') ?? null;
+
+export function GitRefs() {
+  const [shown, setShown] = useState(null); // the ref it is about
+  const [pop, setPop] = useState(null); // the popover's element
+  const inPop = (n) => Boolean(pop?.contains(n));
+  const call = useEffectEvent((f, ...args) => f({ shown, inPop, pop }, ...args));
 
   useEffect(() => {
-    const { commitOf } = commits;
-    let shownFor = null;
-    let openTimer = 0;
-    let hideTimer = 0;
+    let timer = 0; // to show one, or to put it away
     let pressed = null; // what was showing when the pointer went down: focus opens it mid-tap, before the click
-    const inPop = (n) => Boolean(popRef.current && popRef.current.contains(n));
-    const refOf = (n) => (n && n.closest ? n.closest('.git-ref') : null);
-
-    // one the server marked may not have been looked up yet
-    let wanted = null;
-    function show(t) {
-      const ref = t.getAttribute('data-git-ref');
-      wanted = t;
-      if (commitOf(ref)) open(t);
-      else commits.lookUp([ref]).then(() => { if (wanted === t && t.isConnected && commitOf(ref)) open(t); });
-    }
-    function open(t) {
-      clearTimeout(openTimer);
-      clearTimeout(hideTimer);
-      if (shownFor && shownFor !== t) shownFor.removeAttribute('aria-describedby');
-      shownFor = t;
-      t.setAttribute('aria-describedby', 'git-ref-pop');
-      // a modal dialog covers everything outside it
-      const container = t.closest('dialog') || document.body;
-      if (host.parentNode !== container) container.appendChild(host);
-      flushSync(() => setShown({ target: t, ref: t.getAttribute('data-git-ref') }));
-    }
-    function hide() {
-      clearTimeout(openTimer);
-      clearTimeout(hideTimer);
-      wanted = null;
-      if (!shownFor) return;
-      shownFor.removeAttribute('aria-describedby');
-      shownFor = null;
-      flushSync(() => setShown(null));
-    }
-    const hideSoon = () => { clearTimeout(openTimer); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 200); };
-
-    // ---- Showing one ----
+    const show = (t) => {
+      clearTimeout(timer);
+      flushSync(() => setShown(t));
+    };
+    const hide = () => show(null);
+    const later = (f, ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(f, ms);
+    };
+    const hideSoon = () => later(hide, 200);
+    // each handler has what is on the page when it is called
     const on = (target, type, fn, opts) => {
-      target.addEventListener(type, fn, opts);
-      return () => target.removeEventListener(type, fn, opts);
+      const listener = (e) => call(fn, e);
+      target.addEventListener(type, listener, opts);
+      return () => target.removeEventListener(type, listener, opts);
     };
     const offs = [
-      on(document, 'pointerover', (e) => {
+      on(document, 'pointerover', (now, e) => {
         if (e.pointerType !== 'mouse') return;
-        if (inPop(e.target)) { clearTimeout(hideTimer); return; }
         const t = refOf(e.target);
-        if (!t) return;
-        clearTimeout(hideTimer);
-        clearTimeout(openTimer);
-        if (t !== shownFor) openTimer = setTimeout(() => { if (t.isConnected) show(t); }, 150);
+        if (now.inPop(e.target) || (t && t === now.shown)) clearTimeout(timer);
+        else if (t) later(() => { if (t.isConnected) show(t); }, 150);
       }),
-      on(document, 'pointerout', (e) => {
+      on(document, 'pointerout', (now, e) => {
         if (e.pointerType !== 'mouse') return;
-        const from = refOf(e.target) || (inPop(e.target) ? popRef.current : null);
+        const from = refOf(e.target) || (now.inPop(e.target) ? now.pop : null);
         if (from && !from.contains(e.relatedTarget)) hideSoon();
       }),
-      on(document, 'pointerdown', (e) => {
-        pressed = shownFor;
-        if (!refOf(e.target) && !inPop(e.target)) hide();
+      on(document, 'pointerdown', (now, e) => {
+        pressed = now.shown;
+        if (now.shown && !refOf(e.target) && !now.inPop(e.target)) hide();
       }, true),
-      on(document, 'focusin', (e) => { const t = refOf(e.target); if (t) show(t); }),
-      on(document, 'focusout', (e) => { if (refOf(e.target) && !inPop(e.relatedTarget)) hideSoon(); }),
-      on(document, 'click', (e) => {
+      on(document, 'focusin', (_now, e) => { const t = refOf(e.target); if (t) show(t); }),
+      on(document, 'focusout', (now, e) => { if (refOf(e.target) && !now.inPop(e.relatedTarget)) hideSoon(); }),
+      on(document, 'click', (_now, e) => {
         const t = refOf(e.target);
         if (!t || t.closest('a, button, summary, label')) return;
         if (pressed === t) hide(); else show(t);
       }),
-      on(document, 'keydown', (e) => {
-        if (e.key !== 'Escape' || !shownFor) return;
+      on(document, 'keydown', (now, e) => {
+        if (e.key !== 'Escape' || !now.pop) return;
         e.stopPropagation(); // closes this, not what it is in
         e.preventDefault();
         hide();
       }, true),
-      on(window, 'scroll', (e) => { if (shownFor && !inPop(e.target)) hide(); }, { passive: true, capture: true }),
-      on(window, 'resize', hide),
+      on(window, 'scroll', (now, e) => { if (now.shown && !now.inPop(e.target)) hide(); }, { passive: true, capture: true }),
+      on(window, 'resize', (now) => { if (now.shown) hide(); }),
     ];
-
     return () => {
       for (const off of offs) off();
-      clearTimeout(openTimer);
-      clearTimeout(hideTimer);
-      host.remove();
+      clearTimeout(timer);
     };
-  }, [commits, host]);
+  }, []);
 
-  const commit = shown && commits.commitOf(shown.ref);
-  return shown && commit ? createPortal(<Pop commit={commit} target={shown.target} popRef={popRef} />, host) : null;
+  // a modal dialog covers everything outside it
+  return shown && createPortal(<Pop key={shown.getAttribute('data-git-ref')} target={shown} setPop={setPop} />, shown.closest('dialog') ?? document.body);
 }

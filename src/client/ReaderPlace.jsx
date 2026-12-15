@@ -1,259 +1,262 @@
 // The reader's place on a ReviewDoc page: which folds are open and the
-// scroll position live in sessionStorage, and go back when the page is
-// reloaded (by hand or by the review server's live reload) or reached with
-// back/forward. A fresh visit starts from the defaults. The scroll position
-// is kept as the nearest element with an id above the top of the window and
-// how far past it the reader is (place.mjs), so it survives content above it
-// changing height (such as controls added after load).
+// scroll position are kept in sessionStorage, and go back when the page is
+// reloaded or reached with Back or Forward. A fresh visit starts from the
+// defaults. The scroll position is kept as the nearest element with an id
+// above the top of the window and how far past it the reader is (place.mjs),
+// so it survives content above it changing height.
 //
 // Every in-page jump is a history entry: Back returns to where the reader
 // was when they made it, closing the folds the jump opened, and Forward goes
-// where they went, opening them again.
+// where they went, opening them again. The address is React Router's; each
+// of its entries has an id of ours in its state ({ entry }), and what is
+// known of them is kept in sessionStorage:
+//   { [entry]: { n, prev, place } }   its number, the entry it was reached
+//   from, and where the reader was when they last left it
 //
-// Draws nothing: it gives window.reviewPage savePlace, restoreScroll and
-// jumpTo. Before going back or forward it calls the page's hidePeek and
-// closeViewer, when there are such.
+// Around the page, inside its folds (Folds.jsx): it gives what the address
+// names (TargetContext) and the way to go somewhere (JumpContext). A link to
+// something on the page goes there the same way.
 
-import { useLayoutEffect } from 'react';
-import { closedAround, decoded, detailsKeys, hashId, here, keysOf, openTarget, scrollToPlace, setFolds, setOpen, stableId, unfoldItems } from './place.mjs';
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router';
+import { FoldActionsContext, FoldsContext, JumpContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
+import { forView } from '../doc/folds.mjs';
+import { useHydrated } from '../doc/hooks.mjs';
+import { decoded, focusOn, here, scrollToPlace } from './place.mjs';
 
-// Keeps the reader's place from now until the function it returns is called.
-function keepPlace(page) {
-  const PLACE = `review-place:${location.pathname}:${document.title}`;
-  const HISTORY = `review-history:${location.pathname}:${document.title}`;
-  let restoredPlace = null;
-
-  // ---- History: one entry per jump ----
-  // An entry is { id, n, prev, opened, place }: its number, the entry it was
-  // reached from, the folds the jump to it opened, and where the reader was
-  // when they last left it. It goes into history.state as it is made and
-  // left. Back and Forward can't write to the entry being left, so the same
-  // records are kept in sessionStorage too, and those are the newer ones.
-  let entries = {};
+const read = (key) => {
   try {
-    entries = JSON.parse(sessionStorage.getItem(HISTORY) || '{}') || {};
+    return JSON.parse(sessionStorage.getItem(key) || 'null');
+  } catch {
+    return null;
+  }
+};
+const write = (key, value) => {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
   } catch {}
-  let cur = null; // the id of the entry on screen
-  let jumping = false;
-  const keepEntries = () => {
-    try {
-      sessionStorage.setItem(HISTORY, JSON.stringify(entries));
-    } catch {}
-  };
-  const stamp = () => {
-    try {
-      history.replaceState({ ...history.state, review: entries[cur] }, '');
-    } catch {}
-  };
-  function newEntry(opened) {
-    const from = entries[cur];
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    entries[id] = { id, n: from ? from.n + 1 : 0, prev: from ? cur : null, opened: opened || [] };
-    cur = id;
-    stamp();
-    keepEntries();
-  }
-  // takes up the entry the browser is on; false if it isn't one of ours
-  function adopt(state) {
-    const s = state && state.review;
-    if (!s) return false;
-    if (!entries[s.id]) entries[s.id] = s;
-    cur = s.id;
-    return true;
-  }
-  // going back closes what the jumps being undone had opened; going forward opens it again
-  function moveFolds(fromId, toId) {
-    const from = entries[fromId];
-    const to = entries[toId];
-    if (!from || !to) return;
-    for (let a = from; a && a.n > to.n; a = entries[a.prev]) setFolds(a.opened, false);
-    const again = [];
-    for (let b = to; b && b.n > from.n; b = entries[b.prev]) again.unshift(b);
-    for (const x of again) setFolds(x.opened, true);
-  }
-  // A fold the reader works themselves is no longer a jump's to open or
-  // close. With no keys, none of them is (the detail view was changed).
-  function forgetOpened(keys) {
-    for (const e of Object.values(entries)) e.opened = keys ? e.opened.filter((k) => !keys.includes(k)) : [];
-    keepEntries();
-  }
+};
 
-  // Goes to `el`, with `id` as the hash, as one history entry. The place
-  // being left is saved on its entry first. Going where the reader already
-  // is adds none. `fold` is something at `el` to open too, in the same jump.
-  function jump(el, id, block, fold) {
-    const from = here();
-    if (entries[cur]) {
-      entries[cur].place = from;
-      stamp();
-      keepEntries();
-    }
-    restoredPlace = null;
-    const closed = closedAround(fold || el);
-    for (const d of closed) setOpen(d, true);
-    unfoldItems(el);
-    const opened = keysOf(closed);
-    let pushed = Boolean(id) && id !== hashId();
-    if (pushed) {
-      jumping = true;
-      location.hash = id; // the browser's own jump, so :target follows
-      jumping = false;
-    }
-    if (block === 'center' || !pushed) el.scrollIntoView({ block });
-    // the same hash again, but from somewhere else: an entry to come back to
-    if (!pushed && (opened.length || Math.abs(window.scrollY - from.y) > 2)) {
-      try {
-        history.pushState(null, '');
-        pushed = true;
-      } catch {}
-    }
-    if (pushed) newEntry(opened);
-  }
-  // a script's jump, to something that may have no id of its own
-  function jumpTo(node, block, fold) {
-    if (!node) return;
-    let n = node;
-    while (n && !stableId(n.id)) n = n.parentElement;
-    jump(node, n ? n.id : '', block || 'center', fold);
-    if (node.focus) {
-      if (!node.hasAttribute('tabindex')) node.setAttribute('tabindex', '-1');
-      node.focus({ preventScroll: true });
-    }
-  }
+// the entries of this page's history
+const trailOf = (key) => ({
+  get: () => read(key) ?? {},
+  // `place`: where the reader is, as they leave the entry
+  leave: (id, place) => {
+    const all = read(key) ?? {};
+    if (all[id]) write(key, { ...all, [id]: { ...all[id], place } });
+  },
+  add: (id, prev) => {
+    const all = read(key) ?? {};
+    write(key, { ...all, [id]: { n: all[prev] ? all[prev].n + 1 : 0, prev: all[prev] ? prev : null } });
+  },
+});
 
-  function onPop(e) {
-    const s = e.state && e.state.review;
-    // our own jump, still being made or just made
-    const now = history.state && history.state.review;
-    if (jumping || (s ? s.id === cur : now && now.id === cur)) return;
-    // the page hasn't moved yet: this is still where the reader was
-    if (entries[cur]) entries[cur].place = here();
-    restoredPlace = null;
-    if (page.hidePeek) page.hidePeek();
-    if (page.closeViewer) page.closeViewer();
-    const from = cur;
-    if (adopt(e.state)) {
-      moveFolds(from, cur);
-      const to = entries[cur];
-      const target = document.getElementById(hashId());
-      if (to.place) scrollToPlace(to.place);
-      else if (target) target.scrollIntoView();
-      else window.scrollTo(0, 0);
-      keepEntries();
-    } else {
-      // a hash the browser followed by itself, such as one typed in the address bar
-      const el = document.getElementById(hashId());
-      newEntry(el ? keysOf(closedAround(el)) : []);
-      openTarget();
-    }
+// the entries whose jumps are undone, and made again, going from one to another
+export function between(trail, from, to) {
+  const undone = [];
+  const redone = [];
+  if (trail[from] && trail[to]) {
+    for (let a = from; trail[a] && trail[a].n > trail[to].n; a = trail[a].prev) undone.push(a);
+    for (let b = to; trail[b] && trail[b].n > trail[from].n; b = trail[b].prev) redone.push(b);
   }
-  // A link to something on this page. Listened for on window, so anything
-  // that takes the click for itself (a first tap that previews) has done so.
-  function onClick(e) {
-    if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    const a = e.target.closest && e.target.closest('a[href^="#"]');
-    if (!a || a.getAttribute('target')) return;
-    const id = decoded(a.getAttribute('href').slice(1));
-    const el = id && document.getElementById(id);
-    if (!el) return;
-    e.preventDefault();
-    jump(el, id, 'start');
-  }
-  function onSummary(e) {
-    const s = e.target.closest && e.target.closest('summary');
-    if (s && !e.target.closest('a[href]')) forgetOpened(keysOf([s.parentElement]));
-  }
-
-  // ---- Keeping and restoring the place ----
-  function savePlace() {
-    const open = {};
-    for (const x of detailsKeys()) open[x.key] = x.d.open;
-    const at = here();
-    if (entries[cur]) entries[cur].place = at;
-    keepEntries();
-    try {
-      sessionStorage.setItem(PLACE, JSON.stringify({ y: at.y, anchor: at.anchor, open, at: cur }));
-    } catch {}
-  }
-  // puts the reader back again after something (the review server's
-  // controls) changed the page's height above them
-  function restoreScroll() {
-    if (restoredPlace) scrollToPlace(restoredPlace);
-  }
-  function restorePlace() {
-    const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-    const again = Boolean(nav) && (nav.type === 'reload' || nav.type === 'back_forward');
-    const known = adopt(history.state);
-    if (!known) newEntry([]);
-    if (!again) return false;
-    let place = null;
-    try {
-      place = JSON.parse(sessionStorage.getItem(PLACE) || 'null');
-    } catch {}
-    if (!place || !place.open) return false;
-    // opening a copy fills it, which adds details inside it: go round until nothing changes
-    for (let pass = 0; pass < 4; pass++) {
-      let changed = false;
-      for (const x of detailsKeys()) {
-        if (!Object.prototype.hasOwnProperty.call(place.open, x.key) || x.d.open === place.open[x.key]) continue;
-        setOpen(x.d, place.open[x.key]);
-        changed = true;
-      }
-      if (!changed) break;
-    }
-    // the folds were saved on the entry last on screen, which may not be this one
-    if (known) moveFolds(place.at, cur);
-    restoredPlace = (known && entries[cur].place) || place;
-    restoreScroll();
-    return true;
-  }
-
-  Object.assign(page, { savePlace, restoreScroll, jumpTo });
-  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-  let saveTimer = 0;
-  const saveSoon = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(savePlace, 300);
-  };
-  // a reload at a hash may scroll to it after this has run
-  const onLoad = () => setTimeout(restoreScroll, 0);
-  // the detail view sets every fold afresh
-  const view = new MutationObserver(() => forgetOpened());
-  view.observe(document.documentElement, { attributes: true, attributeFilter: ['data-view'] });
-  window.addEventListener('popstate', onPop);
-  window.addEventListener('click', onClick);
-  document.addEventListener('click', onSummary, true);
-  window.addEventListener('pagehide', savePlace);
-  window.addEventListener('beforeunload', savePlace);
-  document.addEventListener('toggle', saveSoon, true);
-  window.addEventListener('scroll', saveSoon, { passive: true });
-  window.addEventListener('load', onLoad);
-  // what the address names is a place to go back to as well: controls drawn above it later would push it off the screen
-  if (!restorePlace() && openTarget()) restoredPlace = here();
-  return () => {
-    clearTimeout(saveTimer);
-    view.disconnect();
-    window.removeEventListener('popstate', onPop);
-    window.removeEventListener('click', onClick);
-    document.removeEventListener('click', onSummary, true);
-    window.removeEventListener('pagehide', savePlace);
-    window.removeEventListener('beforeunload', savePlace);
-    document.removeEventListener('toggle', saveSoon, true);
-    window.removeEventListener('scroll', saveSoon);
-    window.removeEventListener('load', onLoad);
-  };
+  return [undone, redone];
 }
 
-export function ReaderPlace({ page }) {
-  // once React is done drawing, and before the browser paints: opening a fold may draw what is in it
-  useLayoutEffect(() => {
-    let stop = null;
-    let gone = false;
-    queueMicrotask(() => { if (!gone) stop = keepPlace(page); });
-    return () => {
-      gone = true;
-      stop?.();
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const closedAround = (spot) => spot.around.filter((f) => !f.open).map((f) => f.id);
+const reached = () => performance.getEntriesByType?.('navigation')[0]?.type;
+
+export function ReaderPlace({ children }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const folds = useContext(FoldsContext);
+  const view = useContext(ViewContext);
+  const { openFolds, moveFolds, putFolds } = useContext(FoldActionsContext);
+  const spots = useContext(SpotsContext);
+  const live = useHydrated();
+  const reviewIn = useContext(ReviewContext) !== null;
+  const { PLACE, trail } = useMemo(() => ({
+    PLACE: `review-place:${window.location.pathname}:${document.title}`,
+    trail: trailOf(`review-history:${window.location.pathname}:${document.title}`),
+  }), []);
+  const named = decoded(location.hash.slice(1)) || null;
+  const entry = location.state?.entry ?? null;
+  const [at, setAt] = useState(null); // the entry the page shows
+  // where the page is to be, once it is drawn: { place }, or { named } for what the address names
+  const [going, setGoing] = useState(null);
+  const [kept, setKept] = useState(null); // the place from before a reload, for when the page has grown above it
+
+  // what is not one of the page's parts (an id in a diagram, say) has no folds that are known
+  const spotOf = useCallback((id) => {
+    const el = spots.find(`dom:${id}`) ?? document.getElementById(id);
+    return el instanceof Element ? { el, around: [], at: id } : el;
+  }, [spots]);
+
+  // Goes to a spot (spots.mjs), as one history entry, and puts focus on it.
+  // The place being left is kept on its entry. Going where the reader
+  // already is adds none. `block`: where in the window it goes. `fold`: a
+  // spot in it whose folds open too. `pass`: for a link, which leaves no focus behind.
+  const jump = useCallback((spot, { block = 'center', fold = spot, pass = false } = {}) => {
+    const from = here();
+    trail.leave(at, from);
+    const next = newId();
+    const closed = [...new Set([...closedAround(spot), ...closedAround(fold)])];
+    const go = (hash) => {
+      trail.add(next, at);
+      navigate({ search: location.search, hash }, { state: { entry: next } });
+      setAt(next);
     };
-  }, [page]);
-  return null;
+    const moves = Boolean(spot.at) && spot.at !== named;
+    flushSync(() => {
+      setKept(null);
+      if (closed.length) openFolds(closed, next);
+      if (moves) go(`#${encodeURI(spot.at)}`);
+    });
+    spot.el.scrollIntoView({ block });
+    // the same address again, but from somewhere else: an entry to come back to
+    if (!moves && (closed.length || Math.abs(window.scrollY - from.y) > 2)) flushSync(() => go(location.hash));
+    focusOn(spot.el, { pass });
+  }, [trail, at, named, location.search, location.hash, navigate, openFolds]);
+
+  // an entry nobody here made: the first one, or an address typed in
+  const adopt = (id, prev) => {
+    trail.add(id, prev);
+    navigate({ search: location.search, hash: location.hash }, { replace: true, state: { ...location.state, entry: id } });
+    setAt(id);
+  };
+  const openNamed = (by) => {
+    const spot = named && spotOf(named);
+    if (!spot) return false;
+    const closed = closedAround(spot);
+    if (closed.length) openFolds(closed, by);
+    setGoing({ named });
+    return true;
+  };
+
+  const arrive = useEffectEvent(() => {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    const known = entry !== null && Boolean(trail.get()[entry]);
+    const id = known ? entry : newId();
+    if (known) setAt(id); else adopt(id, null);
+    const saved = reached() === 'reload' || reached() === 'back_forward' ? read(PLACE) : null;
+    if (saved?.folds) {
+      putFolds(saved.view === view ? saved.folds : forView(saved.folds));
+      // the folds were kept on the entry last on screen, which may not be this one
+      if (known) moveFolds(...between(trail.get(), saved.at, id));
+      setGoing({ place: (known && trail.get()[id].place) || saved, keep: true });
+    } else openNamed(id);
+  });
+  useLayoutEffect(() => {
+    if (live) arrive();
+  }, [live]);
+
+  // Back, Forward, or an address typed in
+  const type = useNavigationType();
+  const travel = useEffectEvent(() => {
+    if (!at || entry === at || type !== 'POP') return;
+    setKept(null);
+    const all = trail.get();
+    if (!all[entry]) {
+      const id = newId();
+      adopt(id, at);
+      openNamed(id);
+      return;
+    }
+    moveFolds(...between(all, at, entry));
+    setAt(entry);
+    setGoing(all[entry].place ? { place: all[entry].place } : { named });
+  });
+  useLayoutEffect(() => travel(), [location]);
+
+  // the page is drawn with the folds as they are to be: there
+  const settle = useEffectEvent(() => {
+    if (going.place) scrollToPlace(going.place);
+    else if (going.named) spotOf(going.named)?.el.scrollIntoView();
+    else window.scrollTo(0, 0);
+    // what the address names is a place to go back to as well: controls drawn above it later would push it off the screen
+    if (going.keep) setKept(going.place);
+    else if (going.named) setKept(here());
+    setGoing(null);
+  });
+  useLayoutEffect(() => {
+    if (going) settle();
+  }, [going]);
+
+  // The place again, once something has changed the page's height above it:
+  // the first review's controls, or the browser scrolling to the address as the page finishes loading
+  const again = useEffectEvent(() => { if (kept) scrollToPlace(kept); });
+  useEffect(() => {
+    if (!reviewIn) return undefined;
+    const t = setTimeout(() => again());
+    return () => clearTimeout(t);
+  }, [reviewIn]);
+
+  const save = useEffectEvent(() => {
+    if (!at) return;
+    const place = here();
+    trail.leave(at, place);
+    write(PLACE, { ...place, folds, view, at });
+  });
+  // the page hasn't moved yet: this is still where the reader was
+  const leave = useEffectEvent(() => trail.leave(at, here()));
+  // A link to something on this page. Listened for on window, so anything
+  // that takes the click for itself (a first tap that previews) has done so;
+  // some are in markup the server drew, as a diagram's boxes are.
+  const onClick = useEffectEvent((e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest?.('a[href^="#"]');
+    if (!a || a.getAttribute('target')) return;
+    const id = decoded(a.getAttribute('href').slice(1));
+    const spot = id && spotOf(id);
+    if (!spot) return;
+    e.preventDefault();
+    jump(spot, { block: 'start', pass: true });
+  });
+  useEffect(() => {
+    let timer = 0;
+    const saveSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => save(), 300);
+    };
+    const saveNow = () => save();
+    const onPop = () => leave();
+    const click = (e) => onClick(e);
+    const onLoad = () => setTimeout(() => again());
+    window.addEventListener('popstate', onPop, true);
+    window.addEventListener('click', click);
+    window.addEventListener('pagehide', saveNow);
+    window.addEventListener('beforeunload', saveNow);
+    window.addEventListener('scroll', saveSoon, { passive: true });
+    window.addEventListener('load', onLoad);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('popstate', onPop, true);
+      window.removeEventListener('click', click);
+      window.removeEventListener('pagehide', saveNow);
+      window.removeEventListener('beforeunload', saveNow);
+      window.removeEventListener('scroll', saveSoon);
+      window.removeEventListener('load', onLoad);
+    };
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => save(), 300);
+    return () => clearTimeout(t);
+  }, [folds, at]);
+
+  return (
+    <TargetContext.Provider value={live ? named : null}>
+      <JumpContext.Provider value={jump}>{children}</JumpContext.Provider>
+    </TargetContext.Provider>
+  );
+}
+
+// Calls `then` when the reader goes back or forward: what floats over the page closes.
+export function useTravelled(then) {
+  const location = useLocation();
+  const type = useNavigationType();
+  const onTravel = useEffectEvent(then);
+  useEffect(() => {
+    if (type === 'POP') onTravel();
+  }, [location, type]);
 }

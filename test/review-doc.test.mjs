@@ -75,7 +75,6 @@ test('detail control renders only when items carry levels', () => {
   const html = drawn(leveled);
   assert.match(html, /<nav class="toc-nav" aria-label="Contents"><div class="view-ctl" role="radiogroup" aria-label="Detail"/);
   assert.equal(navOf(documentOf(leveled)).view, 'ctl');
-  assert.match(html, /<button type="button" class="doc-show">show<\/button>/);
   assert.match(html, /data-attention="low"/);
 });
 

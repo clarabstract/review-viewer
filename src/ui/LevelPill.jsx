@@ -10,17 +10,20 @@
 import { useContext, useId } from 'react';
 import { ActionsContext, OpenPillContext } from '../doc/context.mjs';
 import { Icon } from '../doc/icons.jsx';
+import { useSpot } from '../doc/spots.mjs';
 
 const LABEL = { review: 'Look', maybe: 'Maybe', skip: 'Skip' };
 export const levelText = (level) => LABEL[level] || level;
 
-function PillButton({ target, mark, className, title, children, ...rest }) {
+function PillButton({ target, mark, className, title, spot = null, children, ...rest }) {
   const { togglePill } = useContext(ActionsContext);
   const key = useId();
   const open = useContext(OpenPillContext)?.key === key;
+  const ref = useSpot([spot]);
   return (
     <button
       type="button"
+      ref={ref}
       className={className}
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -40,7 +43,7 @@ function PillButton({ target, mark, className, title, children, ...rest }) {
 
 export function LevelPill({ target, level }) {
   return (
-    <PillButton target={target} className="rv-att-pill" data-level={level || ''} title={`Attention: ${levelText(level)}. Click for why.`}>
+    <PillButton target={target} spot={`pill:${target}`} className="rv-att-pill" data-level={level || ''} title={`Attention: ${levelText(level)}. Click for why.`}>
       <Icon name={level === 'skip' ? 'skip' : 'review'} size={13} />
       <span>{levelText(level) || '?'}</span>
       <Icon name="info" size={12} className="rv-icon rv-att-info" />

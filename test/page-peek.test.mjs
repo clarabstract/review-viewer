@@ -28,7 +28,7 @@ test('hover on a reference, after a delay: the item\'s head and body, unfolded, 
   assert.equal(pop(p).hidden, true, 'not at once');
   await waitFor(() => !pop(p).hidden, { message: 'hover never showed it' });
   const copy = pop(p).firstElementChild;
-  assert.ok(copy.classList.contains('doc-item') && copy.classList.contains('rv-open'), 'a copy of the item, not folded by the detail view');
+  assert.ok(copy.classList.contains('doc-item') && !copy.classList.contains('doc-folded-view'), 'a copy of the item, not folded by the detail view');
   assert.equal(copy.getAttribute('data-target'), 'on:components.db', 'it keeps its target, for the review controls');
   assert.match(copy.querySelector('.doc-head').textContent, /db/);
   assert.match(copy.textContent, /db in full/);

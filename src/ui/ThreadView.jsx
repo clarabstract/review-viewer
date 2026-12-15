@@ -2,15 +2,17 @@
 // and each question with its reply or its waiting state. One component, for
 // the item actions' panel and for the outcome shown under a note.
 //
-// <ThreadView comment outcomeHtml resolved outcomeFresh questions now readOnly propsOff words />
+// <ThreadView comment outcomeHtml resolved outcomeFresh questions now readOnly propsOff onProp words />
 //   questions: [{ q, fresh, waiting, propStatus, propRetry }] in the order
 //   asked (newest last), where q is a question as the server's state has it
 //   (text, asked, replied, replyHtml, replyHead, replyFoot, proposalView) and
 //   waiting is the text for no reply yet. readOnly: proposals without
 //   buttons. propsOff: why the buttons that record something are off ('' when
-//   they are on). Draws nothing when there is nothing to show.
+//   they are on). onProp(id, action, fp): a proposal's button was pressed.
+//   Draws nothing when there is nothing to show.
 // replyHtml and outcomeHtml are rendered and escaped by the server.
 
+import { createContext, useContext } from 'react';
 import { Html } from './Refs.jsx';
 import { when } from './thread-plan.mjs';
 import { wordsOf } from './words.mjs';
@@ -55,11 +57,13 @@ function Fields({ f }) {
     </dl>
   );
 }
+const PropContext = createContext(null); // what a press does: onProp(question id, action, fp)
 function PropBtn({ action, q, p, text, primary, off }) {
+  const onProp = useContext(PropContext);
   // Use, Dismiss and Show it again record something, so they wait for the connection; Edit first doesn't
   const records = action !== 'edit' && off;
   return (
-    <button type="button" className={`th-prop-btn${primary ? ' th-prop-main' : ''}`} data-prop={action} data-q={q.id} data-fp={p.fp} disabled={records ? true : undefined} title={records ? off : undefined}>
+    <button type="button" className={`th-prop-btn${primary ? ' th-prop-main' : ''}`} data-prop={action} data-q={q.id} data-fp={p.fp} disabled={records ? true : undefined} title={records ? off : undefined} onClick={onProp ? () => onProp(q.id, action, p.fp) : undefined}>
       {text}
     </button>
   );
@@ -162,7 +166,7 @@ function Question({ item, now, readOnly, off, words }) {
   );
 }
 
-export function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = '', words = pageWords() }) {
+export function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = '', onProp = null, words = pageWords() }) {
   if (!comment && !outcomeHtml && !questions.length) return null;
   return (
     <div className="th">
@@ -178,7 +182,9 @@ export function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, quest
           {outcomeHtml ? <Outcome html={outcomeHtml} resolved={resolved} fresh={outcomeFresh} now={now} /> : null}
         </div>
       ) : null}
-      {questions.map((x, i) => <Question key={x.q.id || i} item={x} now={now} readOnly={readOnly} off={propsOff} words={words} />)}
+      <PropContext.Provider value={onProp}>
+        {questions.map((x, i) => <Question key={x.q.id || i} item={x} now={now} readOnly={readOnly} off={propsOff} words={words} />)}
+      </PropContext.Provider>
     </div>
   );
 }

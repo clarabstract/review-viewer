@@ -12,15 +12,15 @@ import { pageDoc } from './page-fixture.mjs';
 
 after(closeDocPages);
 
-const viewer = (p) => p.q('.rv-viewer');
+const viewer = (p) => p.q('.rv-viewer'); // there only while a diagram is open
 
 test('narrow: a tap opens the diagram full-screen as a copy; zoom changes its size; Close puts focus back', async () => {
   const p = await docPage(renderDoc(pageDoc), { narrow: true });
   assert.deepEqual(p.errors, []);
-  assert.equal(viewer(p).hidden, true);
+  assert.equal(viewer(p), null);
   const diagram = p.q('#s1-map .diagram');
   diagram.querySelector('a.box text').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
-  await waitFor(() => !viewer(p).hidden, { message: 'the viewer never opened' });
+  await waitFor(() => viewer(p), { message: 'the viewer never opened' });
   assert.equal(p.w.location.hash, '', 'the tap opened the viewer, not the box');
   const v = viewer(p);
   assert.equal(v.getAttribute('role'), 'dialog');
@@ -30,13 +30,14 @@ test('narrow: a tap opens the diagram full-screen as a copy; zoom changes its si
   assert.ok(p.d.documentElement.classList.contains('rv-viewer-open'));
   const copy = v.querySelector('.rv-viewer-pane svg');
   assert.ok(copy && copy.querySelectorAll('[id]').length === 0, 'a copy with no ids');
-  const width = parseFloat(copy.style.width);
+  const sized = () => parseFloat(v.querySelector('.rv-viewer-pane').style.getPropertyValue('--svg-w'));
+  const width = sized();
   assert.ok(width > 0);
   v.querySelector('[aria-label="Zoom in"]').click();
-  await waitFor(() => parseFloat(copy.style.width) > width, { message: 'zoom did nothing' });
+  await waitFor(() => sized() > width, { message: 'zoom did nothing' });
   assert.equal(p.d.activeElement.textContent, 'Close');
   v.querySelector('.rv-viewer-bar button:last-child').click();
-  await waitFor(() => viewer(p).hidden, { message: 'Close did nothing' });
+  await waitFor(() => !viewer(p), { message: 'Close did nothing' });
   assert.equal(p.d.activeElement, diagram, 'focus back on the diagram');
   assert.ok(!p.d.documentElement.classList.contains('rv-viewer-open'));
 });
@@ -44,15 +45,15 @@ test('narrow: a tap opens the diagram full-screen as a copy; zoom changes its si
 test('narrow: Escape closes it; a box\'s link in it leaves the viewer and goes to the item', async () => {
   const p = await docPage(renderDoc(pageDoc), { narrow: true });
   p.q('#s1-map .diagram').click();
-  await waitFor(() => !viewer(p).hidden, { message: 'the viewer never opened' });
+  await waitFor(() => viewer(p), { message: 'the viewer never opened' });
   p.d.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  await waitFor(() => viewer(p).hidden, { message: 'Escape did nothing' });
+  await waitFor(() => !viewer(p), { message: 'Escape did nothing' });
 
   await settle(0);
   p.q('#s1-map .diagram').click();
-  await waitFor(() => !viewer(p).hidden, { message: 'the viewer never opened again' });
+  await waitFor(() => viewer(p), { message: 'the viewer never opened again' });
   viewer(p).querySelector('a.box[href="#component-db"]').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
-  await waitFor(() => viewer(p).hidden, { message: 'the link left the viewer open' });
+  await waitFor(() => !viewer(p), { message: 'the link left the viewer open' });
   assert.equal(p.w.location.hash, '#component-db');
   assert.equal(p.q('details[data-fold="low"]').open, true, 'and the jump opened the fold around the item');
 });
@@ -60,11 +61,11 @@ test('narrow: Escape closes it; a box\'s link in it leaves the viewer and goes t
 test('narrow, on touch: a tap on a box in the viewer follows its link at once, with no preview behind the viewer', async () => {
   const p = await docPage(renderDoc(pageDoc), { narrow: true });
   p.q('#s1-map .diagram').click();
-  await waitFor(() => !viewer(p).hidden, { message: 'the viewer never opened' });
+  await waitFor(() => viewer(p), { message: 'the viewer never opened' });
   const box = viewer(p).querySelector('a.box[href="#component-db"]');
   box.dispatchEvent(new p.w.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }));
   box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
-  await waitFor(() => viewer(p).hidden, { message: 'the tap left the viewer open' });
+  await waitFor(() => !viewer(p), { message: 'the tap left the viewer open' });
   assert.equal(p.w.location.hash, '#component-db', 'the first tap goes to the item');
   assert.equal(p.q('[data-preview]').hidden, true, 'and shows no preview');
 });
@@ -73,7 +74,7 @@ test('wide: a tap is the box\'s link, no viewer', async () => {
   const p = await docPage(renderDoc(pageDoc), { narrow: false });
   p.q('#s1-map a.box[href="#component-api"]').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
   await settle(10);
-  assert.equal(viewer(p).hidden, true);
+  assert.equal(viewer(p), null);
   assert.equal(p.w.location.hash, '#component-api');
 });
 
@@ -98,7 +99,7 @@ test('narrow: Back closes the viewer', async () => {
   p.q('#section-story a.ref[href="#component-mail"]').click();
   assert.equal(p.w.location.hash, '#component-mail');
   p.q('#s1-map .diagram').click();
-  await waitFor(() => !viewer(p).hidden, { message: 'the viewer never opened' });
+  await waitFor(() => viewer(p), { message: 'the viewer never opened' });
   p.w.history.back();
-  await waitFor(() => viewer(p).hidden, { message: 'Back left the viewer open' });
+  await waitFor(() => !viewer(p), { message: 'Back left the viewer open' });
 });

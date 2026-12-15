@@ -55,7 +55,6 @@ test('the served page\'s bundle draws the item actions, the note controls and th
     const pw = page.d.querySelector('.pw');
     assert.ok(pw && !pw.hidden, 'the widget shows once the review is in');
     assert.match(page.d.querySelector('.pw-pill-text').textContent, /^(\d+ left to decide|All decided)$/);
-    assert.ok(page.d.documentElement.classList.contains('pw-on'), 'it hides the progress line');
     assert.deepEqual([...page.d.querySelectorAll('.ia-acts')].map((a) => a.getAttribute('data-target')), ['at:summary', 'at:all', 'note:first', 'note:second', 'on:doc']);
     assert.deepEqual([...page.d.querySelectorAll('[data-rv]')].map((x) => x.getAttribute('data-rv')), ['note:first', 'note:second']);
     for (const gone of ['itemActions', 'threadView', 'reviewServer', 'connectionState']) assert.equal(page.w[gone], undefined, gone);
@@ -98,8 +97,8 @@ const STATE = {
 const READ = { q1: 'r1', q2: 'r2' };
 const OUTCOMES = [{ note: 'B', verdict: 'accept', outcome: 'x', outcomeHtml: '<p>x</p>', resolved: 't1' }, { on: 'doc', outcome: 'y', outcomeHtml: '<p>y</p>', resolved: 't2' }];
 
-async function widget({ state = STATE } = {}) {
-  const p = await reviewPage({ state, doc: docOf({ notes: STATE.notes.slice(0, 1) }) });
+async function widget({ state = STATE, notes = STATE.notes.slice(0, 1) } = {}) {
+  const p = await reviewPage({ state, doc: docOf({ notes }) });
   await waitFor(() => p.d.querySelector('.pw') && !p.d.querySelector('.pw').hidden, { message: 'the widget never showed' });
   return { ...p, posts: p.server.posts, key: (n, key) => n.dispatchEvent(new p.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
 }
@@ -195,11 +194,9 @@ test('a question on something gone says so, and opens by the widget, to read onl
 
 test('a question row on something on the page opens its thread there', async () => {
   const p = await widget();
-  const jumped = [];
-  p.w.reviewPage.jumpTo = (node) => jumped.push(node.closest('[data-target]').getAttribute('data-target'));
   p.q('.pw-pill').click();
   p.q('[data-id="q1"]').click();
-  assert.deepEqual(jumped, ['note:A'], 'to its actions');
+  assert.equal(p.w.location.hash, '#note-a', 'a jump to its actions');
   assert.equal(p.q('.ia-panel').hidden, false);
   assert.equal(p.q('.ia-panel .ia-p-title').textContent, 'choice Pick A');
   await waitFor(() => p.posts.length, { message: 'the mark was never sent' });
@@ -207,20 +204,20 @@ test('a question row on something on the page opens its thread there', async () 
   await waitFor(() => p.q('.pw-new').hidden, { message: 'the pill still says new' });
 });
 
-test('a note row jumps to its card; the filter button follows the page\'s open-only class', async () => {
-  const p = await widget();
-  const jumped = [];
-  p.w.reviewPage.jumpTo = (node) => jumped.push(node.id);
+test('a note row jumps to its card; the filter button hides what is finished', async () => {
+  const p = await widget({ notes: STATE.notes.slice(0, 2) });
   p.q('.pw-pill').click();
   p.q('#pw-tab-notes').click();
   p.q('#pw-pane-notes [data-id="A"]').click();
-  assert.deepEqual(jumped, ['note-a']);
-  assert.ok(p.q('#note-a').classList.contains('pw-flash'));
+  assert.equal(p.w.location.hash, '#note-a');
+  assert.ok(p.q('#note-a').classList.contains('doc-target'));
+  p.q('.pw-pill').click();
   const filter = p.q('.pw-filter');
   assert.equal(filter.getAttribute('aria-pressed'), 'false');
   filter.click();
   await waitFor(() => filter.getAttribute('aria-pressed') === 'true', { message: 'the filter never took' });
-  assert.ok(p.d.documentElement.classList.contains('rv-open-only'));
+  assert.ok(p.q('#note-b').hidden, 'a decided note goes');
+  assert.ok(!p.q('#note-a').hidden);
   assert.equal(filter.getAttribute('aria-pressed'), 'true');
 });
 
