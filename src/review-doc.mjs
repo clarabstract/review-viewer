@@ -398,7 +398,8 @@ export function docAdapter(base) {
     targets: (model) => docTargets(docOf(model)),
     richText: (model) => {
       const links = linkMap(itemsOf(docOf(model)));
-      const rich = (s) => inlineProse(s, links);
+      // a piece of text between code or bold: inlineProse trims, and the spaces at its ends matter here
+      const rich = (s) => /^\s*/.exec(s)[0] + (s.trim() ? inlineProse(s, links) + /\s*$/.exec(s)[0] : '');
       // code in a reply that names an item links to it
       rich.code = (name) => {
         const to = links.get(name);

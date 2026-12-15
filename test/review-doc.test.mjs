@@ -108,6 +108,7 @@ test('code in prose that is exactly an item\'s id or ref links to the item; othe
 
 test('a member name in a reply links to the item holding it; fenced code and unknown names stay plain', () => {
   const rich = docAdapter({ doc: () => named, load: () => ({ model: {} }), files: {}, words: {} }).richText({});
+  assert.equal(markdown('Plain `scope` stays, **here** too.', rich), '<p>Plain <code>scope</code> stays, <strong>here</strong> too.</p>', 'spaces around code and bold are kept');
   const html = markdown('Is `login_is_superuser` one of `Other`?\n\n```\n`WallCheck`\n```', rich);
   assert.match(html, /<a class="ref" href="#export-login-is-superuser"><code>login_is_superuser<\/code><\/a>/);
   assert.match(html, /<code>Other<\/code>/);
