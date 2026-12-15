@@ -40,7 +40,7 @@ import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker }
 import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, watchServer, writeServerFile } from './review-watch.mjs';
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
-  proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, writeAnswers, writeQuestions,
+  proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
 } from './review-files.mjs';
 import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
@@ -51,6 +51,7 @@ import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { leftOf } from './ui/item-state.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
+import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
 import { Repeater, SlidingBuffer, createPubSub } from 'graphql-yoga';
 
@@ -289,22 +290,28 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       if (e instanceof FileError) throw badInput(`Not saved: ${e.message}`);
       throw e;
     }
-    const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
-    let factors = old?.factors ?? null;
-    if (rater && correctableOf(rater).includes('decided')) factors = applyCorrection(rated.item, factors, 'decided', 'yes', correctableOf(rater));
+    const corrected = (list) => {
+      const old = list.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
+      let factors = old?.factors ?? null;
+      if (rater && correctableOf(rater).includes('decided')) factors = applyCorrection(rated.item, factors, 'decided', 'yes', correctableOf(rater));
+      return { old, factors };
+    };
+    corrected(answers); // a correction that can't be made stops it before anything is written
     try {
       writeTold(dir, att.provenance, rated.ref, { quote: decision.quote, date: decision.date ?? localDay() });
     } catch (e) {
-      if (e instanceof AttentionError) throw conflict(`Not saved: ${e.message}`);
+      if (e instanceof AttentionError || e instanceof FileLockError) throw conflict(`Not saved: ${e.message}`);
       throw e;
     }
-    const entry = { ...(old ?? addressOfId(target)) };
-    if (factors && Object.keys(factors).length) entry.factors = factors;
-    else delete entry.factors;
-    entry.decision = { quote: decision.quote, date: decision.date ?? localDay(), how, ...(question ? { question } : {}) };
-    const next = setAnswer(answers, entry);
-    writeAnswers(reviewDir, next);
-    answers = next;
+    let entry;
+    changeAnswers((fresh) => {
+      const { old, factors } = corrected(fresh);
+      entry = { ...(old ?? addressOfId(target)) };
+      if (factors && Object.keys(factors).length) entry.factors = factors;
+      else delete entry.factors;
+      entry.decision = { quote: decision.quote, date: decision.date ?? localDay(), how, ...(question ? { question } : {}) };
+      return setAnswer(fresh, entry);
+    });
     return entry;
   };
 
@@ -343,6 +350,25 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
     return answers;
   };
+  // Changes answers.yaml under its lock (file-update.mjs): fn gets the answers
+  // as they are on disk then, since a command may have written since, and
+  // returns the new list (or the same one, to write nothing). Locks are only
+  // ever nested in one order, questions.yaml, then the provenance record, then
+  // answers.yaml, so two writers can't wait on each other.
+  const changeAnswers = (fn) => {
+    try {
+      answers = updateAnswers(reviewDir, fn);
+      answersProblem = null;
+      return answers;
+    } catch (e) {
+      if (e instanceof FileError && e.unreadable) {
+        answersProblem = e.message;
+        throw conflict(`Not saved: ${e.message}`);
+      }
+      if (e instanceof FileLockError) throw conflict(`Not saved: ${e.message}`);
+      throw e;
+    }
+  };
   // what each reviewer has read (review/seen.yaml): kept here, so every device of theirs shows the same new badges
   let seenAll = {};
   try { seenAll = readSeen(reviewDir); } catch (e) { log(`seen.yaml: ${e.message}`); }
@@ -360,6 +386,18 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       questionsProblem = e.message; // keep the last good copy and say so
     }
     return lastQuestions;
+  };
+  // Changes questions.yaml under its lock, as changeAnswers does answers.yaml.
+  // A file that can't be read throws its FileError (unreadable set).
+  const changeQuestions = (fn) => {
+    try {
+      lastQuestions = updateQuestions(reviewDir, fn);
+      questionsProblem = null;
+      return lastQuestions;
+    } catch (e) {
+      if (e instanceof FileLockError) throw conflict(`Not saved: ${e.message}`);
+      throw e;
+    }
   };
 
   // Who answers a question: a watcher, or else the wake command (review-wake.mjs)
@@ -671,13 +709,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       try {
         const marks = checkSeenMarks(data.marks);
         const name = seenName();
-        seenAll = readSeen(reviewDir); // a second server on this folder may have written since
-        const mine = addSeen(reviewDir, name, marks);
-        seenAll = { ...seenAll, [name]: mine };
+        const { mine, all } = addSeen(reviewDir, name, marks); // read afresh under the lock: a second server on this folder may have written since
+        seenAll = all;
         pushState();
         return mine;
       } catch (e) {
         if (e instanceof FileError) throw badInput(`Not saved: ${e.message}`);
+        if (e instanceof FileLockError) throw conflict(`Not saved: ${e.message}`);
         throw e;
       }
     },
@@ -701,10 +739,11 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
           }
           data = rest;
         }
-        const entry = stampReviewed(targets, answers, carryProposedBy(answers, carryOutcome(answers, normalizeAnswer(targets, data))), { fresh });
-        const next = setAnswer(answers, entry);
-        writeAnswers(reviewDir, next);
-        answers = next;
+        let entry;
+        changeAnswers((list) => {
+          entry = stampReviewed(targets, list, carryProposedBy(list, carryOutcome(list, normalizeAnswer(targets, data))), { fresh });
+          return setAnswer(list, entry);
+        });
         pushState();
         return entry;
       } catch (e) {
@@ -719,15 +758,18 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       key = checkKey(key);
       const { targets } = plan();
       try {
-        const questions = readQuestions(reviewDir); // the reply command may have written since
-        const filed = sentBefore(key, questions);
+        let filed = null;
+        let made = null;
+        changeQuestions((questions) => { // as on disk: the reply command may have written since
+          filed = sentBefore(key, questions);
+          if (filed) return undefined;
+          made = newQuestion(targets, data, questions);
+          return [...questions, made.question];
+        });
         if (filed) return filed;
-        const { question, target } = newQuestion(targets, data, questions);
-        writeQuestions(reviewDir, [...questions, question]);
-        lastQuestions = [...questions, question];
-        rememberSent(key, question.id);
-        announce(question, target);
-        return question;
+        rememberSent(key, made.question.id);
+        announce(made.question, made.target);
+        return made.question;
       } catch (e) {
         if (e instanceof FileError) throw badInput(e.message);
         throw e;
@@ -744,26 +786,27 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       const { rated, target } = ratedAt(data.target);
       loadAnswers();
       if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
-      const old = answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
-      let factors;
-      try {
-        factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
-      } catch (e) {
-        if (e instanceof AttentionError) throw badInput(e.message);
-        throw e;
-      }
+      let entry;
       let now;
-      try {
-        now = rerate(rated.item, factors, rater.rate);
-      } catch (e) {
-        throw badInput(`Not saved: the item can't be re-rated: ${e.message}`);
-      }
-      const entry = { ...(old ?? addressOfId(target)) };
-      if (Object.keys(factors).length) entry.factors = factors;
-      else delete entry.factors;
-      const next = setAnswer(answers, entry);
-      writeAnswers(reviewDir, next);
-      answers = next;
+      changeAnswers((list) => {
+        const old = list.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
+        let factors;
+        try {
+          factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
+        } catch (e) {
+          if (e instanceof AttentionError) throw badInput(e.message);
+          throw e;
+        }
+        try {
+          now = rerate(rated.item, factors, rater.rate);
+        } catch (e) {
+          throw badInput(`Not saved: the item can't be re-rated: ${e.message}`);
+        }
+        entry = { ...(old ?? addressOfId(target)) };
+        if (Object.keys(factors).length) entry.factors = factors;
+        else delete entry.factors;
+        return setAnswer(list, entry);
+      });
       pushState();
       return { entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } };
     },
@@ -787,23 +830,20 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       const { target, found, targets } = ratedAt(id);
       hint = hint.trim();
       const text = `I already decided this. Find where I said it.${hint ? `\n\nWhere I think I said it: ${hint}` : ''}`;
-      let questions;
+      let filed = null;
+      let made = null;
       try {
-        questions = readQuestions(reviewDir);
+        changeQuestions((questions) => {
+          filed = sentBefore(key, questions);
+          if (filed) return undefined;
+          made = newQuestion(targets, { ...addressOf(found), text }, questions, new Date(), { kind: 'find-decision' });
+          return [...questions, made.question];
+        });
       } catch (e) {
-        throw conflict(`Not asked: ${e.message}`);
-      }
-      const filed = sentBefore(key, questions);
-      if (filed) return { question: filed, on: target };
-      let made;
-      try {
-        made = newQuestion(targets, { ...addressOf(found), text }, questions, new Date(), { kind: 'find-decision' });
-      } catch (e) {
-        if (e instanceof FileError) throw badInput(e.message);
+        if (e instanceof FileError) throw e.unreadable ? conflict(`Not asked: ${e.message}`) : badInput(e.message);
         throw e;
       }
-      writeQuestions(reviewDir, [...questions, made.question]);
-      lastQuestions = [...questions, made.question];
+      if (filed) return { question: filed, on: target };
       rememberSent(key, made.question.id);
       announce(made.question, made.target);
       return { question: made.question, on: target };
@@ -819,28 +859,28 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       const { model, targets } = plan();
       loadAnswers();
       if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
-      let questions;
-      try {
-        questions = readQuestions(reviewDir);
-      } catch (e) {
-        throw conflict(`Not saved: ${e.message}`);
-      }
+      // both files as on disk, under their locks: questions.yaml, then answers.yaml
       let r;
       try {
-        r = actOnProposal(targets, answers, questions, data);
+        changeQuestions((questions) => {
+          changeAnswers((list) => {
+            try {
+              r = actOnProposal(targets, list, questions, data);
+            } catch (e) {
+              if (e instanceof FileError) throw e.conflict ? conflict(e.message) : badInput(e.message);
+              throw e;
+            }
+            return r.decision ? undefined : r.answers;
+          });
+          // a confirmed quote: the told decision is recorded before the proposal says it was used
+          // (the decision first: the proposal's own record of its use only says so on the page)
+          if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question });
+          return r.questions;
+        });
       } catch (e) {
-        if (e instanceof FileError) throw e.conflict ? conflict(e.message) : badInput(e.message);
+        if (e instanceof FileError && e.unreadable) throw conflict(`Not saved: ${e.message}`);
         throw e;
       }
-      // a confirmed quote: the told decision is recorded before the proposal says it was used
-      if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question });
-      // the decision first: the proposal's own record of its use only says so on the page
-      else if (r.answers !== answers) {
-        writeAnswers(reviewDir, r.answers);
-        answers = r.answers;
-      }
-      if (r.questions !== questions) writeQuestions(reviewDir, r.questions);
-      lastQuestions = r.questions;
       pushState();
       const q = r.questions.find((x) => x && x.id === data.question);
       return { ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) };
@@ -958,7 +998,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     // the files the page is made of (the adapter's files.watch), under each
     // folder they are in; the review folder is watched below, for these and its own
     const globs = adapter.files.watch;
-    const isPlan = (rel) => !/\.tmp-\d+$/.test(rel) && globsMatch(globs, rel);
+    const isPlan = (rel) => !/\.(tmp-)?\d+$|\.lock$/.test(rel) && globsMatch(globs, rel);
     const relOf = (base, f) => (base ? `${base}/` : '') + String(f).replace(/\\/g, '/');
     for (const base of globBases(globs)) {
       if (path.join(dir, base) === reviewDir) continue;
@@ -1298,26 +1338,33 @@ function errorPage(message) {
 export function reply(dir, id, text, { adapter, proposal = null, dropInvalid = false } = {}) {
   dir = path.resolve(dir);
   const reviewDir = path.join(dir, 'review');
-  const questions = readQuestions(reviewDir);
   let stored = null;
   let dropped = null;
-  const q = questions.find((x) => x && typeof x === 'object' && x.id === id);
-  if (proposal && q) {
+  let next;
+  // the plan is read before the lock is taken, so the lock is held only briefly
+  let targets = null;
+  let unreadable = null;
+  if (proposal) {
     try {
-      let targets;
-      try {
-        targets = adapter.targets(adapter.load(dir, currentReader(dir)).model); // while a revision holds, what the reviewer sees
-      } catch (e) {
-        throw new FileError(`the proposal can't be checked, because the plan can't be read: ${String(e.message).split('\n')[0]}`);
-      }
-      stored = checkProposal(targets, q, proposal, readAnswers(reviewDir));
+      targets = adapter.targets(adapter.load(dir, currentReader(dir)).model); // while a revision holds, what the reviewer sees
     } catch (e) {
-      if (!(e instanceof FileError) || !dropInvalid) throw e;
-      dropped = e.message;
+      unreadable = new FileError(`the proposal can't be checked, because the plan can't be read: ${String(e.message).split('\n')[0]}`);
     }
   }
-  const next = addReply(questions, id, text, new Date(), { proposal: stored, dropped });
-  writeQuestions(reviewDir, next);
+  updateQuestions(reviewDir, (questions) => { // as on disk, under its lock: the server may write it too
+    const q = questions.find((x) => x && typeof x === 'object' && x.id === id);
+    if (proposal && q) {
+      try {
+        if (unreadable) throw unreadable;
+        stored = checkProposal(targets, q, proposal, readAnswers(reviewDir));
+      } catch (e) {
+        if (!(e instanceof FileError) || !dropInvalid) throw e;
+        dropped = e.message;
+      }
+    }
+    next = addReply(questions, id, text, new Date(), { proposal: stored, dropped });
+    return next;
+  });
   return { question: next.find((x) => x.id === id), dropped };
 }
 
@@ -1338,13 +1385,16 @@ function proposalFrom(flags) {
 export function outcome(dir, address, text, { adapter } = {}) {
   dir = path.resolve(dir);
   const reviewDir = path.join(dir, 'review');
-  const entries = readAnswers(reviewDir);
   let targets = null;
   try {
     targets = adapter.targets(adapter.load(dir, currentReader(dir)).model); // while a revision holds, what the reviewer sees
   } catch {} // the plan can't be read: only an address in the file works
-  const { entries: next, entry } = setOutcome(entries, address, text, { targets });
-  writeAnswers(reviewDir, next);
+  let entry;
+  updateAnswers(reviewDir, (entries) => { // as on disk, under its lock: the server may write it too
+    const r = setOutcome(entries, address, text, { targets });
+    entry = r.entry;
+    return r.entries;
+  });
   return entry;
 }
 
@@ -1523,7 +1573,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
       else console.error(`Replied to ${q.id}.`);
       return 0;
     } catch (e) {
-      console.error(e instanceof FileError ? e.message : `Failed: ${e.message}`);
+      console.error(e instanceof FileError || e instanceof FileLockError ? e.message : `Failed: ${e.message}`);
       return 1;
     }
   }
@@ -1540,7 +1590,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
       console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.finding != null ? `finding ${e.finding}` : e.on ?? e.at}.`);
       return 0;
     } catch (e) {
-      console.error(e instanceof FileError ? e.message : `Failed: ${e.message}`);
+      console.error(e instanceof FileError || e instanceof FileLockError ? e.message : `Failed: ${e.message}`);
       return 1;
     }
   }
