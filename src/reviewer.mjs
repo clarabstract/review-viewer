@@ -103,14 +103,17 @@ export function readProfile(root, name) {
   return { text, hash: hashOf(text) };
 }
 
-// Saves profile.md, unless it changed since the page read it (`hash`).
+// Saves profile.md, unless it changed since the page read it (`hash`). The
+// check and the write happen under the file's lock, on the file as it is
+// then, so a change another process makes in between is refused, not lost.
 export function writeProfile(root, name, text, hash) {
   if (typeof text !== 'string') throw new ReviewerError('the profile must be text');
   if (text.length > MAX_PROFILE) throw new ReviewerError(`the profile is longer than ${MAX_PROFILE} characters`);
-  const now = readProfile(root, name);
-  if (hash !== now.hash) throw Object.assign(new ReviewerError('the profile changed since the page read it: reload it first, then make your change again'), { conflict: true });
-  atomicWrite(profilePath(root, name), text.replace(/\r\n?/g, '\n'));
-  return readProfile(root, name);
+  const written = updateFile(profilePath(root, name), (before) => {
+    if (hash !== hashOf(before ?? '')) throw Object.assign(new ReviewerError('the profile changed since the page read it: reload it first, then make your change again'), { conflict: true });
+    return text.replace(/\r\n?/g, '\n');
+  });
+  return { text: written, hash: hashOf(written ?? '') };
 }
 
 // A new reviewer's folder, with a profile to fill in. Leaves an existing one alone.

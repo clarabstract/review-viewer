@@ -8,7 +8,7 @@
 // references/review-answers-format.md.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { readQuestions, writeQuestions } from './review-files.mjs';
+import { readQuestions, updateQuestions } from './review-files.mjs';
 import { isObject } from './util.mjs';
 
 export const PRESENCE_MS = 60 * 1000;
@@ -221,15 +221,18 @@ export function createWaker({ dir, reviewDir, cli, command = null, env = {}, tim
     pump();
   }
 
-  // Kept on the question for the next agent; the page only learns that it failed.
+  // Kept on the question for the next agent; the page only learns that it
+  // failed. Changed under the file's lock, on the list as it is then, so a
+  // reply or a new question written meanwhile isn't lost.
   function recordFailure(id, { reason, stderr }) {
     try {
-      const qs = readQuestions(reviewDir);
-      const i = qs.findIndex((q) => isObject(q) && q.id === id);
-      if (i < 0 || qs[i].status === 'answered') return;
-      const next = qs.slice();
-      next[i] = { ...qs[i], wake: { failed: new Date(now()).toISOString(), reason, ...(stderr ? { stderr } : {}) } };
-      writeQuestions(reviewDir, next);
+      updateQuestions(reviewDir, (qs) => {
+        const i = qs.findIndex((q) => isObject(q) && q.id === id);
+        if (i < 0 || qs[i].status === 'answered') return undefined;
+        const next = qs.slice();
+        next[i] = { ...qs[i], wake: { failed: new Date(now()).toISOString(), reason, ...(stderr ? { stderr } : {}) } };
+        return next;
+      });
     } catch (e) {
       log(`Couldn't record the failed wake on ${id}: ${e.message}`);
     }

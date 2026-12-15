@@ -102,3 +102,19 @@ test('a reader never sees half a file, even when the writer is killed mid-write'
   assert.ok(text === 'a'.repeat(1 << 20) || text === 'b'.repeat(1 << 20), 'whole after the kill');
   assert.ok(reads > 10);
 });
+
+test('saving a profile checks its hash under the lock, so a change made while the lock is held is refused, not lost', async () => {
+  const { readProfile, writeProfile } = await import('../src/reviewer.mjs');
+  const root = tempDir();
+  mkdirSync(path.join(root, 'ann'), { recursive: true });
+  writeFileSync(path.join(root, 'ann', 'profile.md'), '# Ann\n');
+  const { hash } = readProfile(root, 'ann');
+  const holder = spawn(process.execPath, [WORKER, 'hold', path.join(root, 'ann', 'profile.md'), 'Added by the agent.', '600'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await new Promise((resolve) => holder.stdout.once('data', resolve));
+  assert.throws(() => writeProfile(root, 'ann', '# Ann, edited on the page\n', hash), (e) => e.conflict === true);
+  await new Promise((resolve) => (holder.exitCode !== null ? resolve() : holder.once('exit', resolve)));
+  assert.equal(readFileSync(path.join(root, 'ann', 'profile.md'), 'utf8'), '# Ann\nAdded by the agent.\n');
+  // with the hash as it now stands, the save goes through
+  const now = readProfile(root, 'ann');
+  assert.equal(writeProfile(root, 'ann', '# Ann\r\nEdited.\n', now.hash).text, '# Ann\nEdited.\n');
+});

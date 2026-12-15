@@ -193,6 +193,18 @@ test('failure: a non-zero exit keeps the tail of stderr in questions.yaml, and t
   }
 });
 
+test('failure: the record is made on questions.yaml as it is under the lock, so a question added meanwhile is kept', async () => {
+  const s = await serve({ mode: 'holdfail' });
+  try {
+    const id = await s.ask('Why?');
+    await until(() => existsSync(path.join(s.dir, 'review', 'questions.yaml')) && s.onDisk(id)?.wake, 'the failure record');
+    assert.equal(s.onDisk(id).wake.reason, 'it exited with code 3');
+    assert.equal(s.onDisk('q99')?.text, 'Asked meanwhile.', 'the question written while the lock was held is still there');
+  } finally {
+    await s.close();
+  }
+});
+
 test('failure: a run that exits 0 without writing a reply counts as one', async () => {
   const s = await serve({ mode: 'noreply' });
   try {

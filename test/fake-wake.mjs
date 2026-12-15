@@ -5,7 +5,11 @@
 //   fail     writes to stderr and exits 3
 //   noreply  exits 0 without replying
 //   hang     never exits on its own
-import { spawnSync } from 'node:child_process';
+//   holdfail starts a process that holds questions.yaml's lock for a while and then adds a
+//            question q99 to it, and exits 3 once that process has the lock
+import { spawn, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { appendFileSync } from 'node:fs';
 import { splitCommandLine } from '../src/review-wake.mjs';
 
@@ -32,5 +36,12 @@ process.stdin.on('end', () => {
     }
     if (mode === 'noreply') process.exit(0);
     if (mode === 'hang') setInterval(() => {}, 1000);
+    if (mode === 'holdfail') {
+      const worker = path.join(path.dirname(fileURLToPath(import.meta.url)), 'file-update-worker.mjs');
+      const q = '  - id: q99\\n    on: doc\\n    text: Asked meanwhile.\\n    asked: 2026-12-14T00:00:00.000Z\\n    status: open';
+      const holder = spawn(process.execPath, [worker, 'hold', path.join(env.REVIEW_SOLUTION_DIR, 'review', 'questions.yaml'), q, '800'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+      holder.stdout.once('data', () => process.exit(3));
+      holder.unref();
+    }
   }, Number(delay));
 });
