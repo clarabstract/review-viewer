@@ -68,6 +68,31 @@ export const CONTRACT = {
   ],
 };
 
+// Two lists of findings, each approved by itself, and a callout naming a finding of each.
+const finding = (key, over = {}) => ({ id: `finding:${key}`, kind: 'finding', title: key, code: true, body: `What ${key} says.`, target: { finding: key }, ...over });
+export const TWO_LISTS = {
+  title: 'two-lists',
+  kicker: 'Service contract',
+  summary: 'Two lists of findings.',
+  topBlocks: [{ block: 'list', callout: true, title: 'Look at these first', count: 2, rows: [{ text: 'first', target: 'finding:first' }, { text: 'second', target: 'finding:second' }] }],
+  sections: ['first', 'second'].map((k) => ({ key: `findings-${k}`, title: `Findings, ${k}`, accepts: ['verdict', 'comment'], blocks: [{ block: 'items', items: [finding(k)] }] })),
+};
+
+// Items with nothing to decide, alone and around one that has: an export with a choice about it inside, one with no address holding nothing, and a copy.
+export const NESTED = {
+  title: 'nested',
+  kicker: 'Script contract',
+  summary: 'Items inside items.',
+  sections: [
+    { key: 'choices', title: 'Choices', blocks: [{ block: 'items', items: [note('settled', 'high'), note('waiting', 'high'), note('skipped', 'low')] }] },
+    { key: 'parts', title: 'Parts', blocks: [{ block: 'items', items: [
+      { id: 'holder', kind: 'part', title: 'holder', target: { on: 'holder' }, blocks: [{ block: 'items', items: [req('inside', 'high', { cases: cases(2) }), req('quiet', 'normal', { cases: cases(1) })] }] },
+      { id: 'plain', kind: 'part', title: 'plain', target: { on: 'plain' }, blocks: [{ block: 'items', items: [{ ref: 'note:settled' }] }] },
+      { id: 'bare', kind: 'part', title: 'bare', dom: 'bare', body: 'Nothing here can be answered.' },
+    ] }] },
+  ],
+};
+
 const servers = [];
 const dirs = [];
 

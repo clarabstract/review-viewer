@@ -2,7 +2,7 @@
 // filter, a rating correction taking effect, and the counts of what is left
 // to decide (header, Look at these first), which follow the open items only.
 import { expect, test } from '@playwright/test';
-import { CONTRACT, PLAN, closeAll, gql, serve } from './serve.mjs';
+import { CONTRACT, NESTED, PLAN, TWO_LISTS, closeAll, gql, serve } from './serve.mjs';
 
 test.afterEach(closeAll);
 
@@ -151,4 +151,47 @@ test('the attention popup keeps what was typed in it when another comment is sav
   await page.waitForTimeout(600); // the event reaches the page and the popup is drawn again
   await expect(typed).toHaveValue('We keep the old export.');
   if (await hint.count()) await expect(hint).toHaveValue('last week');
+});
+
+const ANSWER = 'mutation($input: AnswerInput!) { answer(input: $input) { target } }';
+
+test('two lists of findings, one approved: the header, the callout and the cards agree on the one left', async ({ page }) => {
+  const s = await serve(TWO_LISTS, { answers: [{ at: 'findings-first', verdict: 'accept' }] });
+  await page.goto(s.url);
+  const left = page.locator('[data-left-count]');
+  const strip = page.locator('.doc-callout');
+  await expect(left).toHaveText('1 left to decide');
+  await expect(item(page, 'finding:first').locator('.doc-card-state')).toHaveAttribute('data-state', 'decided');
+  await expect(item(page, 'finding:second').locator('.doc-card-state')).toHaveAttribute('data-state', 'open');
+  await expect(strip.locator('[data-open-count]')).toHaveText('1 of 2 left');
+  await expect(strip.locator('li[data-state-row="finding:second"]')).toHaveAttribute('data-state', 'open');
+  await gql(s, ANSWER, { input: { target: 'at:findings-second', verdict: 'accept' } });
+  await expect(left).toHaveText(/All decided/);
+  await expect(strip.locator('[data-open-count]')).toHaveText(/all decided/);
+});
+
+test('the phone menu says how many are left to look at first, and follows a decision', async ({ page }) => {
+  test.skip(page.viewportSize().width > 900, 'the menu is the phone page\'s');
+  const s = await serve(PLAN, { answers: [{ note: 'a', verdict: 'accept' }] });
+  await page.goto(s.url);
+  await expect(page.locator('[data-left-count]')).toHaveText('1 left to decide');
+  await page.locator('.menu-btn').click();
+  await page.locator('.view-ctl:visible button[data-view="high"]').click();
+  const line = page.locator('.menu-effect');
+  await expect(line).toHaveText('Must look: 1 to look at first');
+  await gql(s, ANSWER, { input: { target: 'note:a', verdict: '' } });
+  await expect(line).toHaveText('Must look: 2 to look at first');
+});
+
+test('Hide finished items keeps only what is open, and what holds something open', async ({ page }) => {
+  const s = await serve(NESTED, { answers: [{ note: 'settled', verdict: 'accept' }] });
+  await page.goto(s.url);
+  await expect(page.locator('[data-left-count]')).toHaveText('2 left to decide');
+  await page.locator('.pw-pill').click();
+  await page.locator('.pw-filter').click();
+  const onShow = () => page.locator('.doc-item').evaluateAll((all) => all.filter((n) => n.getClientRects().length).map((n) => n.getAttribute('data-target') || n.id));
+  await expect.poll(onShow).toEqual(['note:waiting', 'on:holder', 'on:inside']);
+  // a card around it goes with the last open thing in it
+  await gql(s, 'mutation($input: AnswerInput!, $v: String) { answer(input: $input, seenVersion: $v) { target } }', { input: { target: 'on:inside', cases: 'reviewed' }, v: (await gql(s, '{ review { version } }')).data.review.version });
+  await expect.poll(onShow).toEqual(['note:waiting']);
 });
