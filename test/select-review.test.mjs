@@ -31,6 +31,19 @@ test('a note rated Skip and undecided is neither open nor left, nor counted; dec
   assert.deepEqual(after.count(['note:a', 'note:b']), { open: 1, total: 2 });
 });
 
+test('a target counts once, however many rows of a list name it or times the document declares it', () => {
+  const d = {
+    notes: [{ note: 'a' }, { note: 'a' }, { note: 'b' }],
+    items: [{ on: 'r', level: 'high', casesCount: 2 }, { on: 'r', level: 'high', casesCount: 2 }],
+    findings: [{ finding: 'f' }, { finding: 'f' }],
+  };
+  const s = select(d);
+  assert.deepEqual(s.count(['note:a', 'note:a', 'note:b']), { open: 2, total: 2 });
+  assert.deepEqual(rowsOf(s).sort(), ['finding:f', 'note:a', 'note:b', 'on:r']);
+  assert.equal(s.left, 4);
+  assert.equal(s.total, 4);
+});
+
 // ---- Cases ---------------------------------------------------------------
 
 test('cases wait for a tick only on an item rated Look that has some; a tick made before they changed counts as none', () => {

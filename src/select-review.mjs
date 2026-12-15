@@ -60,8 +60,18 @@ function ratedLevels(attention) {
   return new Map(list.filter((r) => r && r.page).map((r) => [r.target, r.page]));
 }
 
+// the first of each target a document declares: one declared twice is one
+const distinct = (list, idFor) => {
+  const seen = new Set();
+  return list.filter((e) => !seen.has(idFor(e)) && seen.add(idFor(e)));
+};
+
 export function selectReview(document, review = {}) {
-  const { notes = [], items = [], findings = [], walkthrough = [], cards = [] } = document;
+  const { cards = [] } = document;
+  const notes = distinct(document.notes ?? [], (n) => `note:${n.note}`);
+  const items = distinct(document.items ?? [], (it) => `on:${it.on}`);
+  const findings = distinct(document.findings ?? [], (f) => `finding:${f.finding}`);
+  const walkthrough = distinct(document.walkthrough ?? [], (w) => `at:${w.at}`);
   const answers = new Map((review.answers || []).filter(isObject).map((a) => [a.target || idOf(a), a]));
   const rated = ratedLevels(review.attention);
   const targets = {};
@@ -134,7 +144,7 @@ export function selectReview(document, review = {}) {
     targets,
     get,
     count(ids) {
-      const asked = ids.map(get).filter((t) => t.state !== 'skip');
+      const asked = [...new Set(ids)].map(get).filter((t) => t.state !== 'skip');
       return { open: asked.filter((t) => t.state === 'open').length, total: asked.length };
     },
     rows,
