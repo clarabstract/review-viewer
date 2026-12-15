@@ -141,5 +141,5 @@ test('served: a ReviewDoc page carries the bundle as read for that request, afte
 test('the server draws the page without the parts only a browser uses: every command loads what it loads', () => {
   const page = readFileSync(path.join(HERE, '..', 'src', 'build', 'doc-page.mjs'), 'utf8');
   const loads = [...new Set([...page.matchAll(/^(?:import|export)[^;]*? from "([^"]+)";/gm)].map((m) => m[1]))].sort();
-  assert.deepEqual(loads, ['lucide-react', 'react', 'react-dom', 'react/jsx-runtime', 'use-local-storage-state']);
+  assert.deepEqual(loads, ['hast-util-to-jsx-runtime', 'lucide-react', 'react', 'react-dom', 'react/jsx-runtime', 'use-local-storage-state']);
 });

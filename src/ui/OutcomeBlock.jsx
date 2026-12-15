@@ -10,7 +10,7 @@ export function OutcomeBlock({ view }) {
   const { markSeen } = useContext(ActionsContext);
   const a = view.answer;
   const ref = useRef(null);
-  const key = `${a.outcomeHtml}|${a.resolved || ''}`;
+  const key = `${a.outcome}|${a.resolved || ''}`;
   const read = useEffectEvent(() => { if (view.outcomeNew) markSeen({ [`o:${view.target}`]: a.resolved || 'yes' }); });
   useEffect(() => {
     if (typeof IntersectionObserver !== 'function') {
@@ -27,7 +27,7 @@ export function OutcomeBlock({ view }) {
   }, [key]);
   return (
     <div className="ia-outcome" ref={ref}>
-      <ThreadView outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={false} />
+      <ThreadView outcomeTree={a.outcomeTree} resolved={a.resolved} outcomeFresh={false} />
     </div>
   );
 }

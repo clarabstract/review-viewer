@@ -31,21 +31,6 @@ export function segments(text, compared, commitOf) {
   return out;
 }
 
-// The same in HTML the server drew (a reply, an outcome): in its text,
-// never in a tag. A ref in a link is marked without a tab stop of its own.
-const TAGS = /(<[^>]*>)/;
-export const refsInHtml = (html) => html.split(TAGS).flatMap((s, i) => (i % 2 ? [] : refsIn(s)));
-export function markRefs(html, commitOf) {
-  let inLink = false;
-  return html.split(TAGS).map((s, i) => {
-    if (i % 2) {
-      if (/^<\/?a[\s>]/i.test(s)) inLink = s[1] !== '/';
-      return s;
-    }
-    return segments(s, false, commitOf).map((p) => (typeof p === 'string' ? p : `<span class="git-ref" data-git-ref="${p.ref}" aria-describedby="git-ref-pop"${inLink ? '' : ' tabindex="0"'}>${p.ref}</span>`)).join('');
-  }).join('');
-}
-
 export function when(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });

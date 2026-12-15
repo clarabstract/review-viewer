@@ -139,7 +139,7 @@ export const typeDefs = /* GraphQL */ `
     cases: String
     missing: [String!]
     outcome: String
-    outcomeHtml: String
+    outcomeTree: JSON
     resolved: String
     "fixed, moot or not-fixed: what an outcome on a finding says became of it."
     status: String
@@ -170,7 +170,7 @@ export const typeDefs = /* GraphQL */ `
     wakeFailed: Boolean!
     reply: String
     replied: String
-    replyHtml: String
+    replyTree: JSON
     replyHead: String
     replyFoot: String
     proposalDropped: String

@@ -26,7 +26,7 @@ export const BARS_CSS = [
   '@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }',
 ].join('\n');
 
-// Commits named on the page (GitRefs).
+// Commits named on the page (CommitRef.jsx).
 export const GIT_REFS_CSS = [
   '.git-ref { text-decoration: underline dotted; text-underline-offset: 0.2em; cursor: help; }',
   '.git-ref-pop { position: fixed; z-index: 1001; box-sizing: border-box; width: max-content; max-width: min(34rem, calc(100vw - 16px)); overflow: auto; padding: 0.5rem 0.75rem; text-align: left;',

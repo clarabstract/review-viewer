@@ -18,7 +18,8 @@ import { dropped, nowSaved, onItsWay, notSaved, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
 import { levelText } from './LevelPill.jsx';
 import { useReview } from './LiveRoot.jsx';
-import { Html, Refs } from './Refs.jsx';
+import { Markdown } from './Markdown.jsx';
+import { Refs } from './Refs.jsx';
 import { useSendKeys } from './review-saves.mjs';
 
 const FACTORS = [
@@ -114,7 +115,7 @@ function FindPanel({ id, q, asking, decided, act }) {
   const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
   const typed = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;
-  const reply = (html) => <Html className="rv-att-reply" html={html} />; // rendered and escaped by the server, as in the thread view
+  const reply = q?.replyTree ? <Markdown className="rv-att-reply" tree={q.replyTree} /> : null; // as in the thread view
   const statusEl = <span className="rv-att-status" aria-live="polite">{status}</span>;
   let found = null;
   if (decided) {
@@ -127,7 +128,7 @@ function FindPanel({ id, q, asking, decided, act }) {
     return (
       <section className="rv-att-find" aria-label="Where you decided it">
         <p className="rv-att-find-head">You say you already decided this.</p>
-        {q.replyHtml ? reply(q.replyHtml) : null}
+        {reply}
         <p>{`Found what may be your words${p.fields.date ? `, from ${p.fields.date}` : ''}:`}</p>
         <blockquote className="rv-att-quote"><Refs text={p.fields.quote} /></blockquote>
         <p>
@@ -141,7 +142,7 @@ function FindPanel({ id, q, asking, decided, act }) {
   } else {
     found = (
       <>
-        {reply(q.replyHtml)}
+        {reply}
         <form className="rv-att-form" action={() => { const h = hint.text.trim(); if (h) act.find(id, h, setStatus); }}>
           <input value={hint.text} onChange={(e) => hint.type(e.target.value)} type="text" className="rv-att-input" aria-label="Where you think you said it" placeholder="Where you think you said it" />
           {' '}

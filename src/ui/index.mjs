@@ -9,3 +9,4 @@ export { CSS } from './css.mjs';
 export { Attention } from './Attention.jsx';
 export { ProgressWidget } from './ProgressWidget.jsx';
 export { ThreadView } from './ThreadView.jsx';
+export { Markdown } from './Markdown.jsx';

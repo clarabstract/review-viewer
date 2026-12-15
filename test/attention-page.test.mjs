@@ -9,6 +9,7 @@ import { CommandError } from '../src/command-error.mjs';
 import { renderDoc } from '../src/review-doc.mjs';
 import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
+import { markdown } from '../src/markdown.mjs';
 
 const windows = [];
 after(() => { for (const w of windows) w.close(); });
@@ -261,7 +262,7 @@ test('the decision typed in the panel is saved, and the popup then shows it as d
 test('a found quote is taken with That\'s it, and a refused save says why in the panel', async () => {
   const p = await page(undefined, { actOnProposal: () => { throw new CommandError('CONFLICT', 'It changed'); } });
   p.current.questions.push({
-    ...QUESTION, status: 'answered', replyHtml: '<p>Found it</p>',
+    ...QUESTION, status: 'answered', replyTree: markdown('Found it'),
     proposalView: { fp: 'f1', kind: 'decision', status: 'open', target: 'on:parts.runner', fields: { quote: 'Keep the runner', date: '2026-12-01' }, recorded: {}, elsewhere: false },
   });
   await p.again();

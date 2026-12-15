@@ -2,18 +2,18 @@
 // and each question with its reply or its waiting state. One component, for
 // the item actions' panel and for the outcome shown under a note.
 //
-// <ThreadView comment outcomeHtml resolved outcomeFresh questions now readOnly propsOff onProp words />
+// <ThreadView comment outcomeTree resolved outcomeFresh questions now readOnly propsOff onProp words />
 //   questions: [{ q, fresh, waiting, propStatus, propRetry }] in the order
 //   asked (newest last), where q is a question as the server's state has it
-//   (text, asked, replied, replyHtml, replyHead, replyFoot, proposalView) and
+//   (text, asked, replied, replyTree, replyHead, replyFoot, proposalView) and
 //   waiting is the text for no reply yet. readOnly: proposals without
 //   buttons. propsOff: why the buttons that record something are off ('' when
 //   they are on). onProp(id, action, fp): a proposal's button was pressed.
 //   Draws nothing when there is nothing to show.
-// replyHtml and outcomeHtml are rendered and escaped by the server.
+// replyTree and outcomeTree are the Markdown's, from the server (Markdown.jsx).
 
 import { createContext, useContext } from 'react';
-import { Html } from './Refs.jsx';
+import { Markdown } from './Markdown.jsx';
 import { when } from './thread-plan.mjs';
 import { wordsOf } from './words.mjs';
 
@@ -32,11 +32,11 @@ function Label({ who, iso, now, fresh }) {
 }
 const Meta = ({ text }) => (text ? <p className="th-meta">{text}</p> : null);
 
-function Outcome({ html, resolved, fresh, now }) {
+function Outcome({ tree, resolved, fresh, now }) {
   return (
     <section className="th-blk th-them th-outcome">
       <Label who="Outcome" iso={resolved} now={now} fresh={fresh} />
-      <Html className="th-body" html={html} />
+      <Markdown className="th-body" tree={tree} />
     </section>
   );
 }
@@ -148,12 +148,12 @@ function Question({ item, now, readOnly, off, words }) {
         <Label who="You asked" iso={q.asked} now={now} />
         <p className="th-text">{q.text}</p>
       </section>
-      {q.replyHtml ? (
+      {q.replyTree ? (
         <>
           <section className={`th-blk th-them th-reply${item.fresh ? ' th-fresh' : ''}`}>
             <Label who={`${cap(words.agent)} replied`} iso={q.replied} now={now} fresh={item.fresh} />
             <Meta text={q.replyHead} />
-            <Html className="th-body" html={q.replyHtml} />
+            <Markdown className="th-body" tree={q.replyTree} />
             <Meta text={q.replyFoot} />
           </section>
           {q.proposalView ? <Proposal item={item} now={now} readOnly={readOnly} off={off} />
@@ -166,11 +166,11 @@ function Question({ item, now, readOnly, off, words }) {
   );
 }
 
-export function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = '', onProp = null, words = pageWords() }) {
-  if (!comment && !outcomeHtml && !questions.length) return null;
+export function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = '', onProp = null, words = pageWords() }) {
+  if (!comment && !outcomeTree && !questions.length) return null;
   return (
     <div className="th">
-      {comment || outcomeHtml ? (
+      {comment || outcomeTree ? (
         // the comment and what was done about it are one group
         <div className="th-qa">
           {comment ? (
@@ -179,7 +179,7 @@ export function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, quest
               <p className="th-text">{comment}</p>
             </section>
           ) : null}
-          {outcomeHtml ? <Outcome html={outcomeHtml} resolved={resolved} fresh={outcomeFresh} now={now} /> : null}
+          {outcomeTree ? <Outcome tree={outcomeTree} resolved={resolved} fresh={outcomeFresh} now={now} /> : null}
         </div>
       ) : null}
       <PropContext.Provider value={onProp}>

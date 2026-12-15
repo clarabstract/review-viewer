@@ -2,6 +2,7 @@
 // `revising` ran, until `revised`, or until the mark expires. Ported from the
 // solution planner's tests, against the stub adapter.
 import assert from 'node:assert/strict';
+import { treeHtml } from './tree-html.mjs';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +40,7 @@ const REVIEW = `{ review {
   version
   revision { status started reason newChecks }
   notes { note }
-  answers { target note outcomeHtml }
+  answers { target note outcomeTree }
   stale { answers { entry reason } questions { id reason } }
 } }`;
 const state = async (s) => {
@@ -112,7 +113,7 @@ test('save during hold: checked against the held version, so a target the files 
     viewerOutcome(s.dir, { note: 'second' }, 'Kept, as you asked.', { adapter });
     await wait(400);
     const st = await state(s);
-    assert.match(st.answers.find((x) => x.target === 'note:second').outcomeHtml, /Kept, as you asked/);
+    assert.match(treeHtml(st.answers.find((x) => x.target === 'note:second').outcomeTree), /Kept, as you asked/);
   } finally {
     await s.close();
   }

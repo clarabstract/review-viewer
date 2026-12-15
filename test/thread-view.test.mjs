@@ -1,7 +1,6 @@
 // The Markdown subset of replies and outcomes, the split of a reply's
 // parenthesised metadata lines, and the thread markup every place shares.
-// Ported from the solution planner's tests; references go through a stand-in
-// for an adapter's richText.
+// Ported from the solution planner's tests; what {references} name is a stand-in's.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
@@ -10,27 +9,27 @@ import { ThreadView } from '../src/build/ui.mjs';
 import { markdown, splitReplyMeta } from '../src/markdown.mjs';
 import { THREAD_CSS } from '../src/ui/css.mjs';
 import { revealTop, scrollPlan } from '../src/ui/thread-plan.mjs';
-import { esc } from '../src/util.mjs';
+import { treeHtml } from './tree-html.mjs';
 
-// an adapter's richText: text is escaped, and {ref} links to its item
-const rich = (t) => esc(t).replace(/\{([\w.-]+)\}/g, (_, r) => `<a class="ref" href="#${r}">${r}</a>`);
-const md = (s) => markdown(s, rich);
+// as the page draws it: {send-reminders} is on the page, under that element id
+const linkOf = (name) => (name === 'send-reminders' ? { dom: 'send-reminders', label: name } : null);
+const md = (s) => treeHtml(markdown(s, linkOf));
 const REF = '{send-reminders}';
 
 test('markdown: paragraphs, emphasis, code, headings, quotes', () => {
-  assert.equal(md('one\ntwo\n\nthree'), '<p>one two</p>\n<p>three</p>');
+  assert.equal(md('one\ntwo\n\nthree'), '<p>one two</p><p>three</p>');
   assert.equal(md('a **b** *c* _d_ `e`'), '<p>a <strong>b</strong> <em>c</em> <em>d</em> <code>e</code></p>');
-  assert.equal(md('snake_case_name and 2*3*4'), '<p>snake_case_name and 2*3*4</p>');
+  assert.equal(md('snake_case_name and 2 * 3 * 4'), '<p>snake_case_name and 2 * 3 * 4</p>');
   assert.equal(md('## Title'), '<p><strong>Title</strong></p>');
   assert.equal(md('> quoted\n> more'), '<blockquote><p>quoted more</p></blockquote>');
-  assert.equal(md('```\nconst a = 1 < 2;\n\n  x\n```'), '<pre><code>const a = 1 &lt; 2;\n\n  x</code></pre>');
+  assert.equal(md('```\nconst a = 1 < 2;\n\n  x\n```'), '<pre><code>const a = 1 &lt; 2;\n\n  x\n</code></pre>');
 });
 
 test('markdown: lists with one level of nesting', () => {
-  assert.equal(md('- a\n- b\n  - c\n  - d\n- e'), '<ul><li>a</li><li>b<ul><li>c</li><li>d</li></ul></li><li>e</li></ul>');
+  assert.equal(md('- a\n- b\n  - c\n  - d\n- e'), '<ul><li>a</li><li>b <ul><li>c</li><li>d</li></ul> </li><li>e</li></ul>');
   assert.equal(md('1. one\n2. two'), '<ol><li>one</li><li>two</li></ol>');
   assert.equal(md('* x\n  continued'), '<ul><li>x continued</li></ul>');
-  assert.equal(md('intro\n- a'), '<p>intro</p>\n<ul><li>a</li></ul>');
+  assert.equal(md('intro\n- a'), '<p>intro</p><ul><li>a</li></ul>');
 });
 
 test('markdown: links are http(s) only, in a new tab', () => {
@@ -63,8 +62,27 @@ test('markdown: raw HTML and odd markers are only ever text', () => {
     '- <b onmouseover=alert(1)>x</b>\n  - <i>y</i>',
     '> <iframe src=javascript:alert(1)>',
     '# <svg onload=alert(1)>',
+    '![x](javascript:alert(1))',
+    '![x](https://example.com/track.png)',
+    '<https://example.com><script>1</script>',
+    '[x][1]\n\n[1]: javascript:alert(1)',
+    '[x][1]\n\n[1]: //evil.example',
+    '<javascript:alert(1)>',
+    '<named-commits onclick=alert(1)>x</named-commits>',
+    '[a](&#106;avascript:alert(1))',
+    '<div>\n\n**b**\n\n</div><style>*{display:none}</style>',
   ];
+  const ALLOWED = new Set(['p', 'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'a', 'br', 'hr', 'named-commits']);
+  const walk = (node, s) => {
+    if (node.type === 'text') return;
+    if (node.type !== 'root') {
+      assert.ok(ALLOWED.has(node.tagName), `${s}: ${node.tagName}`);
+      for (const [k, v] of Object.entries(node.properties)) assert.ok((k === 'href' && /^(https?:|#)/.test(v)) || k === 'start' || (k === 'control' && node.tagName === 'named-commits'), `${s}: ${k}=${v}`);
+    }
+    for (const c of node.children) walk(c, s);
+  };
   for (const s of nasty) {
+    walk(markdown(s, linkOf), s);
     const out = md(s);
     assert.doesNotMatch(out.replace(/<\/?(p|strong|em|code|pre|ul|ol|li|blockquote|a)\b[^>]*>/g, ''), /</, s);
     assert.doesNotMatch(out, /<(script|img|iframe|svg|b|i)\b/i, s);
@@ -74,6 +92,11 @@ test('markdown: raw HTML and odd markers are only ever text', () => {
     assert.equal(typeof md(s), 'string', s);
   }
   assert.equal(md('**unclosed'), '<p>**unclosed</p>');
+});
+
+test('markdown: what the page would have to fetch is not drawn, and text nested past all sense is shown as typed', () => {
+  assert.equal(md('![a chart](https://example.com/c.png)'), '<p>![a chart](https://example.com/c.png)</p>');
+  assert.match(md(`${'>'.repeat(20000)} deep`), /^<p>&gt;&gt;/);
 });
 
 test('splitReplyMeta takes a parenthesised first and last paragraph apart from the answer', () => {
@@ -98,7 +121,7 @@ const NOW = Date.parse('2026-11-27T12:00:00Z');
 test('thread: a question with a reply is two labelled blocks, the metadata split out', () => {
   const html = tv.html({
     now: NOW,
-    questions: [{ q: { text: 'Why <b>this</b>?', asked: '2026-11-27T11:55:00Z', replied: '2026-11-27T09:00:00Z', replyHtml: '<p>Because.</p>', replyHead: 'Forked from the planning session.', replyFoot: 'Answered by sonnet.' }, fresh: true }],
+    questions: [{ q: { text: 'Why <b>this</b>?', asked: '2026-11-27T11:55:00Z', replied: '2026-11-27T09:00:00Z', replyTree: markdown('Because.'), replyHead: 'Forked from the planning session.', replyFoot: 'Answered by sonnet.' }, fresh: true }],
   });
   assert.match(html, /th-you th-question"><p class="th-k"><span class="th-who">You asked<\/span><span class="th-when">5 min ago<\/span>/);
   assert.match(html, /Why &lt;b&gt;this&lt;\/b&gt;\?/);
@@ -118,14 +141,14 @@ test('thread: a question with no reply shows a waiting status in the reply\'s pl
 
 test('thread: comment and outcome, and several questions kept apart, newest last', () => {
   const html = tv.html({
-    now: NOW, comment: 'Too <many> boxes.\nTwo lines.', outcomeHtml: '<p>Removed one.</p>', resolved: '2026-11-20T12:00:00Z',
-    questions: [{ q: { text: 'first?', asked: '2026-11-26T12:00:00Z', replyHtml: '<p>a</p>', replied: '2026-11-26T13:00:00Z' } }, { q: { text: 'second?', asked: '2026-11-27T11:00:00Z' } }],
+    now: NOW, comment: 'Too <many> boxes.\nTwo lines.', outcomeTree: markdown('Removed one.'), resolved: '2026-11-20T12:00:00Z',
+    questions: [{ q: { text: 'first?', asked: '2026-11-26T12:00:00Z', replyTree: markdown('a'), replied: '2026-11-26T13:00:00Z' } }, { q: { text: 'second?', asked: '2026-11-27T11:00:00Z' } }],
   });
   assert.match(html, /th-comment"><p class="th-k"><span class="th-who">You commented<\/span><\/p><p class="th-text">Too &lt;many&gt; boxes\.\nTwo lines\./);
   assert.match(html, /th-them th-outcome"><p class="th-k"><span class="th-who">Outcome<\/span><span class="th-when">[^<]+<\/span>/);
   assert.ok(html.indexOf('You commented') < html.indexOf('Outcome') && html.indexOf('Outcome') < html.indexOf('first?') && html.indexOf('first?') < html.indexOf('second?'));
   assert.equal((html.match(/class="th-qa"/g) || []).length, 3, 'a group each for the comment and the two questions');
-  assert.match(tv.html({ outcomeHtml: '<p>x</p>' }), /th-outcome/);
+  assert.match(tv.html({ outcomeTree: markdown('x') }), /th-outcome/);
   assert.equal(tv.html({}), '');
   assert.match(tv.css, /\.th-qa \{[^}]*border-top: 1px solid var\(--rule\)/);
   assert.match(tv.css, /\.th-them \{[^}]*background: var\(--accent-tint\)[^}]*border-left: 3px solid var\(--accent\)/);
@@ -152,7 +175,7 @@ test('revealTop: moves as little as it can, lines up an entry taller than the bo
 });
 
 test('markdown: a #anchor link is a link on this page, in the same tab; nothing else is', () => {
-  assert.equal(md('See [the case](#requirement-r1) and [docs](https://example.com).'), '<p>See <a href="#requirement-r1">the case</a> and <a href="https://example.com" target="_blank" rel="noopener noreferrer">docs</a>.</p>');
+  assert.equal(md('See [the case](#requirement-r1) and [docs](https://example.com).'), '<p>See <a class="ref" href="#requirement-r1">the case</a> and <a href="https://example.com" target="_blank" rel="noopener noreferrer">docs</a>.</p>');
   for (const bad of ['#', '#a"onclick=1', '#a b', '#<x>', '/relative', 'mailto:a@b.c']) {
     const out = md(`[go](${bad})`);
     assert.doesNotMatch(out, /<a /, bad);

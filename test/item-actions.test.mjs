@@ -10,6 +10,7 @@ import { settle } from './jsdom-page.mjs';
 import { CommandError } from '../src/command-error.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { docOf, noteItem } from './state-doc.mjs';
+import { markdown } from '../src/markdown.mjs';
 
 after(closeReviewPages);
 
@@ -200,7 +201,7 @@ test('the keyboard: Ctrl+Enter sends from the panel, plain Enter is a new line, 
 });
 
 test('a reply is new until its thread is opened; the marker says so, and opening marks it read with the server', async () => {
-  const q = { id: 'q1', note: 'A', text: 'Why?', status: 'answered', asked: '2026-12-01T00:00:00Z', replied: 'r1', replyHtml: '<p>Because <code>HEAD</code>.</p>', replyFoot: 'Answered by sonnet.' };
+  const q = { id: 'q1', note: 'A', text: 'Why?', status: 'answered', asked: '2026-12-01T00:00:00Z', replied: 'r1', replyTree: markdown('Because `HEAD`.'), replyFoot: 'Answered by sonnet.' };
   const p = await page({ state: { ...STATE, questions: [q] } });
   const mark = p.acts('note:A').querySelector('.ia-mark');
   assert.ok(mark.classList.contains('ia-new'));
@@ -221,7 +222,7 @@ test('a reply is new until its thread is opened; the marker says so, and opening
 });
 
 test('a mark the server refuses is sent once while the thread is open, not again and again; opening it again tries once more', async () => {
-  const q = { id: 'q1', note: 'A', text: 'Why?', status: 'answered', asked: '2026-12-01T00:00:00Z', replied: 'r1', replyHtml: '<p>Because.</p>' };
+  const q = { id: 'q1', note: 'A', text: 'Why?', status: 'answered', asked: '2026-12-01T00:00:00Z', replied: 'r1', replyTree: markdown('Because.') };
   const p = await page({ state: { ...STATE, questions: [q] } });
   p.server.refuseSeen = new CommandError('UNAVAILABLE', 'seen.yaml cannot be read');
   const sent = () => p.server.posts.filter(([u]) => u === 'markSeen').length;
@@ -241,7 +242,7 @@ test('a mark the server refuses is sent once while the thread is open, not again
 });
 
 test('an outcome under a note shows after its controls and counts as read once on screen', async () => {
-  const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule', outcome: 'Done.', outcomeHtml: '<p>Done.</p>', resolved: 't1' }] } });
+  const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule', outcome: 'Done.', outcomeTree: markdown('Done.'), resolved: 't1' }] } });
   const block = p.q('#note-a > .rv + .ia-outcome');
   assert.ok(block, 'under the note');
   assert.equal(block.querySelector('.th-outcome .th-who').textContent, 'Outcome');
@@ -255,7 +256,7 @@ test('an outcome under a note shows after its controls and counts as read once o
 
 test('a proposed answer: Use records it on the server; a refusal is said as it is; Edit first fills the comment box, recording nothing', async () => {
   const pv = { fp: 'f1', status: 'open', kind: 'answer', replace: false, elsewhere: false, targetName: 'the note “Pick A”', fields: { verdict: 'overrule', comment: 'A template is enough.' }, recorded: {}, target: { note: 'A' } };
-  const q = { id: 'q1', note: 'A', text: 'Overrule it?', status: 'answered', replied: 'r1', replyHtml: '<p>Yes.</p>', proposalView: pv };
+  const q = { id: 'q1', note: 'A', text: 'Overrule it?', status: 'answered', replied: 'r1', replyTree: markdown('Yes.'), proposalView: pv };
   const p = await page({ state: { ...STATE, seen: { q1: 'r1' }, questions: [q] } });
   let answer = () => { throw new CommandError('CONFLICT', 'it has changed since the page showed it'); };
   p.server.proposal = (b) => answer(b);
@@ -288,7 +289,7 @@ test('a proposed answer: Use records it on the server; a refusal is said as it i
 });
 
 test('the progress widget opens a question on something gone by its pill, to read only', async () => {
-  const q = { id: 'q9', note: 'gone', text: 'Old?', status: 'answered', replied: 'r9', replyHtml: '<p>Was.</p>' };
+  const q = { id: 'q9', note: 'gone', text: 'Old?', status: 'answered', replied: 'r9', replyTree: markdown('Was.') };
   const p = await page({ state: { ...STATE, seen: { q9: 'r9' }, questions: [q], stale: { questions: [{ id: 'q9', reason: 'its note is gone' }] } } });
   p.q('.pw-pill').click();
   p.q('#pw-tab-qs').click();

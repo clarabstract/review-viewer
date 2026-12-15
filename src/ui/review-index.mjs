@@ -69,10 +69,10 @@ export function indexReview(review, words) {
   const seen = {};
   for (const m of (review.reviewer && review.reviewer.seen) || []) seen[m.id] = m.value;
 
-  const isNew = (q) => Boolean(q && q.status === 'answered' && q.replyHtml) && seen[q.id] !== (q.replied || 'yes');
+  const isNew = (q) => Boolean(q && q.status === 'answered' && q.replyTree) && seen[q.id] !== (q.replied || 'yes');
   const outcomeNew = (id) => {
     const a = answers[id];
-    return Boolean(a && a.outcomeHtml) && seen[`o:${id}`] !== (a.resolved || 'yes');
+    return Boolean(a && a.outcomeTree) && seen[`o:${id}`] !== (a.resolved || 'yes');
   };
   return {
     review,

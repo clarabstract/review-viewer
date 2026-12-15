@@ -3,6 +3,7 @@
 // codes, and the defences the REST routes have (host, origin, content type,
 // body size; there is no token) plus Yoga's defaults turned off.
 import assert from 'node:assert/strict';
+import { treeHtml } from './tree-html.mjs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -57,7 +58,7 @@ const REVIEW = `{ review {
   notes { note kind level on name dom }
   items { on type dom }
   walkthrough
-  answers { target note verdict comment outcome outcomeHtml }
+  answers { target note verdict comment outcome outcomeTree }
   questions { id target text status answering wakeFailed }
   stale { answers { entry reason } questions { id reason } }
   attention { canCorrect }
@@ -249,11 +250,11 @@ test('graphql: a proposed answer shows on its question and actOnProposal records
   reply(dir, 'q1', 'Yes, accept it.', { adapter: stub, proposal: { verdict: 'accept', comment: 'As proposed' } });
   const s = await serve({ dir });
   try {
-    const r = await query(s, '{ review { questions { id reply replyHtml proposalView { fp kind status target targetName elsewhere fields { verdict comment } recorded { verdict } replace } } } }');
+    const r = await query(s, '{ review { questions { id reply replyTree proposalView { fp kind status target targetName elsewhere fields { verdict comment } recorded { verdict } replace } } } }');
     assert.equal(r.errors, null);
     const [q] = r.data.review.questions;
     assert.equal(q.reply, 'Yes, accept it.');
-    assert.match(q.replyHtml, /Yes, accept it/);
+    assert.match(treeHtml(q.replyTree), /Yes, accept it/);
     assert.deepEqual({ ...q.proposalView, fp: typeof q.proposalView.fp }, {
       fp: 'string', kind: null, status: 'open', target: 'note:first', targetName: 'the note “The first note, about the shape of thing”', elsewhere: false,
       fields: { verdict: 'accept', comment: 'As proposed' }, recorded: { verdict: null }, replace: false,

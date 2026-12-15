@@ -10,7 +10,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { folderReader } from '../src/readers.mjs';
 import { docAdapter } from '../src/review-doc.mjs';
-import { esc } from '../src/util.mjs';
 import { fakeRater } from './fake-rater.mjs';
 import { docOf } from './state-doc.mjs';
 
@@ -75,4 +74,4 @@ const base = {
   // ratings in review/attention.json, when a test writes one; a stand-in rater
   attention: { rater: async () => fakeRater },
 };
-export default { ...docAdapter(base), targets, richText: () => esc };
+export default { ...docAdapter(base), targets };

@@ -10,12 +10,12 @@
 export const REVIEW_FIELDS = /* GraphQL */ `
   fragment AnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved status proposedBy casesChanged factors
+    outcome outcomeTree resolved status proposedBy casesChanged factors
     decision { quote date how question }
   }
   fragment QuestionFields on Question {
     id target note on at finding kind text asked status answering wakeFailed
-    reply replied replyHtml replyHead replyFoot proposalDropped
+    reply replied replyTree replyHead replyFoot proposalDropped
     proposalView {
       fp kind status target targetName elsewhere replace used reason gone
       fields { verdict answer comment quote date }
@@ -99,7 +99,7 @@ export const MARK_SEEN = /* GraphQL */ `
 const RATED_ANSWER = /* GraphQL */ `
   fragment RatedAnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeHtml resolved status proposedBy casesChanged factors
+    outcome outcomeTree resolved status proposedBy casesChanged factors
     decision { quote date how question }
   }
 `;
@@ -114,7 +114,7 @@ const RATED_RATING = /* GraphQL */ `
 const ASKED_QUESTION = /* GraphQL */ `
   fragment AskedQuestionFields on Question {
     id target note on at finding kind text asked status answering wakeFailed
-    reply replied replyHtml replyHead replyFoot proposalDropped
+    reply replied replyTree replyHead replyFoot proposalDropped
     proposalView {
       fp kind status target targetName elsewhere replace used reason gone
       fields { verdict answer comment quote date }

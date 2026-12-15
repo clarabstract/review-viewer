@@ -27,7 +27,7 @@ export function viewOf(review, target) {
     rating: rating ? rating.level : null,
     page: rating ? rating.page : null, // the level the rating gives it on the page, over the document's
     comments: answer && answer.comment ? 1 : 0,
-    outcome: Boolean(answer && answer.outcomeHtml),
+    outcome: Boolean(answer && answer.outcomeTree),
     outcomeNew,
     questions: questions.length,
     waiting: questions.filter((q) => q.status !== 'answered').length,

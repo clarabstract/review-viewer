@@ -17,41 +17,7 @@ import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
 import { casesCount, documentTag, listBlocks } from './document-data.mjs';
 
-// ---- Prose ---------------------------------------------------------------
-
-// The restricted prose a document's text is written in: paragraphs split by a
-// blank line, `code` in backticks, and {references} to items on the page,
-// which link to them. A reference to nothing on the page shows as code, and
-// so does code that names nothing there; code that is exactly the name of an
-// item (its id, or one of its `refs`) links to it, as {name} would.
-export function prose(text, links = new Map()) {
-  const inline = (s) =>
-    s
-      .split(/(`[^`]*`|\{[^{}]+\})/)
-      .map((part) => {
-        if (/^`[^`]*`$/.test(part)) {
-          // code that is exactly the name of an item on the page links to it
-          const name = part.slice(1, -1);
-          const to = links.get(name);
-          return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(name)}</code></a>` : `<code>${esc(name)}</code>`;
-        }
-        const ref = /^\{([^{}]+)\}$/.exec(part);
-        if (ref && (links.has(ref[1]) || !/\s/.test(ref[1]))) { // braces around words that name nothing are just braces
-          const to = links.get(ref[1]);
-          return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(to.label ?? ref[1])}</code></a>` : `<code>${esc(ref[1])}</code>`;
-        }
-        return esc(part);
-      })
-      .join('');
-  return String(text ?? '')
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => `<p>${inline(p.replace(/\s*\n\s*/g, ' '))}</p>`)
-    .join('');
-}
-
-const inlineProse = (text, links) => prose(text, links).replace(/^<p>|<\/p>$/g, '').replace(/<\/p><p>/g, ' ');
+// ---- Links ---------------------------------------------------------------
 
 // What {references} and `code` in prose link to: each item by its id, then by
 // its `refs` (names the item answers to, such as the members of a type),
@@ -339,7 +305,7 @@ ${documentTag(document, scriptJson)}${clientBundleTag(bundle)}${bodyEnd}</body><
 
 // ---- An adapter from a document -------------------------------------------
 
-// Fills in an adapter's render, title, targets and richText from
+// Fills in an adapter's render, title and targets from
 // `doc(model)`, which returns the ReviewDoc. The document is built once per
 // model. Everything else (name, url, cli, check, files, load, isLoadError,
 // words, answerer...) is the skill's own. The "what changed" view compares
@@ -364,17 +330,6 @@ export function docAdapter(base) {
     render: (model, opts) => renderDoc(docOf(model), opts),
     title: (model) => docOf(model).title,
     targets: (model) => docTargets(docOf(model)),
-    richText: (model) => {
-      const links = linkMap(itemsOf(docOf(model)));
-      // a piece of text between code or bold: inlineProse trims, and the spaces at its ends matter here
-      const rich = (s) => /^\s*/.exec(s)[0] + (s.trim() ? inlineProse(s, links) + /\s*$/.exec(s)[0] : '');
-      // code in a reply that names an item links to it
-      rich.code = (name) => {
-        const to = links.get(name);
-        return to ? `<a class="ref" href="#${esc(to.dom)}"><code>${esc(name)}</code></a>` : null;
-      };
-      return rich;
-    },
     isLoadError: (e) => e instanceof NoCompareError || (base.isLoadError ? base.isLoadError(e) : false),
   };
 }

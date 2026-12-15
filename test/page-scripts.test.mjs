@@ -16,6 +16,7 @@ import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
 import { docOf } from './state-doc.mjs';
 import adapter from './stub-adapter.mjs';
+import { markdown } from '../src/markdown.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixture');
@@ -86,8 +87,8 @@ const STATE = {
   items: [{ on: 'doc', type: 'file', dom: 'doc' }],
   answers: [{ note: 'B', verdict: 'accept' }],
   questions: [
-    { id: 'q1', note: 'A', text: 'Why  A?', status: 'answered', replyHtml: '<p>Because.</p>', replied: 'r1' },
-    { id: 'q2', note: 'gone', text: 'Old?', status: 'answered', replyHtml: '<p>Was.</p>', replied: 'r2' },
+    { id: 'q1', note: 'A', text: 'Why  A?', status: 'answered', replyTree: markdown('Because.'), replied: 'r1' },
+    { id: 'q2', note: 'gone', text: 'Old?', status: 'answered', replyTree: markdown('Was.'), replied: 'r2' },
     { id: 'q3', note: 'C', text: 'And C?', status: 'open', answering: 'watcher' },
   ],
   stale: { questions: [{ id: 'q2', reason: 'its note is gone' }] },
@@ -95,7 +96,7 @@ const STATE = {
 };
 // what was read, as the server's state says: every reply but q1's
 const READ = { q1: 'r1', q2: 'r2' };
-const OUTCOMES = [{ note: 'B', verdict: 'accept', outcome: 'x', outcomeHtml: '<p>x</p>', resolved: 't1' }, { on: 'doc', outcome: 'y', outcomeHtml: '<p>y</p>', resolved: 't2' }];
+const OUTCOMES = [{ note: 'B', verdict: 'accept', outcome: 'x', outcomeTree: markdown('x'), resolved: 't1' }, { on: 'doc', outcome: 'y', outcomeTree: markdown('y'), resolved: 't2' }];
 
 async function widget({ state = STATE, notes = STATE.notes.slice(0, 1) } = {}) {
   const p = await reviewPage({ state, doc: docOf({ notes }) });

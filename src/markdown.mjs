@@ -1,97 +1,103 @@
-// A small, safe Markdown subset for a reply or an outcome (never for the
-// presentation's prose, nor the reviewer's own text). Everything is escaped
-// first, so raw HTML shows as text. Rendered: paragraphs, **bold**, *italic*,
-// _italic_, `code`, fenced code blocks, headings (as bold lines), > quotes,
-// -/* and 1. lists with one level of nesting, and [text](http(s) url or #in-page anchor) links.
-// The plain text between them goes through `richText`, the adapter's, which
-// escapes it and may link its {references} (never inside code); by default it
-// is only escaped. `rich.code(text)`, if it has one, may return a link for a
-// code span (inline code only, never a fenced block), or null to leave it.
+// A reply or an outcome, which is Markdown, as elements: a tree the page
+// draws with its own components (src/ui/Markdown.jsx), never as HTML. (The
+// document's prose is not Markdown, and neither is the reviewer's own text.)
+//
+// The tree is hast, as plain JSON, and holds only what is listed here:
+// paragraphs (a heading is one, in bold), strong and em, code, quotes, lists,
+// links to the web and to this page. HTML in the text, an image and a link
+// anywhere else are shown as they were typed. Two things are the page's:
+//   a with an href of "#<element id>"   what {name}, or `name`, names on the page
+//   named-commits                       text that may name commits (Refs.jsx)
 //
 // splitReplyMeta takes the parenthesised first and last paragraphs of a reply
 // ("(Forked from the planning session.)", "(Answered by sonnet.)") apart from
 // the answer itself.
 
-import { esc } from './util.mjs';
+import { sanitize } from 'hast-util-sanitize';
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { toHast } from 'mdast-util-to-hast';
+import { refsIn } from './ui/git-refs.mjs';
 
-const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+?)\*\*|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_\n]*?)_(?!\w)/g;
-const SAFE_URL = /^https?:\/\/[^\s<>"']+$/i;
-const PAGE_LINK = /^#[\w.:-]+$/; // an anchor on this page
+const ALLOWED = {
+  tagNames: ['p', 'strong', 'em', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a', 'br', 'hr'],
+  attributes: { a: ['href'], ol: ['start'] },
+  protocols: { href: ['http', 'https'] },
+};
+const WEB = /^https?:\/\/[^\s<>"']+$/i;
+const ON_PAGE = /^#[\w.:-]+$/;
 
-function inline(rich, s, depth = 0) {
-  let out = '';
-  let last = 0;
-  for (const t of s.matchAll(TOKEN)) {
-    out += rich(s.slice(last, t.index));
-    last = t.index + t[0].length;
-    if (t[1] !== undefined) out += rich.code?.(t[1]) ?? `<code>${esc(t[1])}</code>`;
-    else if (t[2] !== undefined) {
-      out += SAFE_URL.test(t[3])
-        ? `<a href="${esc(t[3])}" target="_blank" rel="noopener noreferrer">${esc(t[2])}</a>`
-        : PAGE_LINK.test(t[3]) ? `<a href="${esc(t[3])}">${esc(t[2])}</a>` : esc(t[0]);
-    } else if (depth > 4) out += esc(t[0]);
-    else if (t[4] !== undefined) out += `<strong>${inline(rich, t[4], depth + 1)}</strong>`;
-    else out += `<em>${inline(rich, t[5] ?? t[6], depth + 1)}</em>`;
-  }
-  return out + rich(s.slice(last));
+const text = (value) => ({ type: 'text', value });
+const element = (tagName, children, properties = {}) => ({ type: 'element', tagName, properties, children });
+
+// What Markdown has and a reply doesn't, as what it is there: `typed(node)` is its source.
+function plainer(node, typed, inline = false) {
+  if (node.type === 'html') return inline ? text(node.value) : { type: 'paragraph', children: [text(node.value)] };
+  if (node.type === 'image' || node.type === 'imageReference') return text(typed(node));
+  if (!node.children) return node;
+  const holdsText = ['paragraph', 'heading', 'emphasis', 'strong', 'link', 'linkReference'].includes(node.type);
+  const children = node.children.map((c) => plainer(c, typed, holdsText));
+  return node.type === 'heading' ? { ...node, type: 'paragraph', depth: undefined, children: [{ type: 'strong', children }] } : { ...node, children };
 }
 
-const FENCE = /^\s*```/;
-const HEADING = /^\s{0,3}#{1,6}\s+(.*)$/;
-const QUOTE = /^\s{0,3}>\s?(.*)$/;
-const ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
-
-function list(rich, items) {
-  // items: { indent, ordered, text, kids: [] } already nested one level
-  const tag = (ordered) => (ordered ? 'ol' : 'ul');
-  const render = (arr) => `<${tag(arr[0].ordered)}>${arr.map((i) => `<li>${inline(rich, i.text.join(' '))}${i.kids.length ? render(i.kids) : ''}</li>`).join('')}</${tag(arr[0].ordered)}>`;
-  return render(items);
-}
-
-export function markdown(value, rich = esc) {
-  const lines = String(value ?? '').replace(/\r\n?/g, '\n').split('\n');
+// text in one piece where it was cut around HTML
+function joined(nodes) {
   const out = [];
-  let i = 0;
-  const starts = (l) => FENCE.test(l) || HEADING.test(l) || QUOTE.test(l) || ITEM.test(l);
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim()) { i++; continue; }
-    if (FENCE.test(line)) {
-      const body = [];
-      i++;
-      while (i < lines.length && !FENCE.test(lines[i])) body.push(lines[i++]);
-      i++; // the closing fence, or the end
-      out.push(`<pre><code>${esc(body.join('\n'))}</code></pre>`);
-      continue;
-    }
-    let h = HEADING.exec(line);
-    if (h) { out.push(`<p><strong>${inline(rich, h[1].replace(/\s+#+\s*$/, ''))}</strong></p>`); i++; continue; }
-    if (QUOTE.test(line)) {
-      const body = [];
-      while (i < lines.length && QUOTE.test(lines[i])) body.push(QUOTE.exec(lines[i++])[1]);
-      out.push(`<blockquote>${body.join('\n').split(/\n\s*\n/).filter((p) => p.trim()).map((p) => `<p>${inline(rich, p.trim().replace(/\s*\n\s*/g, ' '))}</p>`).join('')}</blockquote>`);
-      continue;
-    }
-    if (ITEM.test(line)) {
-      const top = [];
-      let cur = null;
-      let kid = null;
-      while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !HEADING.test(lines[i]) && !QUOTE.test(lines[i])) {
-        const it = ITEM.exec(lines[i]);
-        if (it) {
-          const entry = { ordered: /\d/.test(it[2]), text: [it[3].trim()], kids: [] };
-          if (!cur || it[1].length < 2) { top.push(entry); cur = entry; kid = null; } else { cur.kids.push(entry); kid = entry; }
-        } else (kid || cur).text.push(lines[i].trim());
-        i++;
-      }
-      out.push(list(rich, top));
-      continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && (para.length === 0 || !starts(lines[i]))) para.push(lines[i++].trim());
-    out.push(`<p>${inline(rich, para.join(' '))}</p>`);
+  for (const n of nodes) {
+    const last = out.at(-1);
+    if (n.type === 'text' && last?.type === 'text') out[out.length - 1] = text(last.value + n.value);
+    else out.push(n);
   }
-  return out.join('\n');
+  return out;
+}
+
+const commits = (value, control) => (refsIn(value).length ? element('named-commits', [text(value)], control ? { control: true } : {}) : text(value));
+const HOLDS_BLOCKS = new Set(['ul', 'ol', 'blockquote']);
+
+// `value`: the Markdown. `linkOf(name, { code })`: what {name}, or with `code`
+// `name`, is on the page, { dom (its element id), label, code (false: its label is words) }, or null.
+export function markdown(value, linkOf = () => null) {
+  const source = String(value ?? '');
+  const typed = ({ position: p }) => source.slice(p.start.offset, p.end.offset);
+
+  const linked = ({ dom, label, code = true }, name) => element('a', [code ? element('code', [commits(label ?? name, true)]) : commits(label ?? name, true)], { href: `#${dom}` });
+  // {names} in text: a link, and as typed when it is nothing on the page
+  const named = (s) => s.split(/(\{[^{}]+\})/).filter(Boolean).map((part) => {
+    const name = /^\{([^{}]+)\}$/.exec(part)?.[1];
+    const to = name && linkOf(name, { code: false });
+    return to ? linked(to, name) : commits(part);
+  });
+
+  // what is sent: new nodes, with nothing of the parser's on them
+  const finish = (node, { inLink = false, inPre = false, inCode = false } = {}) => {
+    if (node.type === 'text') {
+      if (inPre || inCode) return [commits(node.value, inLink)];
+      const s = node.value.replace(/\s*\n\s*/g, ' ');
+      return inLink ? [commits(s, true)] : named(s);
+    }
+    if (node.type !== 'element') return [];
+    const { tagName, properties } = node;
+    if (tagName === 'a') {
+      const { href = '' } = properties;
+      if (inLink || !(WEB.test(href) || ON_PAGE.test(href))) return [commits(typed(node), inLink)];
+      return [element('a', within(node, { inLink: true }), { href })];
+    }
+    if (tagName === 'code' && !inPre && !inLink) {
+      const name = node.children[0]?.value ?? '';
+      const to = linkOf(name, { code: true });
+      if (to) return [linked({ ...to, label: name, code: true }, name)];
+    }
+    return [element(tagName, within(node, { inLink, inPre: inPre || tagName === 'pre', inCode: tagName === 'code' }), properties)];
+  };
+  const within = (node, where) => joined(node.children)
+    .filter((c) => c.type !== 'text' || c.value.trim() || !(node.type === 'root' || HOLDS_BLOCKS.has(node.tagName)))
+    .flatMap((c) => finish(c, where));
+
+  try {
+    return { type: 'root', children: within(sanitize(toHast(plainer(fromMarkdown(source), typed)), ALLOWED)) };
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    return { type: 'root', children: [element('p', [text(source)])] }; // nested past what can be drawn: as it was typed
+  }
 }
 
 // A reply's first and last paragraphs, when each is wholly one parenthesised

@@ -114,8 +114,8 @@ function Thread({ index, target, open, mode, propStatus, off, readAll, onProp })
     return { q: x, fresh: fresh(x.id), waiting: waitingText(x, words), propStatus: ps && ps.text, propRetry: ps && ps.retry };
   });
   const comment = mode !== 'comment' ? a.comment : '';
-  const hasThread = Boolean(comment || a.outcomeHtml || questions.length);
-  if (hasThread) return <ThreadView comment={comment} outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} onProp={onProp} words={words} />;
+  const hasThread = Boolean(comment || a.outcomeTree || questions.length);
+  if (hasThread) return <ThreadView comment={comment} outcomeTree={a.outcomeTree} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} onProp={onProp} words={words} />;
   return mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null;
 }
 
@@ -521,7 +521,7 @@ export function Panel() {
     const replies = {};
     let newReply = null;
     for (const x of qs) {
-      replies[x.id] = x.replyHtml ? x.replied || 'yes' : '';
+      replies[x.id] = x.replyTree ? x.replied || 'yes' : '';
       if (again && replies[x.id] && drawn.replies[x.id] !== replies[x.id]) newReply = x.id;
     }
     // the reader's place in the thread: kept, unless the plan says to show an entry

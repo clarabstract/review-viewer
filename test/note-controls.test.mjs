@@ -10,6 +10,7 @@ import { CONTROLS_CSS } from '../src/ui/css.mjs';
 import { settle } from './jsdom-page.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { docOf } from './state-doc.mjs';
+import { markdown } from '../src/markdown.mjs';
 
 after(closeReviewPages);
 
@@ -227,7 +228,7 @@ test('Approve list is also at the end of the findings: one box drawn twice, so p
 
 test('a proposed answer used in the panel replaces what was typed in the answer box, and its draft', async () => {
   const pv = { fp: 'f1', status: 'open', kind: 'answer', replace: false, elsewhere: false, targetName: 'the note “Who owns it?”', fields: { answer: 'The data team' }, recorded: {}, target: { note: 'Q' } };
-  const q = { id: 'q1', note: 'Q', text: 'Who?', status: 'answered', replied: 'r1', replyHtml: '<p>Them.</p>', proposalView: pv };
+  const q = { id: 'q1', note: 'Q', text: 'Who?', status: 'answered', replied: 'r1', replyTree: markdown('Them.'), proposalView: pv };
   const p = await page({ state: { ...STATE, seen: { q1: 'r1' }, questions: [q] } });
   const box = wrap(p, 'note:Q').querySelector('[data-rv-answer]');
   p.type(box, 'half typed');

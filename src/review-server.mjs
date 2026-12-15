@@ -34,7 +34,6 @@ import { SourceError, describeRefs, listCommits, listSources, readerAtRef } from
 
 export { SourceError };
 import { globBases, globsMatch, deepGlob } from './globs.mjs';
-import { markdown, splitReplyMeta } from './markdown.mjs';
 import { addressOf, findTarget } from './review-address.mjs';
 import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker } from './review-wake.mjs';
 import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, watchServer, writeServerFile } from './review-watch.mjs';
@@ -48,10 +47,9 @@ import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
-import { markRefs, refsInHtml } from './ui/git-refs.mjs';
 import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
-import { documentIn, withDocument } from './document-data.mjs';
+import { documentIn, linkOf, withDocument } from './document-data.mjs';
 import { selectReview } from './select-review.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
@@ -184,7 +182,6 @@ const badInput = (message) => new CommandError('BAD_INPUT', message);
 // how many of the pages' recent send keys a server keeps (see sentKeys)
 const SENT_KEYS = 1000;
 const MAX_DRAWN = 8; // versions of the page whose files are remembered
-const MISSED_FOR_MS = 60000; // before a commit that wasn't found is looked for again
 const MAX_VERSIONS = 20; // commits looked at for a version to pick
 const conflict = (message) => new CommandError('CONFLICT', message);
 
@@ -209,6 +206,7 @@ const conflict = (message) => new CommandError('CONFLICT', message);
 // taken(name), mount(name, serve, info), unmount(name) }. Requests reach
 // the folder by its path, /<name>/, which the shared server strips.
 export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
+  const { markdown, splitReplyMeta } = await import('./markdown.mjs'); // here, so that the other commands, which draw nothing, don't wait for its parser
   dir = path.resolve(dir);
   checkBind(bind);
   for (const h of allowHosts) checkAllowHost(h);
@@ -653,41 +651,27 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
   };
 
-  // The commits named in a reply or an outcome, marked for the page to show
-  // their message. Looking one up takes git, so a new text goes out unmarked
-  // and the page is told again once its commits are found. One the repository
-  // doesn't have is asked for again later: it may be committed by then.
-  const commitsFound = new Set();
-  const commitsMissed = new Map(); // ref -> when it was asked for last
-  const withCommits = (html) => {
-    const now = Date.now();
-    const ask = [...new Set(refsInHtml(html))].filter((r) => !commitsFound.has(r) && !(now - commitsMissed.get(r) < MISSED_FOR_MS)).slice(0, MAX_REFS);
-    if (ask.length) {
-      for (const r of ask) commitsMissed.set(r, now);
-      describeRefs(dir, ask).then((found) => {
-        const refs = Object.keys(found);
-        for (const r of refs) {
-          commitsFound.add(r);
-          commitsMissed.delete(r);
-        }
-        if (refs.length && !closedFlag) pushState();
-      }, () => {}); // no git here: they stay plain
-    }
-    return markRefs(html, (r) => commitsFound.has(r));
+  // A reply or an outcome as the page draws it. Kept by its text for as long
+  // as the plan is the same, since every push sends them all.
+  const trees = new WeakMap();
+  const markdownTree = (text, { model, document }) => {
+    if (!trees.has(document)) trees.set(document, new Map());
+    const known = trees.get(document);
+    if (!known.has(text)) known.set(text, markdown(text, adapter.linkOf?.(model) ?? ((name) => linkOf(document, name))));
+    return known.get(text);
   };
-  const richMarkdown = (text, model) => withCommits(markdown(text, adapter.richText(model)));
 
   // A question as the page has it
-  const questionState = (model, targets, q) => {
+  const questionState = (c, q) => {
     if (!q || typeof q !== 'object') return q;
     // a failed wake's details stay in the file, for the next agent; the page learns only that it failed
     const { wake, proposal, ...rest } = q;
     const out = { ...rest, answering: waker.answering(q), wakeFailed: q.status !== 'answered' && Boolean(wake?.failed) };
     // the page shows a proposal only as the server judges it now, never as stored
-    if (proposal) out.proposalView = proposalView(targets, answers, q);
+    if (proposal) out.proposalView = proposalView(c.targets, answers, q);
     if (typeof q.reply !== 'string') return out;
     const { head, body, foot } = splitReplyMeta(q.reply);
-    return { ...out, replyHtml: richMarkdown(body, model), replyHead: head, replyFoot: foot };
+    return { ...out, replyTree: markdownTree(body, c), replyHead: head, replyFoot: foot };
   };
 
   function state() {
@@ -710,8 +694,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       summaryLive: targets.summaryLive,
       reviewer: seenName() === NO_REVIEWER ? null : seenName(),
       seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
-      answers: answers.map((a) => answerView(model, targets, a)),
-      questions: questions.map((q) => questionState(model, targets, q)),
+      answers: answers.map((a) => answerView(c, a)),
+      questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention: attentionState(targets),
       problems: [answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
@@ -719,10 +703,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   }
 
   // An answer as the page has it: the outcome drawn, and whether a tick still counts
-  const answerView = (model, targets, a) => {
+  const answerView = (c, a) => {
     if (!a || typeof a !== 'object') return a;
-    const out = typeof a.outcome === 'string' ? { ...a, outcomeHtml: richMarkdown(a.outcome, model) } : { ...a };
-    const changed = casesState(targets, a);
+    const out = typeof a.outcome === 'string' ? { ...a, outcomeTree: markdownTree(a.outcome, c) } : { ...a };
+    const changed = casesState(c.targets, a);
     if (changed) out.casesChanged = changed; // a tick for the cases as they read before: it doesn't count
     return out;
   };
@@ -793,12 +777,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // What the commands' results look like on the page (state() has them so)
   const views = {
     answer: (entry) => {
-      const { model, targets } = plan();
-      return answerView(model, targets, entry);
+      return answerView(plan(), entry);
     },
     question: (q) => {
-      const { model, targets } = plan();
-      return questionState(model, targets, q);
+      return questionState(plan(), q);
     },
     reviewer: () => {
       const name = seenName();
@@ -999,7 +981,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       if (typeof data.question !== 'string' || !/^q\d{1,9}$/.test(data.question)) throw badInput('question must be a question id, such as q3');
       if (!['use', 'dismiss', 'restore'].includes(data.action)) throw badInput('action must be use, dismiss or restore');
       if (typeof data.fp !== 'string') throw badInput('fp must be the fingerprint the page was given');
-      const { model, targets } = plan();
+      const c = plan();
+      const { model, targets } = c;
       loadAnswers();
       if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
       // both files as on disk, under their locks: questions.yaml, then answers.yaml
@@ -1026,7 +1009,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       }
       pushState();
       const q = r.questions.find((x) => x && x.id === data.question);
-      return { ...(r.entry ? { entry: r.entry } : {}), question: questionState(model, targets, q) };
+      return { ...(r.entry ? { entry: r.entry } : {}), question: questionState(c, q) };
     },
     // Picks (or adds) who the review is for. Returns the reviewer settings.
     chooseReviewer(name) {

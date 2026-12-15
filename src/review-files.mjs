@@ -174,10 +174,10 @@ const cleanText = (v, field) => {
   return t || undefined;
 };
 
-// Fields only the planner writes, with the outcome command. outcomeHtml is
+// Fields only the planner writes, with the outcome command. outcomeTree is
 // what the server's state adds; a page that sends an entry back with it is
 // not refused.
-export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeHtml', 'status'];
+export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeTree', 'status'];
 // What an outcome on a finding says became of it (--status): fixed or moot
 // finish the finding; not-fixed, or no status, leaves it to the reviewer.
 export const OUTCOME_STATUSES = ['fixed', 'moot', 'not-fixed'];

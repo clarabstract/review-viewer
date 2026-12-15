@@ -1,4 +1,5 @@
-// Links to things on the page in a real browser: in the list of changes.
+// Links to things on the page in a real browser: in the list of changes, in
+// what a reply says, and the commits named there.
 import { expect, test } from './page.mjs';
 import { serveChanged } from './serve.mjs';
 
@@ -73,4 +74,34 @@ test('what was removed previews what it was, and goes nowhere', async ({ page, i
   if (isMobile) await page.locator('h1').tap();
   else await page.mouse.move(0, 0);
   await expect(preview(page)).toBeHidden();
+});
+
+test('an outcome: its links and commits are the page\'s own, and HTML in it is text', async ({ page, isMobile }) => {
+  const s = await open(page);
+  const outcome = page.locator('main .ia-outcome').first();
+  await expect(outcome).toContainText('<b>Not bold</b>');
+  await expect(outcome.locator('a[href="#export-claims"]').getByRole('img', { name: 'export' })).toBeVisible();
+  const commit = outcome.locator('.git-ref').first();
+  await expect(commit).toHaveText(s.sha.slice(0, 8));
+  const says = page.locator('.git-ref-pop');
+  if (isMobile) await commit.tap();
+  else await commit.hover();
+  await expect(says).toContainText('Say what it was');
+  await page.keyboard.press('Escape');
+  await expect(says).toBeHidden();
+  if (isMobile) {
+    await commit.tap();
+    await expect(says).toBeVisible();
+    await commit.tap();
+    await expect(says).toBeHidden();
+  } else {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400); // the mouse's leaving has nothing more to close
+    await page.keyboard.press('Tab'); // the keyboard is in use: focus shows
+    await commit.focus();
+    await expect(says).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(says).toBeHidden();
+    await expect(commit).toBeFocused();
+  }
 });

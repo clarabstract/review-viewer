@@ -19,6 +19,7 @@ import { startServer } from '../src/review-server.mjs';
 import { proposalFlags, takeProposal } from '../src/wake-claude-code.mjs';
 import { query } from './gql.mjs';
 import adapter from './stub-adapter.mjs';
+import { markdown } from '../src/markdown.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(HERE, 'fixture');
@@ -293,7 +294,7 @@ test('the wake block: malformed, repeated, fenced, quoted, misplaced or with ano
 
 // ---- On the page ----
 
-const threadWith = (pv, extra = {}, readOnly = false) => renderToStaticMarkup(createElement(ThreadView, { readOnly, questions: [{ q: { id: 'q1', text: 'Q', replyHtml: '<p>R</p>', proposalView: pv }, ...extra }] }));
+const threadWith = (pv, extra = {}, readOnly = false) => renderToStaticMarkup(createElement(ThreadView, { readOnly, questions: [{ q: { id: 'q1', text: 'Q', replyTree: markdown('R'), proposalView: pv }, ...extra }] }));
 
 test('the box shows the text exactly as stored, escaped, never rendered, with the target and the three buttons', () => {
   const text = '**not bold** <img src=x onerror=alert(1)> {note.x}\nsecond line';

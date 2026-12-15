@@ -32,8 +32,8 @@ import { selectReview } from '../select-review.mjs';
 import { Attention } from '../ui/Attention.jsx';
 import { ReviewBars } from '../ui/Banner.jsx';
 import { Changes, changesConfig } from '../ui/Changes.jsx';
+import { CommitRef } from '../ui/CommitRef.jsx';
 import { CSS, WITH_PROGRESS_CSS } from '../ui/css.mjs';
-import { GitRefs } from '../ui/GitRefs.jsx';
 import { LiveRoot } from '../ui/LiveRoot.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
@@ -63,7 +63,6 @@ function Overlays({ served }) {
       {served && (
         <>
           <ReviewBars />
-          <GitRefs />
           <Attention />
           <ProgressWidget />
           {ready && <Panel />}
@@ -72,6 +71,8 @@ function Overlays({ served }) {
     </>
   );
 }
+
+const COMMITS = { useCommits, CommitRef };
 
 // nothing until React has the page: the server drew none of it
 const OnceHydrated = ({ children }) => (useHydrated() ? children : null);
@@ -123,7 +124,7 @@ function start() {
       <ApolloProvider client={client}>
         <LiveRoot {...live}>
           <ReviewShared>
-            <CommitsContext.Provider value={useCommits}>
+            <CommitsContext.Provider value={COMMITS}>
               {shown && <ServedPage changes={changes} />}
             </CommitsContext.Provider>
           </ReviewShared>

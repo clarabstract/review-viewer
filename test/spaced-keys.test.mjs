@@ -2,6 +2,8 @@
 // a skill's): everything that carries a key from the page to the files, the
 // commands and the answerer, and back, takes it whole.
 import assert from 'node:assert/strict';
+import { markdown } from '../src/markdown.mjs';
+import { treeHtml } from './tree-html.mjs';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -10,7 +12,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { writeTold } from '../src/attention.mjs';
-import { docAdapter, prose, renderDoc } from '../src/review-doc.mjs';
+import { docAdapter, renderDoc } from '../src/review-doc.mjs';
 import { checkSeenMarks } from '../src/review-files.mjs';
 import { proposalFlags, takeProposal } from '../src/wake-claude-code.mjs';
 import { indexReview } from '../src/ui/review-index.mjs';
@@ -38,10 +40,10 @@ const doc = {
 };
 
 test('prose links {a key with a space}, and leaves braces around other words alone', () => {
-  const links = new Map([[KEY, { dom: 'write-x', label: KEY }]]);
-  assert.match(prose(`{${KEY}}`, links), /<a class="ref" href="#write-x"><code>writes\.nothing else<\/code><\/a>/);
-  assert.equal(prose('{ not a key }', links), '<p>{ not a key }</p>');
-  assert.equal(prose('{unknown}', links), '<p><code>unknown</code></p>');
+  const reply = (text) => treeHtml(markdown(text, (name) => (name === KEY ? { dom: 'write-x', label: KEY } : null)));
+  assert.equal(reply(`{${KEY}}`), '<p><a class="ref" href="#write-x"><code>writes.nothing else</code></a></p>', 'and so does a reply');
+  assert.equal(reply('{ not a key }'), '<p>{ not a key }</p>');
+  assert.equal(reply('{unknown}'), '<p>{unknown}</p>');
   const html = renderDoc(doc);
   assert.match(html, /See <a class="ref" href="#write-writes-nothing-else">/);
   assert.match(html, /and \{ not a key \}\./);

@@ -4,11 +4,13 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { compareDocs } from '../src/doc-diff.mjs';
-import { changesTags, renderDoc } from '../src/review-doc.mjs';
+import { markdown } from '../src/markdown.mjs';
+import { changesTags, docTargets, renderDoc } from '../src/review-doc.mjs';
 import { closeDocPages, docPage } from './doc-browser.mjs';
 import { settle, waitFor } from './jsdom-page.mjs';
+import { closeReviewPages, reviewPage } from './review-page.mjs';
 
-after(closeDocPages);
+after(() => { closeDocPages(); closeReviewPages(); });
 
 // every kind the two skills' pages have
 const KINDS = ['finding', 'provisional', 'export', 'requirement', 'operation', 'entity', 'lifecycle', 'rule', 'definition', 'scalar', 'value-type', 'argument', 'variable', 'input', 'output', 'exit-code', 'call', 'promise', 'note', 'connection', 'constraint', 'no-go', 'error', 'type', 'flow'];
@@ -151,4 +153,24 @@ test('a long list is cut short in a preview', async () => {
   await shows(p);
   assert.equal(pop(p).querySelectorAll('.doc-item').length, 6);
   assert.match(pop(p).textContent, /and 34 more/);
+});
+
+test('served: a link in a reply is the page\'s own, with its icon and preview', async () => {
+  const doc = page([item('note', 'n', { target: { note: 'n' } }), item('export', 'claims')]);
+  const t = docTargets(doc);
+  const names = { claims: { dom: 'export-claims', label: 'claims' } };
+  const state = {
+    version: 'v1', solution: 'sol', reviewer: 'clara', seen: {}, items: [], findings: [], walkthrough: [], stale: {},
+    notes: t.notes.map(({ note, kind, name, dom }) => ({ note, kind, name, dom })),
+    answers: [{ note: 'n', outcome: 'x', outcomeTree: markdown('See `claims` and [the list](#section-all) <b>now</b>.', (n) => names[n] ?? null), resolved: 't' }], questions: [],
+  };
+  const p = await reviewPage({ state, doc });
+  await p.waitFor(() => p.q('.ia-outcome a[href="#export-claims"]'), 'the outcome never showed');
+  const link = p.q('.ia-outcome a[href="#export-claims"]');
+  assert.equal(iconOf(link).getAttribute('aria-label'), 'export');
+  assert.equal(iconOf(p.q('.ia-outcome a[href="#section-all"]')).getAttribute('aria-label'), 'section');
+  assert.match(p.q('.ia-outcome').textContent, /<b>now<\/b>/, 'HTML in it is text');
+  link.focus();
+  await p.waitFor(() => !p.q('[data-preview]').hidden, 'no preview');
+  assert.match(p.q('[data-preview]').textContent, /About claims/);
 });
