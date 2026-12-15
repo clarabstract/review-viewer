@@ -65,6 +65,9 @@ export const REVIEW = /* GraphQL */ `
   ${REVIEW_FIELDS}
 `;
 
+// What the page draws (src/document-data.mjs). The page carries it, and puts it in the cache itself.
+export const DOCUMENT = /* GraphQL */ `query Document { document }`;
+
 export const CHANGE_SOURCES = /* GraphQL */ `
   query ChangeSources { changeSources { repo custom note sources { id label detail } } }
 `;

@@ -1,5 +1,5 @@
 // A ReviewDoc page in jsdom with a stand-in for layout, for the tests of the
-// page's behaviours (src/client/page.jsx). jsdom lays nothing out: here every
+// page's behaviours (src/client/). jsdom lays nothing out: here every
 // element in the page is 40px tall and 50px below the one before it in
 // document order, the window scrolls by scrollTo, and an element inside a
 // closed fold has no box. `navigation`: what performance says brought the

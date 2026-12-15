@@ -1,101 +1,10 @@
-// The review server's git refs: any commit named on the page (a hash, a
-// version tag, HEAD~2) shows its message, author and date on hover, focus or
-// tap. What looks like a ref is looked up (git-refs.mjs); one the folder's
-// repository doesn't have stays plain text.
-//
-// Text React draws is marked by <Refs>, HTML it puts on the page as it is
-// (a reply from the server) by <Html>. Text other scripts put on the page
-// is marked by a scan of the page's own DOM, which never touches what React
-// owns (the root, its mount hosts, the sidebar island, the bars): it wraps
-// the ref in a span in place, and looks again at whatever is added later.
+// The message, author and date of a commit named on the page, on hover,
+// focus or tap. Refs.jsx and the server (a reply's HTML) mark the commits,
+// as .git-ref elements; this is the one popover that shows them all.
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { refsIn, segments, when } from './git-refs.mjs';
-
-export const CommitsContext = createContext(null);
-
-const NEVER = () => () => {};
-// Re-renders when more commits are known.
-function useCommits(commits) {
-  useSyncExternalStore(commits ? commits.subscribe : NEVER, commits ? commits.version : () => 0);
-  return commits;
-}
-
-// `text`, with the refs in it that name a commit marked. `compared`: HEAD alone counts.
-// `control`: the text is in a link or a button, which is what takes focus and taps.
-export function Refs({ text, compared = false, control = false }) {
-  const commits = useCommits(useContext(CommitsContext));
-  const refs = commits ? refsIn(text, compared).join(',') : '';
-  useEffect(() => {
-    if (refs) commits.lookUp(refs.split(','));
-  }, [commits, refs]);
-  if (!commits || !refs) return text;
-  return segments(text, compared, commits.commitOf).map((p, i) => (typeof p === 'string' ? p : (
-    <span key={i} className="git-ref" data-git-ref={p.ref} tabIndex={control ? undefined : 0}>{p.ref}</span>
-  )));
-}
-
-// not React's: scripts' own text is scanned, these are left alone
-const OWNED = '[data-rv-root], [data-rv-mount], [data-island]';
-const INSIDE_SKIP = 'script, style, textarea, input, select, svg, [contenteditable], .git-ref, .git-ref-pop';
-const SKIP = `${INSIDE_SKIP}, ${OWNED}, .rv-conn, .rv-update, .toc-nav`;
-
-// ---- Marking text that is already on the page ----
-const reCompared = (node) => Boolean(node.parentElement.closest('.chg-strip'));
-function textNodes(root, skip) {
-  const out = [];
-  if (root.nodeType === 3) {
-    if (root.parentElement) out.push(root);
-  } else if (root.nodeType === 1) {
-    const w = document.createTreeWalker(root, 4);
-    while (w.nextNode()) out.push(w.currentNode);
-  }
-  return out
-    .filter((n) => n.data.length > 4 || n.data === 'HEAD')
-    .filter((n) => n.isConnected && refsIn(n.data, reCompared(n)).length && !n.parentElement.closest(skip));
-}
-function wrap(node, commitOf) {
-  const compared = reCompared(node);
-  const parts = segments(node.data, compared, commitOf);
-  if (!parts.some((p) => typeof p !== 'string')) return;
-  // in a link or a button, that is what is focused and tapped
-  const inControl = node.parentElement.closest('a, button, summary, label');
-  const bits = document.createDocumentFragment();
-  for (const p of parts) {
-    if (typeof p === 'string') {
-      bits.appendChild(document.createTextNode(p));
-    } else {
-      const s = document.createElement('span');
-      s.className = 'git-ref';
-      s.setAttribute('data-git-ref', p.ref);
-      if (!inControl) s.tabIndex = 0;
-      s.textContent = p.ref;
-      bits.appendChild(s);
-    }
-  }
-  node.parentNode.replaceChild(bits, node);
-}
-// Marks the refs in the text under `roots` (elements or text nodes) once they are looked up.
-export function markRefs(roots, commits, skip = INSIDE_SKIP) {
-  const nodes = roots.flatMap((r) => textNodes(r, skip));
-  if (!nodes.length) return;
-  commits.lookUp(nodes.flatMap((n) => refsIn(n.data, reCompared(n)))).then(() => {
-    // the page may have changed while it was looked up, and two looks can overlap
-    for (const n of nodes) if (n.isConnected && !n.parentElement.closest(skip)) wrap(n, commits.commitOf);
-  });
-}
-
-// HTML that React puts on the page as it is (a reply or an outcome, rendered
-// and escaped by the server), with the commits named in it marked.
-export function Html({ html, className, tag: Tag = 'div' }) {
-  const commits = useContext(CommitsContext);
-  const ref = useRef(null);
-  useLayoutEffect(() => {
-    if (commits && ref.current) markRefs([ref.current], commits);
-  }, [commits, html]);
-  return <Tag className={className} ref={ref} dangerouslySetInnerHTML={{ __html: html || '' }} />;
-}
+import { when } from './git-refs.mjs';
 
 function place(pop, target) {
   const r = target.getBoundingClientRect();
@@ -142,9 +51,15 @@ export function GitRefs({ commits }) {
     const inPop = (n) => Boolean(popRef.current && popRef.current.contains(n));
     const refOf = (n) => (n && n.closest ? n.closest('.git-ref') : null);
 
+    // one the server marked may not have been looked up yet
+    let wanted = null;
     function show(t) {
-      const c = commitOf(t.getAttribute('data-git-ref'));
-      if (!c) return;
+      const ref = t.getAttribute('data-git-ref');
+      wanted = t;
+      if (commitOf(ref)) open(t);
+      else commits.lookUp([ref]).then(() => { if (wanted === t && t.isConnected && commitOf(ref)) open(t); });
+    }
+    function open(t) {
       clearTimeout(openTimer);
       clearTimeout(hideTimer);
       if (shownFor && shownFor !== t) shownFor.removeAttribute('aria-describedby');
@@ -158,14 +73,13 @@ export function GitRefs({ commits }) {
     function hide() {
       clearTimeout(openTimer);
       clearTimeout(hideTimer);
+      wanted = null;
       if (!shownFor) return;
       shownFor.removeAttribute('aria-describedby');
       shownFor = null;
       flushSync(() => setShown(null));
     }
     const hideSoon = () => { clearTimeout(openTimer); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 200); };
-
-    const look = (roots) => markRefs(roots, commits, SKIP);
 
     // ---- Showing one ----
     const on = (target, type, fn, opts) => {
@@ -208,29 +122,8 @@ export function GitRefs({ commits }) {
       on(window, 'resize', hide),
     ];
 
-    let waiting = [];
-    let timer = 0;
-    const observer = new MutationObserver((list) => {
-      for (const m of list) {
-        if (m.type === 'characterData') waiting.push(m.target);
-        else m.addedNodes.forEach((n) => waiting.push(n));
-      }
-      if (waiting.length && !timer) {
-        timer = setTimeout(() => {
-          timer = 0;
-          const roots = waiting.filter((n) => n.isConnected);
-          waiting = [];
-          look(roots);
-        }, 100);
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    look([document.body]);
-
     return () => {
       for (const off of offs) off();
-      observer.disconnect();
-      clearTimeout(timer);
       clearTimeout(openTimer);
       clearTimeout(hideTimer);
       host.remove();

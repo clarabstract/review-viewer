@@ -1,5 +1,5 @@
-// The ask and comment actions and their panel (src/ui/ItemActions.jsx, in
-// the browser bundle), in jsdom against a stand-in server (its GraphQL
+// The ask and comment actions and their panel (src/ui/Acts.jsx and
+// Panel.jsx, in the browser bundle), in jsdom against a stand-in server (its GraphQL
 // endpoint the real schema over the stand-in's commands): where the actions
 // go, Ask and Comment, the keyboard, a save that fails, proposed answers,
 // outcomes under notes, and where the panel sits.
@@ -9,18 +9,10 @@ import { ITEM_ACTIONS_CSS } from '../src/ui/css.mjs';
 import { settle } from './jsdom-page.mjs';
 import { CommandError } from '../src/command-error.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
+import { docOf, noteItem } from './state-doc.mjs';
 
 after(closeReviewPages);
 
-const BODY = `
-<main>
-<section data-target="at:summary" data-accepts="comment"><h2 data-target-head>Summary</h2></section>
-<aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>
-<aside id="note-q" data-target="note:Q" data-accepts="answer comment"><p data-target-head>Who owns it?</p></aside>
-<article id="doc" data-target="on:doc" data-accepts="comment"><h4 data-target-head="flex">The notes file</h4></article>
-<aside data-target="note:unknown" data-accepts="verdict comment"><p data-target-head>Not in the state</p></aside>
-<template><aside data-target="note:A" data-accepts="verdict comment"><p data-target-head>A copy</p></aside></template>
-</main>`;
 const STATE = {
   version: 'v1',
   solution: 'sol',
@@ -34,32 +26,28 @@ const STATE = {
   stale: {},
 };
 
-const page = (opts = {}) => reviewPage({ state: STATE, body: BODY, ...opts });
+const page = (opts = {}) => reviewPage({ state: STATE, ...opts });
 
-test('every target the state has gets Ask and Comment in its head; copies and unknown targets get none', async () => {
-  const p = await page();
+test('every target the review has gets one bubble in its head, and one it does not have none', async () => {
+  const doc = docOf(STATE);
+  doc.sections[0].blocks[0].items.push(noteItem({ note: 'unknown', kind: 'choice', name: 'Not in the review' }));
+  const p = await page({ doc });
   assert.deepEqual(p.errors, []);
   const targets = [...p.d.querySelectorAll('.ia-acts')].map((a) => a.getAttribute('data-target'));
   assert.deepEqual(targets, ['at:summary', 'note:A', 'note:Q', 'on:doc']);
   const a = p.acts('note:A');
-  assert.equal(a.className, 'ia-acts ia-head');
-  assert.equal(p.acts('on:doc').className, 'ia-acts ia-flex');
-  assert.ok(a.parentElement.matches('[data-rv-mount][data-ia-host]'), 'in a host of its own');
-  assert.equal(a.parentElement.parentElement, p.q('#note-a > [data-target-head]'));
-  assert.deepEqual([...a.querySelectorAll('button')].map((b) => [b.className, b.getAttribute('data-ia'), b.getAttribute('aria-label')]), [
-    ['ia-bubble ia-mark', 'view', 'Ask or comment on choice Pick A'],
-    ['ia-act', 'ask', 'Ask about choice Pick A'],
-    ['ia-act', 'comment', 'Comment on choice Pick A'],
-  ]);
+  assert.equal(p.acts('at:summary').className, 'ia-acts ia-head');
+  assert.equal(a.className, 'ia-acts ia-flex');
+  assert.equal(a.parentElement, p.q('#note-a > [data-target-head]'), 'in its head');
+  assert.deepEqual([...a.querySelectorAll('button')].map((b) => [b.className, b.getAttribute('aria-label')]), [['ia-bubble ia-mark', 'Ask or comment on choice Pick A']]);
   assert.equal(a.querySelector('.ia-mark').hidden, false, 'the bubble is always there');
   assert.equal(a.querySelector('.ia-count'), null, 'nothing said yet');
-  assert.ok(p.q('#note-a').classList.contains('ia-item'));
   assert.equal(p.panel().hidden, true);
 });
 
 test('Ask opens the panel on the question box; the question goes to the server and shows as waiting', async () => {
   const p = await page();
-  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  p.openOn('note:A', 'ask');
   const panel = p.panel();
   assert.equal(panel.hidden, false);
   assert.equal(panel.getAttribute('aria-label'), 'Ask about choice Pick A');
@@ -95,7 +83,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
 
 test('Comment saves the whole entry, keeping its other fields; the marker counts it', async () => {
   const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule' }] } });
-  p.acts('note:A').querySelector('[data-ia="comment"]').click();
+  p.openOn('note:A', 'comment');
   const panel = p.panel();
   assert.equal(panel.getAttribute('aria-label'), 'Comment on choice Pick A');
   assert.equal(panel.querySelector('.ia-label').textContent, 'Your comment');
@@ -120,7 +108,7 @@ test('Comment saves the whole entry, keeping its other fields; the marker counts
 
 test('a comment that fails keeps what was typed, in the box and the tab\'s drafts, and offers Retry; offline, Save says why', async () => {
   const p = await page();
-  p.acts('note:A').querySelector('[data-ia="comment"]').click();
+  p.openOn('note:A', 'comment');
   const panel = p.panel();
   p.type(panel.querySelector('.ia-text'), 'my long comment');
   p.server.offline = true;
@@ -139,14 +127,14 @@ test('a comment that fails keeps what was typed, in the box and the tab\'s draft
   // a reload of the page finds the draft
   p.server.offline = false;
   const again = await page({ before: (w) => w.sessionStorage.setItem('review-draft:/|ia:note:A|comment', 'kept') });
-  again.acts('note:A').querySelector('[data-ia="comment"]').click();
+  again.openOn('note:A', 'comment');
   assert.equal(again.panel().querySelector('.ia-text').value, 'kept');
 });
 
 test('a send that gets no answer is given up: it keeps what was typed and says so, and a send on another item goes', async () => {
   const p = await page({ abortAfter: 200 });
   p.server.stall = 'Ask';
-  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  p.openOn('note:A', 'ask');
   const panel = p.panel();
   p.type(panel.querySelector('.ia-text'), 'Still there?');
   panel.querySelector('.ia-submit').click();
@@ -158,7 +146,7 @@ test('a send that gets no answer is given up: it keeps what was typed and says s
   // the failure counted as the network's; the next event on the stream shows the connection is fine
   p.server.stall = null;
   await p.push();
-  p.acts('note:Q').querySelector('[data-ia="ask"]').click();
+  p.openOn('note:Q', 'ask');
   p.type(panel.querySelector('.ia-text'), 'Who?');
   await p.waitFor(() => !panel.querySelector('.ia-submit').disabled, 'the button never came back on');
   panel.querySelector('.ia-submit').click();
@@ -169,7 +157,7 @@ test('a send that gets no answer is given up: it keeps what was typed and says s
 test('a question sent again after it was given up goes with the key it first went with; the next question gets a new one', async () => {
   const p = await page({ abortAfter: 200 });
   p.server.stall = 'Ask';
-  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  p.openOn('note:A', 'ask');
   const panel = p.panel();
   p.type(panel.querySelector('.ia-text'), 'Did it arrive?');
   panel.querySelector('.ia-submit').click();
@@ -179,7 +167,7 @@ test('a question sent again after it was given up goes with the key it first wen
   await p.waitFor(() => !panel.querySelector('.ia-submit').disabled, 'the button never came back on');
   panel.querySelector('.ia-submit').click();
   await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Question sent', 'the second try never went');
-  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  p.openOn('note:A', 'ask');
   p.type(panel.querySelector('.ia-text'), 'Did it arrive?');
   panel.querySelector('.ia-submit').click();
   await p.waitFor(() => p.server.posts.filter(([u]) => u === 'ask').length === 2, 'the next question never went');
@@ -192,7 +180,7 @@ test('a question sent again after it was given up goes with the key it first wen
 
 test('the keyboard: Ctrl+Enter sends from the panel, plain Enter is a new line, and a second press sends nothing more', async () => {
   const p = await page();
-  p.acts('note:A').querySelector('[data-ia="ask"]').click();
+  p.openOn('note:A', 'ask');
   const box = p.panel().querySelector('.ia-text');
   p.type(box, 'One?');
   p.key(box, 'Enter');
@@ -250,7 +238,7 @@ test('a mark the server refuses is sent once while the thread is open, not again
 
 test('an outcome under a note shows after its controls and counts as read once on screen', async () => {
   const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule', outcome: 'Done.', outcomeHtml: '<p>Done.</p>', resolved: 't1' }] } });
-  const block = p.q('#note-a > [data-ia-outcome] > .ia-outcome');
+  const block = p.q('#note-a > .rv + .ia-outcome');
   assert.ok(block, 'under the note');
   assert.equal(block.querySelector('.th-outcome .th-who').textContent, 'Outcome');
   assert.equal(block.querySelector('.th-body').innerHTML, '<p>Done.</p>');
@@ -321,30 +309,35 @@ test('the panel opens beside its item when there is room, and never under the ba
     };
   };
   const p = await page({ before: layout });
-  p.acts('note:A').querySelector('[data-ia="comment"]').click();
+  p.openOn('note:A', 'comment');
   const panel = p.panel();
   assert.equal(panel.style.left, '512px', 'beside the note, which stays readable');
   assert.equal(panel.style.top, '310px', 'and within the window');
   // narrower: above its opener, as no room is below
   p.key(p.d.body, 'Escape');
   Object.defineProperty(p.d.documentElement, 'clientWidth', { configurable: true, get: () => 600 });
-  p.acts('note:A').querySelector('[data-ia="comment"]').click();
+  p.openOn('note:A', 'comment');
   assert.equal(panel.style.top, '44px');
   assert.equal(panel.style.width, '448px');
   // with a bar pinned at the top, never under it
   p.key(p.d.body, 'Escape');
   p.d.documentElement.style.setProperty('--conn-h', '60px');
-  p.acts('note:A').querySelector('[data-ia="comment"]').click();
+  p.openOn('note:A', 'comment');
   assert.equal(panel.style.top, '68px');
 });
 
 test('the reader\'s place is put back once, after the first state is applied and the actions are drawn', async () => {
   const calls = [];
   const p = await page({
-    before(w) {
-      w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll: () => calls.push(w.document.querySelectorAll('.ia-acts').length) };
+    before(w) { // the page gives itself restoreScroll: count its calls
+      let restore;
+      w.reviewPage = {
+        get restoreScroll() { return restore && (() => { calls.push(w.document.querySelectorAll('.ia-acts').length); return restore(); }); },
+        set restoreScroll(f) { restore = f; },
+      };
     },
   });
+  await settle(20);
   assert.deepEqual(calls, [4], 'once, with the actions in place');
   await p.push({ ...STATE, version: 'v2' });
   await settle(40);

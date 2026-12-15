@@ -4,6 +4,9 @@
 // every control on the target shows it before the next StateChanged
 // replaces them.
 //
+// Each of these is the same function for as long as the page is open: what is
+// saved now is read from the cache when it is called.
+//
 //   useSaveAnswer()   save(id, change, { seenVersion }) -> Promise of the answer saved;
 //                     optimistic: the entry with `change` shows at once, and goes
 //                     back to what is really saved if the save fails
@@ -17,10 +20,10 @@
 //                     returns what it filed instead of asking twice.
 //   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
 
-import { useState } from 'react';
-import { useMutation } from '@apollo/client/react';
+import { useCallback, useState } from 'react';
+import { useApolloClient, useMutation } from '@apollo/client/react';
 import { doc } from '../client/apollo.mjs';
-import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN } from '../client/documents.mjs';
+import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN, REVIEW as REVIEW_QUERY } from '../client/documents.mjs';
 import { entryWith, targetOf } from './review-index.mjs';
 
 const REVIEW = { __typename: 'Review' };
@@ -76,29 +79,35 @@ function putQuestion(cache, question) {
   });
 }
 
-export function useSaveAnswer(answers) {
+// the review as the cache has it, what is still on its way included
+const reviewIn = (client) => client.readQuery({ query: doc(REVIEW_QUERY) }, true)?.review ?? null;
+
+export function useSaveAnswer() {
+  const client = useApolloClient();
   const [mutate] = useMutation(doc(ANSWER));
-  // `answers`: the answers by target as the control has them (index.answers)
-  return (id, change, { seenVersion } = {}) => {
-    const entry = entryWith(answers[id] || targetOf(id), change);
+  return useCallback((id, change, { seenVersion } = {}) => {
+    const saved = reviewIn(client)?.answers.find((a) => a.target === id);
+    const entry = entryWith(saved || targetOf(id), change);
     return mutate({
       variables: { input: answerInput(id, entry), ...(seenVersion != null ? { seenVersion } : {}) },
       optimisticResponse: { answer: answerShape(id, entry) },
       update: (cache, { data }) => putAnswer(cache, data && data.answer),
     }).then((r) => r.data.answer);
-  };
+  }, [client, mutate]);
 }
 
-export function useMarkSeen(reviewer) {
+export function useMarkSeen() {
+  const client = useApolloClient();
   const [mutate] = useMutation(doc(MARK_SEEN));
-  return (marks) => {
+  return useCallback((marks) => {
+    const reviewer = reviewIn(client)?.reviewer;
     const list = Object.entries(marks).map(([id, value]) => ({ id, value }));
     if (!list.length || !reviewer) return Promise.resolve(null);
     return mutate({
       variables: { marks: list },
       optimisticResponse: { markSeen: { __typename: 'Reviewer', id: reviewer.id, name: reviewer.name ?? null, seen: list.map((m) => ({ __typename: 'SeenMark', ...m })) } },
     }).catch(() => null); // tried again by the client; given up, the marks go back to unread
-  };
+  }, [client, mutate]);
 }
 
 export function newSendKey() {

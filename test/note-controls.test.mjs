@@ -5,28 +5,13 @@
 // and what is off while the server can't be reached.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { indexIn } from '../src/doc-index.mjs';
-import { renderDoc } from '../src/review-doc.mjs';
+import { documentOf } from '../src/review-doc.mjs';
 import { CONTROLS_CSS } from '../src/ui/css.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
+import { docOf } from './state-doc.mjs';
 
 after(closeReviewPages);
 
-const BODY = `
-<header data-progress-after><h1>The plan</h1></header>
-<main>
-<aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>
-<aside id="note-q" data-target="note:Q" data-accepts="answer comment"><p data-target-head>Who owns it?</p></aside>
-<article id="req" data-target="on:req" data-accepts="cases comment" data-attention="high"><h4 data-target-head>The requirement<span data-case-state> · unchecked</span></h4></article>
-<article id="low" data-target="on:low" data-accepts="cases comment" data-attention="low"><h4 data-target-head>A routine one</h4></article>
-<ul><li data-target="on:req" data-accepts="cases comment" data-attention="high"><span data-target-head>The requirement, in a card</span><div data-cases-fold>its cases</div></li></ul>
-<section data-target="at:findings" data-accepts="verdict comment"><h2 data-target-head>Findings</h2>
-  <div id="f1" data-target="finding:F1" data-accepts="verdict comment"><p data-target-head>F1</p></div>
-  <div id="f2" data-target="finding:F2" data-accepts="verdict comment"><p data-target-head>F2</p></div>
-</section>
-<template><aside data-target="note:A" data-accepts="verdict comment"><p data-target-head>A copy</p></aside></template>
-<div data-preview hidden><aside data-target="note:A" data-accepts="verdict comment"><p data-target-head>In the preview</p></aside></div>
-</main>`;
 const STATE = {
   version: 'v1',
   solution: 'sol',
@@ -42,33 +27,31 @@ const STATE = {
 };
 // jsdom lays nothing out: what is not hidden counts as shown
 const shown = (w) => Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return this.closest('[hidden]') ? null : this.parentElement; } });
-const page = (opts = {}) => reviewPage({ state: STATE, body: BODY, ...opts });
+// the requirement is shown again in a card of another section
+const DOC = docOf(STATE, { sections: [{ key: 'again', title: 'Again', blocks: [{ block: 'items', items: [{ ref: 'req', compact: true }] }] }] });
+const again = (p) => p.q('.doc-occurrence[data-target="on:req"]');
+const page = (opts = {}) => reviewPage({ state: STATE, doc: DOC, ...opts });
 const wrap = (p, id) => p.q(`[data-rv="${id}"]`);
 const posts = (p) => p.server.posts.filter(([u]) => u === 'answer').map(([, b]) => b);
 
 test('each target the state has gets its controls at its end, Approve list under its heading; copies and previews get none', async () => {
   const p = await page();
   assert.deepEqual(p.errors, []);
-  const where = (id) => wrap(p, id).parentElement;
-  assert.ok(where('note:A').matches('[data-rv-mount][data-rv-host]'));
-  assert.equal(where('note:A').parentElement, p.q('#note-a'));
-  assert.equal(p.q('#note-a').lastElementChild, where('note:A'));
-  assert.equal(where('at:findings').previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
-  assert.equal(where('finding:F1').parentElement, p.q('#f1'));
+  assert.equal(p.q('#note-a').lastElementChild, wrap(p, 'note:A'));
+  assert.equal(wrap(p, 'at:findings').previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
+  assert.equal(p.q('#f1').lastElementChild, wrap(p, 'finding:F1'));
   assert.deepEqual([...p.d.querySelectorAll('[data-rv]')].map((x) => [x.getAttribute('data-rv'), x.className]), [
     ['note:A', 'rv rv-note'],
     ['note:Q', 'rv rv-note'],
     ['on:req', 'rv rv-req'],
     ['on:low', 'rv rv-req rv-req-routine'],
-    ['on:req', 'rv rv-req'],
     ['at:findings', 'rv rv-approve'],
     ['finding:F1', 'rv rv-finding'],
     ['finding:F2', 'rv rv-finding'],
     ['at:findings', 'rv rv-approve'],
+    ['on:req', 'rv rv-req'],
   ]);
-  assert.equal(p.q('[data-cases-fold] > [data-rv-host] > [data-rv="on:req"]').className, 'rv rv-req', 'the card row has the entry\'s controls, in its fold');
-  assert.equal(p.q('template').content.querySelector('.rv'), null);
-  assert.equal(p.q('[data-preview] .rv'), null);
+  assert.equal(again(p).querySelector(':scope > [data-cases-fold] > [data-rv="on:req"]').className, 'rv rv-req', 'shown again, it has the entry\'s controls, in its fold');
   assert.equal(p.q('.pw-pill-text').textContent, '4 left to decide'); // the list, two notes and the requirement's cases
 });
 
@@ -156,14 +139,14 @@ test('an answer: kept in the tab while typed, saved by Ctrl+Enter once, and not 
 test('cases: the tick records the page\'s version, shows on every copy of the requirement, and clears "unchecked"; missing cases are added and removed', async () => {
   const p = await page();
   const own = wrap(p, 'on:req');
-  const row = p.q('[data-cases-fold] [data-rv="on:req"]');
+  const row = again(p).querySelector('[data-rv="on:req"]');
   own.querySelector('[data-rv-cases]').click();
   await p.waitFor(() => row.querySelector('[data-rv-cases]').checked, 'the tick never showed');
   assert.deepEqual(p.server.posts.at(-1), ['answer', { on: 'req', cases: 'reviewed', seen: 'v1' }]);
   assert.equal(row.querySelector('[data-rv-cases]').checked, true, 'the card row shows it too');
-  assert.equal(p.q('[data-case-state]').hidden, true);
+  assert.equal(p.q('#req [data-case-state]'), null);
   assert.ok(p.q('#req').hasAttribute('data-rv-done'));
-  assert.equal(p.q('li[data-target="on:req"]').hasAttribute('data-rv-done'), true, 'the card row is as finished as the entry');
+  assert.equal(again(p).hasAttribute('data-rv-done'), true, 'the card row is as finished as the entry');
   // a missing case, by Enter in its one-line box
   const add = own.querySelector('.rv-add-case input.rv-text');
   assert.equal(own.querySelector('.rv-more > summary').textContent, 'add a missing case');
@@ -185,7 +168,7 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   assert.equal(own.querySelector('[data-rv-cases]').checked, false);
   assert.equal(own.querySelector('[data-rv-changed]').hidden, false);
   assert.equal(own.querySelector('[data-rv-changed]').textContent, 'Changed since you marked the cases checked. Read them again, then tick the box.');
-  assert.equal(p.q('[data-case-state]').textContent, ' · changed since checked');
+  assert.equal(p.q('#req [data-case-state]').textContent, ' · changed since checked');
   // a routine one shows what was saved, with nothing to tick
   const low = wrap(p, 'on:low');
   assert.equal(low.querySelector('[data-rv-cases]'), null);
@@ -218,9 +201,8 @@ test('Approve list is also at the end of the findings: one box drawn twice, so p
   const both = () => [...p.d.querySelectorAll('[data-rv="at:findings"]')];
   assert.equal(both().length, 2);
   const [top, end] = both();
-  assert.equal(top.parentElement.previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
-  assert.equal(end.parentElement.parentElement, p.q('[data-target="at:findings"]'));
-  assert.equal(p.q('[data-target="at:findings"]').lastElementChild, end.parentElement);
+  assert.equal(top.previousElementSibling, p.q('[data-target="at:findings"] > [data-target-head]'));
+  assert.equal(p.q('[data-target="at:findings"]').lastElementChild, end);
   const state = (w) => [w.querySelector('[data-verdict="accept"]').getAttribute('aria-pressed'), w.querySelector('[data-rv-state]').textContent];
   assert.deepEqual(state(top), state(end));
   end.querySelector('[data-verdict="accept"]').click();
@@ -270,11 +252,9 @@ test('while the server can\'t be reached the senders are off and say why; the bo
 
 test('a choice rated Skip is not left to decide and does not block All decided, but can still be decided; a normal one counts', async () => {
   const notes = [{ note: 'A', kind: 'choice', name: 'Pick A', level: 'low' }, { note: 'B', kind: 'choice', name: 'Pick B', level: 'normal' }];
-  const body = '<div class="layout"><header data-progress-after></header>'
-    + '<aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>'
-    + '<aside id="note-b" data-target="note:B" data-accepts="verdict comment"><p data-target-head>Pick B</p></aside>'
-    + '<span data-left-count></span><p data-live-left data-one="{n} choice was made here: tick it first." data-many="{n} choices were made here: tick them first." hidden></p></div>';
-  const p = await page({ state: { ...STATE, notes, items: [], findings: [], walkthrough: [], summaryLive: { targets: ['note:A', 'note:B'] } }, body });
+  const state = { ...STATE, notes, items: [], findings: [], walkthrough: [], summaryLive: { targets: ['note:A', 'note:B'] } };
+  const summaryLive = { targets: ['A', 'B'], one: '{n} choice was made here: tick it first.', many: '{n} choices were made here: tick them first.' };
+  const p = await page({ state, doc: docOf(state, { summary: 'S.', summaryLive }) });
   assert.deepEqual(p.errors, []);
   const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
   const pill = () => p.q('.pw-pill-text').textContent;
@@ -293,19 +273,17 @@ test('a choice rated Skip is not left to decide and does not block All decided, 
   // only the normal one stands between her and All decided
   wrap(p, 'note:B').querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => pill() === 'All decided', 'All decided never showed');
-  assert.equal(live().hidden, true);
+  assert.ok(!live() || live().hidden);
 });
 
 test('the line about choices still to make counts one whose key has a space, as the page writes it', async () => {
   const key = 'writes.nothing else';
-  const summaryLive = { targets: [key], one: '{n} choice was made here.', many: '{n} choices were made here.' };
-  const html = renderDoc({ title: 'T', summary: 'S.', summaryLive, sections: [] });
-  const line = /<p class="summary-live"[^>]*><\/p>/.exec(html)[0];
-  const body = `<div class="layout"><header data-progress-after>${line}</header><aside id="n" data-target="note:${key}" data-accepts="verdict comment"><p data-target-head>Pick</p></aside></div>`;
-  const p = await page({ state: { ...STATE, notes: [{ note: key, kind: 'choice', name: 'Pick', level: 'normal' }], items: [], findings: [], walkthrough: [], summaryLive: indexIn(html).summaryLive }, body });
+  const state = { ...STATE, notes: [{ note: key, kind: 'choice', name: 'Pick', level: 'normal' }], items: [], findings: [], walkthrough: [] };
+  const doc = docOf(state, { summary: 'S.', summaryLive: { targets: [key], one: '{n} choice was made here.', many: '{n} choices were made here.' } });
+  const p = await page({ state: { ...state, summaryLive: documentOf(doc).summaryLive }, doc });
   assert.deepEqual(p.errors, []);
   assert.equal(p.q('[data-live-left]').textContent, '1 choice was made here.');
   wrap(p, `note:${key}`).querySelector('[data-verdict="accept"]').click();
-  await p.waitFor(() => p.q('[data-live-left]').hidden, 'the line never went');
+  await p.waitFor(() => p.q('[data-live-left]')?.hidden ?? true, 'the line never went');
   assert.deepEqual(posts(p).at(-1), { note: key, verdict: 'accept' });
 });

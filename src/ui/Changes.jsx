@@ -20,7 +20,7 @@ import { doc } from '../client/apollo.mjs';
 import { CHANGES, CHANGE_SOURCES, VERSIONS, VISIT } from '../client/documents.mjs';
 import { shown } from '../client/place.mjs';
 import { when } from './git-refs.mjs';
-import { CommitsContext, Refs } from './GitRefs.jsx';
+import { Refs } from './Refs.jsx';
 import { useReview } from './LiveRoot.jsx';
 import { usePageShared } from './PageShared.jsx';
 
@@ -468,7 +468,7 @@ function ServedChanges({ cfg, hosts, only: first }) {
       putBack();
     });
     return () => clearTimeout(t);
-  }, [waiting, comparison, problem, drawn, hosts]);
+  }, [waiting, comparison, problem, drawn]);
   // Back and Forward: the address says what is compared
   useEffect(() => {
     const onBack = () => {
@@ -615,36 +615,37 @@ function marksOf(cmp) {
   return [marks, undo];
 }
 
-// Draws the view when the page carries a ReviewDoc's changes data; otherwise (no data, or data of another kind) does nothing.
-// `commits`: the commits named (GitRefs), null when the page isn't served.
-// With the control (mode server) it is drawn inside the page's Apollo provider.
-export function mountChanges(mounts, { commits }) {
+// What the server put in the page for this view, or null: no data, or data of another kind.
+export function changesConfig() {
   const data = document.getElementById('changes-data');
-  if (!data) return;
-  let cfg;
-  try { cfg = JSON.parse(data.textContent); } catch { return; }
-  if (!cfg || cfg.kind !== 'doc') return;
-  const cmp = cfg.comparison;
-  const hosts = { control: null, strip: null };
-  if (cfg.mode === 'server') {
-    // in the sidebar above the contents, where the sidebar keeps a place for it; the header when there's no sidebar
-    hosts.control = document.querySelector('.chg-slot');
-    if (!hosts.control) {
-      const top = document.querySelector('.top');
-      if (top) top.appendChild((hosts.control = host()));
-    }
+  if (!data) return null;
+  try {
+    const cfg = JSON.parse(data.textContent);
+    return cfg && cfg.kind === 'doc' ? cfg : null;
+  } catch {
+    return null;
   }
-  if (cmp || cfg.mode === 'server') {
-    const main = document.querySelector('main');
-    if (main) main.insertBefore((hosts.strip = host()), main.firstChild);
-  }
-  const only = new URLSearchParams(location.search).get('only') === '1';
-  mounts.add(
-    'changes',
-    <CommitsContext.Provider value={commits}>
-      {cfg.mode === 'server' ? <ServedChanges cfg={cfg} hosts={hosts} only={only} /> : <Comparison comparison={cmp} error={cfg.error} hosts={hosts} only={only} />}
-    </CommitsContext.Provider>,
-    document.body,
-    { served: cfg.mode === 'server' },
-  );
+}
+
+// `cfg`: changesConfig()'s. The control goes in the contents, where they keep
+// a place for it (PageShared.jsx), or in the header on a page without them;
+// with it (mode server) the view needs the page's Apollo provider around it.
+export function Changes({ cfg }) {
+  const { changesSlot } = usePageShared();
+  const [own, setOwn] = useState({ control: null, strip: null });
+  const served = cfg.mode === 'server';
+  useLayoutEffect(() => {
+    const made = { control: null, strip: null };
+    if (served && !document.querySelector('.chg-slot')) document.querySelector('.top')?.appendChild((made.control = host()));
+    const main = (served || cfg.comparison) && document.querySelector('main');
+    if (main) main.insertBefore((made.strip = host()), main.firstChild);
+    setOwn(made);
+    return () => {
+      made.control?.remove();
+      made.strip?.remove();
+    };
+  }, [cfg, served]);
+  const hosts = { control: changesSlot ?? own.control, strip: own.strip };
+  const [only] = useState(() => new URLSearchParams(location.search).get('only') === '1');
+  return served ? <ServedChanges cfg={cfg} hosts={hosts} only={only} /> : <Comparison comparison={cfg.comparison} error={cfg.error} hosts={hosts} only={only} />;
 }

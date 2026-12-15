@@ -10,16 +10,9 @@
 // dismisses it.
 
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { scrollAnchor } from './place.mjs';
 
 export const RETURN_AFTER = 20000;
-
-// the document's name: the title in code if it has one, else the page's title
-const keyOf = (h1) => {
-  const code = h1 && h1.querySelector('code');
-  return `review-return:${code ? code.textContent.trim() : document.title}`;
-};
 
 function readReturn(key) {
   try {
@@ -39,20 +32,14 @@ function sectionTitle(el) {
   return t.replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
-export function ReturnOffer() {
-  const [h1] = useState(() => document.querySelector('header.top h1'));
-  const [host] = useState(() => {
-    const n = document.createElement('div');
-    n.setAttribute('data-rv-mount', '');
-    return n;
-  });
+// `name`: the document's.
+export function ReturnOffer({ name }) {
+  const key = `review-return:${name}`;
   const [offer, setOffer] = useState(null); // { id, title, from }
   const [gone, setGone] = useState(null); // 'away' (scrolled away: its space kept) or 'closed'
 
   // remembering the place, once the reader has moved
   useEffect(() => {
-    if (!h1) return undefined;
-    const key = keyOf(h1);
     let moved = false;
     let timer = 0;
     const remember = () => {
@@ -79,16 +66,14 @@ export function ReturnOffer() {
       window.removeEventListener('pagehide', remember);
       document.removeEventListener('visibilitychange', onHidden);
     };
-  }, [h1]);
+  }, [key]);
 
   // offering it, once the page has loaded (and anything else put the reader somewhere)
   useEffect(() => {
-    if (!h1) return undefined;
-    h1.parentNode.insertBefore(host, h1.nextSibling);
     let timer = 0;
     const check = () => {
       if (location.hash || window.scrollY > window.innerHeight / 2) return;
-      const r = readReturn(keyOf(h1));
+      const r = readReturn(key);
       const el = r && document.getElementById(r.id);
       if (!el || Date.now() - r.at < RETURN_AFTER || !(r.y > window.innerHeight)) return;
       setOffer({ id: r.id, title: r.title, from: window.scrollY });
@@ -99,9 +84,8 @@ export function ReturnOffer() {
     return () => {
       clearTimeout(timer);
       window.removeEventListener('load', onLoad);
-      host.remove();
     };
-  }, [h1, host]);
+  }, [key]);
 
   // scrolled a screen away from it: it goes, keeping its space so nothing shifts
   useEffect(() => {
@@ -113,7 +97,7 @@ export function ReturnOffer() {
 
   if (!offer) return null;
   const close = () => setGone('closed');
-  return createPortal(
+  return (
     <p className="rv-return" hidden={gone === 'closed'} style={gone === 'away' ? { visibility: 'hidden' } : undefined}>
       <a className="rv-go" href={`#${encodeURIComponent(offer.id)}`} onClick={close}>
         {`Back to where you were${offer.title ? `: ${offer.title}` : ''}`}
@@ -121,7 +105,6 @@ export function ReturnOffer() {
       <button type="button" className="rv-x" aria-label="Dismiss: back to where you were" onClick={close}>
         ×
       </button>
-    </p>,
-    host,
+    </p>
   );
 }

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { docAdapter, docTargets, renderDoc } from '../src/review-doc.mjs';
+import { docAdapter, docTargets, documentOf } from '../src/review-doc.mjs';
 import { markdown } from '../src/markdown.mjs';
+import { navOf } from '../src/document-data.mjs';
+import { drawn } from './drawn.mjs';
 
 const doc = {
   title: 'Widgets',
@@ -25,7 +27,7 @@ test('targets: notes, items and sections', () => {
 });
 
 test('page: markers, links and a state diagram', () => {
-  const html = renderDoc(doc, { bodyEnd: '<!--end-->' });
+  const html = drawn(doc, { bodyEnd: '<!--end-->' });
   assert.match(html, /<aside [^>]*id="provisional-c-limit" data-target="note:LIMIT" data-accepts="verdict comment"/);
   assert.match(html, /<article [^>]*id="export-make" data-target="on:make" data-accepts="comment"/);
   assert.match(html, /data-target="at:exports" data-accepts="comment"><h2 data-target-head="">/);
@@ -55,24 +57,24 @@ test('code wraps line by line under its own indentation', async () => {
       + '<span class="cl"></span>'
       + '<span class="cl" style="--i:2">\tz</span>',
   );
-  const page = renderDoc({ ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'code', text: 'x', language: 'json' }] }] });
+  const page = drawn({ ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'code', text: 'x', language: 'json' }] }] });
   assert.match(page, /<pre class="doc-pre wrap"><code><span class="cl">/);
 });
 
 test('phone menu: the bar comes with the contents; the panel is the bundle\'s', () => {
-  const html = renderDoc(doc);
-  assert.match(html, /<body><div class="menu-bar"><button type="button" class="menu-btn" aria-label="Menu"/);
+  const html = drawn(doc);
+  assert.match(html, /<body><div id="root"><div class="menu-bar"><button type="button" class="menu-btn" aria-label="Menu"/);
   assert.doesNotMatch(html, /<dialog class="menu-dialog"/);
   assert.doesNotMatch(html, /side\.matches/, 'no menu script of its own');
-  assert.doesNotMatch(renderDoc({ title: 'Empty', sections: [] }), /<div class="menu-bar">/);
+  assert.doesNotMatch(drawn({ title: 'Empty', sections: [] }), /<div class="menu-bar">/);
 });
 
 test('detail control renders only when items carry levels', () => {
-  assert.doesNotMatch(renderDoc(doc), /view-ctl" role="radiogroup"/);
+  assert.doesNotMatch(drawn(doc), /view-ctl" role="radiogroup"/);
   const leveled = { ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'a', kind: 'export', title: 'a', level: 'low', target: { on: 'a' } }] }] }] };
-  const html = renderDoc(leveled);
-  assert.match(html, /<nav class="toc-nav" aria-label="Contents"><div class="toc-island" data-island="sidebar"><div class="view-ctl" role="radiogroup" aria-label="Detail"/);
-  assert.match(html, /<script type="application\/json" id="review-doc-nav">\{"view":"ctl"/);
+  const html = drawn(leveled);
+  assert.match(html, /<nav class="toc-nav" aria-label="Contents"><div class="view-ctl" role="radiogroup" aria-label="Detail"/);
+  assert.equal(navOf(documentOf(leveled)).view, 'ctl');
   assert.match(html, /<button type="button" class="doc-show">show<\/button>/);
   assert.match(html, /data-attention="low"/);
 });
@@ -97,7 +99,7 @@ const named = {
 };
 
 test('code in prose that is exactly an item\'s id or ref links to the item; other code stays plain', () => {
-  const html = renderDoc(named);
+  const html = drawn(named);
   const body = /Compare[^]*?<\/p>/.exec(html)[0];
   // an id wins over another item's ref
   assert.match(body, /<a class="ref" href="#export-login-is-superuser"><code>login_is_superuser<\/code><\/a>/);

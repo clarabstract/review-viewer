@@ -1,153 +1,183 @@
 // The browser side of every page the review server serves, and of a
 // ReviewDoc page anywhere: bundled with React into build/client.js and
-// inlined once (src/client-tag.mjs), before the page's other scripts.
+// inlined once (src/client-tag.mjs).
 //
-// When it loads, it draws the contents sidebar again as a live React
-// component (the server drew it once, for a page without scripts),
-// synchronously, and the phone menu around it (src/ui/Menu.jsx), so the
-// scripts after it find both in place, and gives the page what the client
-// scripts ask of it and the reader's place (window.reviewPage, page.jsx). Once
-// the page is all there, and only on a page the review server serves
-// (window.REVIEW_SERVER), it makes the Apollo Client for the folder's GraphQL
-// API (apollo.mjs) and draws, inside its provider, the page's LiveRoot
-// (src/ui/LiveRoot.jsx: the events subscription, the connection and the
-// out-of-date notice), and under it, on any page but the error page, the
-// banner and the notice (src/ui/Banner.jsx), the attention pills, the
-// progress widget and the reviewer settings, the ask and comment actions, and
-// the note controls, all reading the review from the client's cache and
-// saving through it, the review controls with what they share
-// (src/ui/ReviewShared.jsx) held around them.
+// Once the page is all there, React takes over the tree the server drew in
+// #root (src/doc/App.jsx), from the same document: the page carries it as
+// JSON (src/document-data.mjs). On a page the review server serves
+// (window.REVIEW_SERVER) it goes into the Apollo cache first and is read from
+// there; a static copy has no server, so no client, and hands it on directly.
+//
+// Around the tree, on a served page: the Apollo Client for the folder's
+// GraphQL API (apollo.mjs), the page's LiveRoot (src/ui/LiveRoot.jsx: the
+// events subscription, the connection and the out-of-date notice) and what
+// the review controls share (src/ui/ReviewShared.jsx). At its end, what
+// floats over the page or draws nothing (Overlays), once React has the page.
+//
+// A served page without a document (one its adapter drew itself, and the
+// error page, which only waits for a reload) gets the same around nothing,
+// in an element of its own: the overlays, and no controls on the page.
 
-import { ApolloProvider } from '@apollo/client/react';
-import { useEffect, useMemo, useState } from 'react';
-import { pageIndex } from '../doc-index.mjs';
-import { Sidebar } from '../doc/Sidebar.jsx';
+import { ApolloProvider, useQuery } from '@apollo/client/react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { App } from '../doc/App.jsx';
+import { ReviewContext } from '../doc/context.mjs';
+import { useHydrated } from '../doc/hooks.mjs';
+import { pageDocument, partsOf } from '../document-data.mjs';
 import { selectReview } from '../select-review.mjs';
-import { ReviewBars } from '../ui/Banner.jsx';
-import { LiveRoot, useReview } from '../ui/LiveRoot.jsx';
 import { Attention } from '../ui/Attention.jsx';
-import { mountChanges } from '../ui/Changes.jsx';
-import { mountMenu } from '../ui/Menu.jsx';
-import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
-import { ItemActions } from '../ui/ItemActions.jsx';
-import { NoteControls } from '../ui/NoteControls.jsx';
-import { usePageShared } from '../ui/PageShared.jsx';
+import { ReviewBars } from '../ui/Banner.jsx';
+import { Changes, changesConfig } from '../ui/Changes.jsx';
+import { GitRefs } from '../ui/GitRefs.jsx';
+import { LiveRoot, useReview } from '../ui/LiveRoot.jsx';
+import { PageShared, usePageShared } from '../ui/PageShared.jsx';
+import { Panel } from '../ui/Panel.jsx';
+import { ProgressWidget } from '../ui/ProgressWidget.jsx';
+import { CommitsContext } from '../ui/Refs.jsx';
 import { ReviewShared } from '../ui/ReviewShared.jsx';
+import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
-import { ItemStates, ProgressWidget } from '../ui/ProgressWidget.jsx';
-import { ReviewerSettings } from '../ui/ReviewerSettings.jsx';
 import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createApollo, doc } from './apollo.mjs';
-import { COMMITS } from './documents.mjs';
-import { createMounts, whenReady } from './mounts.jsx';
-import { installFill, installLegendKeys } from './fill.mjs';
-import { claimPage, mountPage } from './page.jsx';
+import { DiagramViewer } from './DiagramViewer.jsx';
+import { COMMITS, DOCUMENT } from './documents.mjs';
+import { PAGE_CSS } from './page-css.mjs';
+import { OpenFolded } from './OpenFolded.jsx';
+import { Peek } from './Peek.jsx';
+import { ReaderPlace } from './ReaderPlace.jsx';
 
-// before anything else touches window.reviewPage: null when the page has its own
-const page = claimPage();
+// what the parts of the page ask of each other by name: jumpTo, savePlace, restoreScroll (ReaderPlace.jsx), hidePeek, closeViewer.
+// A page that set its own before the bundle ran keeps the reader's place itself.
+const keepsPlace = Boolean(window.reviewPage?.savePlace);
+const page = (window.reviewPage ??= {});
 
-// the widget draws its foot, then the settings button goes in it
-function ReviewTools() {
-  const [foot, setFoot] = useState(null);
-  // a page with a header place for tools gets the settings there, as a gear
-  const [head] = useState(() => document.querySelector('[data-head-tools]'));
-  return (
-    <>
-      <ProgressWidget footRef={setFoot} />
-      <ItemStates />
-      <ReviewerSettings foot={foot} head={head} />
-    </>
-  );
-}
+const style = document.createElement('style');
+style.textContent = CSS + PAGE_CSS;
+document.head.appendChild(style);
 
 // the commits query as createCommits asks it: { ref: commit } for the refs that are commits
 const commitsFrom = (client) => (refs) => client
   .query({ query: doc(COMMITS), variables: { refs }, fetchPolicy: 'network-only' })
   .then((r) => Object.fromEntries(r.data.commits.map((c) => [c.ref, c])));
 
-const style = document.createElement('style');
-style.textContent = CSS;
-document.head.appendChild(style);
-
-const mounts = createMounts();
-
-// the sidebar, live: it replaces what the server drew in the island
-const island = document.querySelector('[data-island="sidebar"]');
-const data = document.getElementById('review-doc-nav');
-if (island && data) {
-  const nav = JSON.parse(data.textContent);
-  island.textContent = '';
-  // the server's settings come in a script after this one, so the link to the shared server's index waits for them
-  whenReady(() => mounts.add('sidebar', <Sidebar nav={nav} live indexHref={window.REVIEW_SERVER?.hub ? '/' : null} />, island, { sync: true }));
-}
-// the phone menu around the contents, unless the page's own menu script has it
-mountMenu(mounts);
-
 // The reader's place from before a reload goes back once, after the first
-// review is in and drawn (the actions and controls it adds move what is
-// below them).
+// review is in and drawn (the controls it adds move what is below them).
 function RestorePlace() {
   const review = useReview();
   const [placed, setPlaced] = useState(false);
   useEffect(() => {
     if (!review || placed) return;
     setPlaced(true);
-    setTimeout(() => { if (window.reviewPage && window.reviewPage.restoreScroll) window.reviewPage.restoreScroll(); });
+    setTimeout(() => page.restoreScroll?.());
   }, [review, placed]);
   return null;
 }
 
-// A static copy has no review: what there is to decide comes from the page's own index, with no answers.
-function StaticReview({ index }) {
+// A static copy has no review: what there is to decide comes from the document, with no answers.
+function StaticFirst({ document }) {
   const { setFirst } = usePageShared();
-  const selection = useMemo(() => selectReview(index), [index]);
-  useEffect(() => setFirst(selection.first), [setFirst, selection]);
+  const first = useMemo(() => selectReview(partsOf(document)).first, [document]);
+  useEffect(() => setFirst(first), [setFirst, first]);
   return null;
 }
 
-// copies of an item's parts fill from the item when opened
-whenReady(() => installFill());
-// diagram keys fold on narrow screens
-whenReady(() => installLegendKeys());
-// the reader's place and the page's other behaviours, unless the page has its own
-whenReady(() => mountPage(mounts, page));
+// What every ReviewDoc page has: the reader's place, previews, diagrams full-screen.
+const PageOverlays = () => (
+  <>
+    {!keepsPlace && <ReaderPlace page={page} />}
+    <OpenFolded />
+    <DiagramViewer page={page} />
+    <Peek page={page} />
+  </>
+);
 
-whenReady(() => {
-  const served = Boolean(window.REVIEW_SERVER); // else a static copy of the page
-  // the page's link to the folder's GraphQL API and its live connection, around every part that needs the server
-  const apollo = served ? createApollo() : null;
-  const commits = served && !window.REVIEW_SERVER.error ? createCommits(commitsFrom(apollo.client)) : null;
-  // what changed, when the page carries a ReviewDoc's comparison (static copies too)
-  mountChanges(mounts, { commits });
-  if (!served) {
-    const index = pageIndex();
-    if (index) mounts.add('static-review', <StaticReview index={index} />, document.body);
+// What a served page has.
+function ServedOverlays({ commits, settingsInWidget = false }) {
+  const ready = useContext(ReviewContext) !== null;
+  return (
+    <>
+      <ReviewBars />
+      <RestorePlace />
+      <GitRefs commits={commits} />
+      <Attention />
+      <ProgressWidget foot={settingsInWidget ? <ReviewerSettings /> : null} />
+      {ready && <Panel />}
+    </>
+  );
+}
+
+// nothing until React has the page: the server drew none of it
+const OnceHydrated = ({ children }) => (useHydrated() ? children : null);
+
+const closePreview = () => page.hidePeek?.();
+const SETTINGS = <OnceHydrated><ReviewerSettings gear /></OnceHydrated>;
+
+function ServedPage({ commits, changes }) {
+  const { data } = useQuery(doc(DOCUMENT), { fetchPolicy: 'cache-only' });
+  return (
+    <App document={data.document} indexHref={window.REVIEW_SERVER.hub ? '/' : null} tools={SETTINGS} onMenu={closePreview}>
+      <OnceHydrated>
+        <PageOverlays />
+        <ServedOverlays commits={commits} />
+        {changes && <Changes cfg={changes} />}
+      </OnceHydrated>
+    </App>
+  );
+}
+
+function StaticPage({ document, changes }) {
+  return (
+    <App document={document} onMenu={closePreview}>
+      <OnceHydrated>
+        <PageOverlays />
+        <StaticFirst document={document} />
+        {changes && <Changes cfg={changes} />}
+      </OnceHydrated>
+    </App>
+  );
+}
+
+function start() {
+  const server = window.REVIEW_SERVER; // none on a static copy
+  const shown = pageDocument();
+  if (!server && !shown) return;
+  const changes = changesConfig();
+  let tree;
+  if (server) {
+    const { client, status } = createApollo();
+    if (shown) client.writeQuery({ query: doc(DOCUMENT), data: { document: shown } });
+    const commits = server.error ? null : createCommits(commitsFrom(client));
+    const live = {
+      status,
+      config: () => window.REVIEW_SERVER,
+      text: STORE_TEXT,
+      contentDetail: (r) => revisionDetail(r.revision, wordsOf(window.REVIEW_SERVER)),
+      beforeReload: () => page.savePlace?.(),
+    };
+    tree = (
+      <ApolloProvider client={client}>
+        <LiveRoot {...live}>
+          <ReviewShared>
+            <CommitsContext.Provider value={commits}>
+              {shown ? <ServedPage commits={commits} changes={changes} /> : server.error ? null : <>{!keepsPlace && <ReaderPlace page={page} />}<ServedOverlays commits={commits} settingsInWidget /></>}
+            </CommitsContext.Provider>
+          </ReviewShared>
+        </LiveRoot>
+      </ApolloProvider>
+    );
+  } else tree = <StaticPage document={shown} changes={changes} />;
+  tree = <PageShared>{tree}</PageShared>;
+  if (shown) {
+    hydrateRoot(document.getElementById('root'), tree);
     return;
   }
-  const liveProps = {
-    status: apollo.status,
-    config: () => window.REVIEW_SERVER,
-    text: STORE_TEXT,
-    contentDetail: (r) => revisionDetail(r.revision, wordsOf(window.REVIEW_SERVER)),
-    beforeReload: () => { if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace(); },
-  };
-  mounts.serve((children) => <ApolloProvider client={apollo.client}><LiveRoot {...liveProps}><ReviewShared>{children}</ReviewShared></LiveRoot></ApolloProvider>);
-  // the banner and the out-of-date notice, pinned over the top; the error page only waits for a reload
-  if (window.REVIEW_SERVER.error) return;
-  mounts.add('bars', <ReviewBars />, document.body, { served: true });
-  mounts.add('place', <RestorePlace />, document.body, { served: true });
-  // commits named on the page show their message on hover or tap
-  mounts.add('git-refs', <GitRefs commits={commits} />, document.body, { served: true });
-  // the attention pills on rated targets and the popup that says why
-  mounts.add('attention', <CommitsContext.Provider value={commits}><Attention /></CommitsContext.Provider>, document.body, { served: true });
-  // the progress widget, and the reviewer settings: a button in the widget's foot
   const host = document.createElement('div');
-  host.setAttribute('data-rv-mount', '');
   document.body.appendChild(host);
-  mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools /></CommitsContext.Provider>, host, { served: true });
-  // Ask and Comment on every target, the panel they open, and the outcomes under notes
-  mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions /></CommitsContext.Provider>, document.body, { served: true });
-  // verdicts, answers, findings, and cases, in the page itself
-  mounts.add('controls', <NoteControls />, document.body, { served: true });
-});
+  createRoot(host).render(tree);
+}
+
+// the server's settings come in a script after this one
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();

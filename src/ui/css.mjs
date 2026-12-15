@@ -26,7 +26,7 @@ export const BARS_CSS = [
   '@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }',
 ].join('\n');
 
-// What React puts into the page's markup goes in a host element that adds no box of its own.
+// What the "what changed" view puts between the page's own elements goes in a host that adds no box of its own.
 export const MOUNT_CSS = '[data-rv-mount] { display: contents; }';
 
 // Commits named on the page (GitRefs).
@@ -116,7 +116,7 @@ export const ATTENTION_CSS = [
   '.rv-att-pill[data-level="review"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }',
   '.rv-att-pill[data-level="skip"] { color: var(--muted); font-weight: 500; }',
   '.rv-att-info { opacity: 0.7; }',
-  '.doc-head > [data-rv-mount] > .doc-card-state { order: -2; display: inline-flex; margin: 0; }',
+  '.doc-head > .doc-card-state { order: -2; display: inline-flex; margin: 0; }',
   '.rv-rs-gear { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }',
   '.rv-rs-gear:hover { color: var(--accent); border-color: var(--rule); }',
   '.rv-att-mark { border: 0; cursor: pointer; }',
@@ -264,7 +264,7 @@ export const THREAD_CSS = [
   '}',
 ].join('\n');
 
-// Ask and Comment on each target, their marker, and the panel they open (ItemActions).
+// Ask and Comment on each target, their marker, and the panel they open (Acts, Panel).
 export const ITEM_ACTIONS_CSS = [
   // line-height is left to the heading, so the buttons sit in the middle of a pinned bar
   '.ia-acts { font-family: var(--sans); font-size: 0.78rem; font-weight: 400; font-style: normal; white-space: nowrap; letter-spacing: normal; text-transform: none; }',
@@ -300,7 +300,7 @@ export const ITEM_ACTIONS_CSS = [
   '.ia-thread { max-height: min(26rem, 55vh, calc(var(--ia-vvh, 100vh) - 14rem)); min-height: 5rem; overflow: auto; overscroll-behavior: contain; }',
   '.ia-cue { display: block; margin: 0.3rem auto 0; font: inherit; font-size: 0.8rem; padding: 0.1rem 0.8rem; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-tint); color: var(--fg); cursor: pointer; }',
   '@media (pointer: coarse), (max-width: 700px) { .ia-cue { min-height: 44px; } }',
-  '[data-ia-outcome] > .ia-outcome { margin-top: 0.5rem; }',
+  '.ia-outcome { margin-top: 0.5rem; }',
   '.ia-empty { color: var(--muted); margin: 0.5rem 0; }',
   '.ia-hint { margin: 0.5rem 0 0; padding: 0.25rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.85rem; }',
   '.ia-kinds { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.85rem; }',
@@ -367,7 +367,7 @@ export const CONTROLS_CSS = [
 
 // Item states (select-review.mjs): a finished finding folds to its head, its outcome and its controls; a click on the head opens it.
 export const STATE_CSS = [
-  '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > :not(.doc-head):not([data-ia-outcome]):not([data-rv-host]):not(template) { display: none; }',
+  '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > :not(.doc-head):not(.ia-outcome):not(.rv) { display: none; }',
   '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > .doc-head { cursor: pointer; }',
 ].join('\n');
 

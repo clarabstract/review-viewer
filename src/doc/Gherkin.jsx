@@ -9,12 +9,10 @@
 // names one case. Descriptions are plain text, in paragraphs.
 
 import { Fragment } from 'react';
+import { Refs } from '../ui/Refs.jsx';
 import { paragraphsOf } from './Prose.jsx';
 
-// How many cases there are, in rules too.
-export const countCases = (items) => (items ?? []).reduce((n, it) => n + (it.kind === 'rule' ? countCases(it.items) : 1), 0);
-
-const Paragraphs = ({ text }) => paragraphsOf(text).map((p, i) => <p key={i}>{p.replace(/\s*\n\s*/g, ' ')}</p>);
+const Paragraphs = ({ text }) => paragraphsOf(text).map((p, i) => <p key={i}><Refs text={p.replace(/\s*\n\s*/g, ' ')} /></p>);
 
 function Tags({ tags }) {
   if (!(tags ?? []).length) return null;
@@ -35,21 +33,21 @@ function Steps({ steps }) {
     <ol className="gk-steps">
       {(steps ?? []).map((s, i) => (
         <li key={i}>
-          <span className="gk-kw">{s.keyword}</span> {s.text}
+          <span className="gk-kw">{s.keyword}</span> <Refs text={s.text} />
           {s.table && (
             <table className="gk-table">
               <tbody>
                 {s.table.map((r, j) => (
                   <tr key={j}>
                     {r.map((c, k) => (
-                      <td key={k}>{c}</td>
+                      <td key={k}><Refs text={c} /></td>
                     ))}
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          {s.docString !== undefined && <pre>{s.docString}</pre>}
+          {s.docString !== undefined && <pre><Refs text={s.docString} /></pre>}
         </li>
       ))}
     </ol>
@@ -88,7 +86,7 @@ function Examples({ ex }) {
           {(ex.rows ?? []).map((r, i) => (
             <tr key={i}>
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td key={j}><Refs text={v} /></td>
               ))}
             </tr>
           ))}
@@ -101,7 +99,7 @@ function Examples({ ex }) {
 function Case({ c, n }) {
   return (
     <section className="gk-case">
-      <h5>{c.name ? `${c.keyword}: ${c.name}` : `${c.keyword} ${n}`}</h5>
+      <h5><Refs text={c.name ? `${c.keyword}: ${c.name}` : `${c.keyword} ${n}`} /></h5>
       <Tags tags={c.tags} />
       {c.description && <Paragraphs text={c.description} />}
       <Steps steps={c.steps} />

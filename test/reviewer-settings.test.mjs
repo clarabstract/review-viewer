@@ -47,7 +47,6 @@ const idle = async () => {
 async function open({ current = view(), error = false } = {}) {
   const posted = [];
   let now = current;
-  let ready = false; // the bundle puts the reader's place back once the first state is drawn
   const refuse = () => { if (error) throw new CommandError('CONFLICT', 'Not saved: it changed'); };
   const gql = standInGraphql(() => ({ version: 'v1' }), {
     queries: { reviewerSettings: () => now },
@@ -83,7 +82,6 @@ async function open({ current = view(), error = false } = {}) {
     fetch,
     before(w) {
       w.REVIEW_SERVER = { error: false };
-      w.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } };
       // jsdom has no dialogs
       w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
       w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -92,7 +90,7 @@ async function open({ current = view(), error = false } = {}) {
     },
   });
   windows.push(page.w);
-  await waitFor(() => ready, { message: 'the first state was never drawn' });
+  await waitFor(() => page.d.querySelector('.ia-panel'), { message: 'the first state was never drawn' });
   return { ...page, posted, asked, setNow: (v) => { now = v; }, dialog: () => page.d.querySelector('dialog.rv-rs'), body: () => page.d.querySelector('.rv-rs-body') };
 }
 const click = async (n) => { n.click(); await idle(); };
@@ -108,9 +106,7 @@ test('the button goes in the progress widget\'s foot, and the dialog shows who, 
   assert.equal(p.d.querySelectorAll('.rv-rs-open').length, 1);
   const btn = p.d.querySelector('.pw .pw-foot .rv-rs-open');
   assert.equal(btn.textContent, 'Reviewer settings');
-  assert.equal(btn.previousElementSibling, null, 'in a host of its own, after the filter and the rest');
-  assert.ok(btn.parentElement.previousElementSibling.classList.contains('pw-extra'));
-  assert.ok(!btn.classList.contains('rv-rs-float'));
+  assert.ok(btn.previousElementSibling.classList.contains('pw-extra'), 'after the filter and the rest');
   assert.equal(p.dialog().open, false);
   await click(btn);
   assert.equal(p.dialog().open, true);

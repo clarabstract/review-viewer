@@ -1,10 +1,7 @@
 // Peek: a link to an item on the page (a.ref) and any element with
-// data-peek="<id>" show a copy of what they name in one shared popover, on
+// data-peek="<id>" show a preview of what they name in one shared popover, on
 // hover (after a short delay), focus or tap. What data-peek names, else
-// where the link goes. An item's copy is its head and its body, unfolded;
-// anything else is copied whole. Ids go from the copy, and the review
-// controls drawn into the page with them (ItemActions draws its own into
-// the popover, data-preview).
+// where the link goes. What it shows is drawn from the document (Preview.jsx).
 //
 // On touch, the first tap on a link previews and the second follows it,
 // except a link to something inside a closed fold, which goes there at once; a
@@ -12,72 +9,18 @@
 // back on what opened it. It stays in the window, beside what opened it
 // where there is room.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { usePlaces } from '../doc/context.mjs';
+import { Preview } from '../doc/Preview.jsx';
+import { decoded } from './place.mjs';
 
 const TRIGGER = '[data-peek], a.ref[href^="#"]';
 
-function targetOf(t) {
-  const byPeek = t.getAttribute('data-peek');
-  const el = byPeek && document.getElementById(byPeek);
-  if (el) return el;
+const idOf = (t) => {
   const href = t.getAttribute('href') || '';
-  if (!href.startsWith('#')) return null;
-  try {
-    return document.getElementById(decodeURIComponent(href.slice(1)));
-  } catch {
-    return null;
-  }
-}
-
-export function peekContent(target) {
-  const tpl = target.querySelector(':scope > template[data-peek-body]');
-  if (tpl) return summaryOf(target, tpl);
-  const c = target.cloneNode(true);
-  c.removeAttribute('id');
-  for (const el of c.querySelectorAll('[id]')) el.removeAttribute('id');
-  for (const el of c.querySelectorAll('[data-peek]')) el.removeAttribute('data-peek');
-  for (const el of c.querySelectorAll('[data-rv-mount], [data-rv-root]')) el.remove();
-  if (c.classList.contains('doc-item')) {
-    c.classList.add('rv-open'); // the detail view folds nothing in a preview
-    for (const el of c.querySelectorAll(':scope > .doc-head .doc-show')) el.remove();
-    const body = c.querySelector(':scope > details.doc-body');
-    if (body) {
-      const inner = body.querySelector(':scope > .doc-body-inner');
-      if (inner) body.replaceWith(inner);
-      else body.remove();
-    }
-    // the head and the body: the cases and the declaration are on the item
-    for (const el of c.querySelectorAll(':scope > details.doc-cases, :scope > details.doc-code, :scope > .doc-flags')) el.remove();
-  }
-  return c;
-}
-
-// An item that says what its preview shows (a template[data-peek-body], from
-// item.peek): its own element and head, then that, with the template's tags
-// in the head. Nothing else of the item comes along, so the preview has one
-// set of controls and no folds.
-function summaryOf(target, tpl) {
-  const c = target.cloneNode(false);
-  c.removeAttribute('id');
-  c.classList.add('rv-open', 'doc-peeked');
-  const head = target.querySelector(':scope > .doc-head');
-  const h = head ? head.cloneNode(true) : null;
-  if (h) {
-    for (const el of h.querySelectorAll('[data-rv-mount], [data-rv-root], [data-ia-host], [data-att-host], .doc-show, .ia-acts, .rv-att-pill')) el.remove();
-    for (const el of h.querySelectorAll('[id]')) el.removeAttribute('id');
-    c.appendChild(h);
-  }
-  const body = tpl.content.cloneNode(true);
-  const tags = body.querySelector('.doc-peek-tags');
-  if (tags) {
-    if (h) while (tags.firstChild) h.appendChild(tags.firstChild);
-    tags.remove();
-  }
-  c.appendChild(body);
-  for (const el of c.querySelectorAll('[data-peek]')) el.removeAttribute('data-peek');
-  return c;
-}
+  return [t.getAttribute('data-peek'), href.startsWith('#') ? decoded(href.slice(1)) : null];
+};
 
 // beside the trigger where there is room, else below it; inside the window
 function place(pop, t, point) {
@@ -112,20 +55,11 @@ function place(pop, t, point) {
 }
 
 export function Peek({ page }) {
-  const [shown, setShown] = useState(null); // { trigger, content }
+  const [shown, setShown] = useState(null); // the element id of what the preview shows
+  const places = usePlaces();
   const pop = useRef(null);
-  // not marked as React's (data-rv-mount): what the popover holds is a copy of the page, which
-  // the review controls draw into as they do into the page
-  const [host] = useState(() => document.createElement('div'));
-
-  useLayoutEffect(() => {
-    const p = pop.current;
-    p.textContent = '';
-    if (shown) p.appendChild(shown.content);
-  }, [shown]);
 
   useEffect(() => {
-    document.body.appendChild(host);
     const p = pop.current;
     let popFor = null;
     let openTimer = 0;
@@ -144,6 +78,9 @@ export function Peek({ page }) {
     // there (the page opens the fold on the way), with no preview first
     // a box in the full-screen diagram viewer (DiagramViewer.jsx): a tap
     // follows it at once, leaving the viewer, as a click does on a desktop
+    // the element id of what it names, when that is something on the page
+    const named = (t) => idOf(t).find((id) => id && places.has(id)) ?? null;
+    const targetOf = (t) => document.getElementById(named(t));
     const inViewer = (t) => Boolean(t.closest('.rv-viewer'));
     const inClosedFold = (t) => {
       const el = targetOf(t);
@@ -155,12 +92,12 @@ export function Peek({ page }) {
       return !el || el.contains(t) || Boolean(t.parentElement && t.parentElement.open);
     };
     function show(t) {
-      const el = targetOf(t);
-      if (!el) return;
+      const dom = named(t);
+      if (!dom) return;
       clearTimeout(hideTimer);
       clearTimeout(openTimer);
       popFor = t;
-      flushSync(() => setShown({ trigger: t, content: peekContent(el) }));
+      flushSync(() => setShown(dom));
       place(p, t, lastPoint);
     }
     function hide() {
@@ -168,7 +105,7 @@ export function Peek({ page }) {
       clearTimeout(hideTimer);
       if (!popFor) return;
       popFor = null;
-      flushSync(() => setShown(null));
+      setShown(null); // not at once: the panel taking focus as React draws it calls this
     }
     const hideSoon = () => {
       clearTimeout(openTimer);
@@ -241,9 +178,12 @@ export function Peek({ page }) {
       clearTimeout(openTimer);
       clearTimeout(hideTimer);
       delete page.hidePeek;
-      host.remove();
     };
-  }, [host, page]);
+  }, [places, page]);
 
-  return createPortal(<div className="rv-peek" data-preview="" role="region" aria-label="Preview" hidden={!shown} ref={pop} />, host);
+  return (
+    <div className="rv-peek" data-preview="" role="region" aria-label="Preview" hidden={!shown} ref={pop}>
+      {shown && <Preview key={shown} dom={shown} />}
+    </div>
+  );
 }

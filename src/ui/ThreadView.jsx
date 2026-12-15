@@ -11,7 +11,7 @@
 //   they are on). Draws nothing when there is nothing to show.
 // replyHtml and outcomeHtml are rendered and escaped by the server.
 
-import { Html } from './GitRefs.jsx';
+import { Html } from './Refs.jsx';
 import { when } from './thread-plan.mjs';
 import { wordsOf } from './words.mjs';
 

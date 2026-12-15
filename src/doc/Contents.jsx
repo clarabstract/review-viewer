@@ -1,12 +1,13 @@
-// The contents sidebar of a ReviewDoc page: the detail control (or the hint
-// that there are no ratings), a slot for the "what changed" control, and the
-// contents, each section folding open to its items.
+// The contents of the page: the detail control (or the hint that there are no
+// ratings), a place for the "what changed" control, and the sections, each
+// folding open to its items. App.jsx draws it once, in the sidebar or in the
+// phone menu's dialog, and holds what it knows (useContents), so it moves
+// between the two without losing the reader's place in it.
 //
-// Drawn on the server with the page, then drawn again in the browser
-// (client.jsx), where it marks the section and item being read and keeps the
-// detail choice. `nav` is { view: 'ctl' | 'none', sections: [{ dom, title,
-// count, num?, group?, items: [{ dom, title, code }] }] }. Sections with a
-// group are listed under its name, after a run of sections without one.
+// `nav` is navOf's (document-data.mjs): { view: 'ctl' | 'none', sections:
+// [{ dom, title, count, num, group, items: [{ dom, title, code }] }] }.
+// Sections with a group are listed under its name, after a run of sections
+// without one.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -70,7 +71,7 @@ function Section({ s, current, item, open, onToggle }) {
   if (!s.items.length) return <li>{head}</li>;
   return (
     <li>
-      <details className="toc-sec" open={open} onToggle={(e) => onToggle(s.dom, e.currentTarget.open)}>
+      <details suppressHydrationWarning className="toc-sec" open={open} onToggle={(e) => onToggle(s.dom, e.currentTarget.open)}>
         <summary>{head}</summary>
         <ul>
           {s.items.map((it) => (
@@ -123,15 +124,19 @@ const savedView = () => {
   return 'default';
 };
 
-// `indexHref`: where the shared server's list of reviews is (null when the
-// page has no such list, as in a static copy), linked at the top.
-export function Sidebar({ nav, live = false, indexHref = null }) {
-  const [view, setView] = useState(() => (live ? savedView() : 'default'));
+// What the contents know: the detail view chosen, the section and item being
+// read, and which sections are open. The choice kept in the browser is taken
+// up once the page is the browser's (`live`).
+export function useContents(nav) {
+  const [live, setLive] = useState(false);
+  const [view, setView] = useState('default');
   const [where, setWhere] = useState({ section: null, item: null });
-  // which sections are open: the one being read opens (and stays open), and
-  // the reader can open or close any
+  // the one being read opens (and stays open), and the reader can open or close any
   const [opened, setOpened] = useState({});
-  const listRef = useRef(null);
+  useLayoutEffect(() => {
+    setView(savedView());
+    setLive(true);
+  }, []);
 
   const choose = (v) => {
     try {
@@ -142,7 +147,7 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
 
   // the detail choice shows on the whole page, as html[data-view]
   useLayoutEffect(() => {
-    if (!live || nav.view !== 'ctl') return;
+    if (!live || nav?.view !== 'ctl') return;
     document.documentElement.setAttribute('data-view', view);
     for (const n of document.querySelectorAll('.doc-item.rv-open')) n.classList.remove('rv-open');
     // folded bodies open when the item is high or everything shows; the
@@ -158,11 +163,11 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
       if (!d.hasAttribute('data-drawn-open')) d.setAttribute('data-drawn-open', String(d.open));
       d.open = view === 'all' || d.getAttribute('data-drawn-open') === 'true';
     }
-  }, [live, nav.view, view]);
+  }, [live, nav?.view, view]);
 
   // follow the reading position, once a frame at most
   useEffect(() => {
-    if (!live) return undefined;
+    if (!live || !nav) return undefined;
     let queued = false;
     const mark = () => {
       queued = false;
@@ -177,7 +182,23 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
     mark();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, [live, nav.sections]);
+  }, [live, nav]);
+
+  useEffect(() => {
+    if (where.section) setOpened((o) => (o[where.section] ? o : { ...o, [where.section]: true }));
+  }, [where.section]);
+
+  const onToggle = (dom, isOpen) => setOpened((o) => (Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen }));
+
+  return { live, view, choose, where, opened, onToggle };
+}
+
+// `indexHref`: where the shared server's list of reviews is (null when the
+// page has no such list, as in a static copy), linked at the top.
+// `changesRef` is given the place for the "what changed" control.
+export function Contents({ nav, contents, indexHref = null, changesRef }) {
+  const { live, view, choose, where, opened, onToggle } = contents;
+  const listRef = useRef(null);
 
   // keep the item being read in view, when the sidebar scrolls on its own
   useEffect(() => {
@@ -188,12 +209,6 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
     const b = side.getBoundingClientRect();
     if (r.top < b.top || r.bottom > b.bottom) side.scrollTop += r.top - b.top - side.clientHeight / 3;
   }, [where.item]);
-
-  useEffect(() => {
-    if (where.section) setOpened((o) => (o[where.section] ? o : { ...o, [where.section]: true }));
-  }, [where.section]);
-
-  const onToggle = (dom, isOpen) => setOpened((o) => (Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen }));
 
   return (
     <>
@@ -210,8 +225,8 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
       ) : (
         <p className="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>
       )}
-      <div className="chg-slot" />
-      <details className="toc" open ref={listRef}>
+      <div className="chg-slot" ref={changesRef} />
+      <details suppressHydrationWarning className="toc" open ref={listRef}>
         <summary>Contents</summary>
         {runsOf(nav.sections).map((run, i) => (
           <Fragment key={i}>

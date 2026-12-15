@@ -131,7 +131,7 @@ test('update notice: a plan or code change shows a notice and never decides to r
 });
 
 test('the served client has no automatic-reload path left', () => {
-  const client = ['ui/NoteControls.jsx', 'ui/ItemActions.jsx', 'ui/ProgressWidget.jsx', 'ui/ReviewShared.jsx', 'ui/review-saves.mjs'].map((f) => readFileSync(scriptUrl(f), 'utf8')).join('\n');
+  const client = ['ui/NoteControls.jsx', 'ui/Panel.jsx', 'ui/ProgressWidget.jsx', 'ui/ReviewShared.jsx', 'ui/review-saves.mjs'].map((f) => readFileSync(scriptUrl(f), 'utf8')).join('\n');
   const root = readFileSync(scriptUrl('ui/LiveRoot.jsx'), 'utf8');
   for (const src of [client, root]) {
     for (const gone of ['review-auto-reload', 'autoReload', 'maybeReload', 'updateAction', 'setInterval(function () {\n        if (pendingUpdate']) assert.ok(!src.includes(gone), gone);

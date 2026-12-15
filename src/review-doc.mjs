@@ -8,14 +8,14 @@ import { renderFlow, renderMap } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
 import { CODE_CSS, HIGHLIGHT_CSS, codeLines, highlight } from './highlight.mjs';
-import { MENU_BAR, MENU_CSS } from './menu.mjs';
+import { MENU_CSS } from './menu.mjs';
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { Page, casesCount } from './build/doc-page.mjs';
+import { renderToString } from 'react-dom/server';
+import { App } from './build/doc-page.mjs';
 import { clientBundleTag } from './client-tag.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
-import { docIndex, indexTag, listsOf } from './doc-index.mjs';
+import { casesCount, documentTag, listBlocks } from './document-data.mjs';
 
 // ---- Prose ---------------------------------------------------------------
 
@@ -271,110 +271,117 @@ export function diagramParts(diagram, id = 'diagram', { links = new Map(), level
   return { legend: legendKey(use, diagram.legend), svg, key: diagram.legend.key ?? 'Key' };
 }
 
-// What the page component needs, worked out from the document: each item
-// with its element id, target and highlighted code; each block ready to
-// draw; the links {references} make; and the contents for the sidebar.
-export function docView(doc) {
-  const entries = itemsOf(doc).map((e) => {
-    const t = e.item.target;
-    const kind = t?.note != null ? 'note' : t?.finding != null ? 'finding' : t?.on != null ? 'on' : null;
-    return {
-      ...e,
-      kindSlug: slug(e.item.kind ?? 'item'),
-      target: kind ? `${kind}:${t[kind]}` : null,
-      accepts: kind ? (e.item.accepts ?? ACCEPTS_DEFAULT[kind]) : null,
-      code: e.item.codeText ? codeLines(highlight(e.item.codeText, e.item.codeLanguage)) : null,
-    };
-  });
+// What an item keeps of what the adapter wrote: what the page draws. (Its
+// declaration is highlighted, its blocks and its address are made ready.)
+const ITEM_FIELDS = ['id', 'title', 'tags', 'levelMark', 'where', 'body', 'brief', 'why', 'fields', 'cases', 'peek', 'codeLabel', 'codeOpen', 'edge', 'level', 'shown'];
+const PAGE_FIELDS = ['title', 'pageTitle', 'titleCode', 'kicker', 'kindIcon', 'status', 'lines', 'summary', 'summaryTarget', 'counts', 'countsLink'];
+const pick = (from, keys) => Object.fromEntries(keys.filter((k) => from[k] != null).map((k) => [k, from[k]]));
+
+// The document as data (document-data.mjs says its shape): each item once, by
+// its element id, with its address and highlighted code; each block ready to
+// draw; the links {references} make. Plain JSON, with nothing shared.
+export function documentOf(doc) {
+  const entries = itemsOf(doc);
   const byItem = new Map(entries.map((e) => [e.item, e]));
   const byId = new Map();
   for (const e of entries) if (!byId.has(e.item.id)) byId.set(e.item.id, e);
   // {references} in prose link to the items they name
   const links = linkMap(entries);
   const levelOf = (k) => byId.get(k)?.item.level ?? null;
-  // a block ready to draw: an items block's entries, code highlighted, a diagram drawn
-  let n = 0;
   // the first diagram's key is open; later ones keep theirs folded, a click away
   let firstKey = true;
-  const lists = listsOf(doc);
-  const prep = (b, own, id) => {
-    if (lists.has(b)) b = { ...b, listKey: lists.get(b).key };
-    b = own ? { ...b, own } : b;
-    if (b.block === 'items') return { ...b, entries: (b.items ?? []).map(entryOf).filter(Boolean) };
-    if (b.block === 'code') return { ...b, html: codeLines(highlight(b.text, b.language)) };
+  const entryOf = (i) => {
+    if (!isOccurrence(i)) return itemOf(byItem.get(i));
+    const of = byId.get(i.ref);
+    return of ? { ref: itemOf(of), ...(i.compact ? { compact: true } : {}), ...(i.shown ? { shown: true } : {}) } : null;
+  };
+  // a block ready to draw: the items it lists, code highlighted, a diagram drawn
+  const blockOf = (b, own, id) => {
+    const { dom: _dom, target: _target, ...rest } = b;
+    const out = own ? { ...rest, own } : rest;
+    if (b.block === 'items') return { ...out, items: (b.items ?? []).map(entryOf).filter(Boolean) };
+    if (b.block === 'code') {
+      const { text, language, ...block } = out;
+      return { ...block, html: codeLines(highlight(text, language)) };
+    }
     if (b.block === 'diagram') {
-      const drawn = diagramParts(b.diagram, own?.dom ?? id, { links, levelOf });
+      const { diagram, ...block } = out;
+      const drawn = diagramParts(diagram, own?.dom ?? id, { links, levelOf });
       if (drawn.key != null) {
         drawn.keyOpen = firstKey;
         firstKey = false;
       }
-      return { ...b, drawn };
+      return { ...block, drawn: { ...drawn, label: diagram.label ?? null, caption: diagram.caption ?? null } };
     }
-    return b;
+    return out;
   };
-  // an item's own blocks (item.blocks), worked out once, when first drawn
-  const blocksOf = (e) => {
-    if (!e.blocks) {
-      e.blocks = [];
-      e.blocks = (e.item.blocks ?? []).map((b, i) => prep(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${e.dom}-d${i + 1}`));
-    }
-    return e;
+  // an item, made ready once, when first listed; returns its element id
+  const ready = new Map();
+  const itemOf = ({ item, dom, listId }) => {
+    if (ready.has(dom)) return dom;
+    ready.set(dom, null);
+    const t = item.target;
+    const kind = t?.note != null ? 'note' : t?.finding != null ? 'finding' : t?.on != null ? 'on' : null;
+    ready.set(dom, {
+      dom,
+      ...pick(item, ITEM_FIELDS),
+      kindSlug: slug(item.kind ?? 'item'),
+      ...(item.code ? { code: true } : {}),
+      ...(kind ? { target: `${kind}:${t[kind]}`, accepts: item.accepts ?? ACCEPTS_DEFAULT[kind] } : {}),
+      ...(kind === 'finding' && listId ? { listId } : {}),
+      ...(item.about != null ? { about: `on:${item.about}` } : {}),
+      ...(item.codeText ? { codeHtml: codeLines(highlight(item.codeText, item.codeLanguage)) } : {}),
+      blocks: (item.blocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${dom}-d${i + 1}`)),
+    });
+    return dom;
   };
-  // an occurrence draws the entry of the item it names, without its id
-  function entryOf(i) {
-    if (isOccurrence(i)) return byId.has(i.ref) ? { ...blocksOf(byId.get(i.ref)), copy: true, compact: Boolean(i.compact), shown: Boolean(i.shown) } : null;
-    const e = byItem.get(i);
-    return e ? blocksOf(e) : null;
-  }
   // with doc.numbered, the sections outside a group are numbered 1, 2, ...
   let num = 0;
+  let n = 0;
   // a group named in doc.groupHeads ({ [group]: element id }) gets a heading before its first section, and its sections are parts under it
   const heads = doc.groupHeads ?? {};
   const headed = (section) => section.group != null && heads[section.group] != null;
   const sections = (doc.sections ?? []).map((section, i, all) => ({
-    section,
     dom: sectionDom(section),
-    at: sectionAt(section),
+    at: sectionAt(section) ?? null,
+    accepts: section.accepts ?? ['comment'],
+    title: section.title,
+    ...pick(section, ['group', 'count', 'text', 'fold']),
     num: doc.numbered && section.group == null ? ++num : null,
     headed: headed(section),
     groupHead: headed(section) && (i === 0 || all[i - 1].group !== section.group) ? { title: section.group, dom: heads[section.group] } : null,
-    blocks: (section.blocks ?? []).map((b, i) => prep(b, ownsElement(b) ? { dom: blockDom(section, i), at: b.target ?? null } : null, `${sectionDom(section)}-d${++n}`)),
+    blocks: (section.blocks ?? []).map((b, j) => blockOf(b, ownsElement(b) ? { dom: blockDom(section, j), at: b.target ?? null } : null, `${sectionDom(section)}-d${++n}`)),
   }));
   // blocks in the header, under the summary (no addresses of their own)
-  const topBlocks = (doc.topBlocks ?? []).map((b, i) => prep(b, b.dom != null ? { dom: b.dom, at: null } : null, `top-d${i + 1}`));
-  const hasLevels = entries.some((e) => e.item.level);
-  const nav = sections.length
-    ? {
-        view: hasLevels ? 'ctl' : 'none',
-        sections: sections.map((s) => ({
-          dom: s.dom,
-          title: s.section.title,
-          count: s.section.count ?? null,
-          ...(s.num != null ? { num: s.num } : {}),
-          ...(s.section.group != null ? { group: s.section.group } : {}),
-          items: entries.filter((e) => e.section === s.section && !e.parent).map((e) => ({ dom: e.dom, title: e.item.title, code: Boolean(e.item.code) })),
-        })),
-      }
-    : null;
-  // doc.collapse false: items outside the level groups never fold away to their heads
-  return { entries, links, sections, topBlocks, nav, hasLevels, collapse: doc.collapse !== false };
+  const topBlocks = (doc.topBlocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: null } : null, `top-d${i + 1}`));
+  const document = {
+    ...pick(doc, PAGE_FIELDS),
+    summaryLive: doc.summaryLive ? { ...doc.summaryLive, targets: doc.summaryLive.targets.map((k) => `note:${k}`) } : null,
+    hasLevels: entries.some((e) => e.item.level),
+    // doc.collapse false: items outside the level groups never fold away to their heads
+    collapse: doc.collapse !== false,
+    links: Object.fromEntries([...links].map(([name, to]) => [name, to.dom])),
+    topBlocks,
+    sections,
+    items: Object.fromEntries(entries.filter((e) => ready.get(e.dom)).map((e) => [e.dom, ready.get(e.dom)])),
+  };
+  listBlocks(document).forEach(({ block, targets }, i) => Object.assign(block, { listKey: `list-${i + 1}`, targets }));
+  return JSON.parse(JSON.stringify(document));
 }
 
 // The page: the document drawn with the React components in src/doc (built
-// into src/build), the phone menu's bar, and the browser bundle
-// (client-tag.mjs) that brings the contents sidebar and the menu to life. `bodyEnd` goes before </body>.
+// into src/build), the phone menu's bar, the document itself as data, and the
+// browser bundle (client-tag.mjs). `bodyEnd` goes before </body>.
 // `bundle` is the text of the bundle to inline (the current file's, unless given).
 export function renderDoc(doc, { bodyEnd = '', bundle } = {}) {
-  const view = docView(doc);
-  const body = renderToStaticMarkup(createElement(Page, { doc, view }));
-  const nav = view.nav ? `<script type="application/json" id="review-doc-nav">${scriptJson(view.nav)}</script>` : '';
-  const index = indexTag(docIndex(doc, docTargets(doc), view.entries), scriptJson);
+  const document = documentOf(doc);
+  const nav = document.sections.length > 0;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.pageTitle ?? doc.title)}</title>
-<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${view.nav ? MENU_CSS : ''}</style>
-</head><body>${view.nav ? MENU_BAR : ''}${body}
-${nav}${index}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
+<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${nav ? MENU_CSS : ''}</style>
+</head><body><div id="root">${renderToString(createElement(App, { document }))}</div>
+${documentTag(document, scriptJson)}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
 }
 
 // ---- An adapter from a document -------------------------------------------

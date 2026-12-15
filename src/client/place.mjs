@@ -1,9 +1,9 @@
 // Where the reader is on a ReviewDoc page, in terms that survive a reload:
 // folds named by what they are, and the scroll position as the element
 // with an id nearest above the top of the window. Plain DOM functions, used
-// by the page's behaviours (ReaderPlace.jsx, ReturnOffer.jsx).
+// by the page's behaviours (ReaderPlace.jsx, ReturnOffer.jsx), never while React is drawing.
 
-import { fillCopy } from './fill.mjs';
+import { flushSync } from 'react-dom';
 
 // A <details> is named by its nearest ancestor with an id, its classes,
 // what it opens (data-fill-from, data-fold) and its summary, plus a count
@@ -12,19 +12,19 @@ import { fillCopy } from './fill.mjs';
 export function detailsKeys(doc = document) {
   const seen = {};
   return [...doc.querySelectorAll('details')]
-    .filter((d) => !d.closest('[data-preview], [data-copy], [data-rv-root]'))
+    .filter((d) => !d.closest('[data-preview], [data-copy]'))
     .map((d) => {
       const holder = d.parentElement && d.parentElement.closest('[id]');
       const s = d.querySelector(':scope > summary');
-      const name = [holder ? holder.id.replace(/-copy\d+$/, '') : '', d.className, d.getAttribute('data-fill-from') || d.getAttribute('data-fold') || '', s ? s.textContent.trim().slice(0, 60) : ''].join('|');
+      const name = [holder ? holder.id : '', d.className, d.getAttribute('data-fill-from') || d.getAttribute('data-fold') || '', s ? s.textContent.trim().slice(0, 60) : ''].join('|');
       seen[name] = (seen[name] || 0) + 1;
       return { d, key: `${name}#${seen[name]}` };
     });
 }
 
 // Ids that name the same thing after a reload: not the ones made for the
-// review controls or for the copies filled on open.
-export const stableId = (id) => Boolean(id) && !/^(rv|ia)-|-copy\d+$/.test(id);
+// review controls.
+export const stableId = (id) => Boolean(id) && !/^(rv|ia)-/.test(id);
 
 // closed details hide their content without taking its box away
 export const shown = (el) => (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0);
@@ -51,10 +51,10 @@ export function scrollToPlace(place) {
   else window.scrollTo(0, place.y || 0);
 }
 
-// opens or closes a fold; a copy opened is filled at once (so details inside it are there)
+// opens or closes a fold; one whose body is drawn when it opens (Page.jsx's useFill) has it at once, so details inside it are there
 export function setOpen(d, open) {
   d.open = open;
-  if (open && d.hasAttribute('data-fill-from')) fillCopy(d);
+  if (open && d.hasAttribute('data-fill-from')) flushSync(() => d.dispatchEvent(new Event('toggle')));
 }
 
 export function closedAround(el) {
@@ -84,10 +84,11 @@ export const hashId = () => decoded(location.hash.slice(1));
 export function openTarget() {
   const id = hashId();
   const el = id ? document.getElementById(id) : null;
-  if (!el) return;
+  if (!el) return false;
   for (const d of closedAround(el)) setOpen(d, true);
   unfoldItems(el);
-  if (el.tagName === 'DETAILS') el.scrollIntoView();
+  el.scrollIntoView();
+  return true;
 }
 
 // items the detail view shows only the head of, around `el`, show in full

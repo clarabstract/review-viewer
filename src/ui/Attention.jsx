@@ -1,55 +1,33 @@
-// The level pill and factor popup (attention ratings; see attention.mjs).
-// It finds rated targets by the page's markers alone (data-target,
-// data-target-head) and keeps their data-attention in step with the rating
-// the server sends in its state (`attention`, read from the Apollo cache with
-// useReview). A correctable factor changed in the popup is sent with
-// setFactor, which saves it and re-rates the item: its answer carries the new
-// rating, which the cache takes in place. "Already decided" set to yes asks
-// where it was said (findDecision), takes the reviewer's pick (actOnProposal)
-// or their own words (sayDecision).
-//
-// A page may draw a level of its own on a target (data-level-mark), one
-// nobody rated: a planner note nobody has rated yet. On a rated target the
-// pill replaces it. Elsewhere it becomes a button for the same popup: the
-// rating of the item the target is about (data-about="on:...") when that is
-// rated, else a line saying there is none.
-//
-// Each pill is drawn into a host of its own put first in the target's head.
-// The page copies cards into place and into previews: a copy in place gets a
-// pill of its own at the next state; one in a preview keeps the copied pill,
-// which still opens the popup (one listener on the document serves them all).
+// The factor popup a level pill opens (LevelPill.jsx; attention ratings, see
+// attention.mjs): why the target is rated as it is, from the rating the
+// server sends in its state (`attention`). A correctable factor changed in
+// the popup is sent with setFactor, which saves it and re-rates the item: its
+// answer carries the new rating, which the cache takes in place. "Already
+// decided" set to yes asks where it was said (findDecision), takes the
+// reviewer's pick (actOnProposal) or their own words (sayDecision).
 
 import { useMutation } from '@apollo/client/react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
 import { errorText } from './error-text.mjs';
 import { useSendKeys } from './review-saves.mjs';
-import { Html, Refs } from './GitRefs.jsx';
+import { ActionsContext, OpenPillContext } from '../doc/context.mjs';
+import { levelText } from './LevelPill.jsx';
 import { useReview } from './LiveRoot.jsx';
-import { Icon } from '../doc/icons.jsx';
+import { Html, Refs } from './Refs.jsx';
 
-const LABEL = { review: 'Look', maybe: 'Maybe', skip: 'Skip' };
 const FACTORS = [
   { key: 'decided', name: 'Already decided', values: ['yes', 'partly', 'no'] },
   { key: 'uncertainty', name: 'Agent uncertainty', values: ['high', 'medium', 'low'] },
   { key: 'impact', name: 'Impact', values: ['high', 'medium', 'low'] },
   { key: 'leverage', name: 'Reviewer leverage', values: ['high', 'medium', 'low'] },
 ];
-const TARGET = '[data-accepts][data-target]';
 
-const skip = (node) => node.closest('[data-preview], template, [data-copy]');
-const targetsFor = (id) => [...document.querySelectorAll(TARGET)].filter((n) => n.getAttribute('data-target') === id && !skip(n));
-function headOf(node) {
-  if (node.hasAttribute('data-target-head')) return node;
-  return node.querySelector(':scope > [data-target-head]') || node;
-}
 function routeText(route) {
   if (!route || route === 'reviewer') return 'Reviewer';
   return route.indexOf('specialist:') === 0 ? `Specialist: ${route.slice(11)}` : route;
 }
-const levelText = (level) => LABEL[level] || level;
 
 // Where the item stands with its specialist (specialistState in attention.mjs).
 function specialistText(ss) {
@@ -73,41 +51,6 @@ function findQuestion(items, questions, id) {
   let found = null;
   for (const q of questions) if (q && q.kind === 'find-decision' && ids.indexOf(qTarget(q)) >= 0) found = q;
   return found;
-}
-
-function makeHost(tag = 'span') {
-  const n = document.createElement(tag);
-  n.setAttribute('data-rv-mount', '');
-  return n;
-}
-
-// A level mark: hidden where the pill says the rating, else a button.
-function dressMark(m, items) {
-  const t = m.closest(TARGET);
-  if (!t || skip(m)) return;
-  m.style.display = items[t.getAttribute('data-target')] ? 'none' : '';
-  if (m.tagName === 'BUTTON') return;
-  const b = document.createElement('button');
-  b.setAttribute('type', 'button');
-  b.setAttribute('aria-haspopup', 'dialog');
-  b.setAttribute('aria-expanded', 'false');
-  b.setAttribute('title', `Attention: ${m.textContent}. Click for why.`);
-  for (const a of m.attributes) b.setAttribute(a.name, a.value);
-  b.classList.add('rv-att-mark');
-  b.textContent = m.textContent;
-  m.parentNode.replaceChild(b, m);
-}
-
-// The rating as a chip: an eye (eye-off for Skip), its word, and an info
-// mark that says there is a why behind it (a phone has no tooltip).
-function Pill({ level }) {
-  return (
-    <button type="button" className="rv-att-pill" aria-haspopup="dialog" data-level={level || ''} title={`Attention: ${levelText(level)}. Click for why.`}>
-      <Icon name={level === 'skip' ? 'skip' : 'review'} size={13} />
-      <span>{levelText(level) || '?'}</span>
-      <Icon name="info" size={12} className="rv-icon rv-att-info" />
-    </button>
-  );
 }
 
 function Factor({ f, id, v, editable, finding, act }) {
@@ -256,84 +199,22 @@ export function Attention() {
   const att = (review && review.attention) || null;
   const questions = (review && review.questions) || [];
   const items = useMemo(() => Object.fromEntries(((att && att.items) || []).map((r) => [r.target, r])), [att]);
-  const [pills, setPills] = useState([]); // [{ host, level, key }]
-  const [open, setOpen] = useState(null); // { id, pill, mark }: mark is the label of a level mark that isn't a rating
-  const [draws, setDraws] = useState(0);
+  const open = useContext(OpenPillContext); // { id, el, mark }: mark is the label of a level mark that isn't a rating
+  const { togglePill } = useContext(ActionsContext);
   const popRef = useRef(null);
   // "already decided" set to yes: the find panel for these targets is open,
   // and these find-decision questions were put aside with Never mind
   const [finding, setFinding] = useState({}); // target -> true
   const [putAside, setPutAside] = useState({}); // question id -> true
-  const hosts = useRef(new Map()); // a target's head -> the host of its pill
-  const keys = useRef(new WeakMap());
-  const counter = useRef(0);
-  const [popHost] = useState(() => makeHost('div'));
   const [setFactor] = useMutation(doc(SET_FACTOR));
   const [findDecision] = useMutation(doc(FIND_DECISION));
   const sendKeys = useSendKeys(); // a find asked again after "Not asked" goes with its first key
   const [sayDecision] = useMutation(doc(SAY_DECISION));
   const [actOnProposal] = useMutation(doc(ACT_ON_PROPOSAL));
 
-  const redraw = () => setDraws((n) => n + 1);
-  // the popup is on the page as soon as this returns: a click's next reader sees it
-  const show = (o) => flushSync(() => { setOpen(o); redraw(); });
-  function close(sync = true) {
-    if (!open) return;
-    open.pill.setAttribute('aria-expanded', 'false');
-    if (sync) show(null);
-    else { setOpen(null); redraw(); }
-  }
-  function toggle(id, pill, mark) {
-    if (open && open.pill === pill) return close();
-    close();
-    pill.setAttribute('aria-expanded', 'true');
-    return show({ id, pill, mark });
-  }
-
-  // the pills, the targets' data-attention and the marks, in step with the ratings
-  useLayoutEffect(() => {
-    const mine = new Set(hosts.current.values());
-    // pills for targets no longer rated go, copied ones too
-    for (const p of document.querySelectorAll('.rv-att-pill')) {
-      const host = p.closest('[data-att-host]');
-      if (host && mine.has(host)) continue;
-      const t = p.closest(TARGET);
-      if (!t || !items[t.getAttribute('data-target')]) (host || p).remove();
-    }
-    const used = new Set();
-    const next = [];
-    for (const id of Object.keys(items)) {
-      for (const node of targetsFor(id)) {
-        const page = items[id].page;
-        if (page) node.setAttribute('data-attention', page); else node.removeAttribute('data-attention');
-        const head = headOf(node);
-        let host = hosts.current.get(head);
-        if (!host || host.parentNode !== head) {
-          // a copy of a target brings a copy of its pill, which nothing draws
-          for (const old of head.querySelectorAll(':scope > [data-att-host], :scope > .rv-att-pill')) old.remove();
-          host = makeHost();
-          host.setAttribute('data-att-host', '');
-          head.insertBefore(host, head.firstChild);
-          hosts.current.set(head, host);
-        }
-        if (used.has(host)) continue;
-        used.add(host);
-        if (!keys.current.has(host)) keys.current.set(host, `pill${(counter.current += 1)}`);
-        next.push({ host, level: items[id].level, key: keys.current.get(host) });
-      }
-    }
-    for (const [head, host] of hosts.current) {
-      if (!used.has(host)) { host.remove(); hosts.current.delete(head); }
-    }
-    for (const m of document.querySelectorAll('[data-level-mark]')) dressMark(m, items);
-    setPills(next);
-  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // a new state redraws the popup, or closes it when what it showed is gone
-  useLayoutEffect(() => {
-    if (!open) return;
-    if (items[open.id] || open.mark) redraw(); else close(false);
-  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what it showed is gone: so is it
+  const gone = Boolean(open) && !items[open.id] && !open.mark;
+  useEffect(() => { if (gone) togglePill(null); }, [gone, togglePill]);
 
   // placed under its pill, or above it when it doesn't fit below; taller
   // than both, it goes on the roomier side and scrolls inside. Placed again
@@ -341,7 +222,7 @@ export function Attention() {
   useLayoutEffect(() => {
     if (!open || !popRef.current) return;
     const pop = popRef.current;
-    const r = open.pill.getBoundingClientRect();
+    const r = open.el.getBoundingClientRect();
     const gap = 6;
     const margin = 8;
     const vh = window.innerHeight || document.documentElement.clientHeight;
@@ -363,38 +244,20 @@ export function Attention() {
     }
     pop.style.top = `${window.scrollY + top}px`;
     pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8))}px`;
-  }, [open, draws]);
+  });
 
+  // a click elsewhere and Escape close it; a pill's own click never gets this far (LevelPill.jsx)
   useEffect(() => {
-    document.body.appendChild(popHost);
-    return () => popHost.remove();
-  }, [popHost]);
-
-  // One listener for every pill and mark, not one on each: the page copies
-  // cards into place and into previews, and a copied node keeps no listeners.
-  // In the capture phase, so a click on one means nothing else to the page.
-  // Drawn again whenever the popup opens or closes, so they see what is open.
-  useLayoutEffect(() => {
-    const onPill = (e) => {
-      const b = e.target.closest && e.target.closest('.rv-att-pill, .rv-att-mark');
-      const t = b && b.closest(TARGET);
-      if (!t) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (b.classList.contains('rv-att-mark')) toggle(t.getAttribute('data-about') || t.getAttribute('data-target'), b, b.textContent);
-      else toggle(t.getAttribute('data-target'), b);
-    };
-    const onClick = (e) => { if (open && !(popRef.current && popRef.current.contains(e.target))) close(); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('click', onPill, true);
+    if (!open) return undefined;
+    const onClick = (e) => { if (!popRef.current?.contains(e.target)) togglePill(null); };
+    const onKey = (e) => { if (e.key === 'Escape') togglePill(null); };
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('click', onPill, true);
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, togglePill]);
 
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
@@ -409,9 +272,7 @@ export function Attention() {
           setStatus(' Saved. Regrouping the page…');
           if (window.reviewPage && window.reviewPage.savePlace) window.reviewPage.savePlace();
           setTimeout(() => window.location.reload(), 400);
-          return;
         }
-        if (open && open.id === id) redraw();
       }, (err) => setStatus(` Not saved: ${errorText(err)}`));
     },
     find(id, hint, setStatus) {
@@ -427,7 +288,6 @@ export function Attention() {
     startFinding(id, setStatus) {
       setFinding((f) => ({ ...f, [id]: true }));
       if (!findQuestion(items, questions, id)) act.find(id, '', setStatus);
-      redraw();
     },
     say(id, text, setStatus) {
       setStatus(' Saving…');
@@ -446,19 +306,13 @@ export function Attention() {
     neverMind(id, q) {
       setFinding((f) => without(f, id));
       if (q) setPutAside((o) => ({ ...o, [q.id]: true }));
-      redraw();
     },
   };
 
+  if (!open || gone) return null;
   return (
-    <>
-      {pills.map((p) => createPortal(<Pill level={p.level} />, p.host, p.key))}
-      {open ? createPortal(
-        <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={popRef}>
-          <PopBody key={open.id} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
-        </div>,
-        popHost,
-      ) : null}
-    </>
+    <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={popRef}>
+      <PopBody key={open.key} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
+    </div>
   );
 }

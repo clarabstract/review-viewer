@@ -4,9 +4,10 @@
 // side (col, cols), an item's edge, and what its preview shows (item.peek).
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { renderDoc } from '../src/review-doc.mjs';
 import { closeDocPages, docPage } from './doc-browser.mjs';
 import { waitFor } from './jsdom-page.mjs';
+import { renderDoc } from '../src/review-doc.mjs';
+import { drawn } from './drawn.mjs';
 
 after(() => closeDocPages());
 
@@ -30,7 +31,7 @@ const doc = (extra = {}) => ({
 });
 
 test('the page title, and a headed group: one heading with its id, its sections as parts with counts', () => {
-  const html = renderDoc(doc());
+  const html = drawn(doc());
   assert.match(html, /<title>Review: plan<\/title>/);
   assert.match(html, /<h2 class="doc-group-head" id="reference">Reference<\/h2><section class="doc-section" id="section-r-components"/);
   assert.equal((html.match(/doc-group-head/g) || []).length, 2, 'once, in the markup and the style');
@@ -39,7 +40,7 @@ test('the page title, and a headed group: one heading with its id, its sections 
 });
 
 test('fields with col and a fields block with cols are drawn side by side; an item has its edge', () => {
-  const html = renderDoc(doc());
+  const html = drawn(doc());
   assert.match(html, /<div class="doc-cols"><div class="doc-col"><h5>Owns<\/h5><ul><li>a<\/li><\/ul><\/div><div class="doc-col"><h5>Does not<\/h5>/);
   assert.match(html, /<dl class="doc-fields"><dt>Why separate<\/dt>/);
   assert.match(html, /<div class="doc-cols"><div class="doc-col"><h5>Calls<\/h5>/);
@@ -48,8 +49,8 @@ test('fields with col and a fields block with cols are drawn side by side; an it
 });
 
 test('levels without collapse: no "show", and a low item keeps its body in every view', () => {
-  assert.match(renderDoc(doc()), /class="doc-show"/, 'by default a low item outside the groups folds to its head');
-  const html = renderDoc(doc({ collapse: false }));
+  assert.match(drawn(doc()), /class="doc-show"/, 'by default a low item outside the groups folds to its head');
+  const html = drawn(doc({ collapse: false }));
   assert.doesNotMatch(html, /class="doc-show"/);
   assert.match(html, /class="doc-item doc-link doc-lv"/);
 });

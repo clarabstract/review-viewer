@@ -14,21 +14,30 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const out = (f) => path.join(ROOT, 'src', 'build', f);
 const BANNER = '// Built by scripts/build.mjs (npm run build). Do not edit.';
 
-export async function outputs() {
-  const common = { bundle: true, write: false, jsx: 'automatic', charset: 'utf8', legalComments: 'none', logLevel: 'silent', banner: { js: BANNER } };
-  const page = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'Page.jsx')], format: 'esm', platform: 'node', packages: 'external' });
-  const ui = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'ui', 'index.mjs')], format: 'esm', platform: 'browser', target: 'es2020', packages: 'external' });
-  const client = await build({
+const common = { bundle: true, write: false, jsx: 'automatic', charset: 'utf8', legalComments: 'none', logLevel: 'silent', banner: { js: BANNER } };
+
+// The browser bundle. `dev`: with React's and Apollo's development checks,
+// which say what the production build keeps quiet about, such as markup that
+// differs from the server's (test-browser/ runs the pages with it).
+export async function clientText({ dev = false } = {}) {
+  const built = await build({
     ...common,
     entryPoints: [path.join(ROOT, 'src', 'client', 'main.jsx')],
     format: 'iife',
     platform: 'browser',
     target: 'es2020',
-    minify: true,
-    define: { 'process.env.NODE_ENV': '"production"' },
+    minify: !dev,
+    define: { 'process.env.NODE_ENV': dev ? '"development"' : '"production"' },
+    ...(dev ? { conditions: ['development'] } : {}),
   });
   // inlined in a <script> element: nothing in it may close the element
-  return { 'doc-page.mjs': page.outputFiles[0].text, 'client.js': client.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'), 'ui.mjs': ui.outputFiles[0].text };
+  return built.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+}
+
+export async function outputs() {
+  const page = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'App.jsx')], format: 'esm', platform: 'node', packages: 'external' });
+  const ui = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'ui', 'index.mjs')], format: 'esm', platform: 'browser', target: 'es2020', packages: 'external' });
+  return { 'doc-page.mjs': page.outputFiles[0].text, 'client.js': await clientText(), 'ui.mjs': ui.outputFiles[0].text };
 }
 
 export async function stale() {

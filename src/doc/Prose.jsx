@@ -3,38 +3,39 @@
 // which link to them. A reference to nothing on the page shows as code, and
 // so does code that names nothing there; code that is exactly the name of an
 // item (its id, or one of its `refs`) links to it.
-// `links` maps a reference to { dom, label }.
+// Commits named in it are marked (Refs).
+
+import { Fragment } from 'react';
+import { linkOf } from '../document-data.mjs';
+import { Refs } from '../ui/Refs.jsx';
+import { useDocument } from './context.mjs';
 
 const PARTS = /(`[^`]*`|\{[^{}]+\})/;
 
-export function Inline({ text, links }) {
+// `control`: the text is in a link, a button or a summary, which is what takes focus and taps.
+function Inline({ text, control = false }) {
+  const document = useDocument();
+  const named = (name, to, label) => (to ? (
+    <a className="ref" href={`#${to.dom}`}>
+      <code><Refs text={label} control /></code>
+    </a>
+  ) : (
+    <code><Refs text={name} control={control} /></code>
+  ));
   return String(text ?? '')
     .replace(/\s*\n\s*/g, ' ')
     .split(PARTS)
     .map((part, i) => {
+      if (!part) return null;
       if (/^`[^`]*`$/.test(part)) {
         const name = part.slice(1, -1);
-        const to = links?.get(name);
-        return to ? (
-          <a key={i} className="ref" href={`#${to.dom}`}>
-            <code>{name}</code>
-          </a>
-        ) : (
-          <code key={i}>{name}</code>
-        );
+        return <Fragment key={i}>{named(name, linkOf(document, name), name)}</Fragment>;
       }
       const ref = /^\{([^{}]+)\}$/.exec(part);
-      if (ref && (links?.has(ref[1]) || !/\s/.test(ref[1]))) { // braces around words that name nothing are just braces
-        const to = links?.get(ref[1]);
-        return to ? (
-          <a key={i} className="ref" href={`#${to.dom}`}>
-            <code>{to.label ?? ref[1]}</code>
-          </a>
-        ) : (
-          <code key={i}>{ref[1]}</code>
-        );
-      }
-      return part;
+      const to = ref && linkOf(document, ref[1]);
+      // braces around words that name nothing are just braces
+      if (to || (ref && !/\s/.test(ref[1]))) return <Fragment key={i}>{named(ref[1], to, to?.label ?? ref[1])}</Fragment>;
+      return <Refs key={i} text={part} control={control} />;
     });
 }
 
@@ -44,15 +45,15 @@ export const paragraphsOf = (text) =>
     .map((p) => p.trim())
     .filter(Boolean);
 
-export function Prose({ text, links }) {
+export function Prose({ text }) {
   return paragraphsOf(text).map((p, i) => (
     <p key={i}>
-      <Inline text={p} links={links} />
+      <Inline text={p} />
     </p>
   ));
 }
 
 // Prose as one run of text, its paragraphs joined by a space (fields, tags).
-export function InlineProse({ text, links }) {
-  return <Inline text={paragraphsOf(text).join(' ')} links={links} />;
+export function InlineProse({ text, control }) {
+  return <Inline text={paragraphsOf(text).join(' ')} control={control} />;
 }

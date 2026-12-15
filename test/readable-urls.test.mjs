@@ -278,7 +278,7 @@ test('urls: a folder\'s page works at /<name>/ on the shared server, the bundle\
       },
     });
     try {
-      await waitFor(() => asked.includes('/pg-tenant-guard/graphql') && w.document.querySelector('[data-rv]'), { timeout: 10000, message: `asked ${asked}` });
+      await waitFor(() => asked.includes('/pg-tenant-guard/graphql') && w.document.querySelector('.pw-pill'), { timeout: 10000, message: `asked ${asked}` });
       assert.ok(asked.every((p) => p.startsWith('/pg-tenant-guard/')), asked.join(', '));
       const state = await fetch(`${s.url}graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"query":"{ review { version } }"}' });
       assert.equal(state.status, 200);

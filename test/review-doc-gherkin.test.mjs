@@ -3,7 +3,7 @@
 // through the whole body.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderDoc } from '../src/review-doc.mjs';
+import { drawn } from './drawn.mjs';
 
 const body = {
   tags: ['@slice'],
@@ -25,7 +25,7 @@ const body = {
 const docOf = (cases) => ({ title: 'G', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'r', kind: 'requirement', title: 'r', cases, target: { on: 'r' } }] }] }] });
 
 test('cases body: counted, drawn in the cases fold', () => {
-  const html = renderDoc(docOf({ body, text: 'Owners: x.' }));
+  const html = drawn(docOf({ body, text: 'Owners: x.' }));
   assert.match(html, /data-cases="3"><div class="doc-head"/);
   assert.match(html, /<details class="doc-cases" data-cases-fold=""><summary>3 test cases<\/summary><div class="doc-cases-body"><p>Owners: x\.<\/p><div class="gk"><p class="gk-tags"><code>@slice<\/code><\/p><div class="gk-background"><h6>Background<\/h6><ol class="gk-steps"><li><span class="gk-kw">Given<\/span> a room<\/li><\/ol><\/div>/);
   assert.match(html, /<section class="gk-case"><h5>Example 1<\/h5><ol class="gk-steps"><li><span class="gk-kw">When<\/span> booked with<table class="gk-table"><tbody><tr><td>from<\/td><td>to<\/td><\/tr><tr><td>9<\/td><td>10<\/td><\/tr><\/tbody><\/table><\/li><li><span class="gk-kw">Then<\/span> it says<pre>held\n  for 10 minutes<\/pre><\/li><\/ol><\/section>/);
@@ -35,7 +35,7 @@ test('cases body: counted, drawn in the cases fold', () => {
 });
 
 test('a count given wins; a body that could not be parsed says so', () => {
-  assert.match(renderDoc(docOf({ body, count: 7 })), /data-cases="7"[\s\S]*<summary>7 test cases<\/summary>/);
-  const html = renderDoc(docOf({ body: { error: 'line 3: bad' } }));
+  assert.match(drawn(docOf({ body, count: 7 })), /data-cases="7"[\s\S]*<summary>7 test cases<\/summary>/);
+  const html = drawn(docOf({ body: { error: 'line 3: bad' } }));
   assert.match(html, /data-cases="0"[\s\S]*<summary>cases unavailable<\/summary><div class="doc-cases-body"><p class="gk-error">This file could not be parsed: line 3: bad<\/p><\/div>/);
 });

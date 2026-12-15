@@ -14,13 +14,12 @@
 // nothing has to be cleared per device.
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
-import { Icon } from '../doc/icons.jsx';
+import { flushSync } from 'react-dom';
 import { useLive } from '../live/live-context.mjs';
-import { Refs } from './GitRefs.jsx';
+import { leftText } from './ItemState.jsx';
+import { Refs } from './Refs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
-import { STATE_LABEL } from '../select-review.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
 const STATE = { new: 'New reply', waiting: 'Waiting', answered: 'Answered' };
@@ -48,9 +47,6 @@ function labelsOf(state) {
   for (const w of state.walkthrough || []) labels[`at:${w.at}`] = w.block ? w.name : w.at === 'summary' ? 'the summary' : `section: ${w.name}`;
   return labels;
 }
-
-// How much is left, as the pill and the page's header say it.
-const leftText = ({ left }) => (left ? `${left} left to decide` : 'All decided');
 
 // Everything the widget shows, from the review, its selection and what has been read (review-index.mjs).
 function viewOf(index, selection, words) {
@@ -150,8 +146,8 @@ function LeftRow({ row, onPick }) {
   ));
 }
 
-// `footRef` is given the element at the end of the panel's foot, for a button of the page's own there.
-export function ProgressWidget({ footRef }) {
+// `foot`: a button of the page's own at the end of the panel's foot.
+export function ProgressWidget({ foot = null }) {
   const shared = useReviewShared();
   const { index } = shared;
   const words = index ? index.words : null;
@@ -444,7 +440,7 @@ export function ProgressWidget({ footRef }) {
             ) : null}
             {v.problems.map((p, i) => <p className="pw-problem" key={i}><Refs text={p} /></p>)}
           </div>
-          {footRef ? <span data-rv-mount="" ref={footRef} /> : null}
+          {foot}
         </div>
       </div>
       <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={pill} onClick={() => { if (open) closePanel(true); else openPanel(); }}>
@@ -457,119 +453,5 @@ export function ProgressWidget({ footRef }) {
         <span className="pw-bar" aria-hidden="true"><span className="pw-fill" style={{ width: v.fill }} /></span>
       </button>
     </div>
-  );
-}
-
-// ---- Where each item stands, on the page itself ----
-// The same selection as the widget's, in the places the page's markup keeps
-// for it: the count in the header (data-left-count), the state of each row
-// of a list that names items (data-state-of) and that list's count of those
-// still open (data-open-count), the line about notes still to decide
-// (data-live-left), and a state icon on each card that has something to
-// decide. The markup says where each goes and which item it is for; what it
-// says comes from the selection alone.
-
-const SKIP_COPIES = 'template, [data-preview], [data-copy]';
-
-function StateIcon({ state }) {
-  return (
-    <>
-      <Icon name={state} size={15} />
-      <span className="doc-sr-only">{STATE_LABEL[state]}</span>
-    </>
-  );
-}
-
-function LeftToDecide({ selection }) {
-  return <>{selection.left ? null : <Icon name="decided" />}{leftText(selection)}</>;
-}
-
-// "N of M left" on a list
-function OpenCount({ selection, targets }) {
-  const { open, total } = selection.count(targets);
-  return open ? `${open} of ${total} left` : <><Icon name="decided" />{' all decided'}</>;
-}
-
-function SummaryLive({ selection, targets, words }) {
-  const { open } = selection.count(targets);
-  return open ? (open === 1 ? words.one : words.many).replace('{n}', String(open)) : null;
-}
-
-// whether there is, or was, something to decide on a target: it gets a state icon, and fades once decided
-const asks = (id, t) => /^(note|finding):/.test(id) || t.needsCases;
-// a target the page doesn't have gets no icon
-const known = (selection, id) => Boolean(selection.targets[id]);
-
-export function ItemStates() {
-  const { index, selection } = useReviewShared();
-  const review = index ? index.review : null;
-  const [places, setPlaces] = useState({ rows: [], counts: [], cards: [], live: [], left: null });
-  const [hosts] = useState(() => new WeakMap()); // a card's head -> the host of its state icon
-  const [cleared] = useState(() => new WeakSet()); // the counts whose server-drawn text has gone
-
-  useLayoutEffect(() => {
-    if (!selection) return;
-    const all = (sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest(SKIP_COPIES));
-    const rows = all('[data-state-of]').map((el) => ({ el, id: el.getAttribute('data-state-of') }));
-    const lists = new Map(review.lists.map((l) => [l.key, l]));
-    const counts = all('[data-open-count]').map((el) => ({ el, list: lists.get(el.getAttribute('data-open-count')) })).filter((c) => c.list);
-    // the server drew the whole count; from here it says how many are open
-    for (const { el } of counts) if (!cleared.has(el)) { el.textContent = ''; cleared.add(el); }
-    const cards = [];
-    for (const node of all('[data-accepts][data-target]')) {
-      const id = node.getAttribute('data-target');
-      if (!known(selection, id) || !asks(id, selection.get(id))) continue;
-      const head = node.querySelector(':scope > [data-target-head]') || (node.hasAttribute('data-target-head') ? node : null);
-      if (!head) continue;
-      let host = hosts.get(head);
-      if (!host || host.parentNode !== head) {
-        for (const old of head.querySelectorAll(':scope > [data-state-host]')) old.remove();
-        host = document.createElement('span');
-        host.setAttribute('data-rv-mount', '');
-        host.setAttribute('data-state-host', '');
-        head.insertBefore(host, head.firstChild);
-        hosts.set(head, host);
-      }
-      cards.push({ host, id });
-    }
-    setPlaces({ rows, counts, cards, live: review.summaryLive ? all('[data-live-left]').map((el) => ({ el, words: { one: el.getAttribute('data-one') || '', many: el.getAttribute('data-many') || '' } })) : [], left: document.querySelector('[data-left-count]') });
-  }, [selection, review, hosts, cleared]);
-
-  // what the page's CSS draws by: each row's state, and then what is done on each card
-  useLayoutEffect(() => {
-    if (!selection) return;
-    for (const { el, id } of places.rows) {
-      if (!known(selection, id)) continue;
-      const { state } = selection.get(id);
-      el.setAttribute('data-state', state);
-      el.closest('[data-state-row]')?.setAttribute('data-state', state);
-    }
-    places.left?.toggleAttribute('data-done', !selection.left);
-    for (const { el } of places.live) el.hidden = !selection.count(review.summaryLive.targets).open;
-  }, [selection, review, places]);
-  useLayoutEffect(() => {
-    if (!selection) return;
-    // data-rv-done: nothing in it is open, so Hide finished items leaves it out; "decided" when there was something to decide
-    for (const node of [...document.querySelectorAll('[data-accepts][data-target]'), ...document.querySelectorAll('[data-card]')]) {
-      const id = node.getAttribute('data-target') ?? node.getAttribute('data-card');
-      const t = selection.targets[id];
-      if (!t || id.startsWith('at:') || node.closest(SKIP_COPIES)) continue;
-      if (t.done) node.setAttribute('data-rv-done', asks(id, t) && t.state !== 'skip' ? 'decided' : '');
-      else node.removeAttribute('data-rv-done');
-    }
-  }, [selection]);
-
-  if (!selection) return null;
-  return (
-    <>
-      {places.left ? createPortal(<LeftToDecide selection={selection} />, places.left) : null}
-      {places.rows.filter((r) => known(selection, r.id)).map((r, i) => createPortal(<StateIcon state={selection.get(r.id).state} />, r.el, `row${i}`))}
-      {places.cards.map((c, i) => {
-        const { state } = selection.get(c.id);
-        return createPortal(<span className="doc-state doc-card-state" data-state={state} title={STATE_LABEL[state]}><StateIcon state={state} /></span>, c.host, `card${i}`);
-      })}
-      {places.counts.map((c, i) => createPortal(<OpenCount selection={selection} targets={c.list.targets} />, c.el, `count${i}`))}
-      {places.live.map((l, i) => createPortal(<SummaryLive selection={selection} targets={review.summaryLive.targets} words={l.words} />, l.el, `live${i}`))}
-    </>
   );
 }

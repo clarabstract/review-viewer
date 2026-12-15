@@ -1,35 +1,18 @@
-// The review server's ask and comment actions, on every page it serves
-// (never on a static copy or the error page).
-//
-// Every place an item is named gets the same two actions, "Ask" and
-// "Comment": in the head (data-target-head) of each element the page marks
-// with data-target and data-accepts, for every target the review has, and
-// inside the preview popover (data-preview) while it shows. On a device that
-// hovers they show while the item is hovered or holds focus (the space is
-// kept, so nothing moves); on touch, one "more" button opens the panel that
-// holds them. An item with a comment or questions shows a marker with a
-// count, and "new" while a reply is unseen. Under a note's or finding's
-// controls, the agent's outcome on it, which counts as read once it has been
-// on screen.
-//
-// Both actions open one floating panel (a separate element from the shared
-// preview popover, so the preview's own hover and focus rules can't close it
-// while typing). It closes on Escape, its close button, or after a submit
-// shows the result and the reader clicks elsewhere. It can be moved by its
-// title bar. Comments are saved as whole answer entries, keeping their other
-// fields; questions are sent as they are. What is typed is kept in the tab
-// (session-draft.mjs) until it is saved.
-//
-// Each set of actions is drawn into a host of its own put first in the
-// target's head. The page copies content into place (lazily filled card
-// bodies) and into previews: a copy of a host is dead markup, which is
-// replaced. The hosts are found again through the DOM: each one we made, and
-// each head and item it belongs to, carries a property of ours.
+// The panel a speech bubble opens (Acts.jsx): what was said on one item, and
+// the boxes to ask about it or comment on it. One floating panel for the
+// page, separate from the preview popover, so the preview's own hover and
+// focus rules can't close it while typing; opened from a preview, it shows
+// the same preview at its top. It closes on Escape, its close button, or
+// after a submit shows the result and the reader clicks elsewhere. It can be
+// moved by its title bar. Comments are saved as whole answer entries, keeping
+// their other fields; questions are sent as they are. What is typed is kept
+// in the tab (session-draft.mjs) until it is saved.
 
-import { startTransition, useActionState, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { startTransition, useActionState, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { OffContext, ReviewContext } from '../doc/context.mjs';
+import { Preview } from '../doc/Preview.jsx';
 import { isSendKey, keyHint } from '../live/keys.mjs';
-import { useLive } from '../live/live-context.mjs';
 import { errorText } from './error-text.mjs';
 import { newMarks, targetOf } from './review-index.mjs';
 import { useActOnProposal, useAsk, useSaveAnswer, useSendKeys } from './review-saves.mjs';
@@ -37,103 +20,6 @@ import { useReviewShared } from './ReviewShared.jsx';
 import { drafts, useSessionDraft } from './session-draft.mjs';
 import { revealTop, scrollPlan } from './thread-plan.mjs';
 import { ThreadView } from './ThreadView.jsx';
-import { whyNot } from './words.mjs';
-import { Icon } from '../doc/icons.jsx';
-
-// what the page copies (data-copy, templates) and the panel's own context get no actions
-const DEAD = 'template, [data-copy], .ia-panel';
-const OURS = '[data-rv-mount], [data-rv-root], .ia-panel';
-const HOSTS = '[data-ia-host], [data-ia-outcome]';
-// on the DOM nodes: a host we made (its portal key), a head's or item's host, an item's outcome host
-const KEY = Symbol('ia-key');
-const HOST = Symbol('ia-host');
-const ASIDE = Symbol('ia-aside');
-let made = 0;
-
-function makeHost(tag, attr) {
-  const n = document.createElement(tag);
-  n.setAttribute('data-rv-mount', '');
-  n.setAttribute(attr, '');
-  n[KEY] = `ia${(made += 1)}`;
-  return n;
-}
-const same = (a, b) => a.length === b.length && a.every((x, i) => x.host === b[i].host && x.target === b[i].target && x.how === b[i].how);
-
-function counts(index, id) {
-  const a = index.answer(id) || {};
-  const qs = index.questions(id);
-  return {
-    comment: a.comment ? 1 : 0,
-    // an outcome shows under the comment; on its own (an overruled choice) it counts by itself
-    outcome: a.outcomeHtml && !a.comment ? 1 : 0,
-    hasOutcome: Boolean(a.outcomeHtml),
-    questions: qs.length,
-    waiting: qs.filter((q) => q.status !== 'answered').length,
-    fresh: qs.filter(index.isNew).length + (index.outcomeNew(id) ? 1 : 0),
-  };
-}
-
-
-function Acts({ index, target, how }) {
-  const name = index.label(target);
-  const c = counts(index, target);
-  const total = c.comment + c.outcome + c.questions;
-  const parts = [];
-  if (c.comment) parts.push('your comment');
-  if (c.hasOutcome) parts.push('the outcome');
-  if (c.questions) parts.push(`${c.questions} question${c.questions === 1 ? '' : 's'}${c.waiting ? ` (${c.waiting} waiting)` : ''}`);
-  if (c.fresh) parts.push(`${c.fresh} new`);
-  // one speech bubble, always there, with how much is said on the item: it
-  // opens the panel, which shows the thread and offers a question or a comment
-  return (
-    <span className={`ia-acts ${how === 'row' ? 'ia-row' : how === 'flex' ? 'ia-flex' : 'ia-head'}`} data-target={target}>
-      <button
-        type="button"
-        className={`ia-bubble ia-mark${total ? ' ia-has' : ''}${c.fresh ? ' ia-new' : ''}`}
-        data-ia="view"
-        aria-haspopup="dialog"
-        aria-label={total ? `Show ${parts.join(', ')} on ${name}` : `Ask or comment on ${name}`}
-        title={total ? undefined : 'Ask or comment'}
-      >
-        <Icon name="comment" size={15} />
-        {total ? <span className="ia-count">{String(total)}</span> : null}
-        {c.fresh ? <span className="ia-new-tag">new</span> : null}
-      </button>
-      {/* the panel's two choices, straight to their box: kept for what opens one directly (a note's overrule, a preview) */}
-      <button type="button" className="ia-act" data-ia="ask" hidden aria-label={`Ask about ${name}`}>Ask</button>
-      <button type="button" className="ia-act" data-ia="comment" hidden aria-label={`Comment on ${name}`}>Comment</button>
-    </span>
-  );
-}
-
-// The outcome alone, as under a note's verdict or answer. Shown in place, so
-// reading it here counts: read once it has been on screen (at once without
-// IntersectionObserver); the panel marks its own.
-function OutcomeBlock({ id }) {
-  const { index, markSeen } = useReviewShared();
-  const a = index.answer(id) || {};
-  const ref = useRef(null);
-  const key = `${a.outcomeHtml}|${a.resolved || ''}`;
-  const read = useEffectEvent(() => { markSeen(newMarks(index, [], id)); });
-  useEffect(() => {
-    if (typeof IntersectionObserver !== 'function') {
-      read();
-      return undefined;
-    }
-    const watch = new IntersectionObserver((entries) => {
-      if (!entries.some((x) => x.isIntersecting)) return;
-      watch.disconnect();
-      read();
-    });
-    watch.observe(ref.current);
-    return () => watch.disconnect();
-  }, [key]);
-  return (
-    <div className="ia-outcome" ref={ref}>
-      <ThreadView outcomeHtml={a.outcomeHtml} resolved={a.resolved} outcomeFresh={false} />
-    </div>
-  );
-}
 
 // ---- The panel ----
 
@@ -195,16 +81,16 @@ function Thread({ index, target, open, mode, propStatus, off, readAll }) {
   return mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null;
 }
 
-const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', readOnly: false, context: [], anchor: null, beside: null, opener: null, trigger: null, seq: 0, turn: 0 };
+const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', readOnly: false, preview: null, anchor: null, beside: null, opener: null, trigger: null, seq: 0, turn: 0 };
 const NEXT = { focus: false, submitted: null, for: null };
 const SENT = { turn: -1, status: '', retry: false };
 
-function Panel() {
+export function Panel() {
   const shared = useReviewShared();
   const { index } = shared;
   const words = index.words;
-  const off = whyNot(useLive().connection);
-  const saveAnswer = useSaveAnswer(index.answers);
+  const off = useContext(OffContext);
+  const saveAnswer = useSaveAnswer();
   const ask = useAsk();
   const sendKeys = useSendKeys(); // a question sent again after "Not sent" goes with its first key
   const act = useActOnProposal();
@@ -225,9 +111,8 @@ function Panel() {
   const head = useRef(null);
   const th = useRef(null);
   const box = useRef(null);
-  const ctx = useRef(null);
   const closeBtn = useRef(null);
-  const [boxId] = useState(() => `ia-text-${Math.random().toString(36).slice(2)}`);
+  const boxId = useId();
 
   // what was typed and not sent, kept in the tab; else, for a comment, the one saved
   const [draft, setDraft] = useSessionDraft(view.open && view.mode !== 'view' ? `ia:${view.target}|${view.mode}` : null);
@@ -422,20 +307,13 @@ function Panel() {
   // ---- Opening and closing ----
   // Uses nothing from this draw but the setters and the DOM, so the opener
   // given to the other controls once stays right.
-  function openAt({ target, mode, opener, fromPop = false, from = null, readOnly = false, hint = '' }) {
-    const pop = fromPop ? document.querySelector('[data-preview]') : null;
+  function openAt({ target, mode, opener, preview = null, readOnly = false, hint = '' }) {
+    const pop = preview && opener.closest('[data-preview]');
     let anchor;
     let beside = null;
-    const context = [];
     if (pop) {
-      // what the preview showed, so the reader keeps its context
       const r0 = pop.getBoundingClientRect();
       anchor = pageRect({ left: r0.left, right: r0.right, top: r0.top, bottom: r0.top, width: r0.width });
-      for (const n of pop.childNodes) {
-        const c = n.cloneNode(true);
-        if (c.querySelectorAll) for (const x of c.querySelectorAll(`.ia-acts, .rv, ${HOSTS}, [data-rv-host]`)) x.remove();
-        context.push(c);
-      }
     } else {
       anchor = pageRect(opener.getBoundingClientRect());
       beside = (opener.closest && opener.closest('[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]')) || null;
@@ -443,7 +321,7 @@ function Panel() {
     flushSync(() => {
       setNote('');
       setNext({ focus: true, submitted: null, for: null });
-      setView((v) => ({ open: true, target, mode, hint, done: '', readOnly, context, anchor, beside, opener, trigger: pop ? from : null, seq: v.seq + 1, turn: v.turn + 1 }));
+      setView((v) => ({ open: true, target, mode, hint, done: '', readOnly, preview, anchor, beside, opener, trigger: pop ? trigger : null, seq: v.seq + 1, turn: v.turn + 1 }));
     });
   }
   function close(refocus) {
@@ -467,9 +345,9 @@ function Panel() {
   // any fold around it) and opens its thread; false when the item has no
   // actions on the page. A target no longer in the work has no place on the
   // page: with `from` (the widget's row), its thread opens there, to read only.
-  function openThread(idx, target, mode, from, hint) {
-    const found = [...document.querySelectorAll('.ia-acts[data-target]')].find((x) => x.getAttribute('data-target') === target && x.parentNode && x.parentNode[KEY] && !x.closest('template, [data-preview], [data-copy], .ia-panel, [hidden]'));
-    if (!found && from && !idx.hasName(target) && idx.questions(target).length) {
+  function openThread(target, mode, from, hint) {
+    const found = shared.anchorOf(target);
+    if (!found && from && !index.hasName(target) && index.questions(target).length) {
       openAt({ target, mode: 'view', opener: from, readOnly: true });
       moveBy(0, 0); // held in the window like the pill it opened by, not left behind on scroll
       closeBtn.current.focus({ preventScroll: true });
@@ -477,13 +355,14 @@ function Panel() {
     }
     if (!found) return false;
     window.reviewPage.jumpTo(found);
-    const btn = [...found.querySelectorAll('button')].find((b) => !b.hidden && b.offsetParent !== null) || found;
-    openAt({ target, mode: mode || 'view', opener: btn, hint });
+    openAt({ target, mode: mode || 'view', opener: found, hint });
     return true;
   }
-  useEffect(() => {
-    shared.provideOpener({ open: openThread });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // what the bubbles and the other controls call it by (ActionsContext)
+  useImperativeHandle(shared.panel, () => ({
+    openFrom: (target, opener, preview) => openAt({ target, mode: 'view', opener, preview }),
+    openThread,
+  }));
 
   // ---- Proposed answers ----
   // The box under a reply holds Use this / Replace, Edit first and Dismiss.
@@ -499,7 +378,7 @@ function Panel() {
     const f = pv.fields || {};
     if (f.answer) {
       // an unresolved note's answer: its own box under the note, filled in and left unsaved
-      const answerBox = [...document.querySelectorAll('[data-accepts][data-target^="note:"] [data-rv-answer]')].find((b) => b.closest('[data-accepts]').getAttribute('data-target') === `note:${t.note}` && !b.closest('template, [data-preview], [data-copy], .ia-panel'));
+      const answerBox = [...document.querySelectorAll('[data-accepts][data-target^="note:"] [data-rv-answer]')].find((b) => b.closest('[data-accepts]').getAttribute('data-target') === `note:${t.note}`);
       if (!answerBox) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
       close(false);
       // as typed, so the box marks it unsaved and keeps it as a draft
@@ -522,7 +401,7 @@ function Panel() {
       ? `Proposed verdict: ${f.verdict === 'accept' ? 'Accept' : 'Overrule'}. Nothing is recorded yet: Save comment records it with the comment.`
       : 'The proposed comment, not saved yet.';
     if (here) setMode('comment', true, hint);
-    else if (!openThread(index, target, 'comment', null, hint)) sayProp(qid, { text: "What it is on isn't on this page." });
+    else if (!openThread(target, 'comment', null, hint)) sayProp(qid, { text: "What it is on isn't on this page." });
   }
   function proposal(qid, action, fp) {
     if (off) { sayProp(qid, { text: off }); return; }
@@ -549,17 +428,19 @@ function Panel() {
   };
 
   // ---- The page around it ----
-  const onClick = useEffectEvent((e) => {
-    const b = e.target.closest && e.target.closest('.ia-acts [data-ia]');
+  // from a focused name, ArrowDown moves into its preview's actions
+  const onArrow = (e) => {
+    const pop = document.querySelector('[data-preview]');
+    if (!pop || pop.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = document.activeElement?.closest('[data-peek]');
+    const b = t && !pop.contains(t) && pop.querySelector('.ia-acts button');
     if (!b) return;
     e.preventDefault();
-    const what = b.getAttribute('data-ia');
-    const pop = document.querySelector('[data-preview]');
-    const fromPop = Boolean(pop && pop.contains(b));
-    openAt({ target: b.closest('.ia-acts').getAttribute('data-target'), mode: what === 'view' ? 'view' : what, opener: b, fromPop, from: trigger });
-  });
+    b.focus();
+  };
   const onKey = useEffectEvent((e) => {
     if (e.key === 'Escape' && view.open) { e.preventDefault(); close(true); }
+    if (e.key === 'ArrowDown') onArrow(e);
   });
   // A click elsewhere closes it, but never while there's a box to type in
   const onDown = useEffectEvent((e) => {
@@ -584,7 +465,6 @@ function Panel() {
       return () => target.removeEventListener(type, fn, opts);
     };
     const offs = [
-      on(document, 'click', onClick),
       on(document, 'keydown', onKey),
       on(document, 'pointerdown', onDown, true),
       on(document, 'pointerover', onTrigger),
@@ -606,13 +486,6 @@ function Panel() {
       for (const x of offs) x();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // the context the preview showed, copied in when it opens
-  useLayoutEffect(() => {
-    const c = ctx.current;
-    c.textContent = '';
-    for (const n of view.context) c.appendChild(n);
-  }, [view.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // After each draw of the thread: the reader's place in it, the panel within the window, and what has been read.
   const qs = view.open ? index.questions(view.target) : [];
@@ -706,7 +579,10 @@ function Panel() {
         <p className="ia-p-title">{label}</p>
         <button type="button" className="ia-close" aria-label="Close" ref={closeBtn} onClick={() => close(true)}>×</button>
       </div>
-      <div className="ia-context" hidden={!view.context.length} ref={ctx} />
+      <div className="ia-context" hidden={!view.preview}>
+        {/* what the preview showed, so the reader keeps its context: to read, so without what the review says of it */}
+        {view.preview && <ReviewContext.Provider value={null}><Preview dom={view.preview} /></ReviewContext.Provider>}
+      </div>
       <div
         className="ia-thread"
         ref={th}
@@ -766,151 +642,5 @@ function Panel() {
         <span className="ia-status ia-done" aria-live="polite">{view.done}</span>
       </div>
     </div>
-  );
-}
-
-// ---- The actions on the page ----
-
-export function ItemActions() {
-  const { index } = useReviewShared();
-  const [acts, setActs] = useState([]); // [{ host, target, how, key }]
-  const [outs, setOuts] = useState([]); // [{ host, target, key }]
-  const [panelHost] = useState(() => makeHost('div', 'data-ia-panel'));
-
-  // Everything that gets actions, and the outcomes under notes and findings, now.
-  function scan() {
-    if (!index) return;
-    const pop = document.querySelector('[data-preview]');
-    const popOn = Boolean(pop && !pop.hidden);
-    // copies of a host, made with a card body or a preview, are dead markup
-    for (const h of document.querySelectorAll(HOSTS)) if (!h[KEY]) h.remove();
-    const nextActs = [];
-    const nextOuts = [];
-    const used = new Set();
-    for (const n of document.querySelectorAll('[data-accepts]')) {
-      if (n.closest(DEAD)) continue;
-      const inPop = Boolean(n.closest('[data-preview]'));
-      if (inPop && !popOn) continue;
-      const target = n.getAttribute('data-target') || '';
-      const head = n.hasAttribute('data-target-head') ? n : n.querySelector(':scope > [data-target-head]');
-      if (head && index.known(target, inPop) && !(head[HOST] && used.has(head[HOST]))) {
-        let host = head[HOST];
-        if (!host || host.parentNode !== head || host.dataset.for !== target) {
-          if (host) host.remove();
-          host = makeHost('span', 'data-ia-host');
-          host.dataset.for = target;
-          head[HOST] = host;
-        }
-        if (host.parentNode !== head) head.insertBefore(host, head.firstChild);
-        used.add(host);
-        n.classList.add('ia-item');
-        n[HOST] = host;
-        nextActs.push({ host, target, how: head.getAttribute('data-target-head') || 'head', key: host[KEY] });
-      }
-      // under a note's or finding's controls, the outcome written for it
-      const a = !inPop && /^(note|finding):/.test(target) ? index.answer(target) : null;
-      if (a && a.outcomeHtml) {
-        let host = n[ASIDE];
-        if (!host) {
-          host = makeHost('div', 'data-ia-outcome');
-          n[ASIDE] = host;
-        }
-        const controls = n.querySelector(':scope > [data-rv-host]');
-        if (host.parentNode !== n || (controls && host.previousSibling !== controls)) n.insertBefore(host, controls ? controls.nextSibling : null);
-        used.add(host);
-        nextOuts.push({ host, target, key: host[KEY] });
-      }
-    }
-    // hosts no longer wanted go
-    for (const h of document.querySelectorAll(HOSTS)) if (!used.has(h)) h.remove();
-    setActs((old) => (same(old, nextActs) ? old : nextActs));
-    setOuts((old) => (same(old, nextOuts) ? old : nextOuts));
-  }
-  const rescan = useEffectEvent(scan);
-
-  // a new review, saved answers and read marks: what is on the page and what it says
-  useLayoutEffect(() => scan(), [index]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    document.body.appendChild(panelHost);
-    const on = (target, type, fn, opts) => {
-      target.addEventListener(type, fn, opts);
-      return () => target.removeEventListener(type, fn, opts);
-    };
-    const popOf = () => document.querySelector('[data-preview]');
-
-    // New content: lazily copied card bodies, previews, controls other parts add
-    let frame = 0;
-    const watch = new MutationObserver((records) => {
-      let popChanged = false;
-      let other = false;
-      const pop = popOf();
-      for (const r of records) {
-        for (const n of r.addedNodes) {
-          if (n.nodeType !== 1 || n.closest(OURS)) continue;
-          if (pop && pop.contains(n)) popChanged = true;
-          else other = true;
-        }
-      }
-      if (popChanged && pop && !pop.hidden) {
-        // the preview: actions on what it previews, and on each note in it
-        flushSync(() => rescan());
-        // the actions made it taller after it was placed: keep it on screen
-        const r = pop.getBoundingClientRect();
-        const over = r.bottom - (window.innerHeight - 8);
-        if (over > 0) pop.style.top = `${Math.max(window.scrollY + 8, parseFloat(pop.style.top || '0') - over)}px`;
-      }
-      if (other && !frame) frame = requestAnimationFrame(() => { frame = 0; rescan(); });
-    });
-    watch.observe(document.body, { childList: true, subtree: true });
-
-    // ---- Hover and focus ----
-    // Only the innermost item lights up, so a card inside a section shows the
-    // card's actions, not the section's too.
-    const itemOf = (n) => {
-      const i = n && n.closest ? n.closest('.ia-item') : null;
-      return i && !i.closest('[data-preview]') ? i : null;
-    };
-    const lit = {};
-    const lightUp = (cls, item) => {
-      const host = item && item[HOST];
-      const next = host && host.isConnected ? host.querySelector(':scope > .ia-acts') : null;
-      if (lit[cls] === next) return;
-      if (lit[cls]) lit[cls].classList.remove(cls);
-      if (next) next.classList.add(cls);
-      lit[cls] = next;
-    };
-    const offs = [
-      on(document, 'pointerover', (e) => { if (e.pointerType === 'mouse') lightUp('ia-show', itemOf(e.target)); }),
-      on(document.documentElement, 'pointerleave', () => lightUp('ia-show', null)),
-      on(document, 'focusin', (e) => lightUp('ia-showf', itemOf(e.target))),
-      on(document, 'focusout', (e) => { if (!e.relatedTarget) lightUp('ia-showf', null); }),
-      // From a focused name, ArrowDown moves into its preview's actions.
-      on(document, 'keydown', (e) => {
-        const pop = popOf();
-        if (e.key !== 'ArrowDown' || !pop || pop.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
-        const t = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-peek]');
-        if (!t || pop.contains(t)) return;
-        const b = pop.querySelector('.ia-acts button:not([hidden])');
-        if (!b) return;
-        e.preventDefault();
-        b.focus();
-      }),
-    ];
-    return () => {
-      watch.disconnect();
-      cancelAnimationFrame(frame);
-      for (const off of offs) off();
-      panelHost.remove();
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (!index) return null;
-  return (
-    <>
-      {acts.map((x) => createPortal(<Acts index={index} target={x.target} how={x.how} />, x.host, x.key))}
-      {outs.map((x) => createPortal(<OutcomeBlock id={x.target} />, x.host, x.key))}
-      {createPortal(<Panel />, panelHost)}
-    </>
   );
 }

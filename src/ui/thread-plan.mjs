@@ -1,5 +1,5 @@
 // The pure parts of a thread (ThreadView.jsx) and of the panel that shows it
-// (ItemActions.jsx): how long ago something was said, and where the
+// (Panel.jsx): how long ago something was said, and where the
 // reader's place in the thread goes after it is drawn again.
 
 // "just now", "5 min ago", "3 h ago", "2 d ago", then a short date

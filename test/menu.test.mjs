@@ -18,7 +18,7 @@ const doc = {
 };
 
 // jsdom has no dialogs and no media queries: `wide` says which side of 61em the window is
-function browser(w, wide, reopen) {
+function browser(w, wide) {
   w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   w.HTMLDialogElement.prototype.close = function () {
     if (!this.hasAttribute('open')) return;
@@ -27,11 +27,10 @@ function browser(w, wide, reopen) {
   };
   Object.defineProperty(w.HTMLDialogElement.prototype, 'open', { configurable: true, get() { return this.hasAttribute('open'); } });
   w.matchMedia = () => ({ matches: wide, addEventListener() {} });
-  if (reopen) w.sessionStorage.setItem('review-menu-reopen:/:Widgets', String(Date.now()));
 }
 
-async function open(html, { wide = false, reopen = false } = {}) {
-  const page = loadPage(html, { before: (w) => browser(w, wide, reopen) });
+async function open(html, { wide = false } = {}) {
+  const page = loadPage(html, { before: (w) => browser(w, wide) });
   windows.push(page.w);
   await waitFor(() => page.d.readyState === 'complete', { message: 'the page never finished loading' });
   await settle(0); // what is drawn when it has
@@ -73,7 +72,8 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
   p.dialog().querySelector('a[href^="#"]').click();
   await waitFor(() => !p.dialog().open, { message: 'the panel never closed' });
   assert.equal(p.dialog().open, false, 'an entry closes the panel, so the page can scroll to it');
-  p.w.reviewPage.openMenu();
+  btn.click();
+  await waitFor(() => p.dialog().open, { message: 'the panel never opened' });
   p.dialog().dispatchEvent(new p.w.Event('close')); // Escape
   await waitFor(() => !root.classList.contains('menu-open'), { message: 'the menu never went' });
   assert.ok(!root.classList.contains('menu-open'));
@@ -90,18 +90,10 @@ test('in the panel the contents stay live: the detail control answers and What c
   assert.ok(p.dialog().querySelector('.chg-slot'));
 });
 
-test('kept open across a reload, the panel comes back open; wide, the contents stay where they are', async () => {
-  const p = await open(renderDoc(doc));
-  p.btn().click();
-  await waitFor(() => p.dialog().open, { message: 'the panel never opened' });
-  p.w.reviewPage.keepMenu();
-  assert.ok(Number(p.w.sessionStorage.getItem('review-menu-reopen:/:Widgets')) > 0);
-  const again = await open(renderDoc(doc), { reopen: true });
-  assert.equal(again.dialog().open, true);
-
+test('wide, the contents stay where they are', async () => {
   const wide = await open(renderDoc(doc), { wide: true });
   assert.equal(wide.nav().parentElement, wide.d.querySelector('.layout'));
   wide.btn().click();
   await settle(30); // it should stay shut: nothing to wait for
-  assert.equal(wide.dialog().open, false);
+  assert.equal(wide.dialog(), null, 'no panel to open');
 });

@@ -7,11 +7,10 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { JSDOM } from 'jsdom';
 import { fileURLToPath } from 'node:url';
 import { describeRefs } from '../src/diff-sources.mjs';
+import { renderDoc } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
-import { clientBundleTag } from '../src/client-tag.mjs';
 import { query } from './gql.mjs';
 import { isGraphql, standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
@@ -76,14 +75,14 @@ test('the commits query takes at most 50 refs, and finds nothing outside a repos
   assert.deepEqual(await describeRefs(folder({ repo: false }).dir, ['HEAD']), {});
 });
 
-async function page(body) {
+async function page({ doc, state = { version: 'v1' } }) {
   const asked = [];
   const commit = { sha: 'a1b2c3d'.padEnd(40, '0'), subject: 'Say <b>one</b>', body: 'Why: abcdef1', author: 'Ann', date: '2026-12-01T10:00:00Z' };
-  const gql = standInGraphql(() => ({ version: 'v1' }), {
+  const gql = standInGraphql(() => state, {
     queries: {
       commits: async (refs) => {
         asked.push(...refs);
-        return Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD', 'v1.2.3'].includes(r)).map((r) => [r, commit]));
+        return Object.fromEntries(refs.filter((r) => ['a1b2c3d', 'HEAD~1', 'v1.2.3'].includes(r)).map((r) => [r, commit]));
       },
     },
   });
@@ -91,31 +90,48 @@ async function page(body) {
     if (isGraphql(url)) return gql.answer(opts);
     throw new Error(`the page asked for ${new URL(url, 'http://127.0.0.1:1/').pathname}: everything goes through GraphQL`);
   };
-  const html = `<!doctype html><body>${body}${clientBundleTag()}</body>`;
-  let ready = false;
-  const { w, d, errors } = loadPage(html, { fetch, before: (win) => { win.REVIEW_SERVER = { error: false }; win.reviewPage = { savePlace() {}, jumpTo() {}, restoreScroll() { ready = true; } }; } });
+  const { w, d, errors } = loadPage(renderDoc(doc), { fetch, before: (win) => { win.REVIEW_SERVER = { error: false }; } });
   windows.push(w);
-  await waitFor(() => ready, { message: 'the first state was never drawn' });
-  // what was asked of the server is marked in the page
-  if (asked.length) await waitFor(() => d.querySelector('.git-ref, option[title]'), { message: 'the commits were never marked' });
-  assert.deepEqual(errors, []);
-  return { w, d, asked, marked: () => [...d.querySelectorAll('.git-ref')].map((n) => n.textContent) };
+  await waitFor(() => d.querySelector('.ia-panel'), { message: 'the first state was never drawn' });
+  return { w, d, asked, gql, state, errors, marked: () => [...d.querySelectorAll('.git-ref')].map((n) => n.textContent) };
 }
 
 test('the page marks refs it can resolve, leaves the rest, and changes no text', async () => {
-  const body = `<main><p id="p">Fixed at <code>a1b2c3d</code>, in v1.2.3. Not abcdef1, #a1b2c3d, x/a1b2c3d, a1b2c3d-0000, 1234567 or GET and HEAD.</p>
-    <textarea>a1b2c3d</textarea><section class="chg-strip">HEAD → Working tree, a1b2c3d..a1b2c3d</section></main>`;
-  const before = new JSDOM(body).window.document.getElementById('p').textContent;
-  const { d, asked, marked } = await page(body);
-  assert.deepEqual(marked(), ['a1b2c3d', 'v1.2.3', 'HEAD', 'a1b2c3d', 'a1b2c3d']);
-  assert.equal(d.getElementById('p').textContent, before);
+  const text = 'Fixed at `a1b2c3d`, in v1.2.3 and HEAD~1. Not abcdef1, #a1b2c3d, x/a1b2c3d, a1b2c3d-0000, 1234567 or GET and HEAD.';
+  const { d, asked, marked, errors } = await page({ doc: { title: 'Since a1b2c3d', sections: [{ key: 'a', title: 'A', blocks: [{ block: 'prose', text }] }] } });
+  await waitFor(() => marked().length > 0, { message: 'the commits were never marked' });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(marked(), ['a1b2c3d', 'a1b2c3d', 'v1.2.3', 'HEAD~1']);
+  assert.equal(d.querySelector('section[id] p').textContent, text.replaceAll('`', ''));
   assert.ok(!asked.includes('1234567'));
   assert.equal(new Set(asked).size, asked.length, 'each asked once');
 });
 
+test('a reply or an outcome the server drew has its commits marked: those looked up at once, the others pushed once they are', async () => {
+  const { dir, second } = folder();
+  const ref = second.slice(0, 8);
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  const outcome = async () => {
+    const r = await query(s, '{ review { answers { target outcomeHtml } } }');
+    return r.data.review.answers.find((a) => a.target === 'note:a')?.outcomeHtml ?? '';
+  };
+  try {
+    writeFileSync(path.join(dir, 'doc', 'answers.json'), JSON.stringify([{ note: 'a', comment: 'x', outcome: `Done in ${ref}, not in abcdef1.` }]));
+    await waitFor(async () => (await outcome()).includes(`data-git-ref="${ref}"`), { message: 'the commit was never marked' });
+    assert.ok(!(await outcome()).includes('data-git-ref="abcdef1"'));
+  } finally {
+    await s.close();
+  }
+});
+
 test('text that arrives later is marked; hover, tap and Escape show and hide the commit', async () => {
-  const { w, d, marked } = await page('<main></main>');
-  d.querySelector('main').innerHTML = '<p>Done in a1b2c3d.</p>';
+  const doc = { title: 'A', sections: [{ key: 'a', title: 'A', blocks: [{ block: 'items', items: [{ id: 'a', kind: 'note', title: 'A', target: { note: 'a' }, accepts: ['verdict', 'comment'] }] }] }] };
+  const { w, d, marked, gql, state } = await page({ doc });
+  assert.deepEqual(marked(), []);
+  Object.assign(state, { notes: [{ note: 'a', kind: 'note', name: 'A' }], questions: [{ id: 'q1', note: 'a', text: 'When?', asked: '2026-12-01T10:00:00Z', replied: '2026-12-01T11:00:00Z', status: 'answered', reply: 'Done.', replyHtml: '<p>Done in <span class="git-ref" data-git-ref="a1b2c3d" tabindex="0">a1b2c3d</span>.</p>' }] });
+  gql.push();
+  await waitFor(() => d.querySelector('.ia-bubble.ia-has'), { message: 'the reply never came' });
+  d.querySelector('.ia-bubble.ia-has').click();
   await waitFor(() => marked().length === 1, { message: 'the commit was never marked' });
   assert.deepEqual(marked(), ['a1b2c3d']);
   const t = d.querySelector('.git-ref');

@@ -92,9 +92,8 @@ test('a box links to its item and has its level; without peek, no previews', () 
 
 test('live: the key folds below 700px and opens wider', async () => {
   for (const wide of [false, true]) {
-    let asked = false;
-    const { d } = loadPage(renderDoc(doc), { before: (w) => { w.matchMedia = () => { asked = true; return { matches: wide, addEventListener() {} }; }; } });
-    await waitFor(() => asked, { message: 'the key was never looked at' });
-    assert.equal(d.querySelector('details.legend-key').open, wide);
+    const { d } = loadPage(renderDoc(doc), { before: (w) => { w.matchMedia = (q) => ({ matches: /max-width: 700px/.test(q) ? !wide : wide, addEventListener() {}, removeEventListener() {} }); } });
+    await waitFor(() => d.querySelector('[data-preview]'), { message: 'the page never went live' });
+    await waitFor(() => d.querySelector('details.legend-key').open === wide, { message: `the key never ${wide ? 'opened' : 'folded'}` });
   }
 });

@@ -3,7 +3,9 @@
 // (an item shown again where it isn't written out).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { docTargets, itemsOf, renderDoc } from '../src/review-doc.mjs';
+import { docTargets, documentOf, itemsOf } from '../src/review-doc.mjs';
+import { navOf } from '../src/document-data.mjs';
+import { drawn } from './drawn.mjs';
 
 const req = {
   id: 'r1', kind: 'requirement', title: 'r1', dom: 'requirement-r1', level: 'high', levelMark: 'Look',
@@ -31,7 +33,7 @@ const doc = {
 
 test('ids: item.dom, section.dom and block.dom are used as given', () => {
   assert.deepEqual(itemsOf(doc).map((e) => e.dom), ['component-c1', 'requirement-r1', 'note-n1']);
-  const html = renderDoc(doc);
+  const html = drawn(doc);
   assert.match(html, /<section class="doc-section" id="section-1" data-target="at:story\.whole" data-accepts="comment"><h2 data-target-head="">/);
   assert.match(html, /<div class="doc-block doc-block-diagram" id="s1-b2" data-target="at:story\.whole\.map-1" data-accepts="comment" data-target-head="row">/);
   assert.match(html, /<div class="doc-block doc-block-items" id="s1-b3">/);
@@ -48,12 +50,12 @@ test('targets: the summary, sections and blocks by their addresses; occurrences 
   assert.equal(t.walkthrough[2].name, 'The map');
   assert.deepEqual(t.items.map((i) => [i.on, i.dom]), [['components.c1', 'component-c1'], ['requirements.r1', 'requirement-r1']]);
   assert.deepEqual(t.notes.map((n) => [n.note, n.dom]), [['n1', 'note-n1']]);
-  const html = renderDoc(doc);
+  const html = drawn(doc);
   assert.match(html, /<div class="summary" data-target="at:summary" data-accepts="comment" data-target-head="">/);
 });
 
 test('markers: data-about, data-level-mark and the cases fold', () => {
-  const html = renderDoc(doc);
+  const html = drawn(doc);
   assert.match(html, /<aside class="doc-item doc-note" id="note-n1" data-target="note:n1" data-accepts="verdict comment" data-about="on:components\.c1">/);
   assert.match(html, /<span class="doc-level-mark" data-level-mark="">Look<\/span>/);
   const entry = html.match(/<article [^>]*id="requirement-r1"[\s\S]*?<\/article>/)[0];
@@ -62,7 +64,7 @@ test('markers: data-about, data-level-mark and the cases fold', () => {
 });
 
 test('occurrences: a copy with the same markers and no id; compact shows the head only', () => {
-  const html = renderDoc(doc);
+  const html = drawn(doc);
   const copies = html.match(/<article class="doc-item [^"]*doc-occurrence"[\s\S]*?<\/article>/g);
   assert.equal(copies.length, 2, 'a ref to nothing is left out');
   const [r, c] = copies;
@@ -73,6 +75,6 @@ test('occurrences: a copy with the same markers and no id; compact shows the hea
   assert.match(c, /data-target="on:components\.c1"/);
   assert.doesNotMatch(c, /Long body|doc-fields/);
   // the sidebar lists each item once, at its own entry
-  const nav = JSON.parse(html.match(/<script type="application\/json" id="review-doc-nav">(.*?)<\/script>/)[1]);
+  const nav = navOf(documentOf(doc));
   assert.deepEqual(nav.sections.map((s) => s.items.map((i) => i.dom)), [[], ['component-c1', 'requirement-r1', 'note-n1']]);
 });

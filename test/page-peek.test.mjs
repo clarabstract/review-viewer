@@ -95,27 +95,10 @@ test('nothing to preview: a link inside what it names, or to nothing on the page
   assert.equal(pop(p).hidden, true);
 });
 
-// The stand-in server's page waits for restoreScroll, and gives the page a
-// window.reviewPage of its own unless there is one: this one is the bundle's
-// to fill, and restoreScroll still tells the test the page is ready.
-function ownPlace(w) {
-  const rp = {};
-  let ready = null;
-  let real = null;
-  Object.defineProperty(rp, 'restoreScroll', {
-    configurable: true,
-    enumerable: true,
-    get: () => (...a) => { if (ready) ready(); return real ? real(...a) : undefined; },
-    set: (f) => { if (!ready) ready = f; else real = f; },
-  });
-  w.reviewPage = rp;
-}
-
 test('served: the item in the popover gets its ask and comment actions', async () => {
   const t = docTargets(pageDoc);
   const state = { version: 'v1', solution: 'sol', reviewer: 'clara', seen: {}, notes: [], findings: [], walkthrough: [], answers: [], questions: [], stale: {}, items: t.items.map(({ on, type, dom, accepts }) => ({ on, type, dom, accepts })) };
-  const html = renderDoc(pageDoc);
-  const p = await reviewPage({ state, body: html.slice(html.indexOf('<div class="page">'), html.indexOf('<script type="application/json" id="review-doc-nav">')), before: ownPlace });
+  const p = await reviewPage({ state, doc: pageDoc });
   const ref = p.q('.summary a.ref[href="#component-db"]');
   ref.focus();
   await p.waitFor(() => pop(p) && !pop(p).hidden, 'focus never showed it');

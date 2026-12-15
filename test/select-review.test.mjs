@@ -1,10 +1,10 @@
 // Where everything on a page stands (src/select-review.mjs): each rule of
 // state, what is left to decide and in what order, the counts over any set of
-// targets, and, for every kind of page, that what renderDoc puts in the page
-// (src/doc-index.mjs) is enough to say it.
+// targets, and, for every kind of page, that the document renderDoc puts in the page
+// (src/document-data.mjs) is enough to say it.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { indexIn, withIndex } from '../src/doc-index.mjs';
+import { documentIn, partsOf, withDocument } from '../src/document-data.mjs';
 import { docTargets, renderDoc } from '../src/review-doc.mjs';
 import { finishedFinding, reviewedNow, selectReview } from '../src/select-review.mjs';
 
@@ -205,58 +205,59 @@ const PAGES = {
   script: contract('Script contract', 'command'),
   skill: contract('Skill contract', 'output'),
 };
-const indexOf = (doc) => indexIn(renderDoc(doc, { bundle: '' }));
+const documentFrom = (doc) => documentIn(renderDoc(doc, { bundle: '' })); // as the page carries it
 
 for (const [kind, doc] of Object.entries(PAGES)) {
   test(`a ${kind} page carries what the selector needs, and the server's targets with it say the same`, () => {
-    const index = indexOf(doc);
-    assert.equal(index.kicker, doc.kicker);
-    const own = select(index);
-    assert.deepEqual(select(withIndex(docTargets(doc), index)).targets, own.targets);
+    const document = documentFrom(doc);
+    const parts = partsOf(document);
+    assert.equal(document.kicker, doc.kicker);
+    const own = select(parts);
+    assert.deepEqual(select(withDocument(docTargets(doc), document)).targets, own.targets);
     // an adapter whose targets say less (the planner's items have no level or cases) is filled in from the page
     const bare = docTargets(doc);
     bare.items = bare.items.map(({ level, casesCount, ...i }) => i);
-    assert.deepEqual(withIndex(bare, index).items.map((i) => [i.on, i.level, i.casesCount]), index.items.map((i) => [i.on, i.level, i.casesCount]));
+    assert.deepEqual(withDocument(bare, document).items.map((i) => [i.on, i.level, i.casesCount]), parts.items.map((i) => [i.on, i.level, i.casesCount]));
     if (kind === 'plan') {
       assert.deepEqual(rowsOf(own), ['note:n', 'on:r']);
-      assert.deepEqual(index.lists, [{ key: 'list-1', targets: ['on:r', 'note:n'] }]);
-      assert.deepEqual(index.items.map((i) => i.casesCount), [3, 2, null]);
-      assert.deepEqual(index.status, { text: 'Approved', draft: false });
+      assert.deepEqual(parts.lists, [{ key: 'list-1', targets: ['on:r', 'note:n'] }]);
+      assert.deepEqual(parts.items.map((i) => i.casesCount), [3, 2, null]);
+      assert.deepEqual(document.status, { text: 'Approved' });
       assert.equal(own.get('on:c').done, false);
       const accepted = { note: 'n', verdict: 'accept' };
-      assert.equal(select(index, [accepted]).get('on:c').done, false, 'it shows a requirement again, which is still open');
-      assert.equal(select(index, [accepted, { on: 'r', cases: 'reviewed' }]).get('on:c').done, true);
+      assert.equal(select(parts, [accepted]).get('on:c').done, false, 'it shows a requirement again, which is still open');
+      assert.equal(select(parts, [accepted, { on: 'r', cases: 'reviewed' }]).get('on:c').done, true);
     } else {
       assert.deepEqual(rowsOf(own), ['at:findings', 'note:tick', 'note:inside']);
-      assert.deepEqual(index.findings.map((f) => f.listId), ['at:findings', 'at:findings']);
-      assert.deepEqual(own.count(index.summaryLive.targets), { open: 1, total: 1 });
+      assert.deepEqual(parts.findings.map((f) => f.listId), ['at:findings', 'at:findings']);
+      assert.deepEqual(own.count(parts.summaryLive.targets), { open: 1, total: 1 });
       assert.deepEqual(['on:main', 'on:shows', '#plain'].map((id) => own.get(id).done), [false, false, true]);
-      assert.deepEqual(index.status, { text: 'Draft', draft: true });
+      assert.deepEqual(document.status, { text: 'Draft', draft: true });
     }
   });
 }
 
 test('a finding\'s list is the nearest part around it that takes a verdict: a block of its own, else the section', () => {
   const items = (key) => ({ block: 'items', items: [finding(key)] });
-  const index = indexOf({ title: 'x', sections: [
+  const parts = partsOf(documentFrom({ title: 'x', sections: [
     { key: 's', title: 's', accepts: ['verdict'], blocks: [items('in-section'), { ...items('in-block'), target: 's.late', accepts: ['verdict', 'comment'] }] },
     { key: 'plain', title: 'plain', blocks: [items('in-none')] },
-  ] });
-  assert.deepEqual(index.findings.map((f) => [f.finding, f.listId]), [['in-section', 'at:s'], ['in-block', 'at:s.late'], ['in-none', null]]);
+  ] }));
+  assert.deepEqual(parts.findings.map((f) => [f.finding, f.listId]), [['in-section', 'at:s'], ['in-block', 'at:s.late'], ['in-none', null]]);
 });
 
-test('items that show each other again don\'t go round for ever, and text in the document can\'t end the page\'s index', () => {
-  const index = indexOf({ title: 'x', kicker: '</script><b>', sections: [{ key: 's', title: 's', blocks: [{ block: 'items', items: [
+test('items that show each other again don\'t go round for ever, and text in the document can\'t end its data', () => {
+  const document = documentFrom({ title: 'x', kicker: '</script><b>', sections: [{ key: 's', title: 's', blocks: [{ block: 'items', items: [
     part('part', 'a', { blocks: [{ block: 'items', items: [{ ref: 'b', compact: true }] }] }),
     part('part', 'b', { blocks: [{ block: 'items', items: [{ ref: 'a', compact: true }, choice('n', 'high')] }] }),
   ] }] }] });
-  assert.equal(index.kicker, '</script><b>');
-  assert.deepEqual(index.cards, [{ target: 'on:a', holds: ['on:b', 'note:n'] }, { target: 'on:b', holds: ['on:a', 'note:n'] }]);
+  assert.equal(document.kicker, '</script><b>');
+  assert.deepEqual(partsOf(document).cards, [{ target: 'on:a', holds: ['on:b', 'note:n'] }, { target: 'on:b', holds: ['on:a', 'note:n'] }]);
 });
 
-test('a page that isn\'t drawn from a ReviewDoc has no index: its targets stand as the adapter gave them', () => {
-  assert.equal(indexIn('<!doctype html><p>mine</p>'), null);
-  const t = withIndex({ notes: [], items: [{ on: 'r', level: 'high', casesCount: 2 }, { on: 'q' }], walkthrough: [] }, null);
+test('a page that isn\'t drawn from a ReviewDoc has no document: its targets stand as the adapter gave them', () => {
+  assert.equal(documentIn('<!doctype html><p>mine</p>'), null);
+  const t = withDocument({ notes: [], items: [{ on: 'r', level: 'high', casesCount: 2 }, { on: 'q' }], walkthrough: [] }, null);
   assert.deepEqual(t.items.map((i) => [i.level, i.casesCount]), [['high', 2], [null, null]]);
   assert.deepEqual([t.findings, t.cards, t.lists, t.summaryLive], [[], [], [], null]);
 });

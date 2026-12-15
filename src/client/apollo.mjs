@@ -100,6 +100,7 @@ const byId = {
 };
 
 export const typePolicies = {
+  Subscription: { fields: { events: { merge: false } } }, // each event stands alone
   Query: { fields: { review: { read: (_, { toReference }) => toReference({ __typename: 'Review' }) } } },
   Review: {
     keyFields: [],

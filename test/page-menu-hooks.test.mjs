@@ -1,11 +1,11 @@
-// The phone menu's hooks on a ReviewDoc page (src/client/menu-hooks.mjs): the
+// The phone menu's hooks on a ReviewDoc page (src/ui/Menu.jsx): the
 // preview goes as the panel opens, and the line at the panel's top says what
 // the detail view is, how many rated Look are left to decide, and what the
 // comparison found when there is one.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { renderDoc } from '../src/review-doc.mjs';
-import { menuEffect } from '../src/client/menu-hooks.mjs';
+import { menuEffect } from '../src/build/ui.mjs';
 import { closeDocPages, docPage } from './doc-browser.mjs';
 import { waitFor } from './jsdom-page.mjs';
 import { pageDoc } from './page-fixture.mjs';

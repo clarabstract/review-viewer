@@ -25,7 +25,7 @@ test('a plain visit near the top offers the saved place under the title; followi
   const p = await docPage(renderDoc(doc), { local: saved() });
   assert.deepEqual(p.errors, []);
   const offer = await waitFor(() => p.q('.rv-return'), { message: 'no offer' });
-  assert.equal(offer.parentElement.previousElementSibling.tagName, 'H1', 'right under the title');
+  assert.equal(offer.previousElementSibling.tagName, 'H1', 'right under the title');
   const a = offer.querySelector('a.rv-go');
   assert.equal(a.textContent, 'Back to where you were: Two');
   assert.equal(a.getAttribute('href'), '#part-e');

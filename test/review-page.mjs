@@ -1,9 +1,10 @@
 // A served page in jsdom, running the browser bundle against a stand-in
 // review server, for the tests of the controls it draws. Its GraphQL
 // endpoint is stand-in-graphql.mjs over its state: push() sends the review.
-import { clientBundleTag } from '../src/client-tag.mjs';
+import { renderDoc } from '../src/review-doc.mjs';
 import { standInGraphql } from './stand-in-graphql.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
+import { docOf } from './state-doc.mjs';
 
 const windows = [];
 export const closeReviewPages = () => { for (const w of windows.splice(0)) w.close(); };
@@ -22,9 +23,9 @@ const sameTarget = (a, b) => JSON.stringify([a.note, a.on, a.at, a.finding]) ===
 // end only when the page gives up on them). `server.requests`: every
 // non-stream request the page made, stalled ones too, as { operation,
 // variables }. `abortAfter`: the page gives up
-// on a request after this many ms instead of its own limit.
-export async function reviewPage({ state, body, before, abortAfter }) {
-  let ready = false;
+// on a request after this many ms instead of its own limit. `doc`: the
+// ReviewDoc the page is drawn from, instead of one made from the state.
+export async function reviewPage({ state, doc = docOf(state), before, abortAfter, REVIEW_SERVER = {} }) {
   const server = { state: structuredClone(state), posts: [], requests: [], offline: false, proposal: null, refuseSeen: null, stall: null };
   const pushSoon = () => setTimeout(() => gql.push());
   const commands = {
@@ -86,25 +87,27 @@ export async function reviewPage({ state, body, before, abortAfter }) {
     }
     return gql.answer(opts);
   };
-  const { w, d, errors } = loadPage(`<!doctype html><body>${body}${clientBundleTag()}</body>`, {
+  const { w, d, errors } = loadPage(renderDoc(doc), {
     fetch,
     before(win) {
-      win.REVIEW_SERVER = { error: false, words: { agent: 'planner', work: 'plan' } };
+      win.REVIEW_SERVER = { error: false, words: { agent: 'planner', work: 'plan' }, ...REVIEW_SERVER };
       if (abortAfter) win.AbortSignal = class extends AbortSignal { static timeout() { return AbortSignal.timeout(abortAfter); } };
       if (before) before(win);
-      // the bundle puts the reader's place back once the first state is applied and drawn: the page is ready then
-      const rp = win.reviewPage || (win.reviewPage = { savePlace() {}, jumpTo() {} });
-      const restore = rp.restoreScroll;
-      rp.restoreScroll = (...a) => { ready = true; if (restore) return restore.apply(rp, a); };
     },
   });
   windows.push(w);
-  await waitFor(() => ready, { message: 'the first state was never drawn' });
+  // the panel is there once the first review is in, and the controls with it
+  await waitFor(() => d.querySelector('.ia-panel'), { message: 'the first state was never drawn' });
   const q = (sel) => d.querySelector(sel);
   return {
     w, d, errors, server, q,
     acts: (target) => [...d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === target),
     panel: () => q('.ia-panel'),
+    // the panel on a target, with one of its boxes open: 'ask' or 'comment'
+    openOn: (target, mode) => {
+      [...d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === target).querySelector('button').click();
+      if (mode) q(`.ia-p-acts [data-mode="${mode}"]`).click();
+    },
     waitFor: (f, message) => waitFor(f, { message }),
     // `until`: what the page shows once it has the state; without it, a short wait
     push: async (s = server.state, until) => { server.state = structuredClone(s); gql.push(); if (until) await waitFor(until, { message: 'the pushed state never showed' }); else await settle(40); },

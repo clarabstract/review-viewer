@@ -1,6 +1,6 @@
 // The browser bundle (src/build/client.js): inlined exactly once in every
 // page, ReviewDoc or not, served or not; within its size budget; and when
-// it runs, the contents sidebar is live and window.reviewPage is there.
+// it runs, the contents are live and window.reviewPage is there.
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -65,12 +65,12 @@ test('the bundle stays within its size budget (Apollo Client, rxjs and graphql-j
   assert.ok(size < 800 * 1024, `${Math.round(size / 1024)} KB`);
 });
 
-test('run in a browser: the sidebar is live, React has one root, and window.reviewPage is there', async () => {
+test('run in a browser: the contents are live, in the one tree, and window.reviewPage is there', async () => {
   const { w, d, errors } = loadPage(renderDoc(doc));
-  await waitFor(() => d.querySelector('[data-island="sidebar"] .view-ctl'), { message: 'the sidebar never went live' });
+  await waitFor(() => d.querySelector('.toc-nav .view-ctl:not([hidden])'), { message: 'the contents never went live' });
   assert.deepEqual(errors, []);
-  assert.equal(d.querySelectorAll('[data-rv-root]').length, 1);
-  const ctl = d.querySelector('[data-island="sidebar"] .view-ctl');
+  assert.deepEqual([...d.querySelectorAll('.toc-nav')].map((n) => n.closest('#root') !== null), [true]);
+  const ctl = d.querySelector('.toc-nav .view-ctl');
   assert.ok(ctl && !ctl.hidden, 'the detail control shows once live');
   assert.equal(ctl.querySelector('[aria-checked="true"]').getAttribute('data-view'), 'default');
   ctl.querySelector('[data-view="high"]').click();

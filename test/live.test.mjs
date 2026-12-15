@@ -16,7 +16,7 @@ import { changesTags as docChangesTags } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { faultyFetch } from './fault-fetch.mjs';
 import { loadPage, settle, waitFor } from './jsdom-page.mjs';
-import adapter from './stub-adapter.mjs';
+import adapter from './stub-doc-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const temps = [];
@@ -238,7 +238,8 @@ test('a save that fails keeps what was typed, in the box and in the tab\'s draft
   const p = await load(s);
   const key = `review-draft:${p.base}|ia:note:first|comment`;
   const acts = [...p.d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === 'note:first');
-  acts.querySelector('[data-ia="comment"]').click();
+  acts.querySelector('button').click();
+  p.d.querySelector('.ia-p-acts [data-mode="comment"]').click();
   const box = p.d.querySelector('.ia-panel .ia-text');
   Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(box, 'my long comment');
   box.dispatchEvent(new p.w.Event('input', { bubbles: true }));
