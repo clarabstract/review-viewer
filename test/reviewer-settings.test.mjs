@@ -55,6 +55,7 @@ async function open({ current = view(), error = false } = {}) {
       chooseReviewer: (name) => {
         posted.push({ action: 'choose', reviewer: name });
         refuse();
+        if (name === now.reviewer) return { ...now }; // the same settings back, as the server sends them
         now = view({ reviewer: name, reviewers: [...new Set([...now.reviewers, name])], reviewerFrom: 'page', profile: { text: '', hash: 'h0' } });
         return now;
       },
@@ -139,6 +140,23 @@ test('picking someone new saves the choice and draws the new reviewer; a name is
   assert.deepEqual(p.posted, [{ action: 'choose', reviewer: 'lee' }]);
   assert.equal(p.body().querySelector('select').value, 'lee');
   assert.equal(p.body().querySelector('textarea').value, '', 'their profile, empty so far');
+});
+
+test('using the reviewer already chosen, picked or typed, says it is saved instead of staying on Saving…', async () => {
+  const p = await open();
+  await click(p.d.querySelector('.rv-rs-open'));
+  const use = () => [...p.body().querySelectorAll('button')].find((b) => b.textContent === 'Use');
+  const status = () => p.body().querySelector('.rv-rs-status').textContent;
+  await click(use());
+  assert.deepEqual(p.posted, [{ action: 'choose', reviewer: 'clara' }]);
+  assert.equal(status(), ' Saved.');
+  await type(p.w, p.body().querySelector('select'), '');
+  await type(p.w, p.body().querySelector('.rv-rs-name'), 'clara');
+  await click(use());
+  assert.equal(p.posted.length, 2);
+  assert.equal(status(), ' Saved.');
+  assert.equal(p.body().querySelector('select').value, 'clara', 'the name typed is now the one picked');
+  assert.equal(p.body().querySelector('.rv-rs-name').hidden, true);
 });
 
 test('saving the profile sends its hash; closing or switching with edits asks first', async () => {

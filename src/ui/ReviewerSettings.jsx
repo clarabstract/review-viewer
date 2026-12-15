@@ -54,7 +54,12 @@ function Who({ v, dirty }) {
     if (!who) { setStatus(' Type a name first.'); return; }
     if (dirty() && !window.confirm('Switch without saving your profile changes?')) return;
     setStatus(' Saving…');
-    choose({ variables: { name: who } }).catch((err) => setStatus(` ${errorText(err)}`));
+    // someone else is drawn afresh; the reviewer already chosen comes back unchanged, so say it is done
+    choose({ variables: { name: who } }).then(() => {
+      setPick(who);
+      setName('');
+      setStatus(' Saved.');
+    }, (err) => setStatus(` ${errorText(err)}`));
   };
   return (
     <section>
@@ -98,7 +103,7 @@ function Profile({ v, text, setText }) {
   const [status, setStatus] = useState('');
   const save = () => {
     setStatus(' Saving…');
-    saveProfile({ variables: { text, hash: v.profile.hash } }).catch((err) => setStatus(` ${errorText(err)}`));
+    saveProfile({ variables: { text, hash: v.profile.hash } }).then(() => setStatus(' Saved.'), (err) => setStatus(` ${errorText(err)}`));
   };
   return (
     <section>
