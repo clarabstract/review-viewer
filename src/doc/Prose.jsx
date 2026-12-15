@@ -5,7 +5,7 @@
 // item (its id, or one of its `refs`) links to it.
 // Commits named in it are marked (Refs).
 
-import { Fragment } from 'react';
+import { Fragment, memo } from 'react';
 import { linkOf } from '../document-data.mjs';
 import { Refs } from '../ui/Refs.jsx';
 import { useDocument } from './context.mjs';
@@ -45,15 +45,15 @@ export const paragraphsOf = (text) =>
     .map((p) => p.trim())
     .filter(Boolean);
 
-export function Prose({ text }) {
+export const Prose = memo(function Prose({ text }) {
   return paragraphsOf(text).map((p, i) => (
     <p key={i}>
       <Inline text={p} />
     </p>
   ));
-}
+});
 
 // Prose as one run of text, its paragraphs joined by a space (fields, tags).
-export function InlineProse({ text, control }) {
+export const InlineProse = memo(function InlineProse({ text, control }) {
   return <Inline text={paragraphsOf(text).join(' ')} control={control} />;
-}
+});

@@ -9,7 +9,7 @@
 // Sections with a group are listed under its name, after a run of sections
 // without one.
 
-import { Fragment, useContext, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useHidden } from './hidden.mjs';
 import { ChangesContext, FiltersContext, ViewContext } from './context.mjs';
 import { useHydrated } from './hooks.mjs';
@@ -52,7 +52,7 @@ function ViewControl({ live, view }) {
 
 const Title = ({ item }) => (item.code ? <code>{item.title}</code> : item.title);
 
-function Section({ s, current, item, open, onToggle }) {
+const Section = memo(function Section({ s, current, item, open, onToggle }) {
   const isHidden = useHidden();
   const items = s.items.filter((it) => !isHidden(it.dom));
   const head = (
@@ -90,7 +90,7 @@ function Section({ s, current, item, open, onToggle }) {
       </details>
     </li>
   );
-}
+});
 
 // Where the reader is: the last section whose top is above 30% of the
 // window (else the first), and within it the last item above that line.
@@ -151,14 +151,14 @@ export function useContents(nav) {
     return () => window.removeEventListener('scroll', onScroll);
   }, [live, nav]);
 
-  const onToggle = (dom, isOpen) => setOpened((o) => (Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen }));
+  const onToggle = useCallback((dom, isOpen) => setOpened((o) => (Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen })), []);
 
-  return { where, opened, onToggle, listOpen, setListOpen };
+  return useMemo(() => ({ where, opened, onToggle, listOpen, setListOpen }), [where, opened, onToggle, listOpen]);
 }
 
 // `indexHref`: where the shared server's list of reviews is (null when the
 // page has no such list, as in a static copy), linked at the top.
-export function Contents({ nav, contents, indexHref = null }) {
+export const Contents = memo(function Contents({ nav, contents, indexHref = null }) {
   const { where, opened, onToggle, listOpen, setListOpen } = contents;
   const detail = useContext(ViewContext);
   const changes = useContext(ChangesContext);
@@ -214,4 +214,4 @@ export function Contents({ nav, contents, indexHref = null }) {
       </details>
     </>
   );
-}
+});

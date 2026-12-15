@@ -20,6 +20,7 @@
 //   AroundContext     the folds around here, outermost first: [{ id, open }]
 //   SpotsContext      where things are on the page, for a jump to them (spots.mjs)
 //   FiltersContext    { openOnly, setOpenOnly, chooseView }: Hide approved (hidden.mjs), and the detail view's choice
+//   HiddenContext     hidden(dom): whether Hide approved leaves that item out (hidden.mjs)
 //   TargetContext     the element id the address names, null for none (ReaderPlace.jsx)
 //   LandedContext     the item a jump went to, where it was shown, as its scope; null when it went elsewhere (ReaderPlace.jsx)
 //   DiagramContext    opens a diagram full-screen, null where none can be
@@ -53,6 +54,8 @@ const NONE = [];
 export const AroundContext = createContext(NONE);
 export const SpotsContext = createContext(null);
 export const FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, chooseView: nothing });
+export const nothingHidden = () => false;
+export const HiddenContext = createContext(nothingHidden);
 export const TargetContext = createContext(null);
 export const LandedContext = createContext(null);
 export const DiagramContext = createContext(null);

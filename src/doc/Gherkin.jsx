@@ -8,7 +8,7 @@
 // Cases are numbered through the whole body, rules included, so "Example 3"
 // names one case. Descriptions are plain text, in paragraphs.
 
-import { Fragment } from 'react';
+import { Fragment, memo } from 'react';
 import { Refs } from '../ui/Refs.jsx';
 import { Fold } from './Fold.jsx';
 import { paragraphsOf } from './Prose.jsx';
@@ -152,7 +152,7 @@ function Items({ list, changed }) {
   );
 }
 
-export function Gherkin({ body, changed = null }) {
+export const Gherkin = memo(function Gherkin({ body, changed = null }) {
   if (body.error) return <p className="gk-error">This file could not be parsed: {body.error}</p>;
   return (
     <div className="gk">
@@ -161,4 +161,4 @@ export function Gherkin({ body, changed = null }) {
       <Items list={numbered(body.items)} changed={changed} />
     </div>
   );
-}
+});

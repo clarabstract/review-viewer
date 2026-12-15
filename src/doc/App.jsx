@@ -13,8 +13,9 @@ import { useCallback, useContext, useMemo, useState } from 'react';
 import useLocalStorageState from 'use-local-storage-state';
 import { Menu, useInMenu } from '../ui/Menu.jsx';
 import { Contents, useContents } from './Contents.jsx';
-import { ChangesContext, DocumentContext, FiltersContext, ReviewContext, SpotsContext, ViewContext, documentValue } from './context.mjs';
+import { ChangesContext, DocumentContext, FiltersContext, HiddenContext, ReviewContext, SpotsContext, ViewContext, documentValue } from './context.mjs';
 import { Folds } from './Folds.jsx';
+import { useHiding } from './hidden.mjs';
 import { useHydrated } from './hooks.mjs';
 import { Header, Main } from './Page.jsx';
 import { createSpots } from './spots.mjs';
@@ -76,9 +77,10 @@ export function PageTree({ indexHref = null, tools, first = null }) {
       <Contents nav={nav} contents={contents} indexHref={hydrated ? indexHref : null} />
     </nav>
   );
+  const hidden = useHiding();
   const at = nav?.sections.find((s) => s.dom === contents.where.section);
   return (
-    <>
+    <HiddenContext.Provider value={hidden}>
       {nav && (
         <Menu inMenu={inMenu} where={at ? `${at.num != null ? `${at.num}. ` : ''}${at.title}` : ''} view={view} first={review ? review.selection.first : first} changes={changes?.tally ? changes : null}>
           {list}
@@ -91,7 +93,7 @@ export function PageTree({ indexHref = null, tools, first = null }) {
           <Main />
         </div>
       </div>
-    </>
+    </HiddenContext.Provider>
   );
 }
 

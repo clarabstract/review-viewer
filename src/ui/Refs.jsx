@@ -3,7 +3,7 @@
 // repository doesn't have stays plain text. GitRefs.jsx shows a marked one's
 // message on hover, focus or tap.
 
-import { createContext, Fragment, useContext, useMemo } from 'react';
+import { createContext, Fragment, memo, useContext, useMemo } from 'react';
 import { refsIn, segments } from './git-refs.mjs';
 
 // The hook that finds a commit (src/client/commits.mjs), or null with no server
@@ -23,13 +23,13 @@ function Marked({ text, refs, compared, control }) {
 
 // `compared`: HEAD alone counts. `control`: the text is in a link or a button,
 // which is what takes focus and taps.
-export function Refs({ text, compared = false, control = false }) {
+export const Refs = memo(function Refs({ text, compared = false, control = false }) {
   const served = useContext(CommitsContext);
   const s = text == null ? '' : String(text);
   if (!served) return s;
   const refs = refsIn(s, compared).join(',');
   return refs ? <Marked text={s} refs={refs} compared={compared} control={control} /> : s;
-}
+});
 
 // Highlighted code (src/highlight.mjs has the shape of `lines`): an element a
 // token, its text as `draw` gives it.
@@ -55,11 +55,11 @@ function MarkedCode({ lines, refs }) {
   return <CodeLines lines={lines} draw={(text) => marked(text, { commitOf })} />;
 }
 // Code highlighted by the server.
-export function Code({ lines }) {
+export const Code = memo(function Code({ lines }) {
   const served = useContext(CommitsContext);
   const refs = useMemo(() => (served ? lines.flatMap((l) => refsInTokens(l.tokens)).join(',') : ''), [served, lines]);
   return refs ? <MarkedCode lines={lines} refs={refs} /> : <CodeLines lines={lines} />;
-}
+});
 
 // A reply or an outcome: the server drew and escaped it, and marked the commits in it.
 export const Html = ({ html, className, tag: Tag = 'div' }) => <Tag className={className} dangerouslySetInnerHTML={{ __html: html || '' }} />;

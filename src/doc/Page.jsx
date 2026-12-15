@@ -8,6 +8,9 @@
 // An item can be on the page more than once: its own entry, shown again in
 // another list, and in a preview (Preview.jsx). Each is the same component;
 // PlaceContext says which, and only an item's own entry has its element id.
+//
+// What depends on the document alone (prose, fields, code, blocks) is memoized:
+// a fold, a verdict or a view draws what it changes, not the text around it.
 
 import { Fragment, memo, useContext, useMemo, useState } from 'react';
 import { casesCount, entryDom, isOwn } from '../document-data.mjs';
@@ -139,7 +142,7 @@ function Cols({ fields }) {
 }
 
 // Fields as labels and values; a run of fields with `col` is drawn side by side instead.
-export function Fields({ fields }) {
+export const Fields = memo(function Fields({ fields }) {
   if (!(fields ?? []).length) return null;
   const runs = [];
   for (const f of fields) {
@@ -170,7 +173,7 @@ export function Fields({ fields }) {
       </dl>
     ),
   );
-}
+});
 
 // The lines to check in an item's fields, each with its field's label.
 export const flaggedLines = (item) =>
@@ -224,7 +227,7 @@ function Cases({ item, copy, view, changed, children }) {
 
 // The line an item's body folds under (item.brief): what it is, how much
 // there is behind it, and what in it needs a look.
-function Brief({ brief }) {
+const Brief = memo(function Brief({ brief }) {
   return (
     <summary className="doc-brief">
       <span className="doc-brief-text">
@@ -244,7 +247,7 @@ function Brief({ brief }) {
       )}
     </summary>
   );
-}
+});
 
 // An item's declaration, or the code it cites. Drawn open, it is folded on a narrow screen.
 function CodeFold({ item }) {
@@ -265,7 +268,7 @@ const Blocks = ({ blocks, list = 'b' }) => blocks.map((b, i) => <Block key={i} b
 const Why = ({ item }) => (item.why ? <div className="doc-why-line"><Prose text={item.why} /></div> : null);
 
 // What an item with a brief folds under it.
-function BriefBody({ item }) {
+const BriefBody = memo(function BriefBody({ item }) {
   return (
     <>
       {item.body && <Prose text={item.body} />}
@@ -274,7 +277,7 @@ function BriefBody({ item }) {
       <CodeFold item={item} />
     </>
   );
-}
+});
 
 function Brieffed({ item, level, compact }) {
   const fold = useFold('body', { high: level === 'high' });
@@ -735,7 +738,7 @@ const COMMENT = ['comment'];
 // element that has them (inside a copy, without the id). `label` puts a small
 // heading over it, and `folded` puts it in a closed fold with that summary.
 // `at`: its place among the blocks around it, which names the folds of one without an id.
-export function Block({ block, at: place = 'b' }) {
+export const Block = memo(function Block({ block, at: place = 'b' }) {
   const inPage = usePlace() === 'page';
   const outside = useContext(ScopeContext);
   const scope = inPage && block.own ? block.own.dom : within(outside, block.own?.dom ?? place);
@@ -767,7 +770,7 @@ export function Block({ block, at: place = 'b' }) {
       </Fold>
     );
   return <ScopeContext.Provider value={scope}>{block.own ? <OwnBlock block={block}>{inner}</OwnBlock> : inner}</ScopeContext.Provider>;
-}
+});
 
 function OwnBlock({ block, children }) {
   const inPage = usePlace() === 'page';
