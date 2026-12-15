@@ -547,12 +547,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // compare with), each tried once per listing.
   const tried = new Map(); // source id + label (the label names the commits) -> error or null
   const changeSources = async () => {
-    const listed = await listSources(dir, adapter.files, readerNow());
+    const listed = await listSources(dir, adapter.files, compareReader());
     const ok = [];
     const failed = [];
     for (const s of listed.sources) {
       const key = `${s.id}|${s.label}`;
-      if (!tried.has(key)) tried.set(key, s.id === 'draft' || s.id === 'uncommitted' ? null : (await comparisonFor(s.id)).error);
+      if (!tried.has(key)) tried.set(key, s.id === 'draft' || s.id === 'uncommitted' || s.id === 'revision' ? null : (await comparisonFor(s.id)).error);
       if (tried.get(key)) failed.push(s.label); else ok.push(s);
     }
     if (!failed.length) return listed;
@@ -669,7 +669,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     state,
     reviewerSettings: () => reviewerView(),
     changeSources,
-    changeSources: () => listSources(dir, adapter.files, compareReader()),
     // what the commits named on the page are; one the repository doesn't have is left out
     async commits(refs) {
       if (refs.length > MAX_REFS) throw badInput(`At most ${MAX_REFS} refs at a time`);

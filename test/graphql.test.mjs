@@ -3,6 +3,7 @@
 // codes, and the defences the REST routes have (host, origin, content type,
 // body size; there is no token) plus Yoga's defaults turned off.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -158,6 +159,32 @@ test('graphql: reviewerSettings, changeSources and commits answer as their REST 
     assert.ok(Array.isArray(r.data.commits));
     const many = await query(s, `query($refs: [String!]!) { commits(refs: $refs) { ref } }`, { refs: Array.from({ length: 51 }, (_, i) => `r${i}`) });
     assert.equal(many.errors[0].extensions.code, 'BAD_INPUT');
+  } finally {
+    await s.close();
+  }
+});
+
+test('graphql: changeSources leaves out a commit comparison when the folder\'s files are not in those commits', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-gql-git-'));
+  temps.push(dir);
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
+  git('init', '-q');
+  writeFileSync(path.join(dir, 'README.md'), 'one\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'one');
+  writeFileSync(path.join(dir, 'README.md'), 'two\n');
+  git('commit', '-q', '-am', 'two');
+  git('update-ref', 'ORIG_HEAD', 'HEAD~1');
+  cpSync(FIXTURE, dir, { recursive: true }); // doc/ only in the working tree, as a spec/ never committed
+  const s = await serve({ dir });
+  try {
+    const r = await query(s, '{ changeSources { repo sources { id label } note } }');
+    assert.equal(r.errors, null);
+    const ids = r.data.changeSources.sources.map((x) => x.id);
+    assert.ok(!ids.includes('last-commit'), ids.join());
+    assert.ok(!ids.includes('since-pull'), ids.join());
+    assert.ok(ids.includes('uncommitted'), 'HEAD to the working tree still compares: everything is new');
+    assert.match(r.data.changeSources.note, /can't be compared: the files weren't in that commit/);
   } finally {
     await s.close();
   }
