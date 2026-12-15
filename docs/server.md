@@ -35,6 +35,7 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 | | Holds |
 | --- | --- |
 | `Query.review` | Everything the page draws from: `version`, `build`, `reviewer` (with its `seen` marks), `notes`, `items` (with `level` and `casesCount`), `walkthrough`, `findings` (with `listId`), `cards`, `lists`, `summaryLive`, `answers`, `questions`, `stale`, `attention`, `problems` |
+| `Query.document` | The document a ReviewDoc page is drawn from (`src/document-data.mjs`), or null; the page carries it already |
 | `Query.reviewerSettings`, `commits(refs)`, `changeSources`, `versions`, `changes(source, page)` | The settings box, commits named on the page, and the changes view's sources, commits to pick from and comparison |
 | `Mutation.visit(page)` | Records that the reviewer is here, for "Since my last visit"; answers `{ since, changed, first }` |
 | `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
@@ -48,7 +49,7 @@ The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with
 
 ## Commits named on the page
 
-A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/GitRefs.jsx`) asks the `commits(refs:)` query for those it finds, at most 50 at a time, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. `HEAD` alone counts only in the changes view.
+A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/Refs.jsx`) asks the `commits(refs:)` query for those it finds, at most 50 at a time, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. In a reply or an outcome the server marks them itself, as it finds them (the page is sent the text again once they are found). `HEAD` alone counts only in the changes view.
 
 ## Revisions in progress
 
