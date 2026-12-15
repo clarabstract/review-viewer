@@ -242,6 +242,31 @@ test('already decided: the reviewer can type the decision; bad input is refused'
   }
 });
 
+test('already decided: typing the decision after asking where it was said closes that find-decision question', async () => {
+  const dir = folder();
+  const s = await serve(dir);
+  try {
+    let r = await query(s, 'mutation { findDecision(target: "on:doc") { question { id } } }');
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
+    const qid = r.data.findDecision.question.id;
+    r = await query(s, 'mutation { ask(target: "on:doc", text: "And why?") { id } }');
+    const plain = r.data.ask.id;
+    r = await query(s, 'mutation($text: String!) { sayDecision(target: "on:doc", text: $text) { answer { target } } }', { text: 'Only the owner edits it' });
+    assert.equal(r.errors, null, JSON.stringify(r.errors));
+    const qs = readQuestions(path.join(dir, 'review'));
+    const q = qs.find((x) => x.id === qid);
+    assert.equal(q.status, 'answered');
+    assert.equal(q.withdrawn, true);
+    assert.match(q.reply, /typed the decision/);
+    assert.equal(qs.find((x) => x.id === plain).status, 'open', 'a plain question on the item is still the answerer\'s');
+    // closed by the reviewer's own doing: no "new" badge for it
+    const seen = parse(readFileSync(path.join(dir, 'review', 'seen.yaml'), 'utf8')).seen;
+    assert.equal(Object.values(seen)[0][qid], q.replied);
+  } finally {
+    await s.close();
+  }
+});
+
 test('already decided on a specialist-decided item keeps the specialist decision beside the told one, and touches nothing else', async () => {
   const dir = folder();
   const file = path.join(dir, 'review', 'provenance.yaml');

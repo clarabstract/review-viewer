@@ -810,11 +810,35 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       return { entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } };
     },
     // "Already decided" set to yes in the attention popup, the decision in
-    // the reviewer's own words. Returns the entry stored.
+    // the reviewer's own words. A find-decision question still open on the
+    // item is closed, with a reply saying so (read already: it is the
+    // reviewer's own doing), so no answerer goes looking. Returns the entry stored.
     sayDecision(target, text = '') {
       if (typeof target !== 'string') throw badInput('target must be text');
       if (typeof text !== 'string') throw badInput('text must be text');
       const entry = recordDecision(target, { quote: text, how: 'typed' });
+      const on = targetIdOf(entry);
+      const closed = [];
+      try {
+        changeQuestions((questions) => {
+          const replied = new Date().toISOString();
+          let changed = false;
+          const next = questions.map((q) => {
+            if (!q || typeof q !== 'object' || q.kind !== 'find-decision' || q.status === 'answered' || targetIdOf(q) !== on) return q;
+            changed = true;
+            closed.push([q.id, replied]);
+            return { ...q, status: 'answered', reply: 'Not needed any more: you typed the decision on the page.', replied, withdrawn: true };
+          });
+          return changed ? next : undefined;
+        });
+        if (closed.length) {
+          seenAll = addSeen(reviewDir, seenName(), Object.fromEntries(closed)).all;
+          for (const [id] of closed) log(`Question ${id} closed: the reviewer typed the decision`);
+        }
+      } catch (e) {
+        // the decision is recorded; a question left open is only extra work for the answerer
+        log(`Couldn't close the find-decision question on ${on}: ${e.message}`);
+      }
       pushState();
       return entry;
     },
