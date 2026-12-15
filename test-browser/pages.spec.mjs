@@ -1,10 +1,8 @@
 // Both page kinds in a real browser: the Must look / Normal / All
 // filter, a rating correction taking effect, and the counts of what is left
 // to decide (header, Look at these first), which follow the open items only.
-import { expect, test } from '@playwright/test';
-import { CONTRACT, NESTED, PLAN, TWO_LISTS, closeAll, gql, serve } from './serve.mjs';
-
-test.afterEach(closeAll);
+import { expect, test } from './page.mjs';
+import { CONTRACT, NESTED, PLAN, TWO_LISTS, gql, serve } from './serve.mjs';
 
 // the detail control: in the sidebar, or on a phone in the menu
 const VIEW = { 'Must look': 'high', Normal: 'default', All: 'all' };

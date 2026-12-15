@@ -1,11 +1,9 @@
 // The Changes control in a real browser: switching what to compare with
 // without a reload, the last visit kept through reloads and tabs, and
 // "Reload and show changes" after a revision.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './page.mjs';
 import { endRevision, startRevision } from '../src/review-revision.mjs';
-import { closeAll, notesAdapter, serveNotes } from './serve.mjs';
-
-test.afterEach(closeAll);
+import { notesAdapter, serveNotes } from './serve.mjs';
 
 const LINES = Array.from({ length: 30 }, (_, i) => `n${i}: The text of note ${i}, long enough to take a line of its own.`);
 const edited = (n, text) => LINES.map((l, i) => (i === n ? `n${i}: ${text}` : l));

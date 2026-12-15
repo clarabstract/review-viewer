@@ -2,7 +2,7 @@
 // drawn by docAdapter over the stub adapter (whose rater stands in for the
 // attention-rater skill), on a free port. Two documents: one shaped like
 // the solution planner's page, one like spec-component's.
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,17 +97,34 @@ const servers = [];
 const dirs = [];
 
 // A server for `doc`; `answers`: entries written to review/answers.yaml first.
-export async function serve(doc, { answers = [] } = {}) {
+export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = stub.attention.targetOf } = {}) {
   const dir = mkdtempSync(path.join(tmp, 'folder-'));
   dirs.push(dir);
   cpSync(path.join(HERE, '..', 'test', 'fixture'), dir, { recursive: true });
   mkdirSync(path.join(dir, 'review'), { recursive: true });
-  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(RATINGS));
+  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(ratings));
   if (answers.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${answers.map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
-  const adapter = docAdapter({ ...stub, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
-  const s = await startServer(dir, { adapter, port: 0, out: () => {}, log: () => {}, watchFiles: false });
-  servers.push(s);
+  const adapter = docAdapter({ ...stub, attention: { ...stub.attention, targetOf }, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
+  const start = (port) => startServer(dir, { adapter, port, out: () => {}, log: () => {}, watchFiles: false });
+  const s = await start(0);
+  s.stop = s.close;
+  // the same folder again at the same address, for a page that lost its server
+  s.start = async () => {
+    const again = await start(s.port);
+    s.stop = again.close;
+  };
+  servers.push({ close: () => s.stop() });
   return s;
+}
+
+// One page of each kind, as the two adapters draw their own example folders
+// (test-browser/docs: the ReviewDoc and its ratings file; a Map is kept as {"__map": entries}).
+export const KINDS = ['plan', 'library', 'service', 'script', 'skill'];
+export const kind = (name) => JSON.parse(readFileSync(path.join(HERE, 'docs', `${name}.json`), 'utf8'), (k, v) => (v?.__map ? new Map(v.__map) : v?.__set ? new Set(v.__set) : v));
+const refTarget = { plan: (r) => (r.startsWith('notes.') ? `note:${r.slice(6)}` : `on:${r}`), contract: (r) => [`on:${r}`, `note:${r}`] };
+export function serveKind(name, opts = {}) {
+  const { doc, attention } = kind(name);
+  return serve(doc, { ratings: attention, targetOf: refTarget[name === 'plan' ? 'plan' : 'contract'], ...opts });
 }
 
 // A server for a page of choices drawn from the folder's doc/notes.txt ("key: text" a line), so it changes as the file does.
