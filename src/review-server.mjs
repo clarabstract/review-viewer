@@ -523,6 +523,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   };
   // What the list of reviews says of this one: its kind, its status, and how
   // much is left to decide, as the page itself says it (select-review.mjs).
+  let summaryProblem = null;
   const pageSummary = () => {
     const c = current();
     if (c.error) return null;
@@ -530,7 +531,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     try {
       const s = state();
       left = selectReview(s, s).left;
-    } catch {}
+    } catch (e) {
+      // the card goes without its count, and the log says why (once for each reason)
+      const why = String(e?.message ?? e);
+      if (why !== summaryProblem) log(`${dir}: couldn't count what is left to decide: ${e?.stack ?? e}`);
+      summaryProblem = why;
+    }
     return { kind: c.index?.kicker ?? null, status: c.index?.status ?? null, left };
   };
   // What the page is told of the revision; see src/ui/words.mjs.

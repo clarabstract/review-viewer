@@ -67,12 +67,15 @@ const distinct = (list, idFor) => {
   return list.filter((e) => !seen.has(idFor(e)) && seen.add(idFor(e)));
 };
 
-export function selectReview(document, review = {}) {
-  const { cards = [] } = document;
-  const notes = distinct(document.notes ?? [], (n) => `note:${n.note}`);
-  const items = distinct(document.items ?? [], (it) => `on:${it.on}`);
-  const findings = distinct(document.findings ?? [], (f) => `finding:${f.finding}`);
-  const walkthrough = distinct(document.walkthrough ?? [], (w) => `at:${w.at}`);
+// A list or a review that is missing or null is empty.
+export function selectReview(document, review) {
+  const doc = document ?? {};
+  const cards = doc.cards ?? [];
+  const notes = distinct(doc.notes ?? [], (n) => `note:${n.note}`);
+  const items = distinct(doc.items ?? [], (it) => `on:${it.on}`);
+  const findings = distinct(doc.findings ?? [], (f) => `finding:${f.finding}`);
+  const walkthrough = distinct(doc.walkthrough ?? [], (w) => `at:${w.at}`);
+  review = review ?? {};
   const answers = new Map((review.answers || []).filter(isObject).map((a) => [a.target || idOf(a), a]));
   const rated = ratedLevels(review.attention);
   const targets = {};
@@ -134,7 +137,7 @@ export function selectReview(document, review = {}) {
   for (const id of Object.keys(targets)) targets[id].done = targets[id].state !== 'open';
   for (const c of cards) {
     const t = targets[c.target] ?? (targets[c.target] = { ...NOTHING });
-    if (t.done && c.holds.some(isOpen)) t.done = false;
+    if (t.done && (c.holds ?? []).some(isOpen)) t.done = false;
   }
 
   const get = (id) => targets[id] ?? NOTHING;

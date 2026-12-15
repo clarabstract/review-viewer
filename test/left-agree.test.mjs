@@ -57,6 +57,37 @@ test('the card of a review in the list says what its page says, with two lists, 
   }
 });
 
+test('a card still has its count when the page\'s cards lack what they hold, and when its notes or review are null', async () => {
+  const sel = { notes: null, items: undefined, findings: [], walkthrough: [], cards: [{ target: 'on:x' }] };
+  assert.deepEqual([selectReview(sel, null).left, selectReview(sel, { answers: null, attention: null }).left, selectReview(null, undefined).left], [0, 0, 0]);
+  let info = null;
+  const host = { port: 1, hostAllowed: () => true, originAllowed: () => true, taken: () => null, mount(name, handle, i) { info = i; }, unmount() {} };
+  const over = { targets: (m) => ({ ...docAdapter({ ...stub, doc: () => doc, targets: undefined }).targets(m), cards: [{ target: 'on:doc' }] }) };
+  const s = await serve({ host, over });
+  try {
+    assert.equal(info.summary().left, 4);
+  } finally {
+    await s.close();
+  }
+});
+
+test('when the count of a card fails the card goes without it, and the log names the folder, once', async () => {
+  let info = null;
+  const logged = [];
+  const host = { port: 1, hostAllowed: () => true, originAllowed: () => true, taken: () => null, mount(name, handle, i) { info = i; }, unmount() {} };
+  const over = { targets: (m) => ({ ...docAdapter({ ...stub, doc: () => doc, targets: undefined }).targets(m), notes: [null] }) };
+  const s = await serve({ host, over, log: (l) => logged.push(l) });
+  try {
+    assert.equal(info.summary().left, null);
+    info.summary();
+    const mine = logged.filter((l) => l.includes('left to decide'));
+    assert.equal(mine.length, 1);
+    assert.ok(mine[0].startsWith(info.dir), 'it names the folder');
+  } finally {
+    await s.close();
+  }
+});
+
 for (const [name, over] of [
   ['an adapter made with docAdapter', {}],
   ['an adapter whose own targets say no level, cases or list', {
