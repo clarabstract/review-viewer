@@ -273,8 +273,8 @@ test('a choice rated Skip is not left to decide and does not block All decided, 
   const body = '<div class="layout"><header data-progress-after></header>'
     + '<aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>'
     + '<aside id="note-b" data-target="note:B" data-accepts="verdict comment"><p data-target-head>Pick B</p></aside>'
-    + '<span data-left-count></span><p data-live-left hidden></p></div>';
-  const p = await page({ state: { ...STATE, notes, items: [], findings: [], walkthrough: [], summaryLive: { targets: ['note:A', 'note:B'], one: '{n} choice was made here: tick it first.', many: '{n} choices were made here: tick them first.' } }, body });
+    + '<span data-left-count></span><p data-live-left data-one="{n} choice was made here: tick it first." data-many="{n} choices were made here: tick them first." hidden></p></div>';
+  const p = await page({ state: { ...STATE, notes, items: [], findings: [], walkthrough: [], summaryLive: { targets: ['note:A', 'note:B'] } }, body });
   assert.deepEqual(p.errors, []);
   const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
   const pill = () => p.q('.pw-pill-text').textContent;

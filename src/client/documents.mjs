@@ -39,7 +39,7 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     findings { finding name dom level listId }
     cards { target holds }
     lists { key targets }
-    summaryLive { targets one many }
+    summaryLive { targets }
     answers { ...AnswerFields }
     questions { ...QuestionFields }
     stale { answers { entry reason } questions { id reason } }

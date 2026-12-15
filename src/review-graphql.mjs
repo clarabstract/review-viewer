@@ -79,7 +79,7 @@ export const typeDefs = /* GraphQL */ `
     cards: [Card!]!
     "The lists on the page whose rows name items, which say how many of them are open."
     lists: [TargetList!]!
-    "A line said while some of these notes are still to decide: one or many, with {n} for how many."
+    "The notes whose line in the header says how many are still to decide (its words are on the line)."
     summaryLive: SummaryLive
     answers: [Answer!]!
     questions: [Question!]!
@@ -113,7 +113,7 @@ export const typeDefs = /* GraphQL */ `
   "target: the item's, or #<element id> for one with no address. holds: every target inside it, at any depth."
   type Card { target: ID!, holds: [ID!]! }
   type TargetList { key: ID!, targets: [ID!]! }
-  type SummaryLive { targets: [ID!]!, one: String!, many: String! }
+  type SummaryLive { targets: [ID!]! }
 
   "A target is note:<key>, on:<ref>, at:<address> or finding:<id>."
   input AnswerInput {

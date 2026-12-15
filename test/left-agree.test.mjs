@@ -73,7 +73,7 @@ for (const [name, over] of [
       assert.deepEqual(review.items, [{ on: 'doc', type: 'requirement', dom: 'requirement-doc', level: 'high', casesCount: 2 }]);
       assert.deepEqual(review.findings.map((f) => f.listId), ['at:f1', 'at:f2']);
       assert.deepEqual(review.lists, [{ key: 'list-1', targets: ['on:doc'] }]);
-      assert.deepEqual(review.summaryLive, { targets: ['note:a'], one: 'one', many: '{n}' });
+      assert.deepEqual(review.summaryLive, { targets: ['note:a'] });
       assert.deepEqual(review.cards, []);
       assert.deepEqual(selectReview(review, review).rows.map((r) => r.id), ['at:f2', 'on:doc', 'note:a']);
     } finally {

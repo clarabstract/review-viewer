@@ -8,12 +8,14 @@
 //     notes: [{ note, level }], items: [{ on, level, casesCount }],
 //     findings: [{ finding, level, listId }], walkthrough: [{ at }],
 //     cards: [{ target, holds: [target] }],
-//     lists: [{ key, targets: [target] }], summaryLive }
+//     lists: [{ key, targets: [target] }],
+//     summaryLive: { targets: [target] } | null }
 //
 // casesCount: how many cases wait for a tick, null on an item that takes
 // none. cards: the items that hold others (holds: every address inside, at
 // any depth, shown again ones too), and those with no address of their own,
 // as "#<element id>". lists: the lists whose rows name items.
+// summaryLive: the notes its line counts (its words are on the line itself).
 
 const INDEX_ID = 'review-doc-index';
 const open = () => `<script type="application/json" id="${INDEX_ID}">`; // a function, so the browser bundle leaves it out
@@ -66,7 +68,7 @@ export function docIndex(doc, targets, entries) {
     walkthrough: targets.walkthrough.map(({ at }) => ({ at })),
     cards: cardsOf(entries),
     lists: [...listsOf(doc).values()],
-    summaryLive: doc.summaryLive ? { targets: doc.summaryLive.targets.map((k) => `note:${k}`), one: doc.summaryLive.one, many: doc.summaryLive.many } : null,
+    summaryLive: doc.summaryLive ? { targets: doc.summaryLive.targets.map((k) => `note:${k}`) } : null,
   };
 }
 

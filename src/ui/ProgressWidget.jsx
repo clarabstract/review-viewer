@@ -490,9 +490,9 @@ function OpenCount({ selection, targets }) {
   return open ? `${open} of ${total} left` : <><Icon name="decided" />{' all decided'}</>;
 }
 
-function SummaryLive({ selection, line }) {
-  const { open } = selection.count(line.targets);
-  return open ? (open === 1 ? line.one : line.many).replace('{n}', String(open)) : null;
+function SummaryLive({ selection, targets, words }) {
+  const { open } = selection.count(targets);
+  return open ? (open === 1 ? words.one : words.many).replace('{n}', String(open)) : null;
 }
 
 // whether there is, or was, something to decide on a target: it gets a state icon, and fades once decided
@@ -530,7 +530,7 @@ export function ItemStates() {
       }
       cards.push({ host, id });
     }
-    setPlaces({ rows, counts, cards, live: review.summaryLive ? all('[data-live-left]') : [], left: document.querySelector('[data-left-count]') });
+    setPlaces({ rows, counts, cards, live: review.summaryLive ? all('[data-live-left]').map((el) => ({ el, words: { one: el.getAttribute('data-one') || '', many: el.getAttribute('data-many') || '' } })) : [], left: document.querySelector('[data-left-count]') });
   }, [selection, review, hosts, cleared]);
 
   // what the page's CSS draws by: each row's state, and then what is done on each card
@@ -542,7 +542,7 @@ export function ItemStates() {
       el.closest('[data-state-row]')?.setAttribute('data-state', state);
     }
     places.left?.toggleAttribute('data-done', !selection.left);
-    for (const el of places.live) el.hidden = !selection.count(review.summaryLive.targets).open;
+    for (const { el } of places.live) el.hidden = !selection.count(review.summaryLive.targets).open;
   }, [selection, review, places]);
   useLayoutEffect(() => {
     if (!selection) return;
@@ -566,7 +566,7 @@ export function ItemStates() {
         return createPortal(<span className="doc-state doc-card-state" data-state={state} title={STATE_LABEL[state]}><StateIcon state={state} /></span>, c.host, `card${i}`);
       })}
       {places.counts.map((c, i) => createPortal(<OpenCount selection={selection} targets={c.list.targets} />, c.el, `count${i}`))}
-      {places.live.map((el, i) => createPortal(<SummaryLive selection={selection} line={review.summaryLive} />, el, `live${i}`))}
+      {places.live.map((l, i) => createPortal(<SummaryLive selection={selection} targets={review.summaryLive.targets} words={l.words} />, l.el, `live${i}`))}
     </>
   );
 }
