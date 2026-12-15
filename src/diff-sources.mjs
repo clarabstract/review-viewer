@@ -89,9 +89,46 @@ async function commitFor(repo, ref) {
 // a base of '' (a file at the folder's top) in a folder that is the repo's top is '.', since git refuses an empty pathspec
 const folderPathspecs = (repo, files) => globBases(files.watch).map((b) => `${repo.prefix}${b}` || '.');
 
+// The texts of `oids`, in their order, from one git process.
+function blobTexts(cwd, oids) {
+  if (!oids.length) return [];
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', [...GIT_CONFIG, 'cat-file', '--batch'], {
+      cwd, env: GIT_ENV, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 20000, windowsHide: true, shell: false,
+    }, (err, out) => {
+      if (err) return reject(new Error(`git cat-file failed: ${err.message.split('\n')[0]}`));
+      const texts = [];
+      let at = 0;
+      for (const oid of oids) { // "<oid> blob <size>\n<bytes>\n"
+        const eol = out.indexOf(10, at);
+        const size = /^[0-9a-f]+ blob (\d+)$/.exec(out.toString('latin1', at, Math.max(eol, at)))?.[1];
+        if (size === undefined) return reject(new Error(`git cat-file has no file ${oid}`));
+        texts.push(out.toString('utf8', eol + 1, eol + 1 + Number(size)));
+        at = eol + 2 + Number(size);
+      }
+      return resolve(texts);
+    });
+    child.stdin.on('error', () => {}); // git gone before it read them all: the callback says why
+    child.stdin.end(`${oids.join('\n')}\n`);
+  });
+}
+
 // A reader over the folder's files at a commit (those files.state allows),
-// read up front so loading can stay synchronous.
+// read up front so loading can stay synchronous. A commit never changes, so
+// the last few are kept.
+const MAX_COMMITS = 8;
+const commitsRead = new WeakMap(); // files -> Map of folder and sha -> reader
 async function commitReader(repo, sha, files) {
+  if (!commitsRead.has(files)) commitsRead.set(files, new Map());
+  const kept = commitsRead.get(files);
+  const key = `${sha}:${repo.top}:${repo.prefix}`;
+  const reader = kept.get(key) ?? (await readCommit(repo, sha, files));
+  kept.delete(key);
+  kept.set(key, reader);
+  if (kept.size > MAX_COMMITS) kept.delete(kept.keys().next().value);
+  return reader;
+}
+async function readCommit(repo, sha, files) {
   const { stdout } = await git(repo.top, ['ls-tree', '-r', '-z', '--full-tree', sha, '--', ...folderPathspecs(repo, files)]);
   const blobs = new Map(); // rel -> oid
   for (const entry of stdout.split('\0')) {
@@ -100,14 +137,8 @@ async function commitReader(repo, sha, files) {
     const rel = m[4].slice(repo.prefix.length);
     if (files.state(rel)) blobs.set(rel, m[3]);
   }
-  const texts = new Map(); // in ls-tree's order, so a listing doesn't depend on which read finished first
-  for (const rel of blobs.keys()) texts.set(rel, null);
-  const entries = [...blobs];
-  for (let i = 0; i < entries.length; i += 8) {
-    await Promise.all(entries.slice(i, i + 8).map(async ([rel, oid]) => {
-      texts.set(rel, (await git(repo.top, ['cat-file', 'blob', oid])).stdout);
-    }));
-  }
+  const read = await blobTexts(repo.top, [...blobs.values()]);
+  const texts = new Map([...blobs.keys()].map((rel, i) => [rel, read[i]]));
   const short = SHORT(sha);
   return filesReader(texts, { describe: (rel) => `${short}:${repo.prefix}${rel}`, missing: () => `not in commit ${short}` });
 }
@@ -155,6 +186,19 @@ export async function describeRefs(dir, refs) {
   return Object.fromEntries([...shas].filter(([, sha]) => commits.has(sha)).map(([ref, sha]) => [ref, commits.get(sha)]));
 }
 
+// The newest commits (at most `limit`) that changed the folder's files, newest first: [{ sha, subject, date }].
+async function commitsTouching(repo, files, limit) {
+  const { stdout } = await git(repo.top, ['log', `--max-count=${limit}`, '-z', '--no-show-signature', '--no-color', '--format=%H%x1f%aI%x1f%s', 'HEAD', '--', ...folderPathspecs(repo, files)]);
+  return stdout.split('\0').filter(Boolean).map((entry) => {
+    const [sha, date, ...subject] = entry.split('\x1f');
+    return { sha, date, subject: subject.join('\x1f') };
+  });
+}
+export async function listCommits(dir, files, limit) {
+  const repo = await findRepo(dir);
+  return repo && (await resolveCommit(repo, 'HEAD')) ? commitsTouching(repo, files, limit) : [];
+}
+
 // Changed or untracked files under the folder that matter to the page.
 async function workingChanges(repo, files) {
   const { stdout } = await git(repo.top, [
@@ -198,6 +242,7 @@ function workingTreeDiffers(disk, commit, files) {
 // ---- the API -------------------------------------------------------------
 
 const LABELS = {
+  'last-visit': () => 'Since your last visit',
   revision: () => 'What the last revision changed',
   draft: () => 'Drafts against approved files',
   uncommitted: () => 'Uncommitted changes (HEAD → working tree)',
@@ -214,7 +259,9 @@ const LABELS = {
 // showed before the agent's last revision, which the review server keeps
 // once a revision ends (review-revision.mjs). Then the first source is
 // 'revision', from that version to the files now: what the revision changed,
-// whatever git holds.
+// whatever git holds. Likewise `lastVisit` (a reader): what the reviewer saw on
+// their last visit (review-visits.mjs), for the source 'last-visit', which is
+// never listed here: whether there is one depends on who is looking.
 export async function listSources(dir, files, reader = folderReader(dir)) {
   const sources = [];
   if (reader.before) sources.push({ id: 'revision', label: LABELS.revision(), detail: `${reader.before.label} → the files now` });
@@ -234,7 +281,12 @@ export async function listSources(dir, files, reader = folderReader(dir)) {
         });
       }
       const parent = await resolveCommit(repo, 'HEAD~1');
-      if (parent) {
+      // HEAD may be a commit to something else in the repository: then the last one to change these files
+      const [last] = await commitsTouching(repo, files, 1);
+      const before = last && last.sha !== head ? await resolveCommit(repo, `${last.sha}~1`) : null;
+      if (before) {
+        sources.push({ id: `git:${before}..${last.sha}`, label: `Last commit to these files (${SHORT(before)} → ${SHORT(last.sha)})`, detail: last.subject });
+      } else if (parent) {
         const { stdout } = await git(repo.top, ['log', '-1', '--no-show-signature', '--format=%s', head]);
         sources.push({ id: 'last-commit', label: LABELS['last-commit'](parent, head), detail: stdout.trim() });
       }
@@ -266,6 +318,14 @@ export async function resolveSides(dir, sourceId, files, reader = folderReader(d
     return {
       id: 'revision', label: LABELS.revision(), oldLabel: 'Before the revision', newLabel: 'Now',
       old: { reader: reader.before.reader, label: reader.before.label }, new: { reader, label: 'Now' },
+    };
+  }
+
+  if (sourceId === 'last-visit') {
+    if (!reader.lastVisit) throw new SourceError('There is no earlier visit to compare with');
+    return {
+      id: 'last-visit', label: LABELS['last-visit'](), oldLabel: '', newLabel: 'Now',
+      old: { reader: reader.lastVisit, label: 'What you saw on your last visit' }, new: { reader, label: 'Now' },
     };
   }
 
