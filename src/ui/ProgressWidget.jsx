@@ -3,13 +3,8 @@
 // decide, and every question asked. On every page the server serves, never
 // in a static copy or on the error page.
 //
-// It takes over the progress line the note controls put under the page's
-// header (hidden while the widget is there, so the count shows once) and
-// keeps what that line carried: the open-only filter, waiting questions,
-// stale entries and problems. "To decide" counts the notes with no verdict
-// (an unresolved one with no answer) and no planner `outcome`, and the high
-// requirements whose cases aren't marked reviewed. Other requirements' cases
-// are never waited on.
+// Its foot has the open-only filter, stale entries and problems. What is left
+// to decide, and in what order, is the review's selection (select-review.mjs).
 //
 // Questions: a reply is "new" until its thread is opened, by the same rule
 // and the same record as the item actions (review-index.mjs, over the
@@ -25,15 +20,12 @@ import { useLive } from '../live/live-context.mjs';
 import { Refs } from './GitRefs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
-import { STATE_LABEL, isSkip, stateOf } from './item-state.mjs';
+import { STATE_LABEL } from '../select-review.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
-const RANK = { high: 0, normal: 1, low: 2 };
 const STATE = { new: 'New reply', waiting: 'Waiting', answered: 'Answered' };
 const tid = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
-const settled = (a) => Boolean(a && (a.verdict || a.answer || a.outcome));
-const rank = (n) => (Object.prototype.hasOwnProperty.call(RANK, n.level) ? RANK[n.level] : 1);
 // a reference as a reader knows the thing, without the path to it (shortRef in util.mjs)
 function shortOn(on) {
   if (on === 'solution-spec') return 'the whole plan';
@@ -48,17 +40,6 @@ function answeringText(q, words) {
   return '';
 }
 
-// The high items that have cases, in page order. The page says which they
-// are (data-attention) and how many cases each has (data-cases).
-function caseItems(state) {
-  return (state.items || []).map((it) => {
-    const node = document.getElementById(it.dom);
-    if (!node || node.getAttribute('data-attention') !== 'high' || !node.hasAttribute('data-cases')) return null;
-    const n = parseInt(node.getAttribute('data-cases'), 10) || 0;
-    return n > 0 ? { on: it.on, dom: it.dom, key: it.dom.replace(/^requirement-/, ''), n } : null;
-  }).filter(Boolean);
-}
-
 function labelsOf(state) {
   const labels = {}; // target id -> what it is, for a question row
   for (const n of state.notes || []) labels[`note:${n.note}`] = `${KIND[n.kind] || n.kind}: ${n.name || n.note}`;
@@ -68,33 +49,14 @@ function labelsOf(state) {
   return labels;
 }
 
-// Everything the widget shows, from the review and what has been read (review-index.mjs).
-function viewOf(state, index, words) {
-  const labels = labelsOf(state);
-  const answers = {};
-  for (const e of state.answers || []) if (e && typeof e === 'object') answers[e.target || tid(e)] = e;
+// How much is left, as the pill and the page's header say it.
+const leftText = ({ left }) => (left ? `${left} left to decide` : 'All decided');
 
-  // notes to decide
-  const notes = state.notes || [];
-  const open = notes
-    .map((n, i) => ({ n, i }))
-    // a note rated Skip goes ahead without her: not waiting, not counted (she can still open and decide it)
-    .filter((x) => !isSkip(x.n) && !settled(answers[`note:${x.n.note}`]))
-    .sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i)
-    .map((x) => x.n);
-  const cases = caseItems(state);
-  // a tick made before the cases changed doesn't count (the server says so with casesChanged)
-  const unread = cases.filter((c) => { const a = answers[`on:${c.on}`] || {}; c.again = Boolean(a.casesChanged); return a.cases !== 'reviewed' || c.again; });
-  // high notes, then the cases (all high), then the other notes
-  const first = open.filter((n) => n.level === 'high');
-  // lists of findings (sections that take a verdict) not yet approved come first
-  // fixed and moot findings wait for nothing; a list with none open needs no approval
-  const openFindings = (state.findings || []).filter((f) => stateOf(`finding:${f.finding}`, answers) === 'open').length;
-  const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0 && w.dom) : [];
-  const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
-  const rows = unapproved.concat(first, unread, open.slice(first.length));
-  const total = notes.filter((n) => !isSkip(n)).length + cases.length + lists.length;
-  const highOpen = first.length + unread.length;
+// Everything the widget shows, from the review, its selection and what has been read (review-index.mjs).
+function viewOf(index, selection, words) {
+  const state = index.review;
+  const labels = labelsOf(state);
+  const { rows, left, first, total } = selection;
 
   // questions: waiting or with an unread reply first, then the rest, each in the order asked
   const { isNew } = index;
@@ -120,13 +82,12 @@ function viewOf(state, index, words) {
   const st = state.stale || {};
   const stale = (st.answers || []).length + (st.questions || []).length;
   const problems = state.problems || [];
-  const pillText = rows.length ? `${rows.length} left to decide` : 'All decided';
+  const pillText = leftText(selection);
   return {
     rows,
-    findings: openFindings,
     pillText,
-    fill: `${total ? Math.round(((total - rows.length) / total) * 100) : 100}%`,
-    title: rows.length ? `${rows.length} still to decide${highOpen ? `, ${highOpen} to review` : ''}` : 'Nothing left to decide',
+    fill: `${total ? Math.round(((total - left) / total) * 100) : 100}%`,
+    title: left ? `${left} still to decide${first ? `, ${first} to review` : ''}` : 'Nothing left to decide',
     qs,
     nNew,
     nFresh,
@@ -144,42 +105,50 @@ function viewOf(state, index, words) {
   };
 }
 
-function NoteRow({ n, findings, onPick }) {
-  if (n.approve) {
-    return (
-      <li>
-        <button type="button" className="pw-item" data-id={`approve:${n.approve.at}`} data-cases={n.approve.dom} onClick={onPick}>
-          <span className="pw-meta"><span className="pw-kind">Findings</span></span>
-          <span className="pw-name">{`Dismiss what isn’t a problem, then approve the list (${plural(findings, 'finding')})`}</span>
-        </button>
-      </li>
-    );
-  }
-  if (n.dom && n.key) {
-    return (
-      <li>
-        <button type="button" className="pw-item" data-id={`cases:${n.key}`} data-cases={n.dom} onClick={onPick}>
-          <span className="pw-meta"><span className="pw-high">Look</span></span>
-          <span className="pw-name">{`Read the ${plural(n.n, 'test case')} of ${n.key}${n.again ? ' again: changed since checked' : ''}`}</span>
-        </button>
-      </li>
-    );
-  }
-  return (
+// One thing left to decide: the selection's row.
+function LeftRow({ row, onPick }) {
+  const button = (id, children) => (
     <li>
-      <button type="button" className="pw-item" data-id={n.note} data-key={n.note} onClick={onPick}>
-        <span className="pw-meta">
-          <span className="pw-kind">{KIND[n.kind] || n.kind}</span>
-          {n.level === 'high' ? <span className="pw-high">Look</span> : null}
-          {n.on ? <span className="pw-on">{`on ${shortOn(n.on)}`}</span> : null}
-        </span>
-        <span className="pw-name"><Refs text={n.name || n.note} control /></span>
-      </button>
+      <button type="button" className="pw-item" data-id={id} onClick={() => onPick(row)}>{children}</button>
     </li>
   );
+  if (row.kind === 'list') {
+    return button(`approve:${row.list.at}`, (
+      <>
+        <span className="pw-meta"><span className="pw-kind">Findings</span></span>
+        <span className="pw-name">{`Dismiss what isn’t a problem, then approve the list (${plural(row.findings, 'finding')})`}</span>
+      </>
+    ));
+  }
+  if (row.kind === 'finding') {
+    return button(row.id, (
+      <>
+        <span className="pw-meta"><span className="pw-kind">Finding</span></span>
+        <span className="pw-name"><Refs text={row.finding.name || row.finding.finding} control /></span>
+      </>
+    ));
+  }
+  if (row.kind === 'cases') {
+    const key = row.item.dom.replace(/^requirement-/, '');
+    return button(`cases:${key}`, (
+      <>
+        <span className="pw-meta"><span className="pw-high">Look</span></span>
+        <span className="pw-name">{`Read the ${plural(row.item.casesCount, 'test case')} of ${key}${row.again ? ' again: changed since checked' : ''}`}</span>
+      </>
+    ));
+  }
+  const n = row.note;
+  return button(n.note, (
+    <>
+      <span className="pw-meta">
+        <span className="pw-kind">{KIND[n.kind] || n.kind}</span>
+        {row.level === 'high' ? <span className="pw-high">Look</span> : null}
+        {n.on ? <span className="pw-on">{`on ${shortOn(n.on)}`}</span> : null}
+      </span>
+      <span className="pw-name"><Refs text={n.name || n.note} control /></span>
+    </>
+  ));
 }
-
-const rowKey = (n) => (n.approve ? `approve:${n.approve.at}` : n.dom && n.key ? `cases:${n.key}` : n.note);
 
 // `footRef` is given the element at the end of the panel's foot, for a button of the page's own there.
 export function ProgressWidget({ footRef }) {
@@ -204,7 +173,7 @@ export function ProgressWidget({ footRef }) {
   const list = useRef(null);
   const qList = useRef(null);
 
-  const view = state ? viewOf(state, index, words) : null;
+  const view = state ? viewOf(index, shared.selection, words) : null;
 
   function showMenu(on, refocus) {
     flushSync(() => setMenu(on));
@@ -326,12 +295,12 @@ export function ProgressWidget({ footRef }) {
     void node.offsetWidth;
     node.classList.add('pw-flash');
   }
+  // the open-only filter leaves out an item that is done (a section never is)
+  const filteredOut = (target) => openOnly && !target.startsWith('at:') && shared.selection.get(target).done;
   function cardFor(key) {
     const all = document.querySelectorAll(`[data-accepts][data-target="${CSS.escape(`note:${key}`)}"]`);
-    const filtering = document.documentElement.classList.contains('rv-open-only');
     for (const a of all) {
       if (a.closest('template, [data-preview], [data-copy], [hidden]')) continue;
-      if (filtering && a.closest('[data-rv-done]')) continue; // the filter hides it
       return a;
     }
     return null;
@@ -347,27 +316,21 @@ export function ProgressWidget({ footRef }) {
     if (!hit) return null;
     return hit.dom ? document.getElementById(hit.dom) : hit.sel ? document.querySelector(hit.sel) : null;
   }
-  const pickNote = (e) => {
-    const b = e.currentTarget;
-    const dom = b.getAttribute('data-cases');
-    if (dom) {
-      const req = document.getElementById(dom);
-      closePanel(false);
-      // the requirement at the top, with its cases open
-      if (req) show(req, 'start', req.querySelector(':scope > [data-cases-fold]'));
-      else pill.current.focus({ preventScroll: true });
-      return;
-    }
-    const card = cardFor(b.getAttribute('data-key'));
+  const pick = (row) => {
+    const { dom } = row.list || row.item || row.finding || {};
+    const node = row.kind === 'note' ? cardFor(row.note.note) : dom ? document.getElementById(dom) : null;
     closePanel(false);
-    if (card) show(card); else pill.current.focus({ preventScroll: true });
+    if (!node) pill.current.focus({ preventScroll: true });
+    // a requirement at the top, with its cases open; a list by its start
+    else if (row.kind === 'cases' || row.kind === 'list') show(node, 'start', node.querySelector(':scope > [data-cases-fold]'));
+    else show(node);
   };
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
     if (shared.openThread(target, null, pill.current)) return;
     const node = placeOf(target);
-    if (node) show(node); else pill.current.focus({ preventScroll: true });
+    if (node && !filteredOut(target)) show(node); else pill.current.focus({ preventScroll: true });
   };
 
   // arrows move between rows
@@ -444,7 +407,7 @@ export function ProgressWidget({ footRef }) {
         <div className="pw-pane" role="tabpanel" id="pw-pane-notes" aria-labelledby="pw-tab-notes" hidden={q}>
           <p className="pw-title" id="pw-title">{v.title}</p>
           <ul className="pw-list" aria-labelledby="pw-title" hidden={!v.rows.length} ref={list} {...track('notes')}>
-            {v.rows.map((n) => <NoteRow key={rowKey(n)} n={n} findings={v.findings} onPick={pickNote} />)}
+            {v.rows.map((r) => <LeftRow key={r.id} row={r} onPick={pick} />)}
           </ul>
           <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
         </div>
@@ -469,7 +432,6 @@ export function ProgressWidget({ footRef }) {
         </div>
         <div className="pw-foot">
           <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => document.documentElement.classList.toggle('rv-open-only')}>Hide finished items</button>
-          {/* what else the progress line carried */}
           <div className="pw-extra">
             {v.stale ? (
               <details className="pw-stale">
@@ -499,17 +461,15 @@ export function ProgressWidget({ footRef }) {
 }
 
 // ---- Where each item stands, on the page itself ----
-// The same reckoning as the widget's (item-state.mjs): the count in the
-// page's header (data-left-count), the state of each row of a list that
-// names items (data-state-of) and that list's count of those still open
-// (data-open-count), and a state icon on each card that has something to
-// decide (a note, a finding, a requirement whose cases are to be reviewed).
+// The same selection as the widget's, in the places the page's markup keeps
+// for it: the count in the header (data-left-count), the state of each row
+// of a list that names items (data-state-of) and that list's count of those
+// still open (data-open-count), the line about notes still to decide
+// (data-live-left), and a state icon on each card that has something to
+// decide. The markup says where each goes and which item it is for; what it
+// says comes from the selection alone.
 
 const SKIP_COPIES = 'template, [data-preview], [data-copy]';
-const listOfFinding = (node) => {
-  const s = node && node.closest('[data-accepts][data-accepts~="verdict"][data-target^="at:"]');
-  return s ? s.getAttribute('data-target') : null;
-};
 
 function StateIcon({ state }) {
   return (
@@ -520,45 +480,43 @@ function StateIcon({ state }) {
   );
 }
 
+function LeftToDecide({ selection }) {
+  return <>{selection.left ? null : <Icon name="decided" />}{leftText(selection)}</>;
+}
+
+// "N of M left" on a list
+function OpenCount({ selection, targets }) {
+  const { open, total } = selection.count(targets);
+  return open ? `${open} of ${total} left` : <><Icon name="decided" />{' all decided'}</>;
+}
+
+function SummaryLive({ selection, line }) {
+  const { open } = selection.count(line.targets);
+  return open ? (open === 1 ? line.one : line.many).replace('{n}', String(open)) : null;
+}
+
+// whether there is, or was, something to decide on a target: it gets a state icon, and fades once decided
+const asks = (id, t) => /^(note|finding):/.test(id) || t.needsCases;
+
 export function ItemStates() {
-  const { index } = useReviewShared();
-  const state = index ? index.review : null;
-  const [marks, setMarks] = useState({ rows: [], counts: [], cards: [], left: null });
+  const { index, selection } = useReviewShared();
+  const review = index ? index.review : null;
+  const [places, setPlaces] = useState({ rows: [], counts: [], cards: [], live: [], left: null });
   const [hosts] = useState(() => new WeakMap()); // a card's head -> the host of its state icon
-  const view = state ? viewOf(state, index, index.words) : null;
+  const [cleared] = useState(() => new WeakSet()); // the counts whose server-drawn text has gone
 
   useLayoutEffect(() => {
-    if (!state) return;
-    const answers = index.answers;
-    const cases = new Set(caseItems(state).map((c) => `on:${c.on}`));
-    const approved = (at) => Boolean(at) && ((answers[at] || {}).verdict === 'accept');
-    const anyApproved = (state.walkthrough || []).some((w) => (w.accepts || []).indexOf('verdict') >= 0 && approved(`at:${w.at}`));
-    const skipped = new Set((state.notes || []).filter(isSkip).map((n) => `note:${n.note}`));
-    const stateFor = (id, node) => stateOf(id, answers, { needsCases: cases.has(id), listApproved: node ? approved(listOfFinding(node)) : anyApproved, skip: skipped.has(id) });
-    const rows = [];
-    for (const el of document.querySelectorAll('[data-state-of]')) {
-      if (el.closest(SKIP_COPIES)) continue;
-      const st = stateFor(el.getAttribute('data-state-of'), null);
-      el.setAttribute('data-state', st);
-      const row = el.closest('[data-state-row]');
-      if (row) row.setAttribute('data-state', st);
-      rows.push({ el, st });
-    }
-    const counts = [];
-    for (const el of document.querySelectorAll('[data-open-count]')) {
-      if (el.closest(SKIP_COPIES)) continue;
-      // the server drew the whole count; from here it says how many are open
-      if (!el.hasAttribute('data-open-drawn')) { el.textContent = ''; el.setAttribute('data-open-drawn', ''); }
-      const list = el.closest('.doc-callout, .doc-list');
-      // rows rated Skip wait for nothing, so they are neither open nor in the total
-      const all = list ? [...list.querySelectorAll('[data-state-row]')].filter((r) => r.getAttribute('data-state') !== 'skip') : [];
-      counts.push({ el, open: all.filter((r) => r.getAttribute('data-state') === 'open').length, total: all.length });
-    }
+    if (!selection) return;
+    const all = (sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest(SKIP_COPIES));
+    const rows = all('[data-state-of]').map((el) => ({ el, id: el.getAttribute('data-state-of') }));
+    const lists = new Map(review.lists.map((l) => [l.key, l]));
+    const counts = all('[data-open-count]').map((el) => ({ el, list: lists.get(el.getAttribute('data-open-count')) })).filter((c) => c.list);
+    // the server drew the whole count; from here it says how many are open
+    for (const { el } of counts) if (!cleared.has(el)) { el.textContent = ''; cleared.add(el); }
     const cards = [];
-    for (const node of document.querySelectorAll('[data-accepts][data-target]')) {
-      if (node.closest(SKIP_COPIES)) continue;
+    for (const node of all('[data-accepts][data-target]')) {
       const id = node.getAttribute('data-target');
-      if (!/^(note|finding):/.test(id) && !cases.has(id)) continue;
+      if (!asks(id, selection.get(id))) continue;
       const head = node.querySelector(':scope > [data-target-head]') || (node.hasAttribute('data-target-head') ? node : null);
       if (!head) continue;
       let host = hosts.get(head);
@@ -570,28 +528,45 @@ export function ItemStates() {
         head.insertBefore(host, head.firstChild);
         hosts.set(head, host);
       }
-      cards.push({ host, st: stateFor(id, node) });
+      cards.push({ host, id });
     }
-    // a line about notes still to decide (doc.summaryLive): counts those not rated Skip and not decided
-    for (const el of document.querySelectorAll('[data-live-left]')) {
-      const lvl = new Map((state.notes || []).map((n) => [`note:${n.note}`, n]));
-      const n = JSON.parse(el.getAttribute('data-targets') || '[]').filter((t) => lvl.has(t) && !isSkip(lvl.get(t)) && !settled(answers[t])).length;
-      el.hidden = !n;
-      el.textContent = n ? (el.getAttribute(n === 1 ? 'data-one' : 'data-many') || '').replace('{n}', String(n)) : '';
-    }
-    const left = document.querySelector('[data-left-count]');
-    setMarks({ rows, counts, cards, left });
-  }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
+    setPlaces({ rows, counts, cards, live: review.summaryLive ? all('[data-live-left]') : [], left: document.querySelector('[data-left-count]') });
+  }, [selection, review, hosts, cleared]);
 
-  if (!view) return null;
-  const done = !view.rows.length;
-  if (marks.left) { if (done) marks.left.setAttribute('data-done', ''); else marks.left.removeAttribute('data-done'); }
+  // what the page's CSS draws by: each row's state, and then what is done on each card
+  useLayoutEffect(() => {
+    if (!selection) return;
+    for (const { el, id } of places.rows) {
+      const { state } = selection.get(id);
+      el.setAttribute('data-state', state);
+      el.closest('[data-state-row]')?.setAttribute('data-state', state);
+    }
+    places.left?.toggleAttribute('data-done', !selection.left);
+    for (const el of places.live) el.hidden = !selection.count(review.summaryLive.targets).open;
+  }, [selection, review, places]);
+  useLayoutEffect(() => {
+    if (!selection) return;
+    // data-rv-done: nothing in it is open, so Hide finished items leaves it out; "decided" when there was something to decide
+    for (const node of [...document.querySelectorAll('[data-accepts][data-target]'), ...document.querySelectorAll('[data-card]')]) {
+      const id = node.getAttribute('data-target') ?? node.getAttribute('data-card');
+      const t = selection.targets[id];
+      if (!t || id.startsWith('at:') || node.closest(SKIP_COPIES)) continue;
+      if (t.done) node.setAttribute('data-rv-done', asks(id, t) && t.state !== 'skip' ? 'decided' : '');
+      else node.removeAttribute('data-rv-done');
+    }
+  }, [selection]);
+
+  if (!selection) return null;
   return (
     <>
-      {marks.left ? createPortal(<>{done ? <Icon name="decided" /> : null}{view.pillText}</>, marks.left) : null}
-      {marks.rows.map((r, i) => createPortal(<StateIcon state={r.st} />, r.el, `row${i}`))}
-      {marks.cards.map((c, i) => createPortal(<span className="doc-state doc-card-state" data-state={c.st} title={STATE_LABEL[c.st]}><StateIcon state={c.st} /></span>, c.host, `card${i}`))}
-      {marks.counts.map((c, i) => createPortal(c.open ? `${c.open} of ${c.total} left` : <><Icon name="decided" />{' all decided'}</>, c.el, `count${i}`))}
+      {places.left ? createPortal(<LeftToDecide selection={selection} />, places.left) : null}
+      {places.rows.map((r, i) => createPortal(<StateIcon state={selection.get(r.id).state} />, r.el, `row${i}`))}
+      {places.cards.map((c, i) => {
+        const { state } = selection.get(c.id);
+        return createPortal(<span className="doc-state doc-card-state" data-state={state} title={STATE_LABEL[state]}><StateIcon state={state} /></span>, c.host, `card${i}`);
+      })}
+      {places.counts.map((c, i) => createPortal(<OpenCount selection={selection} targets={c.list.targets} />, c.el, `count${i}`))}
+      {places.live.map((el, i) => createPortal(<SummaryLive selection={selection} line={review.summaryLive} />, el, `live${i}`))}
     </>
   );
 }

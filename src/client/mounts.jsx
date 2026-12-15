@@ -15,6 +15,7 @@
 
 import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { PageShared } from '../ui/PageShared.jsx';
 
 export function createMounts(doc = document) {
   const host = doc.createElement('div');
@@ -26,7 +27,7 @@ export function createMounts(doc = document) {
   const served = new Map();
   let wrap = null;
   const portals = (map) => [...map].map(([key, [element, node]]) => createPortal(element, node, key));
-  const draw = () => root.render(<>{portals(parts)}{wrap ? wrap(portals(served)) : null}</>);
+  const draw = () => root.render(<PageShared>{portals(parts)}{wrap ? wrap(portals(served)) : null}</PageShared>);
   return {
     add(key, element, node, { sync = false, served: needsServer = false } = {}) {
       (needsServer ? served : parts).set(key, [element, node]);

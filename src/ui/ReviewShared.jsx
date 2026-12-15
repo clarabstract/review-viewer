@@ -4,6 +4,9 @@
 // (review-index.mjs, over the review in the Apollo cache), and the little UI
 // state that crosses between them:
 //
+//   selection    where everything stands and what is left to decide
+//                (select-review.mjs), worked out once for all of them; null
+//                until the review is in
 //   readAll      { n, marks }: how many times "Mark all as read" was used, and
 //                every mark it sent ({ <id>: <what was read> }). An open thread
 //                panel lets go of the "new" it holds on to when n changes, and
@@ -20,7 +23,9 @@
 // review is in, then dropped.
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { selectReview } from '../select-review.mjs';
 import { useReview } from './LiveRoot.jsx';
+import { usePageShared } from './PageShared.jsx';
 import { indexReview } from './review-index.mjs';
 import { useMarkSeen } from './review-saves.mjs';
 import { wordsOf } from './words.mjs';
@@ -37,6 +42,10 @@ const dropOld = (key) => { try { localStorage.removeItem(key); } catch {} };
 export function ReviewShared({ children }) {
   const review = useReview();
   const index = useMemo(() => indexReview(review, wordsOf(window.REVIEW_SERVER)), [review]);
+  const selection = useMemo(() => (review ? selectReview(review, review) : null), [review]);
+  const { setFirst } = usePageShared();
+  const first = selection ? selection.first : null;
+  useEffect(() => setFirst(first), [setFirst, first]); // for the phone menu
   const [readAll, setReadAll] = useState({ n: 0, marks: {} });
   const [adopted, setAdopted] = useState({});
   const [opener, setOpener] = useState(null); // { open(target, mode, from) }, from the panel
@@ -58,6 +67,7 @@ export function ReviewShared({ children }) {
 
   const value = {
     index,
+    selection,
     markSeen,
     readAll,
     markAllRead: (marks) => {

@@ -19,8 +19,10 @@
 // (src/ui/ReviewShared.jsx) held around them.
 
 import { ApolloProvider } from '@apollo/client/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { pageIndex } from '../doc-index.mjs';
 import { Sidebar } from '../doc/Sidebar.jsx';
+import { selectReview } from '../select-review.mjs';
 import { ReviewBars } from '../ui/Banner.jsx';
 import { LiveRoot, useReview } from '../ui/LiveRoot.jsx';
 import { Attention } from '../ui/Attention.jsx';
@@ -29,6 +31,7 @@ import { mountMenu } from '../ui/Menu.jsx';
 import { CommitsContext, GitRefs } from '../ui/GitRefs.jsx';
 import { ItemActions } from '../ui/ItemActions.jsx';
 import { NoteControls } from '../ui/NoteControls.jsx';
+import { usePageShared } from '../ui/PageShared.jsx';
 import { ReviewShared } from '../ui/ReviewShared.jsx';
 import { CSS } from '../ui/css.mjs';
 import { createCommits } from '../ui/git-refs.mjs';
@@ -95,6 +98,14 @@ function RestorePlace() {
   return null;
 }
 
+// A static copy has no review: what there is to decide comes from the page's own index, with no answers.
+function StaticReview({ index }) {
+  const { setFirst } = usePageShared();
+  const selection = useMemo(() => selectReview(index), [index]);
+  useEffect(() => setFirst(selection.first), [setFirst, selection]);
+  return null;
+}
+
 // copies of an item's parts fill from the item when opened
 whenReady(() => installFill());
 // diagram keys fold on narrow screens
@@ -109,7 +120,11 @@ whenReady(() => {
   const commits = served && !window.REVIEW_SERVER.error ? createCommits(commitsFrom(apollo.client)) : null;
   // what changed, when the page carries a ReviewDoc's comparison (static copies too)
   mountChanges(mounts, { commits });
-  if (!served) return;
+  if (!served) {
+    const index = pageIndex();
+    if (index) mounts.add('static-review', <StaticReview index={index} />, document.body);
+    return;
+  }
   const liveProps = {
     status: apollo.status,
     config: () => window.REVIEW_SERVER,
@@ -133,6 +148,6 @@ whenReady(() => {
   mounts.add('progress', <CommitsContext.Provider value={commits}><ReviewTools /></CommitsContext.Provider>, host, { served: true });
   // Ask and Comment on every target, the panel they open, and the outcomes under notes
   mounts.add('actions', <CommitsContext.Provider value={commits}><ItemActions /></CommitsContext.Provider>, document.body, { served: true });
-  // verdicts, answers, findings, cases and the progress line, in the page itself
+  // verdicts, answers, findings, and cases, in the page itself
   mounts.add('controls', <NoteControls />, document.body, { served: true });
 });

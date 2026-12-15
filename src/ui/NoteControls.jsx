@@ -2,9 +2,10 @@
 // (never a static copy or the error page): a note's verdict (Accept /
 // Overrule) or, on an open question, its answer box; a finding's Dismiss and
 // the Approve list of the section that lists findings; a requirement's
-// "Cases checked" box and its missing cases; and the progress line near the
-// top. Where they go comes from the server's state and the page's markers
-// (README.md, "The page"); previews and copies of the page get none.
+// "Cases checked" box and its missing cases. Where they go comes from the
+// server's state and the page's markers (README.md, "The page"), and what
+// they say of where an item stands from the review's selection
+// (select-review.mjs); previews and copies of the page get none.
 //
 // Each set is drawn into a host of its own at the end of its target (after
 // the heading, for a section). A requirement shown outside its own entry
@@ -26,7 +27,7 @@ import { useSaveAnswer } from './review-saves.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
 import { drafts, useSessionDraft } from './session-draft.mjs';
 import { whyNot } from './words.mjs';
-import { finishedFinding, isSkip, reviewedNow } from './item-state.mjs';
+import { reviewedNow } from '../select-review.mjs';
 
 const SKIP = '[data-preview], template, [data-copy]';
 const OURS = '[data-rv-mount], [data-rv-root], .ia-panel';
@@ -43,22 +44,14 @@ const accepts = (node, field) => ` ${node.getAttribute('data-accepts') || ''} `.
 const changedText = (a) => (a.casesChanged === 'unrecorded'
   ? 'Marked checked before the page recorded what was read. Read the cases again, then tick the box.'
   : 'Changed since you marked the cases checked. Read them again, then tick the box.');
-const toggleDone = (node, done) => { if (done) node.setAttribute('data-rv-done', ''); else node.removeAttribute('data-rv-done'); };
-// the section whose Approve list covers a finding: the one it sits in
-function listOf(node) {
-  const s = node && node.closest('[data-accepts][data-accepts~="verdict"][data-target^="at:"]');
-  return s ? s.getAttribute('data-target') : null;
-}
-function findingState(c, id, node) {
-  const a = c.answer(id) || {};
-  if (a.verdict === 'overrule') return { text: 'Dismissed', done: true };
-  if (a.verdict === 'accept') return { text: 'Agreed', done: true };
-  // fixed or moot, by its outcome: nothing left to decide, so nothing to dismiss
-  const finished = finishedFinding(a);
-  if (finished) return { text: finished === 'moot' ? 'Moot: nothing to decide' : 'Fixed: nothing to decide', done: true, finished };
-  const list = listOf(node);
-  if (list && (c.answer(list) || {}).verdict === 'accept') return { text: 'Agreed with the list', done: true };
-  return { text: 'Agreed when you approve the list', done: false };
+// what the box on a finding says, from where the selection says it stands
+const FINISHED = { moot: 'Moot: nothing to decide', fixed: 'Fixed: nothing to decide' };
+function findingText(a, { state, listId }) {
+  if (a.verdict === 'overrule') return 'Dismissed';
+  if (a.verdict === 'accept') return 'Agreed';
+  if (FINISHED[state]) return FINISHED[state];
+  if (state === 'decided') return 'Agreed with the list';
+  return listId ? 'Agreed when you approve the list' : 'Not decided';
 }
 function makeHost() {
   const n = document.createElement('div');
@@ -161,10 +154,9 @@ function Wrap({ c, id, cls, children }) {
 const Sender = ({ off, ...props }) => <button type="button" className="rv-btn" disabled={off ? true : undefined} title={off || undefined} {...props} />;
 
 // A note takes an answer (when it asks a question) or a verdict.
-function NoteBox({ c, off, node, id, answerable }) {
+function NoteBox({ c, off, id, answerable }) {
   const a = c.answer(id) || {};
   const [asking, setAsking] = useState(false); // Overrule pressed with no comment yet: its comment box shows
-  useLayoutEffect(() => toggleDone(node, Boolean(a.verdict || a.answer)));
   if (answerable) {
     return (
       <Wrap c={c} id={id} cls="rv-note">
@@ -189,7 +181,7 @@ function NoteBox({ c, off, node, id, answerable }) {
       return ok;
     });
   };
-  const skipped = isSkip((c.review.notes || []).find((n) => `note:${n.note}` === id)) && !a.verdict;
+  const skipped = c.selection.get(id).state === 'skip';
   return (
     <Wrap c={c} id={id} cls="rv-note">
       {skipped ? <p className="rv-skip" data-rv-skip="">Rated Skip: goes ahead as chosen unless you overrule it</p> : null}
@@ -214,18 +206,18 @@ function NoteBox({ c, off, node, id, answerable }) {
 // (by a proposal, say) shows as agreed.
 function FindingBox({ c, off, node, id }) {
   const a = c.answer(id) || {};
-  const fs = findingState(c, id, node);
+  const stands = c.selection.get(id);
+  const finished = FINISHED[stands.state] ? stands.state : null;
+  // a finished finding folds to its head and outcome (the page's CSS)
   useLayoutEffect(() => {
-    toggleDone(node, fs.done);
-    // a finished finding folds to its head and outcome (the page's CSS)
-    if (fs.finished) node.setAttribute('data-rv-finished', fs.finished); else node.removeAttribute('data-rv-finished');
-  });
+    if (finished) node.setAttribute('data-rv-finished', finished); else node.removeAttribute('data-rv-finished');
+  }, [node, finished]);
   return (
     <Wrap c={c} id={id} cls="rv-finding">
       <div className="rv-row" role="group" aria-label="Finding">
         {/* pressing it again takes the dismissal back; a finished finding has nothing to dismiss */}
-        <Sender off={off || (fs.finished ? 'Fixed or moot: there is nothing to dismiss' : '')} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => c.save(id, { verdict: (c.answer(id) || {}).verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
-        <span className="rv-state" data-rv-state="" aria-live="polite">{fs.text}</span>
+        <Sender off={off || (finished ? 'Fixed or moot: there is nothing to dismiss' : '')} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => c.save(id, { verdict: (c.answer(id) || {}).verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
+        <span className="rv-state" data-rv-state="" aria-live="polite">{findingText(a, stands)}</span>
       </div>
     </Wrap>
   );
@@ -247,10 +239,9 @@ function ApproveBox({ c, off, id }) {
 // Cases are reviewed up front only for a high requirement, so only it gets
 // the box to tick and the one for a missing case. What was saved on another
 // (it may have been high then) is still shown.
-function ReqBox({ c, off, node, id, high, embedded }) {
+function ReqBox({ c, off, id }) {
   const a = c.answer(id) || {};
-  // what the open-only filter hides: only its own entry, as an embedded row keeps its cases on show
-  useLayoutEffect(() => { if (!embedded) toggleDone(node, reviewedNow(a)); });
+  const high = c.selection.get(id).level === 'high';
   const remove = (i) => {
     const list = ((c.answer(id) || {}).missing || []).slice();
     list.splice(i, 1);
@@ -311,61 +302,15 @@ function ReqBox({ c, off, node, id, high, embedded }) {
   );
 }
 
-// One line near the top: decisions so far, high ones first, and the filter.
-// The progress widget takes its place where it is on the page.
-function ProgressLine({ c }) {
-  const [, redraw] = useState(0);
-  const state = c.review;
-  const words = c.words;
-  // notes rated Skip go ahead without her: not in the counts
-  const notes = (state.notes || []).filter((n) => !isSkip(n));
-  const decided = (n) => { const a = c.answer(`note:${n.note}`) || {}; return Boolean(a.verdict || a.answer); };
-  const high = notes.filter((n) => n.level === 'high');
-  const waiting = (state.questions || []).filter((q) => q.status !== 'answered').length;
-  const st = state.stale || {};
-  const stale = (st.answers || []).length + (st.questions || []).length;
-  let text = notes.length ? `${high.length ? `${high.filter(decided).length} of ${high.length} rated Look decided, ` : ''}${notes.filter(decided).length} of ${notes.length} notes in all` : '';
-  const findings = state.findings || [];
-  if (findings.length) {
-    const dismissed = findings.filter((f) => (c.answer(`finding:${f.finding}`) || {}).verdict === 'overrule').length;
-    const lists = (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf('verdict') >= 0);
-    const approved = lists.length && lists.every((w) => (c.answer(`at:${w.at}`) || {}).verdict === 'accept');
-    text += `${text ? ' · ' : ''}${findings.length} finding${findings.length === 1 ? '' : 's'}${dismissed ? `, ${dismissed} dismissed` : ''}${approved ? ', list approved' : ', list not approved'}`;
-  }
-  if (waiting) text += `${text ? ' · ' : ''}${waiting} question${waiting === 1 ? '' : 's'} waiting`;
-  const on = document.documentElement.classList.contains('rv-open-only');
-  return (
-    <div className="rv rv-progress">
-      <span className="rv-progress-text">{text}</span>
-      <button type="button" className="rv-btn" aria-pressed={String(on)} onClick={() => { document.documentElement.classList.toggle('rv-open-only'); redraw((n) => n + 1); }}>Hide finished items</button>
-      {stale ? (
-        <details className="rv-stale">
-          <summary>{`${stale} saved ${stale === 1 ? 'entry points' : 'entries point'} at things no longer in the ${words.work}`}</summary>
-          <ul>
-            {(st.answers || []).map((s, i) => <li key={`a${i}`}>{`Answer: ${s.reason}`}</li>)}
-            {(st.questions || []).map((s, i) => <li key={`q${i}`}>{`Question ${s.id}: ${s.reason}`}</li>)}
-          </ul>
-        </details>
-      ) : null}
-      {(state.problems || []).map((pr, i) => <p className="rv-problem" key={i}>{pr}</p>)}
-    </div>
-  );
-}
-
-const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.host === b[i].host && x.kind === b[i].kind && x.high === b[i].high && x.answerable === b[i].answerable);
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.host === b[i].host && x.kind === b[i].kind && x.answerable === b[i].answerable);
 
 export function NoteControls() {
-  const { index, adopted } = useReviewShared();
+  const { index, selection, adopted } = useReviewShared();
   const { connection, pageVersion } = useLive();
   const off = whyNot(connection);
   const saveAnswer = useSaveAnswer(index ? index.answers : {});
   const [fails, setFails] = useState({}); // target id -> { message, retry() } after a save that failed
   const [boxes, setBoxes] = useState([]); // [{ host, node, kind, id, key, ... }]
-  const [line] = useState(() => {
-    const n = makeHost();
-    n.setAttribute('data-rv-progress', '');
-    return n;
-  });
 
   // Sends the whole entry for a target, with `change` applied: shown at
   // once, and back to what is really saved if it fails. `status(text)` says
@@ -385,9 +330,8 @@ export function NoteControls() {
     });
   }
   const c = index && {
-    review: index.review,
-    words: index.words,
     answer: index.answer,
+    selection,
     save,
     fail: (id) => fails[id] || null,
     adopted,
@@ -425,18 +369,18 @@ export function NoteControls() {
       if (notes.has(key)) want(aside, aside, { kind: 'note', id: `note:${key}`, answerable: accepts(aside, 'answer') });
     }
     const items = new Map((state.items || []).map((it) => [it.on, it]));
-    for (const node of document.querySelectorAll('[data-accepts][data-accepts~="cases"][data-attention="high"][data-target^="on:"]')) {
+    for (const node of document.querySelectorAll('[data-accepts][data-accepts~="cases"][data-target^="on:"]')) {
       if (node.closest(SKIP)) continue;
       const on = node.getAttribute('data-target').slice(3);
       const it = items.get(on);
       const fold = node.querySelector(':scope > [data-cases-fold]');
-      if (!it || node.id === it.dom || !fold) continue;
-      want(node, fold, { kind: 'req', id: `on:${on}`, high: true, embedded: true });
+      if (!it || node.id === it.dom || !fold || selection.get(`on:${on}`).level !== 'high') continue;
+      want(node, fold, { kind: 'req', id: `on:${on}` });
     }
     for (const it of state.items || []) {
       const node = document.getElementById(it.dom);
       if (!node || node.closest(SKIP) || !accepts(node, 'cases')) continue;
-      want(node, node, { kind: 'req', id: `on:${it.on}`, high: node.getAttribute('data-attention') === 'high', embedded: false });
+      want(node, node, { kind: 'req', id: `on:${it.on}` });
     }
     for (const f of state.findings || []) {
       const node = document.getElementById(f.dom);
@@ -452,9 +396,8 @@ export function NoteControls() {
       // and again at the end of the list, so the reviewer needn't scroll back up; the same box, from the same answer
       if (h) want(node, node, { kind: 'approve', id: `at:${at}` }, null, HOST_END);
     }
-    // hosts no longer wanted go (the progress line's stays)
-    const kept = used;
-    for (const h of document.querySelectorAll(HOSTS)) if (h !== line && !kept.has(h)) h.remove();
+    // hosts no longer wanted go
+    for (const h of document.querySelectorAll(HOSTS)) if (!used.has(h)) h.remove();
     setBoxes((old) => (sameList(old, next) ? old : next));
     // "unreviewed" goes from a cases marker, wherever it is, once they are marked reviewed
     for (const mark of document.querySelectorAll('[data-case-state]')) {
@@ -469,10 +412,6 @@ export function NoteControls() {
   useLayoutEffect(() => scan(), [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    // where the page says the progress line goes (data-progress-after), else at the top
-    const anchor = document.querySelector('[data-progress-after]');
-    if (anchor) anchor.insertAdjacentElement('afterend', line);
-    else document.body.insertBefore(line, document.body.firstChild);
     // Lazily copied card bodies and previews copy the controls' markup without
     // their behaviour: copied notes get their own.
     let soon = false;
@@ -503,7 +442,6 @@ export function NoteControls() {
     if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
     return () => {
       watch.disconnect();
-      line.remove();
       document.removeEventListener('focusin', onFocus);
       if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize);
     };
@@ -514,13 +452,8 @@ export function NoteControls() {
     if (b.kind === 'note') return <NoteBox {...props} answerable={b.answerable} />;
     if (b.kind === 'finding') return <FindingBox {...props} />;
     if (b.kind === 'approve') return <ApproveBox {...props} />;
-    return <ReqBox {...props} high={b.high} embedded={b.embedded} />;
+    return <ReqBox {...props} />;
   };
   if (!c) return null;
-  return (
-    <>
-      {boxes.map((b) => createPortal(draw(b), b.host, b.key))}
-      {createPortal(<ProgressLine c={c} />, line)}
-    </>
-  );
+  return boxes.map((b) => createPortal(draw(b), b.host, b.key));
 }

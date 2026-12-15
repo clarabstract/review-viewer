@@ -22,6 +22,7 @@ import { shown } from '../client/place.mjs';
 import { when } from './git-refs.mjs';
 import { CommitsContext, Refs } from './GitRefs.jsx';
 import { useReview } from './LiveRoot.jsx';
+import { usePageShared } from './PageShared.jsx';
 
 const SYMBOL = { added: '+', changed: '•', removed: '−' };
 // breaking-change verdicts (doc-diff.mjs attachVerdicts), as the tag and the explanation say them
@@ -318,6 +319,12 @@ function sourceText(src) {
   return label ? `${label} (${pair})` : pair;
 }
 
+// How many were added, changed and removed: in the comparison's own words (counts.text) when it has them, else the numbers
+function tallyOf(cmp) {
+  const c = cmp.counts || {};
+  return c.text || [`${c.added} added`, `${c.changed} changed`, `${c.removed} removed`].join(', ');
+}
+
 function Strip({ cfg }) {
   const cmp = cfg.comparison;
   if (cfg.error) {
@@ -347,10 +354,7 @@ function Strip({ cfg }) {
     ...(cmp.sections || []).map((r) => [r.change, <PartLink row={r} noun="section" />]),
     ...(cmp.blocks || []).map((r) => [r.change, <PartLink row={r} noun="block" />]),
   ];
-  const c = cmp.counts || {};
-  // counts.text, when the comparison words its own tally, else the numbers
-  const tally = c.text || [`${c.added} added`, `${c.changed} changed`, `${c.removed} removed`].join(', ');
-  const meta = `${cmp.source ? `${sourceText(cmp.source)} · ` : ''}${tally}.${cmp.notice ? ` ${cmp.notice}` : ''}`;
+  const meta = `${cmp.source ? `${sourceText(cmp.source)} · ` : ''}${tallyOf(cmp)}.${cmp.notice ? ` ${cmp.notice}` : ''}`;
   return (
     <section className="chg-strip" id="changes" aria-label="What changed">
       <h2>What changed</h2>
@@ -389,6 +393,11 @@ function Comparison({ comparison, error, hosts, only }) {
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('chg-only', only && Boolean(comparison));
   }, [only, comparison]);
+  // the phone menu says what is compared
+  const { setChanges } = usePageShared();
+  useEffect(() => {
+    setChanges(comparison ? { tally: tallyOf(comparison), only } : null);
+  }, [setChanges, comparison, only]);
   return (
     <>
       {hosts.strip && (comparison || error) ? createPortal(<Strip cfg={{ comparison, error }} />, hosts.strip) : null}
@@ -457,7 +466,6 @@ function ServedChanges({ cfg, hosts, only: first }) {
       const putBack = holdPlace();
       flushSync(() => setDrawn({ comparison, error: problem }));
       putBack();
-      if (hosts.control) hosts.control.dispatchEvent(new Event('change', { bubbles: true })); // the phone menu says what it did
     });
     return () => clearTimeout(t);
   }, [waiting, comparison, problem, drawn, hosts]);

@@ -6,12 +6,16 @@
 // controls keep one state; what React draws in it (the live sidebar, the What
 // changed control) is in hosts of its own inside the nav, which go with it.
 //
-// Hooks on window.reviewPage: beforeMenu() runs as the panel opens; menuEffect()
-// returns a line saying what the panel's controls did. openMenu, closeMenu and
+// A line at the panel's top says what its controls did (menuEffect in
+// menu-hooks.mjs).
+//
+// A hook on window.reviewPage: beforeMenu() runs as the panel opens. openMenu, closeMenu and
 // keepMenu (call before a reload that should bring the panel back) are added.
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { menuEffect } from '../client/menu-hooks.mjs';
+import { usePageShared } from './PageShared.jsx';
 
 function Icon() {
   return (
@@ -27,7 +31,9 @@ function Menu({ nav, dialogHost }) {
   const body = useRef(null);
   const closeBtn = useRef(null);
   const [expanded, setExpanded] = useState(false);
-  const [effect, setEffect] = useState('');
+  const { first, changes } = usePageShared();
+  const [used, setUsed] = useState(false); // the line says nothing until the panel has been opened
+  const [view, setView] = useState(null); // the detail view, as it was when last looked at
   const [where, setWhere] = useState('');
 
   useLayoutEffect(() => {
@@ -49,7 +55,10 @@ function Menu({ nav, dialogHost }) {
         if (nav.parentNode !== home) home.insertBefore(nav, home.firstChild);
       }
     }
-    const showEffect = () => setEffect(page.menuEffect ? page.menuEffect() || '' : '');
+    const showEffect = () => {
+      setUsed(true);
+      setView(root.getAttribute('data-view'));
+    };
     // with the on-screen keyboard up the panel shrinks to what is left, so its text boxes stay in reach
     function sizeMenu() {
       const vv = window.visualViewport;
@@ -145,7 +154,7 @@ function Menu({ nav, dialogHost }) {
           <div className="menu-head">
             <span className="menu-title">Contents</span>
             <button type="button" className="menu-close" aria-label="Close menu" ref={closeBtn}>×</button>
-            <p className="menu-effect" aria-live="polite">{effect}</p>
+            <p className="menu-effect" aria-live="polite">{used ? menuEffect({ view, first, changes }) : ''}</p>
           </div>
           <div className="menu-body" ref={body} />
         </dialog>,

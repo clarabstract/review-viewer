@@ -179,7 +179,7 @@ test('the phone menu says how many are left to look at first, and follows a deci
   await page.locator('.view-ctl:visible button[data-view="high"]').click();
   const line = page.locator('.menu-effect');
   await expect(line).toHaveText('Must look: 1 to look at first');
-  await gql(s, ANSWER, { input: { target: 'note:a', verdict: '' } });
+  await gql(s, ANSWER, { input: { target: 'note:a' } });
   await expect(line).toHaveText('Must look: 2 to look at first');
 });
 

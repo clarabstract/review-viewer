@@ -139,7 +139,6 @@ export const ATTENTION_CSS = [
 
 // The progress widget (ProgressWidget); html.pw-on while it is on the page.
 export const PROGRESS_CSS = [
-  'html.pw-on .rv-progress { display: none !important; }',
   'html.pw-on body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }',
   '.pw { position: fixed; z-index: 15; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); font-size: 0.9rem; pointer-events: none; transition: transform 0.15s ease, opacity 0.15s ease; }',
   '.pw > * { pointer-events: auto; }',
@@ -352,23 +351,21 @@ export const CONTROLS_CSS = [
   '.rv-missing { margin: 0.2rem 0; }',
   '.rv-fail { margin: 0.3rem 0; padding: 0.3rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.88rem; overflow-wrap: anywhere; }',
   '.rv-btn:disabled, .ia-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
-  '.rv-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.6rem 0 0; padding: 0.4rem 0.6rem; border: 1px solid var(--accent); background: var(--accent-tint); }',
-  '.rv-progress-text { font-weight: 600; }',
-  '.rv-stale, .rv-problem { flex-basis: 100%; margin: 0; }',
-  'html.rv-open-only [data-rv-done] { display: none; }',
+  // in the page itself, not in a preview of a finished item; one a link has just gone to shows all the same
+  'html.rv-open-only :is(main, header) [data-rv-done]:not(:target, :has(:target)) { display: none; }',
   '.rv-check { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }',
   '.rv-check input { width: 1.2rem; height: 1.2rem; margin: 0; }',
   '.rv-missing li { overflow-wrap: anywhere; }',
   // touch: every control at least 44px, text boxes at 16px so focusing one doesn't zoom the page
   '@media (pointer: coarse), (max-width: 700px) {',
-  '  .rv-btn, .rv-more > summary, .rv-check, .rv-stale > summary { min-height: 44px; min-width: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }',
+  '  .rv-btn, .rv-more > summary, .rv-check { min-height: 44px; min-width: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }',
   '  .rv-more > summary { padding: 0 0.8rem; border: 1px solid var(--rule); border-radius: 3px; }',
   '  .rv-check { padding-right: 0.6rem; }',
   '  .rv-text { font-size: 16px; padding: 0.5rem; max-width: 100%; }',
   '}',
 ].join('\n');
 
-// Item states (item-state.mjs): a finished finding folds to its head, its outcome and its controls; a click on the head opens it.
+// Item states (select-review.mjs): a finished finding folds to its head, its outcome and its controls; a click on the head opens it.
 export const STATE_CSS = [
   '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > :not(.doc-head):not([data-ia-outcome]):not([data-rv-host]):not(template) { display: none; }',
   '.doc-item[data-rv-finished]:not(.rv-open):not(:target) > .doc-head { cursor: pointer; }',

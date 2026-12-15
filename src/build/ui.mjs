@@ -208,9 +208,12 @@ var REVIEW_FIELDS = (
     revision { status started reason newChecks }
     reviewer { ...ReviewerFields }
     notes { note kind level on name dom }
-    items { on type dom }
+    items { on type dom level casesCount }
     walkthrough
-    findings { finding name dom level }
+    findings { finding name dom level listId }
+    cards { target holds }
+    lists { key targets }
+    summaryLive { targets one many }
     answers { ...AnswerFields }
     questions { ...QuestionFields }
     stale { answers { entry reason } questions { id reason } }
@@ -674,7 +677,6 @@ var ATTENTION_CSS = [
   ".rv-att-reply p { margin: 0.2rem 0; }"
 ].join("\n");
 var PROGRESS_CSS = [
-  "html.pw-on .rv-progress { display: none !important; }",
   "html.pw-on body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }",
   ".pw { position: fixed; z-index: 15; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); font-size: 0.9rem; pointer-events: none; transition: transform 0.15s ease, opacity 0.15s ease; }",
   ".pw > * { pointer-events: auto; }",
@@ -882,16 +884,14 @@ var CONTROLS_CSS = [
   ".rv-missing { margin: 0.2rem 0; }",
   ".rv-fail { margin: 0.3rem 0; padding: 0.3rem 0.5rem; border-left: 3px solid var(--accent); background: var(--accent-tint); font-size: 0.88rem; overflow-wrap: anywhere; }",
   ".rv-btn:disabled, .ia-btn:disabled { opacity: 0.5; cursor: not-allowed; }",
-  ".rv-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.6rem 0 0; padding: 0.4rem 0.6rem; border: 1px solid var(--accent); background: var(--accent-tint); }",
-  ".rv-progress-text { font-weight: 600; }",
-  ".rv-stale, .rv-problem { flex-basis: 100%; margin: 0; }",
-  "html.rv-open-only [data-rv-done] { display: none; }",
+  // in the page itself, not in a preview of a finished item; one a link has just gone to shows all the same
+  "html.rv-open-only :is(main, header) [data-rv-done]:not(:target, :has(:target)) { display: none; }",
   ".rv-check { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }",
   ".rv-check input { width: 1.2rem; height: 1.2rem; margin: 0; }",
   ".rv-missing li { overflow-wrap: anywhere; }",
   // touch: every control at least 44px, text boxes at 16px so focusing one doesn't zoom the page
   "@media (pointer: coarse), (max-width: 700px) {",
-  "  .rv-btn, .rv-more > summary, .rv-check, .rv-stale > summary { min-height: 44px; min-width: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }",
+  "  .rv-btn, .rv-more > summary, .rv-check { min-height: 44px; min-width: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }",
   "  .rv-more > summary { padding: 0 0.8rem; border: 1px solid var(--rule); border-radius: 3px; }",
   "  .rv-check { padding-right: 0.6rem; }",
   "  .rv-text { font-size: 16px; padding: 0.5rem; max-width: 100%; }",
@@ -1531,44 +1531,31 @@ function Attention() {
 }
 
 // src/ui/ProgressWidget.jsx
-import { useEffect as useEffect8, useEffectEvent, useLayoutEffect as useLayoutEffect5, useRef as useRef5, useState as useState9 } from "react";
+import { useEffect as useEffect8, useEffectEvent, useLayoutEffect as useLayoutEffect5, useRef as useRef5, useState as useState10 } from "react";
 import { createPortal as createPortal3, flushSync as flushSync3 } from "react-dom";
 
 // src/ui/ReviewShared.jsx
-import { createContext as createContext3, useContext as useContext3, useEffect as useEffect7, useMemo as useMemo2, useState as useState8 } from "react";
-import { jsx as jsx9 } from "react/jsx-runtime";
-var ReviewSharedContext = createContext3(null);
-var useReviewShared = () => useContext3(ReviewSharedContext);
+import { createContext as createContext4, useContext as useContext4, useEffect as useEffect7, useMemo as useMemo2, useState as useState9 } from "react";
 
-// src/ui/item-state.mjs
-var isSkip = (n) => Boolean(n) && n.level === "low";
-var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-function finishedFinding(a) {
-  if (!a || !a.outcome || a.verdict) return null;
-  return a.status === "fixed" || a.status === "moot" ? a.status : null;
-}
-function stateOf(id, answers, { needsCases = false, listApproved = false, skip: skip2 = false } = {}) {
-  const a = answers[id] || null;
-  const kind = id.slice(0, id.indexOf(":"));
-  if (kind === "note") return a && (a.verdict || a.answer || a.outcome) ? "decided" : skip2 ? "skip" : "open";
-  if (kind === "finding") {
-    const done = finishedFinding(a);
-    if (done) return done;
-    return a && a.verdict || listApproved ? "decided" : "open";
-  }
-  if (kind === "on") return needsCases && !reviewedNow(a) ? "open" : "decided";
-  return "decided";
-}
+// src/select-review.mjs
+var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
+
+// src/ui/PageShared.jsx
+import { createContext as createContext3, useContext as useContext3, useState as useState8 } from "react";
+import { jsx as jsx9 } from "react/jsx-runtime";
+var PageSharedContext = createContext3(null);
+
+// src/ui/ReviewShared.jsx
+import { jsx as jsx10 } from "react/jsx-runtime";
+var ReviewSharedContext = createContext4(null);
+var useReviewShared = () => useContext4(ReviewSharedContext);
 
 // src/ui/ProgressWidget.jsx
-import { Fragment as Fragment6, jsx as jsx10, jsxs as jsxs5 } from "react/jsx-runtime";
+import { Fragment as Fragment6, jsx as jsx11, jsxs as jsxs5 } from "react/jsx-runtime";
 var KIND = { choice: "Choice", inferred: "Inferred", provisional: "Provisional", unresolved: "Unresolved", "left-out": "Left out" };
-var RANK = { high: 0, normal: 1, low: 2 };
 var STATE = { new: "New reply", waiting: "Waiting", answered: "Answered" };
 var tid = (e) => e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`;
 var plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
-var settled = (a) => Boolean(a && (a.verdict || a.answer || a.outcome));
-var rank = (n) => Object.prototype.hasOwnProperty.call(RANK, n.level) ? RANK[n.level] : 1;
 function shortOn(on) {
   if (on === "solution-spec") return "the whole plan";
   return String(on || "").replace(/(?:solution-spec\.(?:components|connections|constraints|no-gos)\.|requirements\.|solution-spec\.)/g, "");
@@ -1579,14 +1566,6 @@ function answeringText(q, words) {
   if (q.wakeFailed) return "couldn't be answered automatically; queued for the next session";
   return "";
 }
-function caseItems(state) {
-  return (state.items || []).map((it) => {
-    const node = document.getElementById(it.dom);
-    if (!node || node.getAttribute("data-attention") !== "high" || !node.hasAttribute("data-cases")) return null;
-    const n = parseInt(node.getAttribute("data-cases"), 10) || 0;
-    return n > 0 ? { on: it.on, dom: it.dom, key: it.dom.replace(/^requirement-/, ""), n } : null;
-  }).filter(Boolean);
-}
 function labelsOf(state) {
   const labels = {};
   for (const n of state.notes || []) labels[`note:${n.note}`] = `${KIND[n.kind] || n.kind}: ${n.name || n.note}`;
@@ -1595,25 +1574,11 @@ function labelsOf(state) {
   for (const w of state.walkthrough || []) labels[`at:${w.at}`] = w.block ? w.name : w.at === "summary" ? "the summary" : `section: ${w.name}`;
   return labels;
 }
-function viewOf(state, index, words) {
+var leftText = ({ left }) => left ? `${left} left to decide` : "All decided";
+function viewOf(index, selection, words) {
+  const state = index.review;
   const labels = labelsOf(state);
-  const answers = {};
-  for (const e of state.answers || []) if (e && typeof e === "object") answers[e.target || tid(e)] = e;
-  const notes = state.notes || [];
-  const open = notes.map((n, i) => ({ n, i })).filter((x) => !isSkip(x.n) && !settled(answers[`note:${x.n.note}`])).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
-  const cases = caseItems(state);
-  const unread = cases.filter((c) => {
-    const a = answers[`on:${c.on}`] || {};
-    c.again = Boolean(a.casesChanged);
-    return a.cases !== "reviewed" || c.again;
-  });
-  const first = open.filter((n) => n.level === "high");
-  const openFindings = (state.findings || []).filter((f) => stateOf(`finding:${f.finding}`, answers) === "open").length;
-  const lists = openFindings ? (state.walkthrough || []).filter((w) => (w.accepts || []).indexOf("verdict") >= 0 && w.dom) : [];
-  const unapproved = lists.filter((w) => !settled(answers[`at:${w.at}`])).map((w) => ({ approve: w }));
-  const rows = unapproved.concat(first, unread, open.slice(first.length));
-  const total = notes.filter((n) => !isSkip(n)).length + cases.length + lists.length;
-  const highOpen = first.length + unread.length;
+  const { rows, left, first, total } = selection;
   const { isNew } = index;
   const gone = {};
   for (const s of (state.stale || {}).questions || []) gone[s.id] = true;
@@ -1635,13 +1600,12 @@ function viewOf(state, index, words) {
   const st = state.stale || {};
   const stale = (st.answers || []).length + (st.questions || []).length;
   const problems = state.problems || [];
-  const pillText = rows.length ? `${rows.length} left to decide` : "All decided";
+  const pillText = leftText(selection);
   return {
     rows,
-    findings: openFindings,
     pillText,
-    fill: `${total ? Math.round((total - rows.length) / total * 100) : 100}%`,
-    title: rows.length ? `${rows.length} still to decide${highOpen ? `, ${highOpen} to review` : ""}` : "Nothing left to decide",
+    fill: `${total ? Math.round((total - left) / total * 100) : 100}%`,
+    title: left ? `${left} still to decide${first ? `, ${first} to review` : ""}` : "Nothing left to decide",
     qs,
     nNew,
     nFresh,
@@ -1654,41 +1618,49 @@ function viewOf(state, index, words) {
     pillLabel: pillText + (nNew ? `, ${plural(nNew, "new reply", "new replies")}` : "") + (nOut ? `, ${plural(nOut, "new outcome")}` : "") + (nWait ? `, ${plural(nWait, "question")} waiting` : "") + (problems.length ? `, ${plural(problems.length, "notice")}` : "")
   };
 }
-function NoteRow({ n, findings, onPick }) {
-  if (n.approve) {
-    return /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": `approve:${n.approve.at}`, "data-cases": n.approve.dom, onClick: onPick, children: [
-      /* @__PURE__ */ jsx10("span", { className: "pw-meta", children: /* @__PURE__ */ jsx10("span", { className: "pw-kind", children: "Findings" }) }),
-      /* @__PURE__ */ jsx10("span", { className: "pw-name", children: `Dismiss what isn’t a problem, then approve the list (${plural(findings, "finding")})` })
-    ] }) });
+function LeftRow({ row, onPick }) {
+  const button = (id, children) => /* @__PURE__ */ jsx11("li", { children: /* @__PURE__ */ jsx11("button", { type: "button", className: "pw-item", "data-id": id, onClick: () => onPick(row), children }) });
+  if (row.kind === "list") {
+    return button(`approve:${row.list.at}`, /* @__PURE__ */ jsxs5(Fragment6, { children: [
+      /* @__PURE__ */ jsx11("span", { className: "pw-meta", children: /* @__PURE__ */ jsx11("span", { className: "pw-kind", children: "Findings" }) }),
+      /* @__PURE__ */ jsx11("span", { className: "pw-name", children: `Dismiss what isn’t a problem, then approve the list (${plural(row.findings, "finding")})` })
+    ] }));
   }
-  if (n.dom && n.key) {
-    return /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": `cases:${n.key}`, "data-cases": n.dom, onClick: onPick, children: [
-      /* @__PURE__ */ jsx10("span", { className: "pw-meta", children: /* @__PURE__ */ jsx10("span", { className: "pw-high", children: "Look" }) }),
-      /* @__PURE__ */ jsx10("span", { className: "pw-name", children: `Read the ${plural(n.n, "test case")} of ${n.key}${n.again ? " again: changed since checked" : ""}` })
-    ] }) });
+  if (row.kind === "finding") {
+    return button(row.id, /* @__PURE__ */ jsxs5(Fragment6, { children: [
+      /* @__PURE__ */ jsx11("span", { className: "pw-meta", children: /* @__PURE__ */ jsx11("span", { className: "pw-kind", children: "Finding" }) }),
+      /* @__PURE__ */ jsx11("span", { className: "pw-name", children: /* @__PURE__ */ jsx11(Refs, { text: row.finding.name || row.finding.finding, control: true }) })
+    ] }));
   }
-  return /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-item", "data-id": n.note, "data-key": n.note, onClick: onPick, children: [
+  if (row.kind === "cases") {
+    const key = row.item.dom.replace(/^requirement-/, "");
+    return button(`cases:${key}`, /* @__PURE__ */ jsxs5(Fragment6, { children: [
+      /* @__PURE__ */ jsx11("span", { className: "pw-meta", children: /* @__PURE__ */ jsx11("span", { className: "pw-high", children: "Look" }) }),
+      /* @__PURE__ */ jsx11("span", { className: "pw-name", children: `Read the ${plural(row.item.casesCount, "test case")} of ${key}${row.again ? " again: changed since checked" : ""}` })
+    ] }));
+  }
+  const n = row.note;
+  return button(n.note, /* @__PURE__ */ jsxs5(Fragment6, { children: [
     /* @__PURE__ */ jsxs5("span", { className: "pw-meta", children: [
-      /* @__PURE__ */ jsx10("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
-      n.level === "high" ? /* @__PURE__ */ jsx10("span", { className: "pw-high", children: "Look" }) : null,
-      n.on ? /* @__PURE__ */ jsx10("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
+      /* @__PURE__ */ jsx11("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
+      row.level === "high" ? /* @__PURE__ */ jsx11("span", { className: "pw-high", children: "Look" }) : null,
+      n.on ? /* @__PURE__ */ jsx11("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
     ] }),
-    /* @__PURE__ */ jsx10("span", { className: "pw-name", children: /* @__PURE__ */ jsx10(Refs, { text: n.name || n.note, control: true }) })
-  ] }) });
+    /* @__PURE__ */ jsx11("span", { className: "pw-name", children: /* @__PURE__ */ jsx11(Refs, { text: n.name || n.note, control: true }) })
+  ] }));
 }
-var rowKey = (n) => n.approve ? `approve:${n.approve.at}` : n.dom && n.key ? `cases:${n.key}` : n.note;
 function ProgressWidget({ footRef }) {
   const shared = useReviewShared();
   const { index } = shared;
   const words = index ? index.words : null;
   const conn = useLive().connection;
   const state = index ? index.review : null;
-  const [open, setOpen] = useState9(false);
-  const [tab, setTab] = useState9("notes");
-  const [menu, setMenu] = useState9(false);
-  const [away, setAway] = useState9(false);
-  const [openOnly, setOpenOnly] = useState9(() => document.documentElement.classList.contains("rv-open-only"));
-  const [focused, setFocused] = useState9(null);
+  const [open, setOpen] = useState10(false);
+  const [tab, setTab] = useState10("notes");
+  const [menu, setMenu] = useState10(false);
+  const [away, setAway] = useState10(false);
+  const [openOnly, setOpenOnly] = useState10(() => document.documentElement.classList.contains("rv-open-only"));
+  const [focused, setFocused] = useState10(null);
   const root = useRef5(null);
   const pill = useRef5(null);
   const closeBtn = useRef5(null);
@@ -1698,7 +1670,7 @@ function ProgressWidget({ footRef }) {
   const tabQs = useRef5(null);
   const list = useRef5(null);
   const qList = useRef5(null);
-  const view = state ? viewOf(state, index, words) : null;
+  const view = state ? viewOf(index, shared.selection, words) : null;
   function showMenu(on, refocus) {
     flushSync3(() => setMenu(on));
     if (on) allRead.current.focus({ preventScroll: true });
@@ -1808,12 +1780,11 @@ function ProgressWidget({ footRef }) {
     void node.offsetWidth;
     node.classList.add("pw-flash");
   }
+  const filteredOut = (target) => openOnly && !target.startsWith("at:") && shared.selection.get(target).done;
   function cardFor(key) {
     const all = document.querySelectorAll(`[data-accepts][data-target="${CSS.escape(`note:${key}`)}"]`);
-    const filtering = document.documentElement.classList.contains("rv-open-only");
     for (const a of all) {
       if (a.closest("template, [data-preview], [data-copy], [hidden]")) continue;
-      if (filtering && a.closest("[data-rv-done]")) continue;
       return a;
     }
     return null;
@@ -1828,26 +1799,19 @@ function ProgressWidget({ footRef }) {
     if (!hit) return null;
     return hit.dom ? document.getElementById(hit.dom) : hit.sel ? document.querySelector(hit.sel) : null;
   }
-  const pickNote = (e) => {
-    const b = e.currentTarget;
-    const dom = b.getAttribute("data-cases");
-    if (dom) {
-      const req = document.getElementById(dom);
-      closePanel(false);
-      if (req) show(req, "start", req.querySelector(":scope > [data-cases-fold]"));
-      else pill.current.focus({ preventScroll: true });
-      return;
-    }
-    const card = cardFor(b.getAttribute("data-key"));
+  const pick = (row) => {
+    const { dom } = row.list || row.item || row.finding || {};
+    const node = row.kind === "note" ? cardFor(row.note.note) : dom ? document.getElementById(dom) : null;
     closePanel(false);
-    if (card) show(card);
-    else pill.current.focus({ preventScroll: true });
+    if (!node) pill.current.focus({ preventScroll: true });
+    else if (row.kind === "cases" || row.kind === "list") show(node, "start", node.querySelector(":scope > [data-cases-fold]"));
+    else show(node);
   };
   const pickQuestion = (target) => {
     closePanel(false);
     if (shared.openThread(target, null, pill.current)) return;
     const node = placeOf(target);
-    if (node) show(node);
+    if (node && !filteredOut(target)) show(node);
     else pill.current.focus({ preventScroll: true });
   };
   const onPanelKey = (e) => {
@@ -1896,21 +1860,21 @@ function ProgressWidget({ footRef }) {
         children: [
           /* @__PURE__ */ jsxs5("div", { className: "pw-head", children: [
             /* @__PURE__ */ jsxs5("div", { className: "pw-tabs", role: "tablist", "aria-label": "Lists", onKeyDown: onTabsKey, children: [
-              /* @__PURE__ */ jsx10("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
+              /* @__PURE__ */ jsx11("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
               /* @__PURE__ */ jsxs5("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
                 `Questions (${v.qs.length})`,
-                v.nNew ? /* @__PURE__ */ jsx10("span", { className: "pw-dot", "aria-label": plural(v.nNew, "new reply", "new replies") }) : null
+                v.nNew ? /* @__PURE__ */ jsx11("span", { className: "pw-dot", "aria-label": plural(v.nNew, "new reply", "new replies") }) : null
               ] })
             ] }),
-            /* @__PURE__ */ jsx10("button", { type: "button", className: "pw-more", "aria-haspopup": "menu", "aria-expanded": menu ? "true" : "false", "aria-label": "More", hidden: !v.canClear, ref: more, onClick: () => showMenu(!menu), children: "⋯" }),
-            /* @__PURE__ */ jsx10("button", { type: "button", className: "pw-close", "aria-label": "Close", ref: closeBtn, onClick: () => closePanel(true), children: "×" }),
-            /* @__PURE__ */ jsx10("div", { className: "pw-menu", role: "menu", "aria-label": "More", hidden: !menu, onKeyDown: (e) => {
+            /* @__PURE__ */ jsx11("button", { type: "button", className: "pw-more", "aria-haspopup": "menu", "aria-expanded": menu ? "true" : "false", "aria-label": "More", hidden: !v.canClear, ref: more, onClick: () => showMenu(!menu), children: "⋯" }),
+            /* @__PURE__ */ jsx11("button", { type: "button", className: "pw-close", "aria-label": "Close", ref: closeBtn, onClick: () => closePanel(true), children: "×" }),
+            /* @__PURE__ */ jsx11("div", { className: "pw-menu", role: "menu", "aria-label": "More", hidden: !menu, onKeyDown: (e) => {
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
                 showMenu(false, true);
               }
-            }, children: /* @__PURE__ */ jsx10(
+            }, children: /* @__PURE__ */ jsx11(
               "button",
               {
                 type: "button",
@@ -1926,35 +1890,35 @@ function ProgressWidget({ footRef }) {
             ) })
           ] }),
           /* @__PURE__ */ jsxs5("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
-            /* @__PURE__ */ jsx10("p", { className: "pw-title", id: "pw-title", children: v.title }),
-            /* @__PURE__ */ jsx10("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, ref: list, ...track("notes"), children: v.rows.map((n) => /* @__PURE__ */ jsx10(NoteRow, { n, findings: v.findings, onPick: pickNote }, rowKey(n))) }),
-            /* @__PURE__ */ jsx10("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
+            /* @__PURE__ */ jsx11("p", { className: "pw-title", id: "pw-title", children: v.title }),
+            /* @__PURE__ */ jsx11("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, ref: list, ...track("notes"), children: v.rows.map((r) => /* @__PURE__ */ jsx11(LeftRow, { row: r, onPick: pick }, r.id)) }),
+            /* @__PURE__ */ jsx11("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
           ] }),
           /* @__PURE__ */ jsxs5("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
-            /* @__PURE__ */ jsx10("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
-            /* @__PURE__ */ jsx10("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, ref: qList, ...track("qs"), children: v.qs.map((x) => /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, onClick: () => pickQuestion(x.target), children: [
+            /* @__PURE__ */ jsx11("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
+            /* @__PURE__ */ jsx11("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, ref: qList, ...track("qs"), children: v.qs.map((x) => /* @__PURE__ */ jsx11("li", { children: /* @__PURE__ */ jsxs5("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, onClick: () => pickQuestion(x.target), children: [
               /* @__PURE__ */ jsxs5("span", { className: "pw-meta", children: [
-                /* @__PURE__ */ jsx10("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
-                /* @__PURE__ */ jsx10("span", { className: "pw-on", children: `on ${x.on}` }),
-                x.st === "waiting" && answeringText(x.q, words) ? /* @__PURE__ */ jsx10("span", { className: "pw-answering", children: answeringText(x.q, words) }) : null
+                /* @__PURE__ */ jsx11("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
+                /* @__PURE__ */ jsx11("span", { className: "pw-on", children: `on ${x.on}` }),
+                x.st === "waiting" && answeringText(x.q, words) ? /* @__PURE__ */ jsx11("span", { className: "pw-answering", children: answeringText(x.q, words) }) : null
               ] }),
-              /* @__PURE__ */ jsx10("span", { className: "pw-name", children: /* @__PURE__ */ jsx10(Refs, { text: x.text, control: true }) })
+              /* @__PURE__ */ jsx11("span", { className: "pw-name", children: /* @__PURE__ */ jsx11(Refs, { text: x.text, control: true }) })
             ] }) }, x.q.id)) }),
-            /* @__PURE__ */ jsx10("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
+            /* @__PURE__ */ jsx11("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
           ] }),
           /* @__PURE__ */ jsxs5("div", { className: "pw-foot", children: [
-            /* @__PURE__ */ jsx10("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => document.documentElement.classList.toggle("rv-open-only"), children: "Hide finished items" }),
+            /* @__PURE__ */ jsx11("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => document.documentElement.classList.toggle("rv-open-only"), children: "Hide finished items" }),
             /* @__PURE__ */ jsxs5("div", { className: "pw-extra", children: [
               v.stale ? /* @__PURE__ */ jsxs5("details", { className: "pw-stale", children: [
-                /* @__PURE__ */ jsx10("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
+                /* @__PURE__ */ jsx11("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
                 /* @__PURE__ */ jsxs5("ul", { children: [
-                  v.stale.answers.map((s, i) => /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsx10(Refs, { text: `Answer: ${s.reason}` }) }, `a${i}`)),
-                  v.stale.questions.map((s, i) => /* @__PURE__ */ jsx10("li", { children: /* @__PURE__ */ jsx10(Refs, { text: `Question ${s.id}: ${s.reason}` }) }, `q${i}`))
+                  v.stale.answers.map((s, i) => /* @__PURE__ */ jsx11("li", { children: /* @__PURE__ */ jsx11(Refs, { text: `Answer: ${s.reason}` }) }, `a${i}`)),
+                  v.stale.questions.map((s, i) => /* @__PURE__ */ jsx11("li", { children: /* @__PURE__ */ jsx11(Refs, { text: `Question ${s.id}: ${s.reason}` }) }, `q${i}`))
                 ] })
               ] }) : null,
-              v.problems.map((p, i) => /* @__PURE__ */ jsx10("p", { className: "pw-problem", children: /* @__PURE__ */ jsx10(Refs, { text: p }) }, i))
+              v.problems.map((p, i) => /* @__PURE__ */ jsx11("p", { className: "pw-problem", children: /* @__PURE__ */ jsx11(Refs, { text: p }) }, i))
             ] }),
-            footRef ? /* @__PURE__ */ jsx10("span", { "data-rv-mount": "", ref: footRef }) : null
+            footRef ? /* @__PURE__ */ jsx11("span", { "data-rv-mount": "", ref: footRef }) : null
           ] })
         ]
       }
@@ -1964,12 +1928,12 @@ function ProgressWidget({ footRef }) {
       else openPanel();
     }, children: [
       /* @__PURE__ */ jsxs5("span", { className: "pw-pill-row", children: [
-        /* @__PURE__ */ jsx10("span", { className: "pw-pill-text", children: v.pillText }),
-        /* @__PURE__ */ jsx10("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
-        /* @__PURE__ */ jsx10("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
-        /* @__PURE__ */ jsx10("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
+        /* @__PURE__ */ jsx11("span", { className: "pw-pill-text", children: v.pillText }),
+        /* @__PURE__ */ jsx11("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
+        /* @__PURE__ */ jsx11("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
+        /* @__PURE__ */ jsx11("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
       ] }),
-      /* @__PURE__ */ jsx10("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx10("span", { className: "pw-fill", style: { width: v.fill } }) })
+      /* @__PURE__ */ jsx11("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx11("span", { className: "pw-fill", style: { width: v.fill } }) })
     ] })
   ] });
 }
@@ -1987,84 +1951,84 @@ function when2(iso, now) {
 }
 
 // src/ui/ThreadView.jsx
-import { Fragment as Fragment7, jsx as jsx11, jsxs as jsxs6 } from "react/jsx-runtime";
+import { Fragment as Fragment7, jsx as jsx12, jsxs as jsxs6 } from "react/jsx-runtime";
 var cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 var pageWords = () => wordsOf(typeof window !== "undefined" ? window.REVIEW_SERVER : null);
 function Label({ who, iso, now, fresh }) {
   const w = when2(iso, now);
   return /* @__PURE__ */ jsxs6("p", { className: "th-k", children: [
-    /* @__PURE__ */ jsx11("span", { className: "th-who", children: who }),
-    w ? /* @__PURE__ */ jsx11("span", { className: "th-when", children: w }) : null,
-    fresh ? /* @__PURE__ */ jsx11("span", { className: "th-new", children: "new" }) : null
+    /* @__PURE__ */ jsx12("span", { className: "th-who", children: who }),
+    w ? /* @__PURE__ */ jsx12("span", { className: "th-when", children: w }) : null,
+    fresh ? /* @__PURE__ */ jsx12("span", { className: "th-new", children: "new" }) : null
   ] });
 }
-var Meta = ({ text }) => text ? /* @__PURE__ */ jsx11("p", { className: "th-meta", children: text }) : null;
+var Meta = ({ text }) => text ? /* @__PURE__ */ jsx12("p", { className: "th-meta", children: text }) : null;
 function Outcome({ html, resolved, fresh, now }) {
   return /* @__PURE__ */ jsxs6("section", { className: "th-blk th-them th-outcome", children: [
-    /* @__PURE__ */ jsx11(Label, { who: "Outcome", iso: resolved, now, fresh }),
-    /* @__PURE__ */ jsx11(Html, { className: "th-body", html })
+    /* @__PURE__ */ jsx12(Label, { who: "Outcome", iso: resolved, now, fresh }),
+    /* @__PURE__ */ jsx12(Html, { className: "th-body", html })
   ] });
 }
 var FIELD = { verdict: "Verdict", answer: "Answer", comment: "Comment", quote: "Your words", date: "Said on" };
 var VERDICT = { accept: "Accept", overrule: "Overrule" };
 function Fields({ f }) {
-  return /* @__PURE__ */ jsx11("dl", { className: "th-prop-fields", children: ["verdict", "answer", "comment", "quote", "date"].filter((k) => f && f[k]).map((k) => [
-    /* @__PURE__ */ jsx11("dt", { children: FIELD[k] }, `${k}t`),
-    /* @__PURE__ */ jsx11("dd", { className: "th-text", children: k === "verdict" ? VERDICT[f[k]] || f[k] : f[k] }, `${k}d`)
+  return /* @__PURE__ */ jsx12("dl", { className: "th-prop-fields", children: ["verdict", "answer", "comment", "quote", "date"].filter((k) => f && f[k]).map((k) => [
+    /* @__PURE__ */ jsx12("dt", { children: FIELD[k] }, `${k}t`),
+    /* @__PURE__ */ jsx12("dd", { className: "th-text", children: k === "verdict" ? VERDICT[f[k]] || f[k] : f[k] }, `${k}d`)
   ]) });
 }
 function PropBtn({ action, q, p, text, primary, off }) {
   const records = action !== "edit" && off;
-  return /* @__PURE__ */ jsx11("button", { type: "button", className: `th-prop-btn${primary ? " th-prop-main" : ""}`, "data-prop": action, "data-q": q.id, "data-fp": p.fp, disabled: records ? true : void 0, title: records ? off : void 0, children: text });
+  return /* @__PURE__ */ jsx12("button", { type: "button", className: `th-prop-btn${primary ? " th-prop-main" : ""}`, "data-prop": action, "data-q": q.id, "data-fp": p.fp, disabled: records ? true : void 0, title: records ? off : void 0, children: text });
 }
 function Status({ text }) {
-  return text ? /* @__PURE__ */ jsx11("span", { className: "th-prop-status", role: "alert", children: text }) : /* @__PURE__ */ jsx11("span", { className: "th-prop-status", "aria-live": "polite" });
+  return text ? /* @__PURE__ */ jsx12("span", { className: "th-prop-status", role: "alert", children: text }) : /* @__PURE__ */ jsx12("span", { className: "th-prop-status", "aria-live": "polite" });
 }
 function Proposal({ item, now, readOnly, off }) {
   const { q } = item;
   const p = q.proposalView;
-  const status = /* @__PURE__ */ jsx11(Status, { text: item.propStatus });
+  const status = /* @__PURE__ */ jsx12(Status, { text: item.propStatus });
   if (p.status === "dismissed") {
-    return /* @__PURE__ */ jsx11("section", { className: "th-prop th-prop-off", "aria-label": "Proposed answer, dismissed", children: /* @__PURE__ */ jsxs6("p", { className: "th-prop-row", children: [
+    return /* @__PURE__ */ jsx12("section", { className: "th-prop th-prop-off", "aria-label": "Proposed answer, dismissed", children: /* @__PURE__ */ jsxs6("p", { className: "th-prop-row", children: [
       "Proposed answer dismissed.",
       readOnly ? null : /* @__PURE__ */ jsxs6(Fragment7, { children: [
         " ",
-        /* @__PURE__ */ jsx11(PropBtn, { action: "restore", q, p, text: "Show it again", off }),
+        /* @__PURE__ */ jsx12(PropBtn, { action: "restore", q, p, text: "Show it again", off }),
         status
       ] })
     ] }) });
   }
-  if (p.kind === "decision") return /* @__PURE__ */ jsx11(Decision, { item, q, p, status, now, readOnly, off });
+  if (p.kind === "decision") return /* @__PURE__ */ jsx12(Decision, { item, q, p, status, now, readOnly, off });
   const hasRecorded = p.recorded && Object.keys(p.recorded).length;
   const used = p.used && when2(p.used, now);
   return /* @__PURE__ */ jsxs6("section", { className: `th-prop th-prop-${p.status}`, "aria-label": "Proposed answer", children: [
-    /* @__PURE__ */ jsx11(Label, { who: "Proposed answer" }),
+    /* @__PURE__ */ jsx12(Label, { who: "Proposed answer" }),
     /* @__PURE__ */ jsxs6("p", { className: "th-prop-on", children: [
       `${p.status === "used" || p.status === "changed" ? "For " : "Would record on "}${p.targetName}`,
       p.elsewhere ? /* @__PURE__ */ jsxs6(Fragment7, { children: [
         " ",
-        /* @__PURE__ */ jsx11("strong", { children: "(not what you asked about)" })
+        /* @__PURE__ */ jsx12("strong", { children: "(not what you asked about)" })
       ] }) : null,
       ":"
     ] }),
-    /* @__PURE__ */ jsx11(Fields, { f: p.fields }),
+    /* @__PURE__ */ jsx12(Fields, { f: p.fields }),
     p.status === "open" && p.replace ? /* @__PURE__ */ jsxs6(Fragment7, { children: [
-      /* @__PURE__ */ jsx11("p", { className: "th-prop-on", children: "Recorded there now, which this would replace:" }),
-      /* @__PURE__ */ jsx11(Fields, { f: p.recorded })
+      /* @__PURE__ */ jsx12("p", { className: "th-prop-on", children: "Recorded there now, which this would replace:" }),
+      /* @__PURE__ */ jsx12(Fields, { f: p.recorded })
     ] }) : null,
     p.status === "stale" ? /* @__PURE__ */ jsxs6(Fragment7, { children: [
-      /* @__PURE__ */ jsx11("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. ${p.gone ? "It can no longer be used." : "Check it with Edit first."}` }),
+      /* @__PURE__ */ jsx12("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. ${p.gone ? "It can no longer be used." : "Check it with Edit first."}` }),
       hasRecorded ? /* @__PURE__ */ jsxs6(Fragment7, { children: [
-        /* @__PURE__ */ jsx11("p", { className: "th-prop-on", children: "Recorded there now:" }),
-        /* @__PURE__ */ jsx11(Fields, { f: p.recorded })
+        /* @__PURE__ */ jsx12("p", { className: "th-prop-on", children: "Recorded there now:" }),
+        /* @__PURE__ */ jsx12(Fields, { f: p.recorded })
       ] }) : null
     ] }) : null,
-    p.status === "used" ? /* @__PURE__ */ jsx11("p", { className: "th-prop-done", children: `Recorded${used ? ` ${used}` : ""}. Nothing else was changed.` }) : null,
-    p.status === "changed" ? /* @__PURE__ */ jsx11("p", { className: "th-prop-done", children: "Recorded from this proposal, then changed by you." }) : null,
+    p.status === "used" ? /* @__PURE__ */ jsx12("p", { className: "th-prop-done", children: `Recorded${used ? ` ${used}` : ""}. Nothing else was changed.` }) : null,
+    p.status === "changed" ? /* @__PURE__ */ jsx12("p", { className: "th-prop-done", children: "Recorded from this proposal, then changed by you." }) : null,
     !readOnly && (p.status === "open" || p.status === "stale") ? /* @__PURE__ */ jsxs6("div", { className: "th-prop-btns", children: [
-      p.status === "open" ? /* @__PURE__ */ jsx11(PropBtn, { action: "use", q, p, text: item.propRetry === "use" ? "Retry" : p.replace ? "Replace" : "Use this", primary: true, off }) : null,
-      p.gone ? null : /* @__PURE__ */ jsx11(PropBtn, { action: "edit", q, p, text: "Edit first", off }),
-      /* @__PURE__ */ jsx11(PropBtn, { action: "dismiss", q, p, text: item.propRetry === "dismiss" ? "Retry dismiss" : "Dismiss", off }),
+      p.status === "open" ? /* @__PURE__ */ jsx12(PropBtn, { action: "use", q, p, text: item.propRetry === "use" ? "Retry" : p.replace ? "Replace" : "Use this", primary: true, off }) : null,
+      p.gone ? null : /* @__PURE__ */ jsx12(PropBtn, { action: "edit", q, p, text: "Edit first", off }),
+      /* @__PURE__ */ jsx12(PropBtn, { action: "dismiss", q, p, text: item.propRetry === "dismiss" ? "Retry dismiss" : "Dismiss", off }),
       status
     ] }) : null
   ] });
@@ -2072,13 +2036,13 @@ function Proposal({ item, now, readOnly, off }) {
 function Decision({ item, q, p, status, now, readOnly, off }) {
   const used = p.used && when2(p.used, now);
   return /* @__PURE__ */ jsxs6("section", { className: `th-prop th-prop-${p.status}`, "aria-label": "Where you decided it", children: [
-    /* @__PURE__ */ jsx11(Label, { who: "Where you decided it" }),
-    /* @__PURE__ */ jsx11(Fields, { f: p.fields }),
-    p.status === "stale" ? /* @__PURE__ */ jsx11("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. It can no longer be used.` }) : null,
-    p.status === "used" ? /* @__PURE__ */ jsx11("p", { className: "th-prop-done", children: `Recorded as decided by you${used ? ` ${used}` : ""}.` }) : null,
+    /* @__PURE__ */ jsx12(Label, { who: "Where you decided it" }),
+    /* @__PURE__ */ jsx12(Fields, { f: p.fields }),
+    p.status === "stale" ? /* @__PURE__ */ jsx12("p", { className: "th-prop-warn", children: `Out of date: ${p.reason}. It can no longer be used.` }) : null,
+    p.status === "used" ? /* @__PURE__ */ jsx12("p", { className: "th-prop-done", children: `Recorded as decided by you${used ? ` ${used}` : ""}.` }) : null,
     !readOnly && p.status === "open" ? /* @__PURE__ */ jsxs6("div", { className: "th-prop-btns", children: [
-      /* @__PURE__ */ jsx11(PropBtn, { action: "use", q, p, text: item.propRetry === "use" ? "Retry" : "That’s it", primary: true, off }),
-      /* @__PURE__ */ jsx11(PropBtn, { action: "dismiss", q, p, text: item.propRetry === "dismiss" ? "Retry dismiss" : "Not this", off }),
+      /* @__PURE__ */ jsx12(PropBtn, { action: "use", q, p, text: item.propRetry === "use" ? "Retry" : "That’s it", primary: true, off }),
+      /* @__PURE__ */ jsx12(PropBtn, { action: "dismiss", q, p, text: item.propRetry === "dismiss" ? "Retry dismiss" : "Not this", off }),
       status
     ] }) : null
   ] });
@@ -2087,18 +2051,18 @@ function Question({ item, now, readOnly, off, words }) {
   const { q } = item;
   return /* @__PURE__ */ jsxs6("div", { className: "th-qa", "data-qid": q.id, children: [
     /* @__PURE__ */ jsxs6("section", { className: "th-blk th-you th-question", children: [
-      /* @__PURE__ */ jsx11(Label, { who: "You asked", iso: q.asked, now }),
-      /* @__PURE__ */ jsx11("p", { className: "th-text", children: q.text })
+      /* @__PURE__ */ jsx12(Label, { who: "You asked", iso: q.asked, now }),
+      /* @__PURE__ */ jsx12("p", { className: "th-text", children: q.text })
     ] }),
     q.replyHtml ? /* @__PURE__ */ jsxs6(Fragment7, { children: [
       /* @__PURE__ */ jsxs6("section", { className: `th-blk th-them th-reply${item.fresh ? " th-fresh" : ""}`, children: [
-        /* @__PURE__ */ jsx11(Label, { who: `${cap(words.agent)} replied`, iso: q.replied, now, fresh: item.fresh }),
-        /* @__PURE__ */ jsx11(Meta, { text: q.replyHead }),
-        /* @__PURE__ */ jsx11(Html, { className: "th-body", html: q.replyHtml }),
-        /* @__PURE__ */ jsx11(Meta, { text: q.replyFoot })
+        /* @__PURE__ */ jsx12(Label, { who: `${cap(words.agent)} replied`, iso: q.replied, now, fresh: item.fresh }),
+        /* @__PURE__ */ jsx12(Meta, { text: q.replyHead }),
+        /* @__PURE__ */ jsx12(Html, { className: "th-body", html: q.replyHtml }),
+        /* @__PURE__ */ jsx12(Meta, { text: q.replyFoot })
       ] }),
-      q.proposalView ? /* @__PURE__ */ jsx11(Proposal, { item, now, readOnly, off }) : q.proposalDropped ? /* @__PURE__ */ jsx11("p", { className: "th-prop-note", children: `A proposed answer came with this reply and was left out: ${q.proposalDropped}.` }) : null
-    ] }) : /* @__PURE__ */ jsx11("p", { className: "th-wait", role: "status", children: item.waiting || "Waiting for a reply" })
+      q.proposalView ? /* @__PURE__ */ jsx12(Proposal, { item, now, readOnly, off }) : q.proposalDropped ? /* @__PURE__ */ jsx12("p", { className: "th-prop-note", children: `A proposed answer came with this reply and was left out: ${q.proposalDropped}.` }) : null
+    ] }) : /* @__PURE__ */ jsx12("p", { className: "th-wait", role: "status", children: item.waiting || "Waiting for a reply" })
   ] });
 }
 function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = "", words = pageWords() }) {
@@ -2108,13 +2072,13 @@ function ThreadView({ comment, outcomeHtml, resolved, outcomeFresh, questions = 
       // the comment and what was done about it are one group
       /* @__PURE__ */ jsxs6("div", { className: "th-qa", children: [
         comment ? /* @__PURE__ */ jsxs6("section", { className: "th-blk th-you th-comment", children: [
-          /* @__PURE__ */ jsx11(Label, { who: "You commented" }),
-          /* @__PURE__ */ jsx11("p", { className: "th-text", children: comment })
+          /* @__PURE__ */ jsx12(Label, { who: "You commented" }),
+          /* @__PURE__ */ jsx12("p", { className: "th-text", children: comment })
         ] }) : null,
-        outcomeHtml ? /* @__PURE__ */ jsx11(Outcome, { html: outcomeHtml, resolved, fresh: outcomeFresh, now }) : null
+        outcomeHtml ? /* @__PURE__ */ jsx12(Outcome, { html: outcomeHtml, resolved, fresh: outcomeFresh, now }) : null
       ] })
     ) : null,
-    questions.map((x, i) => /* @__PURE__ */ jsx11(Question, { item: x, now, readOnly, off: propsOff, words }, x.q.id || i))
+    questions.map((x, i) => /* @__PURE__ */ jsx12(Question, { item: x, now, readOnly, off: propsOff, words }, x.q.id || i))
   ] });
 }
 export {
