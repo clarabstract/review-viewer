@@ -2,13 +2,13 @@
 // note badge, preview, dimming), its key built from the encodings it uses
 // with the document's labels, and a flow. The figures stay byte for byte
 // what test/snapshots/diagrams.html holds (UPDATE_SNAPSHOTS=1 writes it
-// afresh), and the map's SVG is what renderMap draws for the same boxes
+// afresh), and the page carries the map mapDiagram gives for the same boxes
 // given as a planner gives them.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
-import { layoutGrid, renderFlow, renderMap } from '../src/diagrams.mjs';
-import { renderDoc } from '../src/review-doc.mjs';
+import { layoutGrid, mapDiagram } from '../src/diagrams.mjs';
+import { documentOf, renderDoc } from '../src/review-doc.mjs';
 import { loadPage, waitFor } from './jsdom-page.mjs';
 
 const comp = (id, level, over = {}) => ({ id, kind: 'component', title: id, code: true, dom: `component-${id}`, level, target: { on: `components.${id}` }, ...over });
@@ -54,22 +54,26 @@ test('snapshot: the map and the flow', () => {
   assert.equal(got, readFileSync(at, 'utf8').replace(/\r\n/g, '\n'));
 });
 
-test('the map is what renderMap draws for the same boxes given the planner way', () => {
-  const [map, flow] = figures(renderDoc(doc));
+const drawnIn = (d) => documentOf(d).sections[0].blocks.map((b) => b.drawn);
+
+test('the page carries the map mapDiagram gives for the same boxes given the planner way, and the flow\'s steps', () => {
+  const [map, flow] = drawnIn(doc);
   const cells = layers.map((row) => row.map((c) => (c.shape ? { id: c.id, key: c.id } : { ...c, outside: true })));
   const byKey = new Map(layers.flat().filter((c) => c.shape).map((c) => [c.id, { action: c.shape, kind: c.kind, purpose: c.title }]));
-  const level = { web: 'high', db: 'low' };
-  const svg = renderMap(layoutGrid(cells, conns, { groups }), {
+  const given = mapDiagram(layoutGrid(cells, conns, { groups }), {
     id: 's1-b1', label: 'The parts', componentsByKey: byKey, highlight: ['web', 'api'],
     noteCount: (k) => (k === 'api' ? 2 : 0), noteHref: () => '#note-a',
-    peek: (k) => ` data-peek="${k === 'mail' ? 'peek-mail' : `component-${k}`}"`, level: (k) => level[k] ?? 'normal',
+    peek: (k) => (k === 'mail' ? 'peek-mail' : `component-${k}`), level: (k) => ({ web: 'high', db: 'low' })[k],
   });
-  assert.ok(map.includes(svg), 'the same SVG');
-  const flowSvg = renderFlow(
-    [{ from: { name: 'person' }, to: { component: 'web' }, label: 'fills in the form' }, { from: { component: 'web' }, to: { component: 'api' }, label: 'posts it' }, { from: { component: 'api' }, to: { component: 'api' }, label: 'checks it twice over' }, { from: { component: 'api' }, to: { component: 'mail' }, label: 'sends a welcome' }],
-    { label: 'Signing up', peek: (k) => ` data-peek="${k === 'mail' ? 'peek-mail' : `component-${k}`}"` },
-  );
-  assert.ok(flow.includes(flowSvg));
+  const { legend, key, keyOpen, caption, ...same } = map;
+  assert.deepEqual(same, given);
+  assert.deepEqual(given, JSON.parse(JSON.stringify(given)), 'plain data');
+  assert.deepEqual(flow, { kind: 'flow', label: 'Signing up', caption: null, steps: [
+    { from: { name: 'person' }, to: { component: 'web', href: '#component-web', peek: 'component-web' }, label: 'fills in the form' },
+    { from: { component: 'web', href: '#component-web', peek: 'component-web' }, to: { component: 'api', href: '#component-api', peek: 'component-api' }, label: 'posts it' },
+    { from: { component: 'api', href: '#component-api', peek: 'component-api' }, to: { component: 'api', href: '#component-api', peek: 'component-api' }, label: 'checks it twice over' },
+    { from: { component: 'api', href: '#component-api', peek: 'component-api' }, to: { component: 'mail', href: '#component-mail', peek: 'peek-mail' }, label: 'sends a welcome' },
+  ] });
 });
 
 test('the key lists the encodings used, with the labels given, in a fold', () => {
@@ -83,11 +87,20 @@ test('the key lists the encodings used, with the labels given, in a fold', () =>
 
 test('a box links to its item and has its level; without peek, no previews', () => {
   const [map] = figures(renderDoc(doc));
-  assert.match(map, /<a href="#component-web" class="box lvl-high" data-peek="component-web">/);
-  assert.match(map, /<a href="#component-db" class="box lvl-low dim" data-peek="component-db">/);
-  assert.match(map, /<a href="#note-a" class="badge" data-peek="s1-b1-notes-api" aria-label="2 notes on api">/);
+  assert.match(map, /<a href="#component-web" class="box lvl-high">/);
+  assert.match(map, /<a href="#component-db" class="box lvl-low dim">/);
+  assert.match(map, /<a href="#note-a" class="badge" aria-label="2 notes on api">/);
+  const { web, api } = drawnIn(doc)[0].cells;
+  assert.equal(web.peek, 'component-web');
+  assert.deepEqual(api.notes, { count: 2, href: '#note-a', peek: 's1-b1-notes-api' });
   const quiet = { ...doc, sections: [{ ...doc.sections[0], blocks: [{ block: 'diagram', diagram: { kind: 'map', layers: [[{ id: 'web', shape: 'build' }]], conns: [] } }] }, doc.sections[1]] };
   assert.match(renderDoc(quiet), /<a href="#component-web" class="box lvl-high"><title>/);
+  assert.equal(drawnIn(quiet)[0].cells.web.peek, undefined);
+});
+
+test('a flow with no steps says so', () => {
+  const none = { title: 'x', sections: [{ key: 's', title: 'S', blocks: [{ block: 'diagram', diagram: { kind: 'flow', steps: [] } }] }] };
+  assert.match(renderDoc(none), /<div class="diagram"><p class="empty">This flow has no steps\.<\/p><\/div>/);
 });
 
 test('live: the key folds below 700px and opens wider', async () => {

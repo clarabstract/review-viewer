@@ -5,6 +5,7 @@
 // for what to compare with (changeSources) and for the commits it names.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { layoutGrid, mapDiagram } from '../src/diagrams.mjs';
 import { CommandError } from '../src/command-error.mjs';
 import { compareDocs } from '../src/doc-diff.mjs';
 import { changesTags, renderDoc } from '../src/review-doc.mjs';
@@ -383,11 +384,12 @@ test('block rows mark the block, lead it with a tag, open a box, and are listed;
 });
 
 test('cmp.maps[dom] is drawn in the place of the diagram in that element', async () => {
-  const p = await openRich(richCmp({ maps: { 'api-map': '<svg id="redrawn" viewBox="0 0 10 10"><text>gone box</text></svg>', nowhere: '<svg></svg>' } }));
+  const map = mapDiagram(layoutGrid([[{ id: 'gone-box' }]], []), { id: 'api-map', componentsByKey: new Map([['gone-box', { action: 'build' }]]), noteCount: () => 0 });
+  const p = await openRich(richCmp({ maps: { 'api-map': map, nowhere: map } }));
   const drawn = p.d.getElementById('api-map').querySelectorAll('.diagram');
   assert.equal(drawn.length, 1);
   assert.ok(drawn[0].classList.contains('chg-ghostmap'));
-  assert.equal(drawn[0].querySelector('#redrawn text').textContent, 'gone box');
+  assert.equal(drawn[0].querySelector('a.box .box-key').textContent, 'gone-box');
   assert.equal(p.d.querySelectorAll('.chg-ghostmap').length, 1, 'a dom with no element is skipped');
 });
 

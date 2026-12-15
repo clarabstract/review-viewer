@@ -9,7 +9,7 @@
 // another list, and in a preview (Preview.jsx). Each is the same component;
 // PlaceContext says which, and only an item's own entry has its element id.
 
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useContext, useMemo, useState } from 'react';
 import { casesCount, entryDom, isOwn } from '../document-data.mjs';
 import { ReturnOffer } from '../client/ReturnOffer.jsx';
 import { Acts } from '../ui/Acts.jsx';
@@ -20,7 +20,8 @@ import { ApproveBox, FindingBox, NoteBox, ReqBox, finishedState } from '../ui/No
 import { useMark } from '../ui/Marks.jsx';
 import { OutcomeBlock } from '../ui/OutcomeBlock.jsx';
 import { Code, Refs } from '../ui/Refs.jsx';
-import { AroundContext, ChangesContext, ComparisonContext, DiagramContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
+import { AroundContext, ChangesContext, ComparisonContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
+import { Diagram } from './Diagram.jsx';
 import { Details, Fold, useFold } from './Fold.jsx';
 import { foldId, hiddenInView, within } from './folds.mjs';
 import { Gherkin } from './Gherkin.jsx';
@@ -28,8 +29,6 @@ import { useHydrated, useNarrow } from './hooks.mjs';
 import { useSpot } from './spots.mjs';
 import { Icon } from './icons.jsx';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
-
-const html = (h) => ({ __html: h });
 
 // A tag: a chip of text, coloured only when its tone means something; one
 // with an `icon` (a kind: library, service, requirement...) is the icon and
@@ -248,12 +247,12 @@ function Brief({ brief }) {
 // An item's declaration, or the code it cites. Drawn open, it is folded on a narrow screen.
 function CodeFold({ item }) {
   const narrow = useNarrow();
-  if (!item.codeHtml) return null;
+  if (!item.codeLines) return null;
   return (
     <Fold kind="code" className="doc-code" drawn={Boolean(item.codeOpen) && !narrow}>
       <summary>{item.codeLabel ?? 'Declaration'}</summary>
       <pre className="wrap">
-        <Code html={item.codeHtml} />
+        <Code lines={item.codeLines} />
       </pre>
     </Fold>
   );
@@ -565,72 +564,6 @@ function Items({ block }) {
   );
 }
 
-// The hints above a diagram: tap to open it (narrow screens, by the style
-// sheet), and scroll sideways when it is wider than its place.
-function DiagramHints({ of }) {
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const measure = () => setWide(of.current.scrollWidth > of.current.clientWidth + 1);
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [of]);
-  return (
-    <div className="rv-hints">
-      <p className="rv-tap-hint">Tap the diagram to open it full-screen.</p>
-      <p className="rv-scroll-hint" hidden={!wide}>
-        Wider than the window: scroll sideways.
-      </p>
-    </div>
-  );
-}
-
-// Drawn on the server, as markup. Shown again, its ids go: what they name (an arrow's head) is in the first.
-const withoutIds = (markup) => markup.replace(/(<[^>]*?)\sid="[^"]*"/g, '$1');
-
-function Diagram({ drawn }) {
-  const svg = useRef(null);
-  const own = usePlace() === 'page';
-  const hydrated = useHydrated();
-  const narrow = useNarrow();
-  const openDiagram = useContext(DiagramContext);
-  // redrawn with what was taken out of it, while the page shows what changed
-  const redrawn = useContext(ComparisonContext)?.maps.get(drawn);
-  const shown = own && redrawn ? redrawn : drawn.svg;
-  const markup = useMemo(() => {
-    const of = (m) => html(own ? m : withoutIds(m));
-    return { svg: of(shown), legend: drawn.legend ? of(drawn.legend) : null };
-  }, [shown, drawn, own]);
-  const legend = markup.legend && <ul className="legend" aria-label="Legend" dangerouslySetInnerHTML={markup.legend} />;
-  // on a narrow screen a tap opens it full-screen, before anything in it takes the tap
-  const opens = narrow && openDiagram;
-  const onTap = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openDiagram({ svg: withoutIds(shown), label: drawn.label ?? /\saria-label="([^"]*)"/.exec(shown)?.[1] ?? 'Diagram', from: svg.current });
-  };
-  return (
-    <figure className="doc-diagram">
-      {drawn.key != null && legend ? (
-        // folded on a narrow screen
-        <Fold kind="key" className="legend-key" drawn={drawn.keyOpen !== false && !narrow}>
-          <summary>{drawn.key}</summary>
-          {legend}
-        </Fold>
-      ) : (
-        legend
-      )}
-      {own && hydrated && <DiagramHints of={svg} />}
-      <div className={own && redrawn ? 'diagram chg-ghostmap' : 'diagram'} ref={svg} onClickCapture={opens ? onTap : undefined} dangerouslySetInnerHTML={markup.svg} />
-      {drawn.caption && (
-        <figcaption>
-          <Prose text={drawn.caption} />
-        </figcaption>
-      )}
-    </figure>
-  );
-}
-
 // A `fields` block's value: prose, a list of values, or a mapping (a list
 // of name: value).
 function FactValue({ value }) {
@@ -857,7 +790,7 @@ function BlockBody({ block }) {
   if (block.block === 'code')
     return (
       <pre className="doc-pre wrap">
-        <Code html={block.html} />
+        <Code lines={block.lines} />
       </pre>
     );
   if (block.block === 'diagram') return <Diagram drawn={block.drawn} />;

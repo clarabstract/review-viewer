@@ -31,7 +31,7 @@ export function segments(text, compared, commitOf) {
   return out;
 }
 
-// The same in HTML the server drew (a reply, highlighted code): in its text,
+// The same in HTML the server drew (a reply, an outcome): in its text,
 // never in a tag. A ref in a link is marked without a tab stop of its own.
 const TAGS = /(<[^>]*>)/;
 export const refsInHtml = (html) => html.split(TAGS).flatMap((s, i) => (i % 2 ? [] : refsIn(s)));

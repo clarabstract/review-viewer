@@ -1,108 +1,62 @@
-// SVG drawing for the component map and the sequence flow. Where things go
-// on the map is decided in map-layout.mjs.
+// What a component map and a sequence flow are drawn from, as plain data: the
+// page carries it, and ComponentMap and SequenceFlow (src/doc/Diagrams.jsx)
+// draw it. Where things go on a map is decided in map-layout.mjs, on the
+// server; a flow is laid out from its steps where it is drawn.
 
-import { NAME_LINE, fmt, layoutGrid, segmentCrossesBox, spreadVerticals } from './map-layout.mjs';
-import { esc } from './util.mjs';
+import { layoutGrid, segmentCrossesBox, spreadVerticals } from './map-layout.mjs';
 
 export { layoutGrid, segmentCrossesBox, spreadVerticals };
 
-// A diagram scales down with its container until its text would drop below
-// about 9px (the smallest text is 11px), and scrolls beyond that.
-const MIN_SCALE = 0.82;
-const sizeStyle = (w) => `max-width:${fmt(w)}px;min-width:${fmt(Math.min(w, w * MIN_SCALE))}px`;
+// ---- Map -----------------------------------------------------------------
 
-function arrowHead(tip, from) {
-  const dx = tip.x - from.x;
-  const dy = tip.y - from.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const bx = tip.x - ux * 9;
-  const by = tip.y - uy * 9;
-  const pts = [tip, { x: bx - uy * 4.5, y: by + ux * 4.5 }, { x: bx + uy * 4.5, y: by - ux * 4.5 }];
-  return `<polygon class="head" points="${pts.map((p) => `${fmt(p.x)},${fmt(p.y)}`).join(' ')}"/>`;
-}
+const round = (n) => Math.round(n * 1000) / 1000;
+// the properties named that have a value
+const some = (from, keys) => Object.fromEntries(keys.filter((k) => from[k] || from[k] === 0).map((k) => [k, typeof from[k] === 'number' ? round(from[k]) : from[k]]));
+const AREA = ['x', 'y', 'w', 'h'];
 
-function boxShape(b, action, states) {
-  const r = (x, y, w, h, rx, cls) => `<rect class="${cls}" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" rx="${rx}"/>`;
-  if (b.outside) return r(b.x, b.y, b.w, b.h, Math.min(20, b.h / 2), states ? 'shape shape-plain shape-state' : 'shape shape-plain');
-  if (action === 'build') return r(b.x, b.y, b.w, b.h, 12, 'shape shape-build');
-  if (action === 'modify') return r(b.x, b.y, b.w, b.h, 3, 'shape shape-modify') + r(b.x + 4, b.y + 4, b.w - 8, b.h - 8, 1, 'shape-inner');
-  if (action === 'external') return r(b.x, b.y, b.w, b.h, 3, 'shape shape-external');
-  return r(b.x, b.y, b.w, b.h, 3, 'shape shape-reuse');
-}
+// layoutGrid's result as plain data, with only what is drawn.
+const plainLayout = ({ width, height, frames, boxes, routes }) => ({
+  width: round(width),
+  height: round(height),
+  frames: [...frames.values()].map((f) => some(f, ['id', 'title', 'members', ...AREA])),
+  boxes: [...boxes.values()].map((b) => ({ ...some(b, ['id', 'name', 'outside', ...AREA]), ...(b.nameLines?.length > 1 ? { names: b.nameLines } : {}), lines: b.lines })),
+  routes: routes.map((r) => ({
+    ...some(r, ['keys', 'from', 'to', 'both', 'd', 'label']),
+    points: r.points.map((p) => some(p, ['x', 'y'])),
+    ...(r.label ? { labelAt: { ...some(r.labelAt, ['x', 'y']), box: some(r.labelAt.box, AREA) } } : {}),
+  })),
+});
 
-// ctx: {id, componentsByKey, highlight[], noteCount(key), noteHref?(key),
-// peek(key), level?(key), href?(key) (else #component-<key>), label?, states?}
-export function renderMap(layout, ctx) {
-  const hl = new Set(ctx.highlight ?? []);
-  const dimmed = (...ids) => hl.size > 0 && ids.every((k) => !hl.has(k));
-  const members = (id) => (layout.frames.has(id) ? layout.frames.get(id).members : [id]);
-  const title = (id) => (layout.frames.has(id) ? layout.frames.get(id).title : layout.boxes.get(id)?.name ?? id);
-  const parts = [];
-  const titles = [];
-  for (const f of layout.frames.values()) {
-    const dim = dimmed(...f.members) ? ' dim' : '';
-    parts.push(`<g class="frame${dim}"><rect x="${fmt(f.x)}" y="${fmt(f.y)}" width="${fmt(f.w)}" height="${fmt(f.h)}" rx="8"/></g>`);
-    titles.push(`<g class="frame${dim}"><text x="${fmt(f.x + 10)}" y="${fmt(f.y + 16)}">${esc(f.title)}</text></g>`);
+// A map as data, from layoutGrid's result:
+//
+//   { kind: 'map', label, states?, highlight: [box id],
+//     layout: { width, height, frames, boxes, routes },
+//     cells: { [box id]: { shape, kind?, about?, level?, href, peek?, notes?: { count, href, peek } } } }
+//
+// `cells` has the boxes for items, not the plain ones. ctx: { id,
+// componentsByKey: Map of { action, kind, purpose }, highlight?: [key],
+// noteCount(key), noteHref?(key) (else #<id>-notes), peek?(key) (the element
+// id the box previews), level?(key), href?(key) (else #component-<key>), label?, states? }
+export function mapDiagram(layout, ctx) {
+  const cells = {};
+  for (const { key, outside } of layout.boxes.values()) {
+    if (outside) continue;
+    const c = ctx.componentsByKey.get(key) ?? {};
+    const count = ctx.noteCount(key);
+    cells[key] = {
+      ...some({ shape: c.action && String(c.action), kind: c.kind, about: c.purpose, level: ctx.level?.(key), peek: ctx.peek?.(key) }, ['shape', 'kind', 'about', 'level', 'peek']),
+      href: ctx.href?.(key) ?? `#component-${key}`,
+      ...(count ? { notes: { count, href: ctx.noteHref?.(key) ?? `#${ctx.id}-notes`, peek: `${ctx.id}-notes-${key}` } } : {}),
+    };
   }
-  const labels = [];
-  for (const r of layout.routes) {
-    const n = r.points.length;
-    const ends = [...members(r.from), ...members(r.to)];
-    const cls = `edge${dimmed(...ends) ? ' dim' : ''}`;
-    parts.push(
-      `<g class="${cls}"><title>${esc(r.keys.join(', '))}: ${esc(title(r.from))} to ${esc(title(r.to))}</title><path d="${r.d}" fill="none"/>${arrowHead(r.points[n - 1], r.points[n - 2])}${r.both ? arrowHead(r.points[0], r.points[1]) : ''}</g>`,
-    );
-    if (r.label) {
-      const s = r.labelAt;
-      labels.push(
-        `<g class="edge-label-group${dimmed(...ends) ? ' dim' : ''}"><rect class="label-bg" x="${fmt(s.box.x)}" y="${fmt(s.box.y)}" width="${fmt(s.box.w)}" height="${fmt(s.box.h)}" rx="3"/><text class="edge-label" x="${fmt(s.x)}" y="${fmt(s.y)}" text-anchor="middle">${esc(r.label)}</text></g>`,
-      );
-    }
-  }
-  const badges = [];
-  for (const b of layout.boxes.values()) {
-    const cxm = fmt(b.x + b.w / 2);
-    const names = b.nameLines ?? [b.name];
-    const extra = NAME_LINE * (names.length - 1);
-    const nameText = (cls, y) => `<text class="${cls}" x="${cxm}" y="${fmt(y)}" text-anchor="middle">${names.map((l, i) => (i ? `<tspan x="${cxm}" dy="${NAME_LINE}">${esc(l)}</tspan>` : esc(l))).join('')}</text>`;
-    const sub = b.lines.map((l, i) => `<text class="box-sub" x="${cxm}" y="${fmt(b.y + 39 + extra + i * 14)}" text-anchor="middle">${esc(l)}</text>`).join('');
-    if (b.outside) {
-      parts.push(`<g class="outside${dimmed(b.id) ? ' dim' : ''}">${boxShape(b, undefined, ctx.states)}${nameText('plain-name', b.y + 24)}${sub}</g>`);
-      continue;
-    }
-    const c = ctx.componentsByKey.get(b.key) ?? {};
-    const action = String(c.action ?? '');
-    const peek = ctx.peek ? ctx.peek(b.key) : '';
-    const lvl = ctx.level ? ctx.level(b.key) : 'normal';
-    parts.push(
-      `<a href="${ctx.href ? esc(ctx.href(b.key)) : `#component-${esc(b.key)}`}" class="box${lvl === 'normal' ? '' : ` lvl-${lvl}`}${dimmed(b.key) ? ' dim' : ''}"${peek}><title>${esc(b.key)}${c.purpose ? ': ' + esc(c.purpose) : ''}</title>` +
-        boxShape(b, action) +
-        `${nameText('box-key', b.y + 23)}${sub}` +
-        `<text class="box-kind" x="${cxm}" y="${fmt(b.y + b.h - 10)}" text-anchor="middle">${esc([c.kind, action].filter(Boolean).join(' · '))}</text></a>`,
-    );
-    // rated Skip: an eye-off mark in the corner (lucide's eye-off), the box drawn as any other
-    if (lvl === 'low') {
-      badges.push(`<g class="skip-mark" transform="translate(${fmt(b.x + 5)} ${fmt(b.y + 5)}) scale(0.55)"><title>Rated Skip</title><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></g>`);
-    }
-    if (lvl === 'high') {
-      badges.push(`<g class="high-flag"><title>Rated Look</title><circle cx="${fmt(b.x)}" cy="${fmt(b.y)}" r="9"/><text x="${fmt(b.x)}" y="${fmt(b.y + 4)}" text-anchor="middle">!</text></g>`);
-    }
-    const n = ctx.noteCount(b.key);
-    if (n) {
-      badges.push(
-        `<a href="${ctx.noteHref ? esc(ctx.noteHref(b.key)) : `#${esc(ctx.id)}-notes`}" class="badge" data-peek="${esc(ctx.id)}-notes-${esc(b.key)}" aria-label="${n} note${n === 1 ? '' : 's'} on ${esc(b.key)}"><circle cx="${fmt(b.x + b.w)}" cy="${fmt(b.y)}" r="${n > 1 ? 10 : 7}"/>${n > 1 ? `<text x="${fmt(b.x + b.w)}" y="${fmt(b.y + 4)}" text-anchor="middle">${n}</text>` : ''}</a>`,
-      );
-    }
-  }
-  return `<svg class="map" role="img" aria-label="${esc(ctx.label ?? 'Component map')}" viewBox="0 0 ${fmt(layout.width)} ${fmt(layout.height)}" style="${sizeStyle(layout.width)}">${parts.join('')}${titles.join('')}${labels.join('')}${badges.join('')}</svg>`;
+  return { kind: 'map', label: ctx.label ?? 'Component map', ...(ctx.states ? { states: true } : {}), highlight: [...(ctx.highlight ?? [])], layout: plainLayout(layout), cells };
 }
 
 // ---- Flow ----------------------------------------------------------------
 
 const LABEL_W = 6.1;
 
+// Where a flow's parts go. `steps`: [{ from, to, label }], each end { component } (an item) or { name }.
 export function layoutFlow(steps) {
   const key = (p) => (p.component ? `c:${p.component}` : `n:${p.name}`);
   const order = [];
@@ -156,9 +110,9 @@ export function layoutFlow(steps) {
 
 const HEAD_W = 7.6;
 const HEAD_MAX = 150; // a head wider than this goes on two lines
-const HEAD_LINE = 15;
+export const HEAD_LINE = 15;
 const LABEL_MAX = 20; // characters; a longer step label goes on two lines
-const LABEL_LINE = 14;
+export const LABEL_LINE = 14;
 
 // A step label on one line up to LABEL_MAX characters, else on two or three
 // lines of about even length, broken at spaces.
@@ -189,46 +143,4 @@ function splitInTwo(s, isName) {
     if (!best || longest < best.longest) best = { lines: [a, b], longest };
   }
   return best ? best.lines : [s];
-}
-
-// ctx: {label?, peek?(key), href?(key) (else #component-<key>)}
-export function renderFlow(steps, ctx) {
-  if (!steps.length) return '<p class="empty">This flow has no steps.</p>';
-  const lay = layoutFlow(steps);
-  const out = [];
-  lay.order.forEach((p, i) => {
-    const x = lay.xs[i];
-    const w = lay.hw[i];
-    const lines = lay.heads[i];
-    const h = 32 + HEAD_LINE * (lines.length - 1);
-    const y0 = 8 + (lay.headH - h) / 2;
-    out.push(`<line class="lifeline" x1="${fmt(x)}" y1="${fmt(8 + lay.headH)}" x2="${fmt(x)}" y2="${fmt(lay.height - 8)}"/>`);
-    const text = lines.map((l, k) => (k ? `<tspan x="${fmt(x)}" dy="${HEAD_LINE}">${esc(l)}</tspan>` : esc(l))).join('');
-    const inner = `<rect class="${p.component ? 'shape shape-head' : 'shape shape-plain'}" x="${fmt(x - w / 2)}" y="${fmt(y0)}" width="${fmt(w)}" height="${fmt(h)}" rx="${p.component ? 4 : 16}"/><text class="${p.component ? 'box-key' : 'plain-name'}" x="${fmt(x)}" y="${fmt(y0 + 21)}" text-anchor="middle">${text}</text>`;
-    out.push(p.component ? `<a href="${ctx.href ? esc(ctx.href(p.component)) : `#component-${esc(p.component)}`}" class="box"${ctx.peek ? ctx.peek(p.component) : ''}><title>${esc(p.component)}</title>${inner}</a>` : `<g>${inner}</g>`);
-  });
-  steps.forEach((s, n) => {
-    const y = lay.ys[n];
-    const i = lay.index.get(lay.key(s.from));
-    const j = lay.index.get(lay.key(s.to));
-    const num = `<text class="step-no" x="4" y="${fmt(y + 4)}">${n + 1}</text>`;
-    const ls = lay.labels[n];
-    if (i === j) {
-      const x = lay.xs[i];
-      const pts = [{ x, y }, { x: x + 30, y }, { x: x + 30, y: y + 18 }, { x, y: y + 18 }];
-      const label = ls.map((l, k) => (k ? `<tspan x="${fmt(x + 38)}" dy="${LABEL_LINE}">${esc(l)}</tspan>` : esc(l))).join('');
-      out.push(
-        `<g class="edge">${num}<path d="M${fmt(x)} ${fmt(y)} L${fmt(x + 30)} ${fmt(y)} L${fmt(x + 30)} ${fmt(y + 18)} L${fmt(x)} ${fmt(y + 18)}" fill="none"/>${arrowHead(pts[3], { x: x + 30, y: y + 18 })}<text class="edge-label" x="${fmt(x + 38)}" y="${fmt(y + 13 - LABEL_LINE * (ls.length - 1))}">${label}</text></g>`,
-      );
-    } else {
-      const a = { x: lay.xs[i], y };
-      const b = { x: lay.xs[j], y };
-      const mid = fmt((a.x + b.x) / 2);
-      const label = ls.map((l, k) => (k ? `<tspan x="${mid}" dy="${LABEL_LINE}">${esc(l)}</tspan>` : esc(l))).join('');
-      out.push(
-        `<g class="edge">${num}<path d="M${fmt(a.x)} ${fmt(y)} L${fmt(b.x)} ${fmt(y)}" fill="none"/>${arrowHead(b, a)}<text class="edge-label" x="${mid}" y="${fmt(y - 6 - LABEL_LINE * (ls.length - 1))}" text-anchor="middle">${label}</text></g>`,
-      );
-    }
-  });
-  return `<svg class="flow" role="img" aria-label="${esc(ctx.label ?? 'Sequence diagram')}" viewBox="0 0 ${fmt(lay.width)} ${fmt(lay.height)}" style="${sizeStyle(lay.width)}">${out.join('')}</svg>`;
 }

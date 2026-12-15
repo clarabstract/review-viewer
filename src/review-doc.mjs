@@ -4,10 +4,10 @@
 // on it can be answered. Every page is drawn here; docAdapter() makes an
 // adapter of one.
 
-import { renderFlow, renderMap } from './diagrams.mjs';
+import { mapDiagram } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
-import { CODE_CSS, HIGHLIGHT_CSS, codeLines, highlight } from './highlight.mjs';
+import { CODE_CSS, HIGHLIGHT_CSS, highlightLines } from './highlight.mjs';
 import { MENU_CSS } from './menu.mjs';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -161,39 +161,9 @@ export function docTargets(doc) {
 
 // ---- Drawing -------------------------------------------------------------
 
-function legend(diagram, layout) {
-  if (diagram.kind !== 'states') return '';
-  const box = '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true"><rect class="shape shape-plain shape-state" x="2" y="2" width="30" height="14" rx="7"/></svg>';
-  const arrow = '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-arrow"><path d="M2 9 L26 9"/><path class="head" d="M32 9 L25 5 L25 13 Z"/></svg>';
-  const both = '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-arrow"><path d="M8 9 L26 9"/><path class="head" d="M32 9 L25 5 L25 13 Z"/><path class="head" d="M2 9 L9 5 L9 13 Z"/></svg>';
-  const items = [[box, 'a state'], layout.routes.length && [arrow, 'can change to'], layout.routes.some((r) => r.both) && [both, 'can change either way']].filter(Boolean);
-  return items.map(([svg, t]) => `<li>${svg}${esc(t)}</li>`).join('');
-}
-
-// The key to a diagram with doc-supplied labels (diagram.legend): each
-// encoding the diagram uses that has a label, in a fixed order.
+// The encodings a key can list, in its order; and the key of a state diagram without labels of its own.
 const LEGEND_ORDER = ['arrows', 'both', 'frames', 'build', 'modify', 'reuse', 'external', 'outside', 'states', 'high', 'low', 'notes', 'dim'];
-function legendKey(use, labels) {
-  const sample = (cls, extra = '', wrap = '') =>
-    `<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true"${wrap}><rect class="shape ${cls}" x="2" y="2" width="30" height="14" rx="${cls === 'shape-build' ? 6 : 2}"/>${extra}</svg>`;
-  const dot = (cls, body = '') => `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" class="${cls}"><circle cx="9" cy="9" r="${body ? 8 : 6}"/>${body}</svg>`;
-  const svgs = {
-    arrows: '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-arrow"><path d="M2 9 L26 9"/><path class="head" d="M32 9 L25 5 L25 13 Z"/></svg>',
-    both: '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-arrow"><path d="M8 9 L26 9"/><path class="head" d="M32 9 L25 5 L25 13 Z"/><path class="head" d="M2 9 L9 5 L9 13 Z"/></svg>',
-    frames: '<svg width="34" height="18" viewBox="0 0 34 18" aria-hidden="true" class="legend-frame"><rect x="1.5" y="1.5" width="31" height="15" rx="4"/></svg>',
-    build: sample('shape-build'),
-    modify: sample('shape-modify', '<rect class="shape-inner" x="5" y="5" width="24" height="8"/>'),
-    reuse: sample('shape-reuse'),
-    external: sample('shape-external'),
-    outside: sample('shape-plain').replace('rx="2"', 'rx="7"'),
-    states: sample('shape-plain shape-state').replace('rx="2"', 'rx="7"'),
-    high: dot('legend-flag', '<text x="9" y="13" text-anchor="middle">!</text>'),
-    low: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" class="legend-skip"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
-    notes: dot('legend-note'),
-    dim: sample('shape-build', '', ' class="legend-dim"'),
-  };
-  return LEGEND_ORDER.filter((k) => use[k] && labels[k] != null).map((k) => `<li>${svgs[k]}${esc(labels[k])}</li>`).join('');
-}
+const STATES_LEGEND = [['states', 'a state'], ['arrows', 'can change to'], ['both', 'can change either way']];
 
 // A `map` or `states` diagram: { kind, layers, conns, groups?, subtitles?,
 // highlight?, layout?, peek?, legend?, label?, caption }. layers are rows of
@@ -204,34 +174,31 @@ function legendKey(use, labels) {
 // item's level unless it has its own. conns are { key, from, to, label?,
 // both? } between cell ids; `layout` (map-layout.mjs's layoutGrid result)
 // replaces laying the cells out here. `highlight`: the ids in focus, the
-// rest dimmed. `peek`: boxes preview their items (data-peek, the item's
-// element id; a cell's own `peek` wins). `legend`: labels for the
+// rest dimmed. `peek`: boxes preview their items (a cell's own `peek`, an
+// element id, wins). `legend`: labels for the
 // encodings, as { arrows, both, frames, build, modify, reuse, external,
 // outside, states, high, low, notes, dim, key? }; the key lists those used.
 // A `flow` diagram: { kind: 'flow', steps: [{ from, to, label }], peek?,
 // label?, caption }, each end { ref } (an item) or { name, peek? }.
-export function drawDiagram(diagram, id = 'diagram', links = new Map()) {
-  const { legend: items, svg } = diagramParts(diagram, id, { links });
-  return `<figure class="doc-diagram">${items ? `<ul class="legend" aria-label="Legend">${items}</ul>` : ''}<div class="diagram">${svg}</div>${diagram.caption ? `<figcaption>${prose(diagram.caption, links)}</figcaption>` : ''}</figure>`;
-}
-
-// A diagram drawn: its legend's items (HTML, empty for a map without
-// labels), its SVG, and, with doc-supplied labels, `key`, the summary of
-// the key's fold. `links` maps item ids to { dom }; `levelOf(id)` is an
-// item's level.
-export function diagramParts(diagram, id = 'diagram', { links = new Map(), levelOf = () => null } = {}) {
+//
+// This is what the page carries of one and draws (src/doc/Diagram.jsx): a map
+// as mapDiagram gives it, or { kind: 'flow', label, steps }, each end
+// { component, href, peek? } or { name }. A map can have a `legend`, the
+// [encoding, label]s of which the page lists those the map uses, and, with
+// doc-supplied labels, `key`, the summary of the key's fold. `links` maps
+// item ids to { dom }; `levelOf(id)` is an item's level.
+export function diagramData(diagram, id = 'diagram', { links = new Map(), levelOf = () => null } = {}) {
   const domOf = (k) => links.get(k)?.dom ?? k;
-  const peekOf = (k, own) => (own != null ? ` data-peek="${esc(own)}"` : diagram.peek && links.has(k) ? ` data-peek="${esc(domOf(k))}"` : '');
+  const peekOf = (k, own) => own ?? (diagram.peek && links.has(k) ? domOf(k) : null);
   if (diagram.kind === 'flow') {
-    const ends = new Map();
+    const steps = diagram.steps ?? [];
+    const peeks = new Map(steps.flatMap((s) => [s.from, s.to]).filter((p) => p?.peek != null).map((p) => [p.ref, p.peek]));
     const end = (p = {}) => {
       if (p.ref == null) return { name: p.name ?? '' };
-      if (p.peek != null) ends.set(p.ref, p.peek);
-      return { component: p.ref };
+      const peek = peekOf(p.ref, peeks.get(p.ref));
+      return { component: p.ref, href: `#${domOf(p.ref)}`, ...(peek != null ? { peek } : {}) };
     };
-    const steps = (diagram.steps ?? []).map((s) => ({ from: end(s.from), to: end(s.to), label: s.label ?? '' }));
-    const svg = renderFlow(steps, { label: diagram.label ?? 'Sequence diagram', href: (k) => `#${domOf(k)}`, peek: (k) => peekOf(k, ends.get(k)) });
-    return { legend: '', svg };
+    return { kind: 'flow', label: diagram.label ?? 'Sequence diagram', steps: steps.map((s) => ({ from: end(s.from), to: end(s.to), label: s.label ?? '' })) };
   }
   const states = diagram.kind === 'states';
   const cells = (diagram.layers ?? []).flat().filter((c) => c && !c.empty && c.id != null);
@@ -240,35 +207,21 @@ export function diagramParts(diagram, id = 'diagram', { links = new Map(), level
   const subtitles = diagram.subtitles instanceof Map ? diagram.subtitles : new Map(Object.entries(diagram.subtitles ?? {}));
   const layout = diagram.layout ?? layoutGrid(layers, diagram.conns ?? [], { groups: diagram.groups ?? [], subtitles });
   const refOf = (k) => boxes.get(k)?.ref ?? k;
-  const level = (k) => boxes.get(k)?.level ?? levelOf(refOf(k)) ?? 'normal';
-  const notes = (k) => boxes.get(k)?.notes ?? null;
-  const svg = renderMap(layout, {
+  const map = mapDiagram(layout, {
     id,
     states,
-    highlight: diagram.highlight ?? [],
+    highlight: diagram.highlight,
     label: diagram.label ?? (states ? 'State diagram' : 'Map'),
     componentsByKey: new Map([...boxes].map(([k, c]) => [k, { action: c.shape, kind: c.kind, purpose: c.title }])),
-    noteCount: (k) => notes(k)?.count ?? 0,
-    noteHref: (k) => notes(k)?.href ?? `#${id}-notes`,
+    noteCount: (k) => boxes.get(k)?.notes?.count ?? 0,
+    noteHref: (k) => boxes.get(k)?.notes?.href,
     peek: (k) => peekOf(refOf(k), boxes.get(k)?.peek),
-    level,
+    level: (k) => boxes.get(k)?.level ?? levelOf(refOf(k)),
     href: (k) => `#${domOf(refOf(k))}`,
   });
-  if (!diagram.legend) return { legend: legend(diagram, layout), svg };
-  const items = [...boxes.keys()];
-  const use = {
-    outside: !states && cells.some((c) => c.shape == null),
-    states,
-    both: layout.routes.some((r) => r.both),
-    high: items.some((k) => level(k) === 'high'),
-    low: items.some((k) => level(k) === 'low'),
-    notes: items.some((k) => (notes(k)?.count ?? 0) > 0),
-    dim: (diagram.highlight ?? []).length > 0,
-    arrows: layout.routes.length > 0,
-    frames: layout.frames.size > 0,
-  };
-  for (const a of ['build', 'modify', 'reuse', 'external']) use[a] = [...boxes.values()].some((c) => c.shape === a);
-  return { legend: legendKey(use, diagram.legend), svg, key: diagram.legend.key ?? 'Key' };
+  const labels = diagram.legend;
+  if (labels) return { ...map, key: labels.key ?? 'Key', legend: LEGEND_ORDER.filter((k) => labels[k] != null).map((k) => [k, labels[k]]) };
+  return states ? { ...map, legend: STATES_LEGEND } : map;
 }
 
 // What an item keeps of what the adapter wrote: what the page draws. (Its
@@ -295,23 +248,23 @@ export function documentOf(doc) {
     const of = byId.get(i.ref);
     return of ? { ref: itemOf(of), ...(i.compact ? { compact: true } : {}), ...(i.shown ? { shown: true } : {}) } : null;
   };
-  // a block ready to draw: the items it lists, code highlighted, a diagram drawn
+  // a block ready to draw: the items it lists, code highlighted, a diagram laid out
   const blockOf = (b, own, id) => {
     const { dom: _dom, target: _target, ...rest } = b;
     const out = own ? { ...rest, own } : rest;
     if (b.block === 'items') return { ...out, items: (b.items ?? []).map(entryOf).filter(Boolean) };
     if (b.block === 'code') {
       const { text, language, ...block } = out;
-      return { ...block, html: codeLines(highlight(text, language)) };
+      return { ...block, lines: highlightLines(text, language) };
     }
     if (b.block === 'diagram') {
       const { diagram, ...block } = out;
-      const drawn = diagramParts(diagram, own?.dom ?? id, { links, levelOf });
+      const drawn = diagramData(diagram, own?.dom ?? id, { links, levelOf });
       if (drawn.key != null) {
         drawn.keyOpen = firstKey;
         firstKey = false;
       }
-      return { ...block, drawn: { ...drawn, label: diagram.label ?? null, caption: diagram.caption ?? null } };
+      return { ...block, drawn: { ...drawn, caption: diagram.caption ?? null } };
     }
     return out;
   };
@@ -330,7 +283,7 @@ export function documentOf(doc) {
       ...(kind ? { target: `${kind}:${t[kind]}`, accepts: item.accepts ?? ACCEPTS_DEFAULT[kind] } : {}),
       ...(kind === 'finding' && listId ? { listId } : {}),
       ...(item.about != null ? { about: `on:${item.about}` } : {}),
-      ...(item.codeText ? { codeHtml: codeLines(highlight(item.codeText, item.codeLanguage)) } : {}),
+      ...(item.codeText ? { codeLines: highlightLines(item.codeText, item.codeLanguage) } : {}),
       blocks: (item.blocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${dom}-d${i + 1}`)),
     });
     return dom;
@@ -572,7 +525,7 @@ pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); pa
 .legend-arrow path { stroke: currentColor; stroke-width: 1.4; fill: none; }
 .legend-arrow .head { fill: currentColor; stroke: none; }
 .diagram { overflow-x: auto; border: 1px solid var(--rule); background: var(--surface); padding: 0.5rem; }
-.diagram svg { display: block; width: 100%; height: auto; color: var(--fg); font-family: var(--sans); }
+.diagram > svg { display: block; width: 100%; height: auto; color: var(--fg); font-family: var(--sans); }
 svg .shape { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
 svg .shape-plain { stroke-dasharray: 3 3; }
 svg .shape-plain.shape-state { stroke-dasharray: none; }

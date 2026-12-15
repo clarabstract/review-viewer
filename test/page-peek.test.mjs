@@ -1,5 +1,5 @@
 // Peek on a ReviewDoc page (src/client/Peek.jsx): a link to an item (a.ref)
-// or anything with data-peek shows a copy of what it names in one popover,
+// or a diagram's box or note badge shows a copy of what it names in one popover,
 // on hover after a delay, on focus, or on a first tap; the copy of an item
 // is its head and its body unfolded, with no ids; Escape closes it. On a
 // served page the item in the popover gets its review actions.
@@ -41,9 +41,9 @@ test('hover on a reference, after a delay: the item\'s head and body, unfolded, 
   await waitFor(() => pop(p).hidden, { message: 'it stayed after the pointer left' });
 });
 
-test('focus shows it, Escape hides it and leaves focus on the link; a map box previews by its data-peek', async () => {
+test('focus shows it, Escape hides it and leaves focus on the link; a map box previews its item', async () => {
   const p = await docPage(renderDoc(pageDoc));
-  const box = p.q('#s1-map a.box[data-peek="component-api"]');
+  const box = p.q('#s1-map a.box[href="#component-api"]');
   box.focus();
   await waitFor(() => !pop(p).hidden, { message: 'focus never showed it' });
   assert.match(pop(p).textContent, /api in full/);

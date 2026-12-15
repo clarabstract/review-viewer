@@ -1,7 +1,7 @@
-// Peek: a link to an item on the page (a.ref) and any element with
-// data-peek="<id>" show a preview of what they name in one shared popover, on
-// hover (after a short delay), focus or tap. What data-peek names, else
-// where the link goes. What it shows is drawn from the document (Preview.jsx).
+// Peek: a link to an item on the page (a.ref) and a diagram's boxes and note
+// badges (usePreviewTarget) show a preview of what they name in one shared
+// popover, on hover (after a short delay), focus or tap. What it shows is
+// drawn from the document (Preview.jsx).
 //
 // On touch, the first tap on a link previews and the second follows it,
 // except a link to something inside a closed fold, which goes there at once; a
@@ -9,8 +9,7 @@
 // back on what opened it; ArrowDown goes from that into the preview's
 // actions. It stays in the window, beside what opened it where there is room.
 //
-// The links are all over the page, some in markup the server drew (a
-// diagram's), so one listener on the document hears them all.
+// The links are all over the page, so one listener on the document hears them all.
 //
 // `peek`: what it shows, { dom, trigger, point }, or null. The panel opened
 // from a preview needs it too, so it is held around both (main.jsx).
@@ -20,19 +19,18 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo } from 
 import { flushSync } from 'react-dom';
 import { SpotsContext, usePlaces } from '../doc/context.mjs';
 import { Preview } from '../doc/Preview.jsx';
+import { previewTarget } from '../doc/preview-targets.mjs';
 import { useTravelled } from './ReaderPlace.jsx';
 import { decoded } from './place.mjs';
 
-const TRIGGER = '[data-peek], a.ref[href^="#"]';
+const LINK = 'a.ref[href^="#"]';
 
 // an item's own title (a copy's, which links to the item) previews nothing: the card is already in view
 const triggerOf = (el) => {
-  const t = el?.closest?.(TRIGGER);
+  let t = el?.closest ? el : null;
+  while (t && !previewTarget(t) && !t.matches(LINK)) t = t.parentElement;
   return t && !t.closest('.doc-head > h4') ? t : null;
 };
-// a box in the full-screen diagram viewer (DiagramViewer.jsx): a tap
-// follows it at once, leaving the viewer, as a click does on a desktop
-const inViewer = (t) => Boolean(t.closest('.rv-viewer'));
 
 // beside a big target (a wide box), it goes by the pointer rather than by the box
 function referenceOf({ trigger, point }) {
@@ -70,8 +68,8 @@ export function Peek({ peek, setPeek }) {
 
   // the element id of what it names, when that is something on the page
   const named = (t) => {
-    const href = t.getAttribute('href') || '';
-    return [t.getAttribute('data-peek'), href.startsWith('#') ? decoded(href.slice(1)) : null].find((id) => id && places.has(id)) ?? null;
+    const names = previewTarget(t)?.names ?? [decoded(t.getAttribute('href').slice(1))];
+    return names.find((id) => id && places.has(id)) ?? null;
   };
   const spotOf = (t) => spots.find(`dom:${named(t)}`);
   const inClosedFold = (t) => Boolean(spotOf(t)?.around.some((f) => !f.open));
@@ -93,7 +91,7 @@ export function Peek({ peek, setPeek }) {
     hide: () => { if (peek) hide(); },
     focusIn(el, point) {
       const t = triggerOf(el);
-      if (t && !inPop(t) && !inPlace(t) && !inViewer(t)) show(t, point);
+      if (t && !inPop(t) && !inPlace(t)) show(t, point);
       else if (!inPop(el) && peek) hide();
     },
     key(e) {
@@ -115,11 +113,11 @@ export function Peek({ peek, setPeek }) {
     click(e, { touch, atPress, point }) {
       const t = triggerOf(e.target);
       const outside = t && !inPop(t);
-      if (outside && t.classList.contains('badge')) {
+      if (outside && previewTarget(t)?.always) {
         e.preventDefault();
         if (peek?.trigger === t && touch) hide();
         else show(t, point);
-      } else if (outside && t.tagName.toLowerCase() === 'a' && touch && atPress !== t && !inPlace(t) && !inClosedFold(t) && !inViewer(t)) {
+      } else if (outside && t.tagName.toLowerCase() === 'a' && touch && atPress !== t && !inPlace(t) && !inClosedFold(t)) {
         e.preventDefault(); // the first tap previews, the second follows the link
         show(t, point);
       } else if (!inPop(e.target) && peek) hide();
