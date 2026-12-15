@@ -772,7 +772,7 @@ function Page({ doc, view }) {
         }
       ),
       doc.summaryLive && // said only while some of these notes are still to decide (the browser bundle fills in the count and hides it otherwise)
-      /* @__PURE__ */ jsx5("p", { className: "summary-live", "data-live-left": "", "data-targets": doc.summaryLive.targets.map((k) => `note:${k}`).join(" "), "data-one": doc.summaryLive.one, "data-many": doc.summaryLive.many, hidden: true }),
+      /* @__PURE__ */ jsx5("p", { className: "summary-live", "data-live-left": "", "data-targets": JSON.stringify(doc.summaryLive.targets.map((k) => `note:${k}`)), "data-one": doc.summaryLive.one, "data-many": doc.summaryLive.many, hidden: true }),
       view.topBlocks.map((b, i) => /* @__PURE__ */ jsx5(Block, { block: b, view }, i)),
       /* @__PURE__ */ jsxs3("p", { className: "counts", "data-progress-after": "", children: [
         doc.counts ?? null,

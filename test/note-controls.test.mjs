@@ -5,6 +5,7 @@
 // and what is off while the server can't be reached.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { renderDoc } from '../src/review-doc.mjs';
 import { CONTROLS_CSS } from '../src/ui/css.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 
@@ -274,7 +275,7 @@ test('a choice rated Skip is not left to decide and does not block All decided, 
   const body = '<div class="layout"><header data-progress-after></header>'
     + '<aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>'
     + '<aside id="note-b" data-target="note:B" data-accepts="verdict comment"><p data-target-head>Pick B</p></aside>'
-    + '<span data-left-count></span><p data-live-left data-targets="note:A note:B" data-one="{n} choice was made here: tick it first." data-many="{n} choices were made here: tick them first." hidden></p></div>';
+    + '<span data-left-count></span><p data-live-left data-targets=\'["note:A","note:B"]\' data-one="{n} choice was made here: tick it first." data-many="{n} choices were made here: tick them first." hidden></p></div>';
   const p = await page({ state: { ...STATE, notes, items: [], findings: [], walkthrough: [] }, body });
   assert.deepEqual(p.errors, []);
   const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
@@ -296,4 +297,18 @@ test('a choice rated Skip is not left to decide and does not block All decided, 
   wrap(p, 'note:B').querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => pill() === 'All decided', 'All decided never showed');
   assert.equal(live().hidden, true);
+});
+
+test('the line about choices still to make counts one whose key has a space, as the page writes it', async () => {
+  const key = 'writes.nothing else';
+  const summaryLive = { targets: [key], one: '{n} choice was made here.', many: '{n} choices were made here.' };
+  const html = renderDoc({ title: 'T', summary: 'S.', summaryLive, sections: [] });
+  const line = /<p class="summary-live"[^>]*><\/p>/.exec(html)[0];
+  const body = `<div class="layout"><header data-progress-after>${line}</header><aside id="n" data-target="note:${key}" data-accepts="verdict comment"><p data-target-head>Pick</p></aside></div>`;
+  const p = await page({ state: { ...STATE, notes: [{ note: key, kind: 'choice', name: 'Pick', level: 'normal' }], items: [], findings: [], walkthrough: [] }, body });
+  assert.deepEqual(p.errors, []);
+  assert.equal(p.q('[data-live-left]').textContent, '1 choice was made here.');
+  wrap(p, `note:${key}`).querySelector('[data-verdict="accept"]').click();
+  await p.waitFor(() => p.q('[data-live-left]').hidden, 'the line never went');
+  assert.deepEqual(posts(p).at(-1), { note: key, verdict: 'accept' });
 });

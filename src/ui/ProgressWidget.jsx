@@ -575,7 +575,7 @@ export function ItemStates() {
     // a line about notes still to decide (doc.summaryLive): counts those not rated Skip and not decided
     for (const el of document.querySelectorAll('[data-live-left]')) {
       const lvl = new Map((state.notes || []).map((n) => [`note:${n.note}`, n]));
-      const n = (el.getAttribute('data-targets') || '').split(' ').filter((t) => lvl.has(t) && !isSkip(lvl.get(t)) && !settled(answers[t])).length;
+      const n = JSON.parse(el.getAttribute('data-targets') || '[]').filter((t) => lvl.has(t) && !isSkip(lvl.get(t)) && !settled(answers[t])).length;
       el.hidden = !n;
       el.textContent = n ? (el.getAttribute(n === 1 ? 'data-one' : 'data-many') || '').replace('{n}', String(n)) : '';
     }
