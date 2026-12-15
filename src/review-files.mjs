@@ -21,7 +21,7 @@ const MAX_TEXT = 8000;
 export class FileError extends Error {}
 
 const HEADER = {
-  [ANSWERS]: ' The reviewer\'s answers, written by the review server.\n Working file: the planner applies it and deletes it. Never check it in.\n Write an outcome with\n node scripts/review-server.mjs outcome <solution folder> (--note|--on|--at|--finding) <target> --text "..."',
+  [ANSWERS]: ' The reviewer\'s answers, written by the review server and the outcome command.\n Write an outcome with\n node scripts/review-server.mjs outcome <solution folder> (--note|--on|--at|--finding) <target> --text "..."',
   [QUESTIONS]: ' Questions from the review page, and the planner\'s replies.\n Working file: never check it in. Reply with\n node scripts/review-server.mjs reply <solution folder> <id> --text "..."',
 };
 
