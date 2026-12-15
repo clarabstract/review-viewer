@@ -86,8 +86,8 @@ test('live: the detail control opens and closes folded bodies', async () => {
   assert.equal(low.open, false);
   assert.equal(high.open, true);
   ctl.querySelector('[data-view="all"]').click();
-  await waitFor(() => low.open, { message: 'Everything opens every body' });
+  await waitFor(() => low.open, { message: 'All opens every body' });
   ctl.querySelector('[data-view="high"]').click();
-  await waitFor(() => !low.open, { message: 'Review only closes it again' });
+  await waitFor(() => !low.open, { message: 'Must look closes it again' });
   assert.equal(high.open, true);
 });

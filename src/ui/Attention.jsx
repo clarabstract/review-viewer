@@ -30,7 +30,7 @@ import { Html, Refs } from './GitRefs.jsx';
 import { useReview } from './LiveRoot.jsx';
 import { Icon } from '../doc/icons.jsx';
 
-const LABEL = { review: 'Review', maybe: 'Maybe', skip: 'Skip' };
+const LABEL = { review: 'Look', maybe: 'Maybe', skip: 'Skip' };
 const FACTORS = [
   { key: 'decided', name: 'Already decided', values: ['yes', 'partly', 'no'] },
   { key: 'uncertainty', name: 'Agent uncertainty', values: ['high', 'medium', 'low'] },

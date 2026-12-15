@@ -18,7 +18,7 @@ export const RATINGS_FILE = 'review/attention.json';
 export const PROVENANCE_FILE = 'review/provenance.yaml';
 // The rater's levels, and how today's pages draw them (data-attention).
 export const PAGE_LEVEL = { review: 'high', maybe: 'normal', skip: 'low' };
-export const LEVEL_LABEL = { review: 'Review', maybe: 'Maybe', skip: 'Skip' };
+export const LEVEL_LABEL = { review: 'Look', maybe: 'Maybe', skip: 'Skip' };
 export const FACTOR_VALUES = { decided: ['yes', 'partly', 'no'], uncertainty: ['high', 'medium', 'low'], impact: ['high', 'medium', 'low'], leverage: ['high', 'medium', 'low'] };
 // Used only when the rater's log module doesn't say (it exports CORRECTABLE).
 const DEFAULT_CORRECTABLE = ['decided', 'impact', 'leverage'];

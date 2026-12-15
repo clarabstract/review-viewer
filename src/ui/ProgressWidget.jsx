@@ -159,8 +159,8 @@ function NoteRow({ n, findings, onPick }) {
     return (
       <li>
         <button type="button" className="pw-item" data-id={`cases:${n.key}`} data-cases={n.dom} onClick={onPick}>
-          <span className="pw-meta"><span className="pw-high">Review</span></span>
-          <span className="pw-name">{`Read the ${plural(n.n, 'case')} of ${n.key}${n.again ? ' again: changed since reviewed' : ''}`}</span>
+          <span className="pw-meta"><span className="pw-high">Look</span></span>
+          <span className="pw-name">{`Read the ${plural(n.n, 'test case')} of ${n.key}${n.again ? ' again: changed since checked' : ''}`}</span>
         </button>
       </li>
     );
@@ -170,7 +170,7 @@ function NoteRow({ n, findings, onPick }) {
       <button type="button" className="pw-item" data-id={n.note} data-key={n.note} onClick={onPick}>
         <span className="pw-meta">
           <span className="pw-kind">{KIND[n.kind] || n.kind}</span>
-          {n.level === 'high' ? <span className="pw-high">Review</span> : null}
+          {n.level === 'high' ? <span className="pw-high">Look</span> : null}
           {n.on ? <span className="pw-on">{`on ${shortOn(n.on)}`}</span> : null}
         </span>
         <span className="pw-name"><Refs text={n.name || n.note} control /></span>
@@ -446,7 +446,7 @@ export function ProgressWidget({ footRef }) {
           <ul className="pw-list" aria-labelledby="pw-title" hidden={!v.rows.length} ref={list} {...track('notes')}>
             {v.rows.map((n) => <NoteRow key={rowKey(n)} n={n} findings={v.findings} onPick={pickNote} />)}
           </ul>
-          <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Review are reviewed.</p>
+          <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
         </div>
         {/* the questions */}
         <div className="pw-pane" role="tabpanel" id="pw-pane-qs" aria-labelledby="pw-tab-qs" hidden={!q}>
@@ -468,7 +468,7 @@ export function ProgressWidget({ footRef }) {
           <p className="pw-empty" hidden={!!v.qs.length}>No questions asked yet. Use Ask on any item.</p>
         </div>
         <div className="pw-foot">
-          <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => document.documentElement.classList.toggle('rv-open-only')}>Show only what’s open</button>
+          <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => document.documentElement.classList.toggle('rv-open-only')}>Hide finished items</button>
           {/* what else the progress line carried */}
           <div className="pw-extra">
             {v.stale ? (

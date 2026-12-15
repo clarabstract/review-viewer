@@ -11,10 +11,18 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const VIEWS = [
-  ['high', 'Review only'],
-  ['default', 'Default'],
-  ['all', 'Everything'],
+  ['high', 'Must look'],
+  ['default', 'Normal'],
+  ['all', 'All'],
 ];
+
+// what each choice hides, said under the control (the rules are the
+// html[data-view] CSS in review-doc.mjs and the folds set below)
+const HIDES = {
+  high: 'Hides the detail of items rated Maybe or Skip: folded away, or cut down to a heading with a Show button.',
+  default: 'Hides the detail of items rated Skip: folded away, or cut down to a heading with a Show button.',
+  all: 'Hides nothing: every fold of items and notes is open.',
+};
 
 function ViewControl({ live, view, choose }) {
   const ref = useRef(null);
@@ -138,12 +146,12 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
     document.documentElement.setAttribute('data-view', view);
     for (const n of document.querySelectorAll('.doc-item.rv-open')) n.classList.remove('rv-open');
     // folded bodies open when the item is high or everything shows; the
-    // level groups' folds: the normal ones close for Review only, the low
-    // ones open for Everything
+    // level groups' folds: the normal ones close for Must look, the low
+    // ones open for All
     for (const d of document.querySelectorAll('details[data-body]')) d.open = d.getAttribute('data-body') === 'high' || view === 'all';
     for (const d of document.querySelectorAll('details[data-fold="low"]')) d.open = view === 'all';
     for (const d of document.querySelectorAll('details[data-fold="normal"]')) d.open = view !== 'high';
-    // the other folds (notes on an item, "N more", a folded section): open for Everything, else as drawn.
+    // the other folds (notes on an item, "N more", a folded section): open for All, else as drawn.
     // Folds of detail inside an item (its cases, "add a missing case", a
     // diagram's Key, a declaration) hold no items and stay as drawn in every view.
     for (const d of document.querySelectorAll('main details.doc-marker, main details.doc-fold, main details.doc-section-fold')) {
@@ -195,7 +203,10 @@ export function Sidebar({ nav, live = false, indexHref = null }) {
         </p>
       )}
       {nav.view === 'ctl' ? (
-        <ViewControl live={live} view={view} choose={choose} />
+        <>
+          <ViewControl live={live} view={view} choose={choose} />
+          <p className="view-hint" hidden={!live}>{HIDES[view]}</p>
+        </>
       ) : (
         <p className="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>
       )}

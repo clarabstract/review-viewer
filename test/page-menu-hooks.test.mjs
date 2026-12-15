@@ -33,9 +33,9 @@ test('narrow: opening the menu hides the preview and says the detail view; chang
   const dlg = p.q('dialog.menu-dialog');
   await waitFor(() => dlg.open, { message: 'the menu never opened' });
   assert.equal(pop.hidden, true, 'the preview went');
-  await waitFor(() => p.q('.menu-effect').textContent === 'Default detail', { message: `the effect line says ${p.q('.menu-effect').textContent}` });
+  await waitFor(() => p.q('.menu-effect').textContent === 'Normal', { message: `the effect line says ${p.q('.menu-effect').textContent}` });
   dlg.querySelector('.view-ctl [data-view="high"]').click();
-  await waitFor(() => p.q('.menu-effect').textContent === 'Review only: 1 to look at first', { message: `the effect line says ${p.q('.menu-effect').textContent}` });
+  await waitFor(() => p.q('.menu-effect').textContent === 'Must look: 1 to look at first', { message: `the effect line says ${p.q('.menu-effect').textContent}` });
 });
 
 test('the words: each view, the comparison\'s counts, and changed only', () => {
@@ -43,11 +43,11 @@ test('the words: each view, the comparison\'s counts, and changed only', () => {
   const d = window.document;
   assert.equal(menuEffect(d), 'Changes: 2 added, 1 changed, 0 removed', 'no detail control: only the comparison');
   d.documentElement.setAttribute('data-view', 'high');
-  assert.equal(menuEffect(d), 'Review only: 2 to look at first · Changes: 2 added, 1 changed, 0 removed', 'copies are not counted twice');
+  assert.equal(menuEffect(d), 'Must look: 2 to look at first · Changes: 2 added, 1 changed, 0 removed', 'copies are not counted twice');
   d.documentElement.setAttribute('data-view', 'all');
   d.documentElement.classList.add('chg-only');
-  assert.equal(menuEffect(d), 'Everything shown · Changes: 2 added, 1 changed, 0 removed (changed only)');
+  assert.equal(menuEffect(d), 'All shown · Changes: 2 added, 1 changed, 0 removed (changed only)');
   d.getElementById('changes').remove();
   d.documentElement.setAttribute('data-view', 'default');
-  assert.equal(menuEffect(d), 'Default detail');
+  assert.equal(menuEffect(d), 'Normal');
 });

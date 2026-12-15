@@ -2,7 +2,7 @@
 // (never a static copy or the error page): a note's verdict (Accept /
 // Overrule) or, on an open question, its answer box; a finding's Dismiss and
 // the Approve list of the section that lists findings; a requirement's
-// "Cases reviewed" box and its missing cases; and the progress line near the
+// "Cases checked" box and its missing cases; and the progress line near the
 // top. Where they go comes from the server's state and the page's markers
 // (README.md, "The page"); previews and copies of the page get none.
 //
@@ -41,8 +41,8 @@ let made = 0;
 const accepts = (node, field) => ` ${node.getAttribute('data-accepts') || ''} `.indexOf(` ${field} `) >= 0;
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
 const changedText = (a) => (a.casesChanged === 'unrecorded'
-  ? 'Marked reviewed before the page recorded what was read. Read the cases again, then tick the box.'
-  : 'Changed since you marked the cases reviewed. Read them again, then tick the box.');
+  ? 'Marked checked before the page recorded what was read. Read the cases again, then tick the box.'
+  : 'Changed since you marked the cases checked. Read them again, then tick the box.');
 const toggleDone = (node, done) => { if (done) node.setAttribute('data-rv-done', ''); else node.removeAttribute('data-rv-done'); };
 // the section whose Approve list covers a finding: the one it sits in
 function listOf(node) {
@@ -268,7 +268,7 @@ function ReqBox({ c, off, node, id, high, embedded }) {
   if (!high) {
     return (
       <Wrap c={c} id={id} cls="rv-req rv-req-routine">
-        <p className="rv-reviewed" data-rv-reviewed="" hidden={!reviewedNow(a)}>Cases reviewed</p>
+        <p className="rv-reviewed" data-rv-reviewed="" hidden={!reviewedNow(a)}>Cases checked</p>
         {changed}
         <ul className="rv-missing" data-rv-missing="" aria-label="Missing cases">{missing}</ul>
       </Wrap>
@@ -288,7 +288,7 @@ function ReqBox({ c, off, node, id, high, embedded }) {
             // a tick records the cases as the page shows them, so it says which version that is
             onChange={(e) => c.save(id, { cases: e.target.checked ? 'reviewed' : '', casesChanged: '' }, null, e.target.checked ? { seenVersion: c.pageVersion } : {})}
           />
-          Cases reviewed
+          Cases checked
         </label>
       </div>
       {changed}
@@ -324,7 +324,7 @@ function ProgressLine({ c }) {
   const waiting = (state.questions || []).filter((q) => q.status !== 'answered').length;
   const st = state.stale || {};
   const stale = (st.answers || []).length + (st.questions || []).length;
-  let text = notes.length ? `${high.length ? `${high.filter(decided).length} of ${high.length} rated Review decided, ` : ''}${notes.filter(decided).length} of ${notes.length} notes in all` : '';
+  let text = notes.length ? `${high.length ? `${high.filter(decided).length} of ${high.length} rated Look decided, ` : ''}${notes.filter(decided).length} of ${notes.length} notes in all` : '';
   const findings = state.findings || [];
   if (findings.length) {
     const dismissed = findings.filter((f) => (c.answer(`finding:${f.finding}`) || {}).verdict === 'overrule').length;
@@ -337,7 +337,7 @@ function ProgressLine({ c }) {
   return (
     <div className="rv rv-progress">
       <span className="rv-progress-text">{text}</span>
-      <button type="button" className="rv-btn" aria-pressed={String(on)} onClick={() => { document.documentElement.classList.toggle('rv-open-only'); redraw((n) => n + 1); }}>Show only what’s open</button>
+      <button type="button" className="rv-btn" aria-pressed={String(on)} onClick={() => { document.documentElement.classList.toggle('rv-open-only'); redraw((n) => n + 1); }}>Hide finished items</button>
       {stale ? (
         <details className="rv-stale">
           <summary>{`${stale} saved ${stale === 1 ? 'entry points' : 'entries point'} at things no longer in the ${words.work}`}</summary>
@@ -462,7 +462,7 @@ export function NoteControls() {
       const target = host ? host.getAttribute('data-target') : '';
       const a = items.has(target.slice(3)) ? index.answer(target) || {} : {};
       mark.hidden = reviewedNow(a);
-      mark.textContent = a.casesChanged ? ' · changed since reviewed' : ' · unreviewed';
+      mark.textContent = a.casesChanged ? ' · changed since checked' : ' · unchecked';
     }
   }
   const rescan = useEffectEvent(scan);

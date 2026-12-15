@@ -15,7 +15,7 @@ const BODY = `
 <main>
 <aside id="note-a" data-target="note:A" data-accepts="verdict comment"><p data-target-head>Pick A</p></aside>
 <aside id="note-q" data-target="note:Q" data-accepts="answer comment"><p data-target-head>Who owns it?</p></aside>
-<article id="req" data-target="on:req" data-accepts="cases comment" data-attention="high"><h4 data-target-head>The requirement<span data-case-state> · unreviewed</span></h4></article>
+<article id="req" data-target="on:req" data-accepts="cases comment" data-attention="high"><h4 data-target-head>The requirement<span data-case-state> · unchecked</span></h4></article>
 <article id="low" data-target="on:low" data-accepts="cases comment" data-attention="low"><h4 data-target-head>A routine one</h4></article>
 <ul><li data-target="on:req" data-accepts="cases comment" data-attention="high"><span data-target-head>The requirement, in a card</span><div data-cases-fold>its cases</div></li></ul>
 <section data-target="at:findings" data-accepts="verdict comment"><h2 data-target-head>Findings</h2>
@@ -69,8 +69,8 @@ test('each target the state has gets its controls at its end, Approve list under
   assert.equal(p.q('[data-preview] .rv'), null);
   // the progress line, where the page says
   const line = p.q('header[data-progress-after] + [data-rv-progress] > .rv-progress');
-  assert.equal(line.querySelector('.rv-progress-text').textContent, '0 of 1 rated Review decided, 0 of 2 notes in all · 2 findings, list not approved');
-  assert.equal(line.querySelector('.rv-btn').textContent, 'Show only what’s open');
+  assert.equal(line.querySelector('.rv-progress-text').textContent, '0 of 1 rated Look decided, 0 of 2 notes in all · 2 findings, list not approved');
+  assert.equal(line.querySelector('.rv-btn').textContent, 'Hide finished items');
 });
 
 test('a verdict: pressed shows it and the note counts as done; pressed again takes it back', async () => {
@@ -85,7 +85,7 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
   assert.equal(btn('overrule').getAttribute('aria-pressed'), 'false');
   assert.equal(state(), 'Accepted');
   assert.ok(p.q('#note-a').hasAttribute('data-rv-done'));
-  assert.match(p.q('.rv-progress-text').textContent, /^1 of 1 rated Review decided, 1 of 2 notes in all/);
+  assert.match(p.q('.rv-progress-text').textContent, /^1 of 1 rated Look decided, 1 of 2 notes in all/);
   btn('accept').click();
   await p.waitFor(() => state() === 'Not decided', 'the verdict never went');
   assert.deepEqual(posts(p).at(-1), { note: 'A' });
@@ -154,7 +154,7 @@ test('an answer: kept in the tab while typed, saved by Ctrl+Enter once, and not 
   assert.equal(wrap(again, 'note:Q').querySelector('[data-rv-answer]').value, 'kept');
 });
 
-test('cases: the tick records the page\'s version, shows on every copy of the requirement, and clears "unreviewed"; missing cases are added and removed', async () => {
+test('cases: the tick records the page\'s version, shows on every copy of the requirement, and clears "unchecked"; missing cases are added and removed', async () => {
   const p = await page();
   const own = wrap(p, 'on:req');
   const row = p.q('[data-cases-fold] [data-rv="on:req"]');
@@ -185,8 +185,8 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   await p.push({ ...p.server.state, answers: [{ on: 'req', cases: 'reviewed', casesChanged: 'changed' }, { on: 'low', cases: 'reviewed', missing: ['x'] }] });
   assert.equal(own.querySelector('[data-rv-cases]').checked, false);
   assert.equal(own.querySelector('[data-rv-changed]').hidden, false);
-  assert.equal(own.querySelector('[data-rv-changed]').textContent, 'Changed since you marked the cases reviewed. Read them again, then tick the box.');
-  assert.equal(p.q('[data-case-state]').textContent, ' · changed since reviewed');
+  assert.equal(own.querySelector('[data-rv-changed]').textContent, 'Changed since you marked the cases checked. Read them again, then tick the box.');
+  assert.equal(p.q('[data-case-state]').textContent, ' · changed since checked');
   // a routine one shows what was saved, with nothing to tick
   const low = wrap(p, 'on:low');
   assert.equal(low.querySelector('[data-rv-cases]'), null);

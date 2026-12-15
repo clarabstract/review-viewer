@@ -2,7 +2,7 @@
 // as the panel opens the preview goes, and the line at its top says what
 // its controls did: the detail view, and the comparison if there is one.
 
-const VIEW = { high: 'Review only', all: 'Everything shown', default: 'Default detail' };
+const VIEW = { high: 'Must look', all: 'All shown', default: 'Normal' };
 
 export function menuEffect(doc = document) {
   const root = doc.documentElement;

@@ -14,7 +14,7 @@ import { loadPage, waitFor } from './jsdom-page.mjs';
 const comp = (id, level, over = {}) => ({ id, kind: 'component', title: id, code: true, dom: `component-${id}`, level, target: { on: `components.${id}` }, ...over });
 const LABELS = {
   arrows: 'calls: from the caller to what it calls', both: 'can change either way', frames: 'group', build: 'build', modify: 'modify', reuse: 'reuse',
-  external: 'external', outside: 'outside the plan', high: 'rated Review', low: 'rated Skip', notes: 'has notes', dim: 'not in focus', key: 'Key',
+  external: 'external', outside: 'outside the plan', high: 'rated Look', low: 'rated Skip', notes: 'has notes', dim: 'not in focus', key: 'Key',
 };
 const layers = [
   [{ id: 'web', shape: 'build', kind: 'ui', title: 'The page' }, { id: 'api', shape: 'modify', kind: 'service', title: 'The API', notes: { count: 2, href: '#note-a' } }],
@@ -75,7 +75,7 @@ test('the map is what renderMap draws for the same boxes given the planner way',
 test('the key lists the encodings used, with the labels given, in a fold', () => {
   const [map] = figures(renderDoc(doc));
   const labels = [...map.matchAll(/<li><svg[\s\S]*?<\/svg>([^<]*)<\/li>/g)].map((m) => m[1]);
-  assert.deepEqual(labels, ['calls: from the caller to what it calls', 'can change either way', 'group', 'build', 'modify', 'reuse', 'external', 'outside the plan', 'rated Review', 'rated Skip', 'has notes', 'not in focus']);
+  assert.deepEqual(labels, ['calls: from the caller to what it calls', 'can change either way', 'group', 'build', 'modify', 'reuse', 'external', 'outside the plan', 'rated Look', 'rated Skip', 'has notes', 'not in focus']);
   assert.match(map, /^<figure class="doc-diagram"><details class="legend-key" open=""><summary>Key<\/summary><ul class="legend" aria-label="Legend">/);
   const plain = { ...doc, sections: [{ key: 's', title: 'S', blocks: [{ block: 'diagram', diagram: { kind: 'map', layers: [[{ id: 'a', shape: 'build' }]], conns: [], legend: { build: 'new', reuse: 'old' } } }] }] };
   assert.deepEqual([...figures(renderDoc(plain))[0].matchAll(/<\/svg>([^<]*)<\/li>/g)].map((m) => m[1]), ['new'], 'only what is used and labelled');

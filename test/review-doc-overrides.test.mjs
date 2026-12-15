@@ -6,7 +6,7 @@ import test from 'node:test';
 import { docTargets, itemsOf, renderDoc } from '../src/review-doc.mjs';
 
 const req = {
-  id: 'r1', kind: 'requirement', title: 'r1', dom: 'requirement-r1', level: 'high', levelMark: 'Review',
+  id: 'r1', kind: 'requirement', title: 'r1', dom: 'requirement-r1', level: 'high', levelMark: 'Look',
   cases: { count: 3, unreviewed: true, text: 'Owners: {c1}.' }, accepts: ['cases', 'comment'], target: { on: 'requirements.r1' },
 };
 const doc = {
@@ -23,7 +23,7 @@ const doc = {
       { block: 'items', items: [
         { id: 'c1', kind: 'component', title: 'c1', dom: 'component-c1', body: 'Long body.', fields: [{ label: 'Owns', value: 'x' }], target: { on: 'components.c1' } },
         req,
-        { id: 'n1', kind: 'note', title: 'A note', about: 'components.c1', levelMark: 'Review', target: { note: 'n1' } },
+        { id: 'n1', kind: 'note', title: 'A note', about: 'components.c1', levelMark: 'Look', target: { note: 'n1' } },
       ] },
     ] },
   ],
@@ -55,10 +55,10 @@ test('targets: the summary, sections and blocks by their addresses; occurrences 
 test('markers: data-about, data-level-mark and the cases fold', () => {
   const html = renderDoc(doc);
   assert.match(html, /<aside class="doc-item doc-note" id="note-n1" data-target="note:n1" data-accepts="verdict comment" data-about="on:components\.c1">/);
-  assert.match(html, /<span class="doc-level-mark" data-level-mark="">Review<\/span>/);
+  assert.match(html, /<span class="doc-level-mark" data-level-mark="">Look<\/span>/);
   const entry = html.match(/<article [^>]*id="requirement-r1"[\s\S]*?<\/article>/)[0];
   assert.match(entry, /data-target="on:requirements\.r1" data-accepts="cases comment" data-attention="high" data-cases="3"/);
-  assert.match(entry, /<details class="doc-cases" data-cases-fold=""><summary>3 cases<span class="doc-case-state" data-case-state=""> · unreviewed<\/span><\/summary><div class="doc-cases-body"><p>Owners: <a class="ref" href="#component-c1"><code>c1<\/code><\/a>\.<\/p><\/div><\/details>/);
+  assert.match(entry, /<details class="doc-cases" data-cases-fold=""><summary>3 test cases<span class="doc-case-state" data-case-state=""> · unchecked<\/span><\/summary><div class="doc-cases-body"><p>Owners: <a class="ref" href="#component-c1"><code>c1<\/code><\/a>\.<\/p><\/div><\/details>/);
 });
 
 test('occurrences: a copy with the same markers and no id; compact shows the head only', () => {
@@ -69,7 +69,7 @@ test('occurrences: a copy with the same markers and no id; compact shows the hea
   assert.doesNotMatch(r, / id=/);
   assert.match(r, /data-target="on:requirements\.r1" data-accepts="cases comment" data-attention="high" data-cases="3"/);
   assert.match(r, /<h4><a class="ref" href="#requirement-r1">r1<\/a><\/h4>/);
-  assert.match(r, /data-cases-fold=""><summary>3 cases<span class="doc-case-state" data-case-state="">[^<]*<\/span><\/summary><div class="doc-cases-body"><p><a href="#requirement-r1">r1<\/a><\/p>/);
+  assert.match(r, /data-cases-fold=""><summary>3 test cases<span class="doc-case-state" data-case-state="">[^<]*<\/span><\/summary><div class="doc-cases-body"><p><a href="#requirement-r1">r1<\/a><\/p>/);
   assert.match(c, /data-target="on:components\.c1"/);
   assert.doesNotMatch(c, /Long body|doc-fields/);
   // the sidebar lists each item once, at its own entry

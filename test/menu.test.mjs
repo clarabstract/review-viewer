@@ -50,7 +50,7 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
   assert.equal(btn.getAttribute('aria-label'), 'Menu');
   assert.equal(btn.getAttribute('aria-haspopup'), 'dialog');
   assert.equal(btn.getAttribute('aria-expanded'), 'false');
-  assert.equal(p.dialog().getAttribute('aria-label'), 'Menu');
+  assert.equal(p.dialog().getAttribute('aria-label'), 'Contents');
   assert.equal(p.nav().parentElement, p.d.querySelector('.menu-body'), 'the contents are in the panel');
   assert.equal(p.nav().querySelector('details.toc').open, true);
 

@@ -13,7 +13,7 @@ const doc = (items, block = {}) => ({ title: 'Groups', sections: [{ key: 's', ti
 const main = (html) => html.slice(html.indexOf('<main>'), html.indexOf('</main>'));
 const ids = (html) => [...html.matchAll(/<article class="doc-item[^"]*" id="([^"]+)"/g)].map((m) => m[1]);
 
-test('high first, then flagged; normal on show (in a quiet fold, for Review only); low in a closed "rated Skip" fold', () => {
+test('high first, then flagged; normal on show (in a quiet fold, for Must look); low in a closed "rated Skip" fold', () => {
   const html = main(renderDoc(doc([it('n1', 'normal'), it('l1', 'low'), it('h1', 'high'), flagged, it('n2')])));
   assert.deepEqual(ids(html), ['need-h1', 'need-f1', 'need-n1', 'need-n2', 'need-l1']);
   assert.match(html, /<div class="doc-level-groups"><div class="doc-items"><article class="doc-item doc-need doc-lv" id="need-h1"/);
@@ -36,17 +36,17 @@ test('copies group by the level of the item they show', () => {
   assert.match(t, /<div class="doc-level-groups"><div class="doc-items"><article class="doc-item doc-need doc-occurrence doc-lv" data-target="on:h1"[\s\S]*<details class="doc-level-fold" data-fold="low"><summary><svg[^]*?<\/svg>1 item rated Skip<\/summary><div class="doc-items"><article class="doc-item doc-need doc-occurrence doc-lv" data-target="on:l1"/);
 });
 
-test('live: Review only closes the normal fold, Everything opens the low one', async () => {
+test('live: Must look closes the normal fold, All opens the low one', async () => {
   const { d } = loadPage(renderDoc(doc([it('h1', 'high'), it('n1'), it('l1', 'low')])));
   const ctl = await waitFor(() => d.querySelector('[data-island="sidebar"] .view-ctl'));
   const normal = d.querySelector('details[data-fold="normal"]');
   const low = d.querySelector('details[data-fold="low"]');
   assert.deepEqual([normal.open, low.open], [true, false]);
   ctl.querySelector('[data-view="high"]').click();
-  await waitFor(() => !normal.open, { message: 'Review only closes the normal fold' });
+  await waitFor(() => !normal.open, { message: 'Must look closes the normal fold' });
   assert.equal(low.open, false);
   ctl.querySelector('[data-view="all"]').click();
-  await waitFor(() => normal.open && low.open, { message: 'Everything opens both' });
+  await waitFor(() => normal.open && low.open, { message: 'All opens both' });
   ctl.querySelector('[data-view="default"]').click();
   await waitFor(() => normal.open && !low.open, { message: 'Default is as drawn' });
 });

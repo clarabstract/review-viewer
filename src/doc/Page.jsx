@@ -175,10 +175,10 @@ function Cases({ entry, view }) {
   return (
     <details className="doc-cases" data-fill-from={copy ? dom : undefined} data-cases-fold="" open={Boolean(c.open) && !copy}>
       <summary>
-        {c.summary != null ? <InlineProse text={c.summary} links={view.links} /> : c.body?.error ? 'cases unavailable' : plural(casesCount(c), 'case')}
+        {c.summary != null ? <InlineProse text={c.summary} links={view.links} /> : c.body?.error ? 'cases unavailable' : plural(casesCount(c), 'test case')}
         {c.unreviewed && (
           <span className="doc-case-state" data-case-state="">
-            {' · unreviewed'}
+            {' · unchecked'}
           </span>
         )}
       </summary>
@@ -362,7 +362,7 @@ const nounOf = (noun) => {
 
 // Items in three groups by level (group: 'level'): the high ones, and any
 // with a line to check, on show; the normal ones in a fold that is open
-// unless the view is Review only (a quiet one, its summary hidden, when
+// unless the view is Must look (a quiet one, its summary hidden, when
 // nothing else is beside them); the low ones in a closed fold, "N rated Skip".
 function LevelGroups({ entries, block, list }) {
   const level = (e) => e.item.level ?? 'normal';
@@ -377,7 +377,7 @@ function LevelGroups({ entries, block, list }) {
       {/* block.empty: what the group says when everything in it is rated Skip */}
       {!high.length && !normal.length && block.empty ? <p className="doc-empty">{block.empty}</p> : null}
       {high.length > 0 && list(high)}
-      {/* the rest are on show: a fold of their own (its summary hidden) only so Review only can fold them */}
+      {/* the rest are on show: a fold of their own (its summary hidden) only so Must look can fold them */}
       {normal.length > 0 && (
         <details className="doc-level-fold doc-level-quiet" data-fold="normal" open>
           <summary>

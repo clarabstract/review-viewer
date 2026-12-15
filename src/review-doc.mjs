@@ -497,7 +497,7 @@ main h2 .num { color: inherit; }
 }
 .doc-items { display: grid; gap: 0.6rem; }
 .doc-item { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.6rem 0.8rem; scroll-margin-top: 1rem; }
-/* the left edge says one thing: rated Review */
+/* the left edge says one thing: rated Look */
 .doc-item[data-attention="high"] { border-left: 3px solid var(--accent); }
 .doc-item:target { box-shadow: 0 0 0 2px var(--accent); }
 .doc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; }
@@ -570,6 +570,8 @@ svg .frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
 svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; fill: var(--muted); }
 .view-ctl { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 0.8rem; font-size: 0.8rem; }
 .view-ctl[hidden] { display: none; }
+.view-hint { margin: -0.4rem 0 0.8rem; font-size: 0.78rem; line-height: 1.35; color: var(--muted); }
+.view-hint[hidden] { display: none; }
 .toc-index { margin: 0 0 0.6rem; font-size: 0.8rem; }
 .toc-index a { color: var(--muted); text-decoration: none; padding: 0.15rem 0.5rem 0.15rem 0; }
 .toc-index a:hover { color: var(--accent); text-decoration: underline; }

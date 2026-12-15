@@ -1,4 +1,4 @@
-// Both page kinds in a real browser: the Review only / Default / Everything
+// Both page kinds in a real browser: the Must look / Normal / All
 // filter, a rating correction taking effect, and the counts of what is left
 // to decide (header, Look at these first), which follow the open items only.
 import { expect, test } from '@playwright/test';
@@ -7,7 +7,7 @@ import { CONTRACT, PLAN, closeAll, gql, serve } from './serve.mjs';
 test.afterEach(closeAll);
 
 // the detail control: in the sidebar, or on a phone in the menu
-const VIEW = { 'Review only': 'high', Default: 'default', Everything: 'all' };
+const VIEW = { 'Must look': 'high', Normal: 'default', All: 'all' };
 const view = (page, name) => ({
   async click() {
     const v = VIEW[name];
@@ -22,21 +22,21 @@ const view = (page, name) => ({
 const item = (page, target) => page.locator(`.doc-item[data-target="${target}"]:not(.doc-occurrence)`).first();
 const visibleBody = (page, target) => item(page, target).locator(':scope > :not(.doc-head)').first();
 
-test('planner page: the filter shows rated Review alone, the default, or everything opened', async ({ page }) => {
+test('planner page: the filter shows rated Look alone, the default, or everything opened', async ({ page }) => {
   const s = await serve(PLAN);
   await page.goto(s.url);
   await expect(page.locator('.pw-pill')).toBeVisible();
-  // Default: Review and Maybe on show, Skip folded
+  // Normal: Look and Maybe on show, Skip folded
   await expect(item(page, 'on:normal-one')).toBeVisible();
   await expect(item(page, 'on:skipped-one')).toBeHidden();
   await expect(page.locator('details[data-fold="low"] > summary').first()).toContainText('rated Skip');
-  // Review only: the normal ones fold away
-  await view(page, 'Review only').click();
+  // Must look: the normal ones fold away
+  await view(page, 'Must look').click();
   await expect(page.locator('html')).toHaveAttribute('data-view', 'high');
   await expect(item(page, 'on:doc')).toBeVisible();
   await expect(item(page, 'on:normal-one')).toBeHidden();
-  // Everything: every fold open, Skip included
-  await view(page, 'Everything').click();
+  // All: every fold open, Skip included
+  await view(page, 'All').click();
   await expect(page.locator('html')).toHaveAttribute('data-view', 'all');
   await expect(item(page, 'on:skipped-one')).toBeVisible();
   await expect(item(page, 'note:b')).toBeVisible();
@@ -46,7 +46,7 @@ test('contract page: unrated findings show in full in every view; a fixed one ne
   const s = await serve(CONTRACT, { answers: [{ finding: 'fixed-one', outcome: 'Fixed: it says so now.', status: 'fixed' }] });
   await page.goto(s.url);
   await expect(page.locator('.pw-pill')).toBeVisible();
-  for (const mode of ['Review only', 'Default', 'Everything']) {
+  for (const mode of ['Must look', 'Normal', 'All']) {
     await view(page, mode).click();
     await expect(item(page, 'finding:open-one')).toBeVisible();
     await expect(item(page, 'finding:open-one').locator('p').filter({ hasText: 'Something is wrong.' })).toBeVisible();
@@ -66,7 +66,7 @@ test('planner page: counts come from the open items, in the header and in Look a
   const s = await serve(PLAN);
   await page.goto(s.url);
   const left = page.locator('[data-left-count]');
-  // note a (high) and the cases of doc (rated Review, 2 cases) are open; note b is a note too
+  // note a (high) and the cases of doc (rated Look, 2 cases) are open; note b is a note too
   await expect(left).toHaveText(/^\d+ left to decide$/);
   const before = Number((await left.textContent()).match(/\d+/)[0]);
   const strip = page.locator('.doc-callout');
@@ -80,7 +80,7 @@ test('planner page: counts come from the open items, in the header and in Look a
   await expect(page.locator('.pw-pill')).toContainText(`${before - 1} left to decide`);
 });
 
-test('a correction that changes a rating moves the item: out of Review, its fold and counts follow', async ({ page }) => {
+test('a correction that changes a rating moves the item: out of Look, its fold and counts follow', async ({ page }) => {
   const s = await serve(PLAN);
   await page.goto(s.url);
   await expect(item(page, 'on:doc')).toHaveAttribute('data-attention', 'high');
@@ -91,7 +91,7 @@ test('a correction that changes a rating moves the item: out of Review, its fold
   await expect(item(page, 'on:doc')).toHaveAttribute('data-attention', 'low');
   await expect(item(page, 'on:doc')).toBeHidden(); // in the Skip fold now
   await expect(item(page, 'on:doc').locator('xpath=ancestor::details[@data-fold="low"]')).toHaveCount(1);
-  await view(page, 'Review only').click();
+  await view(page, 'Must look').click();
   await expect(item(page, 'on:doc')).toBeHidden();
   // its cases are no longer to be reviewed: one fewer left
   await expect(page.locator('.doc-callout li[data-state-row="on:doc"]')).toHaveAttribute('data-state', 'decided');

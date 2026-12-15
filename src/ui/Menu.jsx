@@ -141,9 +141,9 @@ function Menu({ nav, dialogHost }) {
       </button>
       <span className="menu-where" aria-hidden="true">{where}</span>
       {createPortal(
-        <dialog className="menu-dialog" aria-label="Menu" ref={dlg}>
+        <dialog className="menu-dialog" aria-label="Contents" ref={dlg}>
           <div className="menu-head">
-            <span className="menu-title">Menu</span>
+            <span className="menu-title">Contents</span>
             <button type="button" className="menu-close" aria-label="Close menu" ref={closeBtn}>×</button>
             <p className="menu-effect" aria-live="polite">{effect}</p>
           </div>

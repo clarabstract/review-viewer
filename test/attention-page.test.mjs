@@ -18,7 +18,7 @@ const ITEM = {
   ref: 'parts.runner', level: 'review', page: 'high', route: 'reviewer', rated: { level: 'review', route: 'reviewer' }, corrections: null, decision: null,
   factors: { decided: f('no', 'Not settled'), uncertainty: f('medium', 'A guess'), impact: f('high', 'All use it'), leverage: f('high', 'Your call') },
 };
-const mark = '<span class="lvl" data-level-mark>Review</span>';
+const mark = '<span class="lvl" data-level-mark>Look</span>';
 const BODY = `
 <article data-target="on:parts.runner" data-accepts="comment"><h4 data-target-head>runner ${mark}</h4></article>
 <aside data-target="note:about-runner" data-accepts="verdict" data-about="on:parts.runner"><p data-target-head>Choice ${mark}</p></aside>
@@ -88,11 +88,11 @@ test('the popup says whether the specialist has reviewed, needs approval, or is 
   }
 });
 
-test('a note marked Review: the mark is a button that opens, and corrects, the rating of the item it is about', async () => {
+test('a note marked Look: the mark is a button that opens, and corrects, the rating of the item it is about', async () => {
   const p = await page();
   const b = p.at('note:about-runner').querySelector('[data-level-mark]');
   assert.equal(b.tagName, 'BUTTON');
-  assert.equal(b.textContent, 'Review');
+  assert.equal(b.textContent, 'Look');
   assert.ok(b.classList.contains('lvl'));
   b.click();
   assert.match(p.pop().textContent, /the rater hasn’t rated it\. It is about runner, rated below/);
@@ -156,7 +156,7 @@ test('a saved correction re-rates the pill and the popup; a refused one says why
   assert.equal(pill.textContent, 'Skip');
   assert.equal(pill.getAttribute('data-level'), 'skip');
   assert.equal(p.at('on:parts.runner').getAttribute('data-attention'), 'low');
-  assert.match(p.pop().textContent, /^Skip Reviewer rated Review before your corrections/);
+  assert.match(p.pop().textContent, /^Skip Reviewer rated Look before your corrections/);
   assert.match(p.pop().textContent, /low corrected from high/);
   until = () => waitFor(() => p.pop().querySelectorAll('.rv-att-status')[3]?.textContent.startsWith(' Not saved'), { message: 'the refusal was never said' });
   await pick('Reviewer leverage', 'medium');
