@@ -704,7 +704,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       summaryLive: targets.summaryLive,
       reviewer: seenName() === NO_REVIEWER ? null : seenName(),
       seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
-      answers: (targets.findings.length ? markOutdated(targets, answers, attention?.items) : answers).map((a) => answerView(c, a)),
+      answers: markOutdated(targets, answers, attention?.items).map((a) => answerView(c, a)),
       questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention,
@@ -787,7 +787,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // What the commands' results look like on the page (state() has them so)
   const views = {
     answer: (entry) => {
-      return answerView(plan(), entry);
+      // whether its records on a finding still hold is told from all the answers
+      const c = plan();
+      const same = (e) => isMapping(e) && targetIdOf(e) === targetIdOf(entry);
+      return answerView(c, markOutdated(c.targets, answers, attentionState(c.targets)?.items).find(same) ?? entry);
     },
     question: (q) => {
       return questionState(plan(), q);

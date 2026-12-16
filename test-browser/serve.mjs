@@ -18,7 +18,8 @@ delete process.env.REVIEWER;
 
 const { startServer } = await import('../src/review-server.mjs');
 const { folderReader } = await import('../src/readers.mjs');
-const { docAdapter } = await import('../src/review-doc.mjs');
+const { docAdapter, docTargets } = await import('../src/review-doc.mjs');
+const { stamp } = await import('../src/finding-records.mjs');
 const { RATINGS } = await import('../test/fake-rater.mjs');
 const { default: stub } = await import('../test/stub-adapter.mjs');
 
@@ -140,7 +141,8 @@ export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = s
   cpSync(path.join(HERE, '..', 'test', 'fixture'), dir, { recursive: true });
   mkdirSync(path.join(dir, 'review'), { recursive: true });
   writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(ratings));
-  if (answers.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${answers.map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
+  // as the server stores them when they are given on this document
+  if (answers.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${stamp(docTargets(doc), [], answers).map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
   const adapter = docAdapter({ ...stub, attention: { ...stub.attention, targetOf }, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
   let reviewer = {};
   if (profile !== null) {

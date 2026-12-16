@@ -188,7 +188,8 @@ test('approving again covers what came since; a verdict on a page that is out of
   const does = async () => Object.fromEntries((await findingsNow(dir, { adapter, ...who(dir) })).findings.map((f) => [f.id, f.does]));
   try {
     assert.ok((await approve('an earlier page')).errors);
-    assert.equal((await approve(await version())).data.answer.verdict, 'accept');
+    // what the page gets back says that it holds, or the page would show it as not counting until the next push
+    assert.deepEqual((await approve(await version())).data.answer, { verdict: 'accept', outdated: [] });
     assert.deepEqual(await does(), { a: 'go', b: 'go' });
     // the thread disagrees: it waits again, until the list is approved with that in it
     outcome(dir, { finding: 'a' }, 'I disagree.', { adapter, status: 'not-fixed' });
