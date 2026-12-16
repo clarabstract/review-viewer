@@ -156,17 +156,19 @@ With several ratings files, each line has the scope and skill of the file its it
 node review-server.mjs findings <folder>
 ```
 
-Says where each finding stands, from the page's own selection, for whoever works on them. It reads the files as they are now, also while a revision is in progress. One line each on stdout, `<WORD> <id> (<what>): <why> [of <sum>]` (the sum goes in a decision's provenance entry, as `of`), with a decision on record that isn't used, and why (`  DECISION ON RECORD, NOT USED: ...`), and what the reviewer wrote there under it (`  COMMENT: ...`, `  QUESTION <id>, not answered: ...`). The last line is `WAITING FOR THE REVIEWER: <how many, or none>`, then `. WAITING FOR A SPECIALIST: <how many>` and `. NEEDS AN ANSWER: <how many>` when there are any, and with either `, so this isn't finished`:
+Says where each finding stands, from the page's own selection, for whoever works on them. It reads the files as they are now, also while a revision is in progress. One line each on stdout, `<WORD> <id> (<what>): <why> [of <sum>]` (the sum goes in a decision's provenance entry, as `of`), with a decision on record that isn't used, and why (`  DECISION ON RECORD, NOT USED: ...`), and what the reviewer wrote there under it (`  COMMENT [answers <sum>]: ...`, `  QUESTION <id>, not answered: ...`). The last line is `WAITING FOR THE REVIEWER: <how many, or none>`, then `. WAITING FOR A SPECIALIST: <how many>` and `. NEEDS AN ANSWER: <how many>` when there are any, and with either `, so this isn't finished`:
 
 | Word | Means |
 | --- | --- |
 | `GO` | It may be worked on now: rated Skip, decided by a specialist (do what its decision on record says), or agreed by the reviewer |
 | `WAIT` | It waits for the reviewer: rated Look or Maybe, not rated, its specialist's decision needs their approval, an outcome handed it back (`not-fixed`, or no status), or what they decided was about an earlier wording |
-| `ANSWER` | The reviewer's comment or question has no answer yet, whatever its level, also on a finished finding. Answer a comment with `outcome` and a question with `reply`, and do nothing else on it first. An outcome without `--status` leaves it as it stood; `--status not-fixed` hands it back to them |
+| `ANSWER` | The reviewer's comment or question has no answer yet, whatever its level, also on a finished finding. Answer a comment with `outcome --answers <sum>`, the sum its `COMMENT` line gives, and a question with `reply`, and do nothing else on it first. An outcome without `--status` leaves it as it stood; `--status not-fixed` hands it back to them. Without that sum, or when the comment was edited since, the outcome is saved, the comment still needs an answer, and the `outcome` command says so |
 | `SPECIALIST` | It waits for the specialist it is routed to |
 | `UNDO` | The reviewer dismissed it after it was fixed: take the fix back, then write an outcome without a status |
 | `DISMISSED` | Don't work on it, and take back anything already done for it |
 | `DONE` | Fixed or moot |
+
+When the findings can't all be read, or `review/provenance.yaml` or the file of open decisions (`attention.findingDecisions`) can't, the command says why on stderr, its last line says it can't tell, and it exits 1: nothing goes ahead on its rating.
 
 What is wrong with a ratings file goes to stderr, and its findings count as unrated. Without the attention-rater skill the reviewer's corrections can't be applied, so every finding does.
 

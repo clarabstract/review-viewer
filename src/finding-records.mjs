@@ -10,8 +10,8 @@
 //               covered, nor one that waits for a specialist
 //   outcome-of  the wording and the review run the outcome was written for: a
 //               finding that a later run lists again isn't fixed
-//   comment-of  the reviewer's comment that the outcome answers: a later one
-//               has no answer yet
+//   comment-of  the reviewer's comment that the outcome answers: one the
+//               thread didn't name, or a later one, has no answer yet
 //   back-of     the outcome that handed it back to the reviewer, kept while
 //               later ones only answer a comment
 //   factors-of  the wording the reviewer corrected the rating of
@@ -30,7 +30,8 @@ const idOf = (f) => `finding:${f.finding}`;
 // the sum of what a finding says: its id, kind and text, however its lines are broken
 export const findingSum = (f) => contentHash((f.wording ?? [f.finding]).map((s) => String(s ?? '').replace(/\s+/g, ' ').trim()));
 const outcomeSum = (f) => contentHash([findingSum(f), f.run ?? null]);
-const commentSum = (entry) => contentHash(entry.comment ?? null);
+// the sum of the reviewer's comment on an entry, which the thread that answers it gives back
+export const commentSum = (entry) => contentHash(entry.comment ?? null);
 const finishes = (status) => status === 'fixed' || status === 'moot';
 // the sum of what an outcome handed back to the reviewer, or null
 const handedBack = (a) => (a?.outcome && !finishes(a.status) && a.status !== ANSWERED ? a['back-of'] ?? contentHash(a.outcome) : null);
@@ -59,8 +60,10 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // The answers as they are to be stored: `after`, with the sums of what
 // changed since `before`. `fresh`: the target of a verdict given just now, the same or not.
 // `items`: the ratings by target (attentionView). `reply`: the outcome only
-// answers a comment, so what was handed back stays what it was.
-export function stamp(targets, before, after, { fresh = null, items = {}, reply = false } = {}) {
+// answers a comment, so what was handed back stays what it was. `answers`: the
+// commentSum of the comment a new outcome was written for, null for none; a
+// comment with another sum still has no answer. Left out, it's the one there.
+export function stamp(targets, before, after, { fresh = null, items = {}, reply = false, answers } = {}) {
   const old = entriesOf(before);
   const now = entriesOf(after);
   const findings = targets?.findings ?? [];
@@ -85,7 +88,7 @@ export function stamp(targets, before, after, { fresh = null, items = {}, reply 
     if (f && e.outcome) {
       const written = e.outcome !== was.outcome || e.status !== was.status || e.resolved !== was.resolved;
       set('outcome-of', written, () => outcomeSum(f));
-      set('comment-of', written, () => commentSum(e));
+      set('comment-of', written && (answers === undefined || answers === commentSum(e)), () => commentSum(e));
       set('back-of', written, () => handedBack(reply ? was : { outcome: e.outcome, status: e.status }));
     }
     if (f && e.factors) set('factors-of', !same(e.factors, was.factors), () => findingSum(f));

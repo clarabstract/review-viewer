@@ -12,10 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { textSum } from '../src/attention.mjs';
 import { REVIEW } from '../src/client/documents.mjs';
-import { findingSum, stamp } from '../src/finding-records.mjs';
+import { commentSum, findingSum, stamp } from '../src/finding-records.mjs';
 import { folderReader } from '../src/readers.mjs';
 import { docAdapter, docTargets } from '../src/review-doc.mjs';
-import { findingsNow, markRevising, outcome, startServer } from '../src/review-server.mjs';
+import { findingsNow, markRevising, outcome, runCli, startServer } from '../src/review-server.mjs';
 import { decidesAlone } from '../src/reviewer.mjs';
 import { selectReview } from '../src/select-review.mjs';
 import { indexReview } from '../src/ui/review-index.mjs';
@@ -272,7 +272,7 @@ test('a comment needs an answer and nothing else; the reply leaves the finding a
       assert.equal(asked.does.a, 'answer');
       assert.equal(asked.states.a.state, expected);
       assert.deepEqual([asked.cmd.answers, asked.page.rows.some((r) => r.id === 'finding:a')], [1, false]);
-      outcome(dir, { finding: 'a' }, 'So.', { adapter, ...(reply ? { status: reply } : {}) });
+      outcome(dir, { finding: 'a' }, 'So.', { adapter, answers: commentSum(stored(dir)), ...(reply ? { status: reply } : {}) });
       const after_ = await both(dir, 'answered');
       assert.equal(after_.does.a, then);
       assert.equal(after_.cmd.answers, 0);
@@ -299,7 +299,8 @@ test('an answer is for the comment it was written for; a dismissal\u2019s reason
   const dir = folder({ now: ONE, rated: skip });
   await serving(dir, async (s, save) => {
     await save({ target: 'finding:a', comment: 'One' });
-    outcome(dir, { finding: 'a' }, 'So.', { adapter });
+    outcome(dir, { finding: 'a' }, 'So.', { adapter, answers: commentSum(stored(dir)) });
+    assert.equal((await both(dir, 'answered')).does.a, 'go');
     await save({ target: 'finding:a', comment: 'Two' });
     assert.equal((await both(dir, 'another')).does.a, 'answer');
     await save({ target: 'finding:a', verdict: 'overrule', comment: 'Two' }, await versionOf(s));
@@ -314,6 +315,76 @@ test('an answer is for the comment it was written for; a dismissal\u2019s reason
     assert.equal((await both(undo, 'undone')).does.a, 'dismissed');
     assert.equal(stored(undo).status, undefined);
   });
+});
+
+// The command line in this process: its exit code and what it printed.
+async function cli(...args) {
+  const { log, error } = console;
+  const said = { out: [], err: [] };
+  console.log = (l) => said.out.push(l);
+  console.error = (l) => said.err.push(l);
+  try {
+    const code = await runCli(['node', 'cli', ...args], { adapter });
+    return { code, out: said.out.join('\n'), err: said.err.join('\n') };
+  } finally {
+    Object.assign(console, { log, error });
+  }
+}
+const READ = /^  COMMENT \[answers (\S+)\]/m;
+const findingsCli = (dir) => cli('findings', dir, '--reviewers-root', who(dir).reviewersRoot, '--reviewer', 'ann');
+const sumSeen = async (dir) => READ.exec((await findingsCli(dir)).out)?.[1];
+
+test('an outcome answers only the comment the thread read: one written or edited since still needs an answer', async () => {
+  for (const status of ['fixed', 'moot', 'not-fixed', null]) {
+    const flags = status ? ['--status', status] : [];
+    const settled = { fixed: 'done', moot: 'done', 'not-fixed': 'wait', null: 'go' }[status];
+    // written while the thread worked
+    const dir = folder({ now: ONE, rated: skip });
+    await serving(dir, async (s, save) => {
+      assert.equal((await both(dir, 'before')).does.a, 'go');
+      await save({ target: 'finding:a', comment: 'Stop' });
+      const r = await cli('outcome', dir, '--finding', 'a', '--text', 'Done.', ...flags);
+      assert.equal(r.code, 0);
+      assert.match(r.err, /comment on finding a STILL HAS NO ANSWER: this outcome doesn\u2019t say which comment/);
+      assert.equal(stored(dir).outcome, 'Done.', 'it is saved all the same');
+      const left = await both(dir, `${status}, never seen`);
+      assert.deepEqual([left.does.a, left.cmd.answers], ['answer', 1], String(status));
+      // edited after it was read
+      const read = await sumSeen(dir);
+      await save({ target: 'finding:a', comment: 'Stop, now' });
+      const late = await cli('outcome', dir, '--finding', 'a', '--text', 'Going ahead.', '--answers', read, ...flags);
+      assert.match(late.err, /STILL HAS NO ANSWER: it isn\u2019t the one this outcome answers/);
+      assert.equal((await both(dir, `${status}, edited`)).does.a, 'answer', String(status));
+      // read, and answered
+      const last = await cli('outcome', dir, '--finding', 'a', '--text', 'So.', '--answers', await sumSeen(dir), ...flags);
+      assert.doesNotMatch(last.err, /NO ANSWER/);
+      const now = await both(dir, `${status}, answered`);
+      assert.deepEqual([now.does.a, now.cmd.answers], [settled, 0], String(status));
+      // a later outcome needn't name it again
+      assert.doesNotMatch((await cli('outcome', dir, '--finding', 'a', '--text', 'Done.', '--status', 'fixed')).err, /NO ANSWER/);
+      assert.equal((await both(dir, 'later')).does.a, 'done');
+    });
+  }
+  // nothing to answer, nothing said; only a finding's comment has a sum
+  const none = folder({ now: ONE, rated: skip });
+  assert.doesNotMatch((await cli('outcome', none, '--finding', 'a', '--text', 'x', '--status', 'fixed')).err, /NO ANSWER/);
+  const wrong = await cli('outcome', none, '--on', 'doc', '--text', 'x', '--answers', 'y');
+  assert.deepEqual([wrong.code, wrong.err], [1, '--answers is only for an outcome on a finding']);
+});
+
+test('a record of decisions that can\u2019t be read stops the command, and the page says so', async () => {
+  for (const name of ['findings-provenance.yaml', 'provenance.yaml']) {
+    for (const text of ['finding:a: {origin: own\n  bad', '- a\n- list\n']) {
+      const dir = folder({ now: ONE, rated: { a: item('skip', security), b: 'skip' }, files: { [name]: text } });
+      const r = await findingsCli(dir);
+      assert.equal(r.code, 1, name);
+      assert.match(r.err, new RegExp(`review/${name} can\u2019t be read`));
+      assert.match(r.out, /^WAITING FOR THE REVIEWER: can\u2019t tell/m);
+      assert.deepEqual((await both(dir, name)).does, { a: 'wait', b: 'wait' });
+    }
+    const empty = folder({ now: ONE, rated: skip, files: { [name]: '# nothing yet\n' } });
+    assert.equal((await findingsCli(empty)).code, 0, 'an empty one is no decisions');
+  }
 });
 
 test('a verdict covers what the page showed: one from before something came back is refused', async () => {

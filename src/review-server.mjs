@@ -7,7 +7,7 @@
 //   node review-server.mjs <solution folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>]
 //   node review-server.mjs watch <solution folder>
 //   node review-server.mjs reply <solution folder> <id> (--text "..." | --file <path>) [--propose-...]
-//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed]
+//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed] [--answers <sum>]
 //   node review-server.mjs revising <solution folder> [--minutes n]
 //   node review-server.mjs revised <solution folder>
 //
@@ -41,7 +41,7 @@ import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
 } from './review-files.mjs';
-import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, readProvenance, readRatings, rerate } from './attention.mjs';
+import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
@@ -51,7 +51,7 @@ import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { documentIn, linkOf, withDocument } from './document-data.mjs';
 import { UNRECORDED, selectReview } from './select-review.mjs';
-import { comeBack, findingJudge, findingSum, markOutdated, replyStatus, stamp } from './finding-records.mjs';
+import { comeBack, commentSum, findingJudge, findingSum, markOutdated, replyStatus, stamp } from './finding-records.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
@@ -699,6 +699,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const { model, targets, version } = c;
     const questions = lastQuestions;
     const { ignored = {}, ...attention } = attentionState(targets) ?? {};
+    const unread = targets.findings.length ? unreadDecisions(dir, att) : [];
+    const walkthrough = withUnread(targets, unread);
     return {
       solution: adapter.title(model),
       revision: revisionView(c),
@@ -708,7 +710,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       build: buildOf(modules, readClientNow()),
       notes: targets.notes.map(({ note, kind, level, on, name, dom }) => ({ note, kind, level, on, name, dom })),
       items: targets.items.map(({ on, type, dom, level, casesCount }) => ({ on, type, dom, level, casesCount })),
-      walkthrough: targets.walkthrough.map(({ what, info, ...w }) => w),
+      walkthrough: walkthrough.map(({ what, info, ...w }) => w),
       findings: targets.findings.map(({ finding, name, dom, level, listId }) => ({ finding, name, dom, level, listId, ignored: ignored[`finding:${finding}`] ?? null })),
       cards: targets.cards,
       lists: targets.lists,
@@ -719,7 +721,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention: attention.items ? attention : null,
-      problems: [...targets.walkthrough.flatMap((w) => w.broken ?? []), answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
+      problems: [...new Set([...walkthrough.flatMap((w) => w.broken ?? []), ...unread]), answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
     };
   }
 
@@ -1554,10 +1556,19 @@ function proposalFrom(flags) {
 
 // Writes the planner's outcome on the answer at `address` ({ note } | { on } |
 // { at } | { finding }). Without a `status`, one on a finding whose comment has
-// no answer yet is that answer, and leaves the finding as it stood. An address already in answers.yaml is used as it stands, so an
-// entry whose item has since gone from the plan can still get its outcome;
-// any other is resolved against the plan. Returns the entry written.
-export function outcome(dir, address, text, { adapter, status } = {}) {
+// no answer yet leaves the finding as it stood. Such a comment is answered only
+// when `answers` is its sum (the `findings` command prints it): the reviewer may
+// have written or changed it since the thread last looked. An address already in
+// answers.yaml is used as it stands, so an entry whose item has since gone from
+// the plan can still get its outcome; any other is resolved against the plan.
+// Returns the entry written.
+export function outcome(dir, address, text, options) {
+  return writeOutcome(dir, address, text, options).entry;
+}
+
+// The same, as { entry, unanswered }: whether the reviewer's comment there still has no answer.
+export function writeOutcome(dir, address, text, { adapter, status, answers = null } = {}) {
+  if (answers != null && address.finding == null) throw new FileError('--answers is only for an outcome on a finding');
   dir = path.resolve(dir);
   const reviewDir = path.join(dir, 'review');
   let targets = null;
@@ -1568,19 +1579,21 @@ export function outcome(dir, address, text, { adapter, status } = {}) {
     } catch {} // the plan can't be read: only an address in the file works
   }
   let entry;
+  let unanswered = false;
   updateAnswers(reviewDir, (entries) => { // as on disk, under its lock: the server may write it too
-    let reply = false; // it only answers the reviewer's comment
+    let reply = false; // it leaves the finding as it stood
     const asReply = (e) => {
       const kept = targets && replyStatus(targets, e);
       reply = Boolean(kept);
       return kept;
     };
     const r = setOutcome(entries, address, text, { targets, status, reply: asReply });
-    const next = targets ? stamp(targets, entries, r.entries, { reply }) : r.entries;
+    const next = targets ? stamp(targets, entries, r.entries, { reply, answers }) : r.entries;
     entry = next[r.entries.indexOf(r.entry)];
+    unanswered = entry.finding != null && (targets ? replyStatus(targets, entry) !== null : Boolean(entry.comment) && entry['comment-of'] !== commentSum(entry));
     return next;
   });
-  return entry;
+  return { entry, unanswered };
 }
 
 // ---- The calibrate command ---------------------------------------------------
@@ -1613,6 +1626,15 @@ export async function calibrate(dir, { adapter, reviewersRoot = null, reviewer =
 }
 
 // ---- The findings command ----------------------------------------------------
+
+// What is wrong with the records of decisions on findings, if they can't be read.
+const unreadDecisions = (dir, att) => (att ? [...new Set([att.provenance, att.findingDecisions])].map((f) => provenanceProblem(dir, f)).filter(Boolean) : []);
+// The walkthrough with that on each list of findings, as when the findings
+// themselves can't be read: nothing on it goes ahead on its rating.
+function withUnread(targets, unread) {
+  const lists = new Set(targets.findings?.map((f) => f.listId));
+  return unread.length ? targets.walkthrough.map((w) => (lists.has(`at:${w.at}`) ? { ...w, broken: [...(w.broken ?? []), ...unread] } : w)) : targets.walkthrough;
+}
 
 // The ratings by target, as the page and the findings command both have them,
 // and why a decision on record for a finding isn't used: { items, ignored }.
@@ -1648,7 +1670,7 @@ const DOES = {
   specialist: ['specialist', (t) => `for the ${t.specialist} specialist to decide`],
   decided: ['go', (t) => `decided by the ${t.specialist} specialist: do what the decision on record says`],
   skip: ['go', () => 'rated Skip'],
-  broken: ['wait', () => 'the findings can\u2019t all be read'],
+  broken: ['wait', () => 'the findings, or the decisions on record for them, can\u2019t all be read'],
   'handed-back': ['wait', () => 'handed back to the reviewer'],
   before: ['wait', (t, r, a) => (a.outdated.includes('unrecorded:verdict') ? `the reviewer dismissed it, but that was ${UNRECORDED}` : 'the reviewer dismissed it before, in an earlier wording')],
   comment: ['answer', () => `${COMMENT_WAITS}, and do nothing else on it first`],
@@ -1662,7 +1684,7 @@ const DOES = {
 
 // Where each finding stands for whoever works on them: the page's own
 // selection (select-review.mjs) of the files as they are now, put in words.
-//   { findings: [{ id, what, does, why, of, finished, ignored, unanswered, comment, questions }], waiting, specialists, answers, problems, broken }
+//   { findings: [{ id, what, does, why, of, finished, ignored, unanswered, comment, commentSum, questions }], waiting, specialists, answers, problems, broken }
 // does: 'go'         it may be worked on now
 //       'wait'       it waits for the reviewer (`waiting`: how many do)
 //       'answer'     what the reviewer wrote there has no answer yet (`answers`: how many do, dismissed ones included)
@@ -1672,8 +1694,9 @@ const DOES = {
 //       'done'       fixed or moot
 // finished: fixed or moot, whether or not it needs an answer. ignored: why a decision on record for it isn't used.
 // of: the sum of its wording, for the decision on record. comment and
-// questions: what the reviewer wrote there. `broken`: what is wrong with the
-// findings file; then nothing goes ahead that the reviewer didn't agree to themselves.
+// questions: what the reviewer wrote there; commentSum: what an outcome that
+// answers the comment gives back (`answers`). `broken`: what is wrong with the
+// findings file or a record of decisions; then nothing goes ahead that the reviewer didn't agree to themselves.
 // Without the rater a correction can't be applied, so nothing counts as rated.
 // In the middle of a revision the page may show the files as they were before it.
 export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer = null, env = process.env }) {
@@ -1683,7 +1706,9 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
   const from = (att?.files ?? []).map((f) => f.of).filter(Boolean);
   if (from.length && !from.some((f) => reader.exists(f))) throw new AttentionError(`There is no ${from.join(' or ')}: no review has written its findings, so there is nothing to go ahead with`);
   const { model } = adapter.load(dir, reader);
-  const targets = adapter.targets(model);
+  const read = adapter.targets(model);
+  const unread = unreadDecisions(dir, att);
+  const targets = { ...read, walkthrough: withUnread(read, unread) };
   const reviewDir = path.join(dir, 'review');
   const stored = readAnswers(reviewDir);
   const questions = readQuestions(reviewDir);
@@ -1710,12 +1735,12 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
     return {
       id: f.finding, what: f.what, does, why: [why(t, items[id], a), ...lost].join('. '), of: findingSum(f), finished,
       ignored: open ? ignored[id] ?? null : null, unanswered: t.unanswered,
-      comment: a.comment ?? null,
+      comment: a.comment ?? null, commentSum: a.comment ? commentSum(a) : null,
       questions: questions.filter((q) => q && q.finding === f.finding).map((q) => ({ id: q.id, text: q.text, answered: q.status === 'answered' })),
     };
   });
   const count = (what) => findings.filter((f) => f.does === what).length;
-  return { findings, problems, waiting: count('wait'), specialists: count('specialist'), answers: findings.filter((f) => f.unanswered).length, broken: targets.walkthrough.flatMap((w) => w.broken ?? []) };
+  return { findings, problems, waiting: count('wait'), specialists: count('specialist'), answers: findings.filter((f) => f.unanswered).length, broken: [...new Set([...targets.walkthrough.flatMap((w) => w.broken ?? []), ...unread])] };
 }
 
 // ---- The revising and revised commands ---------------------------------------
@@ -1777,7 +1802,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs <${folder}> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--reviewers-root <dir>] [--reviewer <name>] [--own-server]`,
     `  node review-server.mjs watch <${folder}>`,
     `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--propose-quote "..." [--propose-date YYYY-MM-DD]] [--drop-invalid-proposal]`,
-    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed]`,
+    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed] [--answers <sum>]`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
@@ -1798,7 +1823,7 @@ function parseArgs(argv, commands = {}) {
     if (a === '--allow-host') {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags['allow-host'].push(args[++i]);
-    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--name', '--bind', '--minutes', '--reviewers-root', '--reviewer', '--status', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
+    } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--name', '--bind', '--minutes', '--reviewers-root', '--reviewer', '--status', '--answers', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
     } else if (a === '--drop-invalid-proposal' || a === '--own-server' || boolFlags.includes(a)) flags[a.slice(2)] = true;
@@ -1880,8 +1905,9 @@ export async function runCli(argv, { adapter, commands = {} }) {
     }
     try {
       const text = flags.file !== undefined ? readFileSync(flags.file, 'utf8') : flags.text;
-      const e = outcome(dir, { [named[0]]: flags[named[0]] }, text, { adapter, status: flags.status });
+      const { entry: e, unanswered } = writeOutcome(dir, { [named[0]]: flags[named[0]] }, text, { adapter, status: flags.status, answers: flags.answers ?? null });
       console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.finding != null ? `finding ${e.finding}` : e.on ?? e.at}${e.status ? ` (${e.status})` : ''}.`);
+      if (unanswered) console.error(`The reviewer\u2019s comment on finding ${e.finding} STILL HAS NO ANSWER: ${flags.answers === undefined ? 'this outcome doesn\u2019t say which comment it answers' : 'it isn\u2019t the one this outcome answers, so it was written or changed since'}. Run the findings command, read the comment, and answer it with --answers and the sum printed with it.`);
       return 0;
     } catch (e) {
       console.error(e instanceof FileError || e instanceof FileLockError ? e.message : `Failed: ${e.message}`);
@@ -1918,11 +1944,11 @@ export async function runCli(argv, { adapter, commands = {} }) {
       for (const f of findings) {
         console.log(`${f.does.toUpperCase()} ${f.id} (${f.what}): ${f.why} [of ${f.of}]`);
         if (f.ignored) console.log(`  DECISION ON RECORD, NOT USED: ${f.ignored}`);
-        if (f.comment) console.log(`  COMMENT: ${oneLine(f.comment)}`);
+        if (f.comment) console.log(`  COMMENT [answers ${f.commentSum}]: ${oneLine(f.comment)}`);
         for (const q of f.questions) console.log(`  QUESTION ${q.id}${q.answered ? '' : ', not answered'}: ${oneLine(q.text)}`);
       }
       if (broken.length) {
-        console.log('WAITING FOR THE REVIEWER: can\u2019t tell, because the findings can\u2019t all be read. Nothing goes ahead on its rating until they are put right');
+        console.log('WAITING FOR THE REVIEWER: can\u2019t tell, because the findings, or the decisions on record for them, can\u2019t all be read. Nothing goes ahead on its rating until they are put right');
         return 1;
       }
       console.log(`WAITING FOR THE REVIEWER: ${waiting || 'none'}${specialists ? `. WAITING FOR A SPECIALIST: ${specialists}` : ''}${answers ? `. NEEDS AN ANSWER: ${answers}` : ''}${specialists || answers ? ', so this isn\u2019t finished' : ''}`);

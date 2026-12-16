@@ -131,6 +131,23 @@ export function readProvenance(dir, file = PROVENANCE_FILE) {
   }
 }
 
+// What is wrong with a provenance record that is there but can't be read, or
+// null: a decision in it can't be seen, and none can be ruled out.
+export function provenanceProblem(dir, file = PROVENANCE_FILE) {
+  let text;
+  try {
+    text = readFileSync(path.resolve(dir, file), 'utf8');
+  } catch (e) {
+    return e.code === 'ENOENT' ? null : `${file} can\u2019t be read: ${e.message}`;
+  }
+  try {
+    const p = parse(text);
+    return p == null || isObject(p) ? null : `${file} can\u2019t be read: it isn\u2019t a mapping`;
+  } catch (e) {
+    return `${file} can\u2019t be read: ${String(e.message).split('\n')[0]}`;
+  }
+}
+
 // Where an item stands with its specialist, or null when it has none:
 //   waiting         it is routed to one, and no review by it is on record
 //   needs-approval  the specialist decided, and the reviewer hasn't approved it
