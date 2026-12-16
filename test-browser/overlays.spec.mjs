@@ -1,7 +1,7 @@
 // What floats over the page, in a real browser: what closes it, where focus
 // goes, what Tab reaches, and the page staying where it is.
 import { expect, test } from './page.mjs';
-import { PLAN, serve, serveKind } from './serve.mjs';
+import { PLAN, serve, serveChanged, serveKind } from './serve.mjs';
 
 const phone = (info) => info.project.name === 'phone';
 const ready = (page) => expect(page.locator('.pw-pill')).toBeVisible();
@@ -373,4 +373,22 @@ test('the diagram viewer: a bar at the top leaves its buttons in view', async ({
   await page.locator('.rv-viewer').getByRole('button', { name: 'Close' }).tap({ timeout: 3000 });
   await expect(page.locator('.rv-viewer')).toHaveCount(0);
   page.said.length = 0; // the lost connection's own
+});
+
+test('Escape with a change box open closes the panel over the page first, then the box', async ({ page }) => {
+  const doc = (text) => ({ title: 'changed', summary: 'Something changed.', sections: [{ key: 'parts', title: 'Parts', blocks: [{ block: 'items', items: [{ id: 'one', kind: 'part', title: 'one', body: text, target: { on: 'one' } }] }] }] });
+  const s = await serveChanged(doc('What it was.'), doc('What it is now.'));
+  await page.goto(`${s.url}?changes=git:HEAD`);
+  await ready(page);
+  const one = item(page, 'on:one');
+  await one.locator('.chg-tag').first().click();
+  await expect(one.locator('.chg-box')).toBeVisible();
+  await one.locator('.ia-bubble').first().click();
+  await expect(page.locator('.ia-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ia-panel')).toBeHidden();
+  await expect(one.locator('.chg-box')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(one.locator('.chg-box')).toBeHidden();
+  await expect(one.locator('.chg-tag').first()).toBeFocused();
 });

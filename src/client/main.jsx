@@ -78,12 +78,10 @@ const Page = ({ document, changes, served = false, ...tree }) => (
     <ReaderPlace>
       <Changes cfg={changes}>
         <Previews>
-          <Overlays>
-            <DiagramViewer>
-              <PageTree served={served} {...tree} />
-              <OnceHydrated><Floating served={served} /></OnceHydrated>
-            </DiagramViewer>
-          </Overlays>
+          <DiagramViewer>
+            <PageTree served={served} {...tree} />
+            <OnceHydrated><Overlays><Floating served={served} /></Overlays></OnceHydrated>
+          </DiagramViewer>
         </Previews>
       </Changes>
     </ReaderPlace>

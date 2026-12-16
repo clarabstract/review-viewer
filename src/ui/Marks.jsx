@@ -2,8 +2,7 @@
 // page it is about: a tag in its head, which opens a box under the head with
 // what changed (useMark). The comparison itself is comparison.mjs's.
 
-import { Fragment, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { TopmostContext } from '../doc/context.mjs';
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Refs } from './Refs.jsx';
 
 export const SYMBOL = { added: '+', changed: '•', removed: '−' };
@@ -73,22 +72,20 @@ function CaseChanges({ cases }) {
   ));
 }
 
-// Escape closes an open box and puts focus back on its tag, when nothing floats over the page; with several open, one at a time.
+// Escape closes an open box and puts focus back on its tag, when nothing floats over the page (what does stops the key at the document); with several open, one at a time.
 function ChangeBox({ row, open, close }) {
   // (on window, not through Floating UI, which the server would have to load to draw the page)
-  const top = useContext(TopmostContext);
-  const mine = open && top === null;
   const onKey = useEffectEvent((e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
     close();
   });
   useEffect(() => {
-    if (!mine) return undefined;
+    if (!open) return undefined;
     const key = (e) => onKey(e);
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [mine]);
+  }, [open]);
   return (
     <div className="chg-box" hidden={!open}>
       <dl>

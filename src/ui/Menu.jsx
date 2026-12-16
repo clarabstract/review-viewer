@@ -85,6 +85,8 @@ export function Menu({ inMenu = false, where = '', view = null, first = null, ch
         </button>
         <span className="menu-where" aria-hidden="true">{where}</span>
       </div>
+      {/* the page behind it is still. Not html:has(dialog[open]): the browser would weigh that again each time anything opens */}
+      {open && <style>{'html { overflow: hidden; scrollbar-gutter: stable; }'}</style>}
       {inMenu && (
         <dialog className="menu-dialog" aria-label="Contents" ref={setDlg} style={height ? { height } : undefined} onClick={onClick} onKeyDown={keepEscape} onClose={() => setOpen(false)}>
           <LayerContext.Provider value={dlg}>

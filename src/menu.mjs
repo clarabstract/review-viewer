@@ -7,7 +7,6 @@
 export const MENU_CSS = `
 .menu-bar, .menu-btn, .menu-dialog:not([open]) { display: none; }
 /* the page stands still behind the panel */
-html:has(.menu-dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 @media not all and (min-width: 61em) {
   /* the bar leads the page: what comes after it makes room for it */
   .menu-on ~ .page { padding-top: calc(44px + 0.75rem); }

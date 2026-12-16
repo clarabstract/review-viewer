@@ -5,6 +5,9 @@
 // (useDismiss) only while TopmostContext names it. What is in one of them (a
 // commit's message) or over them all (the diagram viewer, the dialogs) takes
 // the key before it gets that far.
+//
+// Not around the page itself: React would look through all of it for what
+// uses these each time one opens or closes.
 
 import { useContext, useState } from 'react';
 import { OpenPillContext, OverlaysContext, ShownPreviewContext, TopmostContext } from '../doc/context.mjs';

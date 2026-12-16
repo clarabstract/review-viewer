@@ -15,7 +15,8 @@
 // nothing has to be cleared per device.
 
 import { useDismiss, useFloating, useInteractions } from '@floating-ui/react';
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
+import { memo, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { FiltersContext, JumpContext, OverlaysContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { foldId } from '../doc/folds.mjs';
@@ -154,6 +155,18 @@ function LeftRow({ row, onPick, itemProps }) {
   ));
 }
 
+// what each row's button has: `rows` is the widget's ref to them
+const itemProps = (rows, setFocused, which, i) => ({
+  ref: (el) => { rows.current[which][i] = el; },
+  onFocus: () => setFocused(which),
+  onBlur: () => setFocused(null),
+});
+
+// A long list, drawn again only when what is left changes: not as anything opens or closes.
+const LeftRows = memo(function LeftRows({ left, onPick, rows, setFocused }) {
+  return left.map((r, i) => <LeftRow key={r.id} row={r} onPick={onPick} itemProps={itemProps(rows, setFocused, 'notes', i)} />);
+});
+
 const PRESS = { outsidePress: false }; // heard where a dialog can keep it to itself (ReviewerSettings.jsx)
 const windowWidth = () => window.innerWidth;
 const heightInView = () => Math.round((window.visualViewport?.height ?? 0) * (window.visualViewport?.scale ?? 1));
@@ -172,7 +185,6 @@ export function ProgressWidget() {
   const { index } = shared;
   const words = index ? index.words : null;
   const conn = useLive().connection;
-  const state = index ? index.review : null;
   const [{ progress: open }, setOverlays] = useContext(OverlaysContext);
   const setOpen = (on) => setOverlays((o) => ({ ...o, progress: on }));
   const onTop = useContext(TopmostContext) === 'progress';
@@ -197,7 +209,8 @@ export function ProgressWidget() {
   const menuProps = useInteractions([useDismiss(more.context, { escapeKey: onTop })]);
 
   const draftsLeft = useDraftsLeft();
-  const view = state ? viewOf(index, shared.selection, words, draftsLeft.length) : null;
+  const { selection } = shared;
+  const view = useMemo(() => (index?.review ? viewOf(index, selection, index.words, draftsLeft.length) : null), [index, selection, draftsLeft.length]);
 
   function showMenu(on, refocus) {
     flushSync(() => setMenu(on));
@@ -259,7 +272,7 @@ export function ProgressWidget() {
   // ---- Jumping ----
   // the hiding switches leave out an item that is done (a section never is)
   const filteredOut = (target) => leaves(target) && !target.startsWith('at:') && shared.selection.get(target).done;
-  const pick = (row) => {
+  const pick = useHandler((row) => {
     const { dom } = row.list || row.item || row.finding || {};
     const spot = row.kind === 'note' ? spots.find(`card:note:${row.note.note}`) : dom ? spots.find(`dom:${dom}`) : null;
     closePanel(false);
@@ -267,7 +280,7 @@ export function ProgressWidget() {
     // a requirement at the top, with its cases open; a list by its start
     else if (row.kind === 'cases' || row.kind === 'list') jump(spot, { block: 'start', fold: spots.find(`fold:${foldId(dom, 'cases')}`) ?? undefined });
     else jump(spot);
-  };
+  });
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
@@ -293,11 +306,6 @@ export function ProgressWidget() {
     const toQs = e.key === 'End' || (e.key !== 'Home' && tab === 'notes');
     selectTab(toQs ? 'qs' : 'notes', true);
   };
-  const itemProps = (which, i) => ({
-    ref: (el) => { rows.current[which][i] = el; },
-    onFocus: () => setFocused(which),
-    onBlur: () => setFocused(null),
-  });
 
   // a small indicator while the server can't be reached
   const off = conn.status !== 'connected';
@@ -348,7 +356,7 @@ export function ProgressWidget() {
         <div className="pw-pane" role="tabpanel" id="pw-pane-notes" aria-labelledby="pw-tab-notes" hidden={q}>
           <p className="pw-title" id="pw-title">{v.title}</p>
           <ul className="pw-list" aria-labelledby="pw-title" hidden={!v.rows.length}>
-            {v.rows.map((r, i) => <LeftRow key={r.id} row={r} onPick={pick} itemProps={itemProps('notes', i)} />)}
+            <LeftRows left={v.rows} onPick={pick} rows={rows} setFocused={setFocused} />
           </ul>
           <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
         </div>
@@ -358,7 +366,7 @@ export function ProgressWidget() {
           <ul className="pw-list" aria-labelledby="pw-qtitle" hidden={!v.qs.length}>
             {v.qs.map((x, i) => (
               <li key={x.q.id}>
-                <button type="button" className={`pw-item pw-q pw-q-${x.st}`} data-id={x.q.id} data-target={x.target} {...itemProps('qs', i)} onClick={() => pickQuestion(x.target)}>
+                <button type="button" className={`pw-item pw-q pw-q-${x.st}`} data-id={x.q.id} data-target={x.target} {...itemProps(rows, setFocused, 'qs', i)} onClick={() => pickQuestion(x.target)}>
                   <span className="pw-meta">
                     <span className={`pw-qstate pw-st-${x.st}`}>{STATE[x.st]}</span>
                     <span className="pw-on">{`on ${x.on}`}</span>
