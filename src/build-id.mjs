@@ -17,6 +17,10 @@ import { fileURLToPath } from 'node:url';
 // control on the page.
 export const CLIENT_FILES = ['build/client.js'];
 
+// What the server reads of the page's styles (renderDoc) from outside src/
+// itself: code it runs, so it is hashed at start-up with the rest.
+export const STYLE_FILES = ['ui/css.mjs', 'client/page-css.mjs'].map((f) => new URL(f, import.meta.url));
+
 const asPath = (p) => (p instanceof URL ? fileURLToPath(p) : String(p));
 
 // Hash of the server's modules: every .mjs in each of `dirs`, then each of

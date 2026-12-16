@@ -60,7 +60,7 @@ const idIn = (href) => (href?.startsWith('#') ? href.slice(1) : null);
 function useBoxPreview({ peek, href, previews, onFollow }, tap) {
   const places = usePlaces();
   const dom = previews && peek != null ? [peek, idIn(href)].find((id) => id && places.has(id)) : null;
-  return usePreview(dom ? { dom } : null, { tap, big: true, onClick: onFollow });
+  return usePreview(dom ? { dom } : null, { tap, big: true, to: idIn(href), onClick: onFollow });
 }
 
 // ---- Map -----------------------------------------------------------------

@@ -30,6 +30,10 @@
 //   ComparisonContext what changed, by element id (src/ui/comparison.mjs), null when nothing is compared
 //   ChangesContext    { control, strip, tally, only } or null: the "what changed" control, its strip and its words (Changes.jsx)
 //   JumpContext       jump(spot, options): goes to something on the page (src/client/ReaderPlace.jsx)
+//   FollowContext     follow(event, id): what a click on a link to an element id on the page does, the same function throughout
+//   LayerContext      where what floats beside something goes: the modal dialog it is in, which covers everything outside it, else null for the page
+//   TopmostContext    which of what floats over the page is on top, and so has Escape, null for none (src/ui/Overlays.jsx)
+//   OverlaysContext   [{ progress, panel }, set]: whether the progress panel and the thread panel are open
 //   DraftsContext     what is typed and not saved (src/client/drafts.mjs), the same throughout; null without a server to save to
 
 import { createContext, useContext } from 'react';
@@ -67,4 +71,8 @@ export const DiagramContext = createContext(null);
 export const ComparisonContext = createContext(null);
 export const ChangesContext = createContext(null);
 export const JumpContext = createContext(nothing);
+export const FollowContext = createContext(nothing);
+export const LayerContext = createContext(null);
+export const TopmostContext = createContext(null);
+export const OverlaysContext = createContext([{ progress: false, panel: false }, nothing]);
 export const DraftsContext = createContext(null);

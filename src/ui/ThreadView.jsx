@@ -12,7 +12,7 @@
 //   Draws nothing when there is nothing to show.
 // replyTree and outcomeTree are the Markdown's, from the server (Markdown.jsx).
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { Markdown } from './Markdown.jsx';
 import { when } from './thread-plan.mjs';
 import { wordsOf } from './words.mjs';
@@ -140,10 +140,11 @@ function Decision({ item, q, p, status, now, readOnly, off }) {
   );
 }
 
-function Question({ item, now, readOnly, off, words }) {
+function Question({ item, now, readOnly, off, words, entryRef }) {
   const { q } = item;
+  const ref = useMemo(() => entryRef?.(q.id), [entryRef, q.id]);
   return (
-    <div className="th-qa" data-qid={q.id}>
+    <div className="th-qa" data-qid={q.id} ref={ref}>
       <section className="th-blk th-you th-question">
         <Label who="You asked" iso={q.asked} now={now} />
         <p className="th-text">{q.text}</p>
@@ -166,13 +167,15 @@ function Question({ item, now, readOnly, off, words }) {
   );
 }
 
-export function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = '', onProp = null, words = pageWords() }) {
+// `entryRef(id)`: a ref for each entry's element, `id` the question's (null for the comment and its outcome).
+export function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = '', onProp = null, words = pageWords(), entryRef }) {
+  const ref = useMemo(() => entryRef?.(null), [entryRef]);
   if (!comment && !outcomeTree && !questions.length) return null;
   return (
     <div className="th">
       {comment || outcomeTree ? (
         // the comment and what was done about it are one group
-        <div className="th-qa">
+        <div className="th-qa" ref={ref}>
           {comment ? (
             <section className="th-blk th-you th-comment">
               <Label who="You commented" />
@@ -183,7 +186,7 @@ export function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, quest
         </div>
       ) : null}
       <PropContext.Provider value={onProp}>
-        {questions.map((x, i) => <Question key={x.q.id || i} item={x} now={now} readOnly={readOnly} off={propsOff} words={words} />)}
+        {questions.map((x, i) => <Question key={x.q.id || i} item={x} now={now} readOnly={readOnly} off={propsOff} words={words} entryRef={entryRef} />)}
       </PropContext.Provider>
     </div>
   );

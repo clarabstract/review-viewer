@@ -32,7 +32,7 @@ import { listed, useHidden, useLeaves } from './hidden.mjs';
 import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
 import { usePreview } from './previews.mjs';
-import { useSpot } from './spots.mjs';
+import { useLanding } from './spots.mjs';
 import { Icon } from './icons.jsx';
 import { ItemLink } from './ItemLink.jsx';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
@@ -370,13 +370,13 @@ export function ItemElement({ item, view, copy = false, inPreview = false, hidde
   const { target } = item;
   const level = levelOf(item, view);
   const Tag = target && /^(note|finding):/.test(target) ? 'aside' : 'article';
-  const spot = useSpot([copy ? null : `dom:${item.dom}`, target && `card:${target}`], { around });
+  const landing = useLanding([copy ? null : `dom:${item.dom}`, target && `card:${target}`], { around });
   return (
     <Tag
       className={`doc-item doc-${item.kindSlug}${copy ? ' doc-occurrence' : ''}${className}${item.edge ? ` doc-edge-${item.edge}` : ''}`}
       id={copy || inPreview ? undefined : item.dom}
       hidden={hidden}
-      ref={spot}
+      {...landing}
       data-target={target}
       data-card={target ? undefined : `#${item.dom}`}
       data-accepts={target ? item.accepts.join(' ') : undefined}
@@ -832,9 +832,9 @@ function OwnBlock({ block, children }) {
   const accepts = block.accepts ?? COMMENT;
   const row = useContext(ComparisonContext)?.rows.get(dom);
   const mark = useMark(inPage && row ? row : null, 'block');
-  const spot = useSpot([`dom:${dom}`, at != null && `card:at:${at}`]);
+  const landing = useLanding([`dom:${dom}`, at != null && `card:at:${at}`]);
   return (
-    <div className={`doc-block doc-block-${block.block}${mark.className}`} id={inPage ? dom : undefined} ref={spot} {...address(at, accepts)} data-target-head={at != null ? 'row' : undefined}>
+    <div className={`doc-block doc-block-${block.block}${mark.className}`} id={inPage ? dom : undefined} {...landing} {...address(at, accepts)} data-target-head={at != null ? 'row' : undefined}>
       {/* a block has no head of its own: the tag leads it */}
       {mark.tag}
       {mark.box}
@@ -867,7 +867,7 @@ export function Section({ section: s }) {
   const comparison = useContext(ComparisonContext);
   const has = inPage && Boolean(comparison?.has.has(s.dom));
   const mark = useMark((inPage && comparison?.rows.get(s.dom)) || null);
-  const spot = useSpot([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
+  const landing = useLanding([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
   const body = (
     <>
       {s.text && <Prose text={s.text} />}
@@ -889,7 +889,7 @@ export function Section({ section: s }) {
   const H = s.headed ? 'h3' : 'h2';
   return (
     <ScopeContext.Provider value={s.dom}>
-    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}${short ? ' doc-section-short' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} ref={spot} {...address(s.at, s.accepts)}>
+    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}${short ? ' doc-section-short' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} {...landing} {...address(s.at, s.accepts)}>
       <H data-target-head={s.at != null ? '' : undefined}>
         <PartHead at={s.at} how="head" />
         {s.num != null && (
@@ -938,7 +938,7 @@ export const Header = memo(function Header({ tools = null }) {
   const comparison = useContext(ComparisonContext);
   const mark = useMark(comparison?.rows.get('top') ?? null, 'block'); // the summary's: it has no id of its own
   const here = useMemo(() => comparison && { ...comparison, only: false }, [comparison]); // Changed only is about the sections
-  const spot = useSpot([at != null && `card:at:${at}`], { at: 'top' });
+  const landing = useLanding([at != null && `card:at:${at}`], { at: 'top' });
   return (
     <header className={`top${mark.className}`} id="top">
       {doc.kicker && (
@@ -967,7 +967,7 @@ export const Header = memo(function Header({ tools = null }) {
         </p>
       ))}
       {doc.summary && (
-        <div className="summary" ref={spot} {...address(at, COMMENT)} data-target-head={at != null ? '' : undefined}>
+        <div className="summary" {...landing} {...address(at, COMMENT)} data-target-head={at != null ? '' : undefined}>
           <PartHead at={at} how="head" />
           <div className="summary-text">
             <Prose text={doc.summary} />
@@ -1013,9 +1013,9 @@ export const Main = memo(function Main() {
   );
 });
 export function GroupHead({ head }) {
-  const spot = useSpot([`dom:${head.dom}`], { at: head.dom });
+  const landing = useLanding([`dom:${head.dom}`], { at: head.dom });
   return (
-    <h2 className="doc-group-head" id={usePlace() === 'page' ? head.dom : undefined} ref={spot}>
+    <h2 className="doc-group-head" id={usePlace() === 'page' ? head.dom : undefined} {...landing}>
       {head.title}
     </h2>
   );

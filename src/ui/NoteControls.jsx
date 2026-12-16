@@ -283,7 +283,6 @@ export function ReqBox({ view }) {
     return { missing: list };
   });
   const missing = (a.missing || []).map((m, i) => (
-    // eslint-disable-next-line react/no-array-index-key
     <li key={`${i}:${m}`}>
       <span>{m}</span>
       {' '}

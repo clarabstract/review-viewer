@@ -41,8 +41,8 @@ async function open(html, { wide = false } = {}) {
 test('narrow: the button opens the contents as a panel and close puts it away; a contents entry closes it too', async () => {
   const p = await open(renderDoc(doc));
   assert.deepEqual(p.errors, []);
-  const root = p.d.documentElement;
-  await waitFor(() => root.classList.contains('menu-on'), { message: 'the contents never moved to the menu' });
+  const moved = () => p.d.querySelector('.menu-bar').classList.contains('menu-on');
+  await waitFor(moved, { message: 'the contents never moved to the menu' });
   assert.equal(p.d.querySelectorAll('.menu-btn').length, 1);
   assert.equal(p.d.querySelectorAll('dialog.menu-dialog').length, 1);
   const btn = p.btn();
@@ -56,7 +56,6 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
   btn.click();
   await waitFor(() => p.dialog().open, { message: 'the panel never opened' });
   assert.equal(p.dialog().open, true);
-  assert.ok(root.classList.contains('menu-open'));
   assert.equal(btn.getAttribute('aria-expanded'), 'true');
   assert.equal(p.d.activeElement, p.d.querySelector('.menu-close'));
   assert.match(p.dialog().textContent, /ContentsChoicesLIMITExports/);
@@ -64,7 +63,6 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
   p.d.querySelector('.menu-close').click();
   await waitFor(() => !p.dialog().open, { message: 'the panel never closed' });
   assert.equal(p.dialog().open, false);
-  assert.ok(!root.classList.contains('menu-open'));
   assert.equal(btn.getAttribute('aria-expanded'), 'false');
 
   btn.click();
@@ -74,9 +72,8 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
   assert.equal(p.dialog().open, false, 'an entry closes the panel, so the page can scroll to it');
   btn.click();
   await waitFor(() => p.dialog().open, { message: 'the panel never opened' });
-  p.dialog().dispatchEvent(new p.w.Event('close')); // Escape
-  await waitFor(() => !root.classList.contains('menu-open'), { message: 'the menu never went' });
-  assert.ok(!root.classList.contains('menu-open'));
+  p.dialog().close(); // Escape
+  await waitFor(() => btn.getAttribute('aria-expanded') === 'false', { message: 'the button never said so' });
 });
 
 test('in the panel the contents stay live: the detail control answers and What changed has its slot', async () => {

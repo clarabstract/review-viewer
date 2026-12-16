@@ -11,7 +11,7 @@
 
 import { useContext, useEffect, useEffectEvent, useState } from 'react';
 import useLocalStorageState from 'use-local-storage-state';
-import { DocumentContext, usePlaces } from '../doc/context.mjs';
+import { DocumentContext, SpotsContext, usePlaces } from '../doc/context.mjs';
 import { ItemLink } from '../doc/ItemLink.jsx';
 import { scrollAnchor } from './place.mjs';
 
@@ -24,6 +24,7 @@ export function ReturnOffer({ name }) {
   const [kept, keep] = useLocalStorageState(`review-return:${name}`);
   const { holders } = useContext(DocumentContext);
   const places = usePlaces();
+  const spots = useContext(SpotsContext);
   // the title of the section an element id is in, as its heading says it
   const titleOf = (id) => {
     const s = places.get(holders.get(id)?.section)?.section;
@@ -34,7 +35,7 @@ export function ReturnOffer({ name }) {
 
   // remembering the place, once the reader has moved
   const remember = useEffectEvent(() => {
-    const a = scrollAnchor();
+    const a = scrollAnchor(spots);
     if (a) keep({ id: a.id, title: titleOf(a.id), y: window.scrollY, at: Date.now() });
   });
   useEffect(() => {
@@ -49,12 +50,12 @@ export function ReturnOffer({ name }) {
     const onHidden = () => { if (document.visibilityState === 'hidden') now(); };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pagehide', now);
-    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('visibilitychange', onHidden);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pagehide', now);
-      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('visibilitychange', onHidden);
     };
   }, []);
 
@@ -62,7 +63,7 @@ export function ReturnOffer({ name }) {
   const check = useEffectEvent(() => {
     if (location.hash || window.scrollY > window.innerHeight / 2) return;
     const r = usable(kept);
-    if (!r || !document.getElementById(r.id) || Date.now() - r.at < RETURN_AFTER || !(r.y > window.innerHeight)) return;
+    if (!r || !spots.find(`dom:${r.id}`) || Date.now() - r.at < RETURN_AFTER || !(r.y > window.innerHeight)) return;
     setOffer({ id: r.id, title: r.title, from: window.scrollY });
   });
   useEffect(() => {

@@ -6,13 +6,13 @@
 // decided" set to yes asks where it was said (findDecision), takes the
 // reviewer's pick (actOnProposal) or their own words (sayDecision).
 
-import { autoUpdate, flip, offset, shift, size, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
+import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useMutation } from '@apollo/client/react';
-import { Fragment, useContext, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
 import { here, scrollToPlace, shown } from '../client/place.mjs';
-import { ActionsContext, DraftsContext, OpenPillContext, ReviewContext, SpotsContext } from '../doc/context.mjs';
+import { ActionsContext, DraftsContext, OpenPillContext, ReviewContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { dropped, nowSaved, onItsWay, notSaved, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
@@ -21,6 +21,7 @@ import { useReview } from './LiveRoot.jsx';
 import { Markdown } from './Markdown.jsx';
 import { Refs } from './Refs.jsx';
 import { useSendKeys } from './review-saves.mjs';
+import { useRoom } from './room.mjs';
 
 const FACTORS = [
   { key: 'decided', name: 'Already decided', values: ['yes', 'partly', 'no'] },
@@ -234,9 +235,14 @@ export function Attention() {
 
   // Under its pill, or above it when it doesn't fit below; taller than both,
   // it goes on the roomier side and scrolls inside.
+  const [room, maxHeight] = useRoom(120);
   const { refs, floatingStyles, context } = useFloating({
     open: Boolean(open) && !gone,
-    onOpenChange: (on) => { if (!on) togglePill(null); },
+    onOpenChange: (_on, _e, why) => {
+      // Escape gives focus back to its pill
+      if (why === 'escape-key' && refs.floating.current.contains(document.activeElement)) open.el.focus({ preventScroll: true });
+      togglePill(null);
+    },
     elements: { reference: open?.el },
     placement: 'bottom-start',
     transform: false,
@@ -245,22 +251,12 @@ export function Attention() {
       offset(6),
       flip({ padding: 8 }),
       shift({ padding: 8 }),
-      size({ padding: 8, apply: ({ availableHeight, elements }) => Object.assign(elements.floating.style, { maxHeight: `${Math.max(120, availableHeight)}px`, overflowY: 'auto' }) }),
+      room,
     ],
   });
   // a click elsewhere closes it; the pill's own click is LevelPill.jsx's
-  const dismiss = useDismiss(context, { escapeKey: false, outsidePressEvent: 'click' });
+  const dismiss = useDismiss(context, { escapeKey: useContext(TopmostContext) === 'why', outsidePressEvent: 'click' });
   const { getFloatingProps } = useInteractions([dismiss]);
-  const onEscape = useEffectEvent((e) => {
-    if (!open || e.key !== 'Escape' || e.defaultPrevented) return;
-    e.preventDefault();
-    togglePill(null);
-  });
-  useEffect(() => {
-    const onKey = (e) => onEscape(e);
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
 
   // A new level moves the item to where its level is on the page, and the
   // page is drawn again in place: the reader stays where they are, with
@@ -268,10 +264,10 @@ export function Attention() {
   const levelOf = (list, id) => list?.find((r) => r.target === id)?.page;
   const regroup = async (id, own) => {
     const before = levelOf(att?.items, id);
-    const place = here();
+    const place = here(spots);
     const now = await own.redraw();
     if (!now || levelOf(now.attention?.items, id) === before) return;
-    scrollToPlace(place);
+    scrollToPlace(spots, place);
     const pill = spots.find(`pill:${id}`)?.el;
     // still typing in the popup: it stays, by the pill where that is now
     const typing = drafts.now(decisionKey(id)) && refs.floating.current?.contains(document.activeElement);
@@ -349,7 +345,7 @@ export function Attention() {
 
   if (!open || gone) return null;
   return (
-    <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={refs.setFloating} style={floatingStyles} {...getFloatingProps()}>
+    <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={refs.setFloating} style={maxHeight === null ? floatingStyles : { ...floatingStyles, maxHeight, overflowY: 'auto' }} {...getFloatingProps()}>
       <PopBody key={open.key} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
     </div>
   );

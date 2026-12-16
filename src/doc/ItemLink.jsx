@@ -16,7 +16,7 @@ import { usePreview } from './previews.mjs';
 // and the anchor's own attributes.
 export function ItemLink({ to, icon = true, preview = true, tap, onClick, className = '', children, ...rest }) {
   const what = useContext(DocumentContext)?.places.get(to);
-  const handlers = usePreview(preview && what ? { dom: to } : null, { tap, onClick });
+  const handlers = usePreview(preview && what ? { dom: to } : null, { tap, to, onClick });
   const kind = what ? kindOf(what) : null;
   const drawn = Boolean(kind && icon);
   return (

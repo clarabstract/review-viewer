@@ -2,7 +2,7 @@
 // page it is about: a tag in its head, which opens a box under the head with
 // what changed (useMark). The comparison itself is comparison.mjs's.
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Refs } from './Refs.jsx';
 
 export const SYMBOL = { added: '+', changed: '•', removed: '−' };
@@ -72,7 +72,20 @@ function CaseChanges({ cases }) {
   ));
 }
 
-function ChangeBox({ row, open }) {
+// Escape closes an open box and puts focus back on its tag, when nothing floats over the page (what does stops the key at the document); with several open, one at a time.
+function ChangeBox({ row, open, close }) {
+  // (on window, not through Floating UI, which the server would have to load to draw the page)
+  const onKey = useEffectEvent((e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    close();
+  });
+  useEffect(() => {
+    if (!open) return undefined;
+    const key = (e) => onKey(e);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [open]);
   return (
     <div className="chg-box" hidden={!open}>
       <dl>
@@ -118,23 +131,15 @@ export function useMark(row, as = 'item') {
   const [opened, setOpened] = useState(null); // the row whose box is open: another comparison's starts closed
   const tag = useRef(null);
   const open = Boolean(row) && opened === row;
-  // Escape closes an open box and puts focus back on its tag
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      e.preventDefault();
-      setOpened(null);
-      tag.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  const close = () => {
+    setOpened(null);
+    tag.current?.focus({ preventScroll: true });
+  };
   if (!row) return NO_MARK;
   const changed = row.change === 'changed';
   return {
     className: as === 'block' ? ` chg-has chg-block-${row.change}` : ` chg chg-${row.change}`,
     tag: <Tag row={row} open={open} toggle={changed ? () => setOpened(open ? null : row) : undefined} tagRef={tag} />,
-    box: changed ? <ChangeBox row={row} open={open} /> : null,
+    box: changed ? <ChangeBox row={row} open={open} close={close} /> : null,
   };
 }

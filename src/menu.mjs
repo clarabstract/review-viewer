@@ -6,16 +6,16 @@
 
 export const MENU_CSS = `
 .menu-bar, .menu-btn, .menu-dialog:not([open]) { display: none; }
-html.menu-open { overflow: hidden; scrollbar-gutter: stable; }
+/* the page stands still behind the panel */
 @media not all and (min-width: 61em) {
-  html.menu-on { --bar1: 44px; }
-  html.menu-on .page { padding-top: calc(44px + 0.75rem); }
-  html.menu-on [id] { scroll-margin-top: calc(var(--conn-h, 0px) + 44px + 0.5rem); }
+  /* the bar leads the page: what comes after it makes room for it */
+  .menu-on ~ .page { padding-top: calc(44px + 0.75rem); }
+  .menu-on ~ .page [id] { scroll-margin-top: calc(var(--conn-h, 0px) + 44px + 0.5rem); }
   /* under the connection banner (--conn-h), under everything that opens over the page */
-  html.menu-on .menu-bar { display: flex; align-items: center; position: fixed; z-index: 5; top: var(--conn-h, 0px); left: 0; right: 0; height: 44px; background: var(--bg); border-bottom: 1px solid var(--rule); }
-  html.menu-on .menu-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--rule); background: var(--bg); color: var(--fg); cursor: pointer; }
+  .menu-bar.menu-on { display: flex; align-items: center; position: fixed; z-index: 5; top: var(--conn-h, 0px); left: 0; right: 0; height: 44px; background: var(--bg); border-bottom: 1px solid var(--rule); }
+  .menu-on .menu-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--rule); background: var(--bg); color: var(--fg); cursor: pointer; }
   .menu-where { flex: 1; min-width: 0; padding: 0 0.8rem; font: 700 1rem/1.2 var(--serif, Georgia, serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .menu-dialog[open] { display: flex; flex-direction: column; position: fixed; inset: 0 auto auto 0; box-sizing: border-box; width: min(22rem, 88vw); max-width: none; height: 100vh; height: var(--menu-h, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--accent); background: var(--bg); color: var(--fg); box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35); overscroll-behavior: contain; animation: menu-in 0.2s ease-out; }
+  .menu-dialog[open] { display: flex; flex-direction: column; position: fixed; inset: 0 auto auto 0; box-sizing: border-box; width: min(22rem, 88vw); max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--accent); background: var(--bg); color: var(--fg); box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35); overscroll-behavior: contain; animation: menu-in 0.2s ease-out; }
   .menu-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   .menu-head { display: flex; flex-wrap: wrap; align-items: center; padding: 0 0 0 1rem; border-bottom: 1px solid var(--rule); }
   .menu-title { flex: 1; font-weight: 700; }

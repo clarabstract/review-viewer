@@ -179,7 +179,7 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
       clearTimeout(watchdog);
       sub.unsubscribe();
     };
-  }, [client, generation, expired]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [client, generation, expired]); // eslint-disable-line react-hooks/exhaustive-deps -- for a change of these alone, with the rest as it is then
 
   // a subscription that ended starts again: 1 s, 2 s, 4 s ... up to 30 s
   useEffect(() => {
@@ -198,12 +198,12 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
     const visible = () => { if (document.visibilityState === 'visible') again(); };
     const shown = (e) => { if (e.persisted) again(); };
     const focused = () => { if (ended) again(); };
-    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('visibilitychange', visible);
     window.addEventListener('online', again);
     window.addEventListener('pageshow', shown);
     window.addEventListener('focus', focused);
     return () => {
-      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', again);
       window.removeEventListener('pageshow', shown);
       window.removeEventListener('focus', focused);
@@ -213,14 +213,14 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
   // the notice: a version other than the first, code other than the page's, a version that can't be read
   useEffect(() => {
     if (review && pageVersion !== null && !redrawing && reviewVersion !== pageVersion) dispatchNotice({ type: 'content', target: reviewVersion, detail: contentDetail(review) });
-  }, [review, pageVersion, redrawing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [review, pageVersion, redrawing]); // eslint-disable-line react-hooks/exhaustive-deps -- for a change of these alone, with the rest as it is then
   useEffect(() => {
     const build = cfg().build;
     if (review && build && review.build && review.build !== build) dispatchNotice({ type: 'build', target: review.build });
-  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [review]); // eslint-disable-line react-hooks/exhaustive-deps -- for a change of these alone, with the rest as it is then
   useEffect(() => {
     if (unreadable) dispatchNotice({ type: 'content', target: 'unreadable', detail: text.unreadable(unreadable) });
-  }, [unreadable]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [unreadable]); // eslint-disable-line react-hooks/exhaustive-deps -- for a change of these alone, with the rest as it is then
 
   const value = { connection, notice, unreadable: Boolean(unreadable), pageVersion, dismiss: () => dispatchNotice({ type: 'dismiss' }), reload, ownChange };
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;

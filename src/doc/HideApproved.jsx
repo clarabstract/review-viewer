@@ -2,7 +2,9 @@
 // when something is hidden.
 
 import { Component, useContext } from 'react';
-import { FiltersContext, ReviewContext } from './context.mjs';
+import { DocumentContext, FiltersContext, ReviewContext, ScopeContext, SpotsContext } from './context.mjs';
+import { domOf } from './folds.mjs';
+import { focusOn, useSpot } from './spots.mjs';
 
 // `hidden`: how many of the list's findings are left out. `all`: there is
 // nothing else to show of the list. `approved`: the list itself is. While Hide
@@ -11,6 +13,7 @@ import { FiltersContext, ReviewContext } from './context.mjs';
 export function HideApproved({ hidden, all, approved }) {
   const { openOnly, setOpenOnly, hideApproved, setHideApproved } = useContext(FiltersContext);
   const on = openOnly || hideApproved;
+  const spot = useSpot([`hide:${domOf(useContext(ScopeContext))}`]);
   const press = () => {
     setHideApproved(!on);
     if (on) setOpenOnly(false);
@@ -19,14 +22,12 @@ export function HideApproved({ hidden, all, approved }) {
   return (
     <span className="doc-hide">
       <span className="doc-hide-said" role="status">{hidden ? `${all && approved ? 'Approved · ' : ''}${count}` : ''}</span>
-      <button type="button" className="rv-btn" data-hide-approved="" aria-pressed={String(on)} onClick={press}>Hide approved</button>
+      <button type="button" className="rv-btn" data-hide-approved="" ref={spot} aria-pressed={String(on)} onClick={press}>Hide approved</button>
     </span>
   );
 }
 
 const shows = (el) => el.getClientRects().length > 0;
-const PARTS = 'main .doc-item, main .doc-section';
-const CONTROLS = 'button:not([disabled]), summary, a[href], textarea, input';
 
 // Around a press that hides what was pressed: the page stays where it is, and
 // focus goes to the next item left in the list, else to the list's switch. A
@@ -35,9 +36,9 @@ class Keep extends Component {
   getSnapshotBeforeUpdate(was) {
     if (!this.props.on && !was.on) return null;
     const el = document.activeElement;
-    if (!el?.closest('main') || !shows(el)) return null;
-    const parts = [];
-    for (let p = el.closest(PARTS); p; p = p.parentElement.closest(PARTS)) parts.push({ el: p, ...edges(p) });
+    // the items and the section it is in, innermost first
+    const parts = this.parts().filter((p) => p.el.contains(el)).reverse().map((p) => ({ ...p, ...edges(p.el) }));
+    if (!parts.length || !shows(el)) return null;
     const { top, bottom } = edges(el);
     return bottom > 0 && top < window.innerHeight ? { el, top, parts } : null;
   }
@@ -54,12 +55,20 @@ class Keep extends Component {
     if (!part) return;
     // what follows stays where it was, or the top of the list if that was in view
     const gone = around[around.indexOf(part) - 1];
-    const items = [...part.el.querySelectorAll('.doc-item')].filter(shows);
-    const next = gone && (items.find((i) => gone.el.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) ?? items.at(-1));
-    const to = (next && [...next.querySelectorAll(CONTROLS)].find(shows)) ?? part.el.querySelector('[data-hide-approved]');
-    to?.focus({ preventScroll: true });
+    const { spots } = this.props;
+    const items = this.parts().filter((p) => p.item && p.el !== part.el && part.el.contains(p.el) && shows(p.el));
+    const next = gone && (items.find((i) => gone.el.compareDocumentPosition(i.el) & Node.DOCUMENT_POSITION_FOLLOWING) ?? items.at(-1));
+    // an item's speech bubble is the first control in it
+    const to = next ? spots.inside(`bubble:${next.item.target}`, next.el) ?? next : spots.inside(`hide:${part.id}`, part.el);
+    if (to) focusOn(to);
     if (part.top < 0 && !items.length) stay(edges(part.el).bottom - part.bottom);
-    else if (gone && gone.top < 0 && next && edges(next).top < gone.bottom) stay(edges(next).top - gone.bottom);
+    else if (gone && gone.top < 0 && next && edges(next.el).top < gone.bottom) stay(edges(next.el).top - gone.bottom);
+  }
+
+  // the items and sections of the page, in its order: [{ id, el, item }]
+  parts() {
+    const { spots, places } = this.props;
+    return spots.parts().map((p) => ({ ...p, ...places.get(p.id) })).filter((p) => p.item || p.section);
   }
 
   render() {
@@ -77,5 +86,5 @@ const stay = (moved) => {
 export function KeepPlace() {
   useContext(ReviewContext); // drawn again with every answer
   const { openOnly, hideApproved } = useContext(FiltersContext);
-  return <Keep on={openOnly || hideApproved} />;
+  return <Keep on={openOnly || hideApproved} spots={useContext(SpotsContext)} places={useContext(DocumentContext).places} />;
 }

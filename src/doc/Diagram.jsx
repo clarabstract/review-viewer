@@ -87,7 +87,7 @@ export function Diagram({ drawn }) {
     <figure className="doc-diagram">
       {drawn.legend && <Key map={drawn} narrow={narrow} />}
       {own && hydrated && <DiagramHints of={at} />}
-      <div className={own && redrawn ? 'diagram chg-ghostmap' : 'diagram'} ref={at} onClickCapture={opens ? onTap : undefined}>
+      <div className={own && redrawn ? 'diagram chg-ghostmap' : 'diagram'} ref={at} tabIndex={opens ? -1 : undefined} onClickCapture={opens ? onTap : undefined}>
         <Drawing diagram={diagram} />
       </div>
       {drawn.caption && (

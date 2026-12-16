@@ -11,7 +11,7 @@
 
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useHidden } from './hidden.mjs';
-import { ChangesContext, FiltersContext, ViewContext } from './context.mjs';
+import { ChangesContext, FiltersContext, SpotsContext, ViewContext } from './context.mjs';
 import { useHydrated } from './hooks.mjs';
 import { ItemLink } from './ItemLink.jsx';
 
@@ -30,7 +30,7 @@ const HIDES = {
 
 function ViewControl({ live, view }) {
   const { chooseView: choose } = useContext(FiltersContext);
-  const ref = useRef(null);
+  const buttons = useRef({});
   const onKeyDown = (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
@@ -38,12 +38,12 @@ function ViewControl({ live, view }) {
     const i = VIEWS.findIndex(([v]) => v === view);
     const next = VIEWS[(i + step + VIEWS.length) % VIEWS.length][0];
     choose(next);
-    ref.current?.querySelector(`[data-view="${next}"]`)?.focus();
+    buttons.current[next].focus();
   };
   return (
-    <div className="view-ctl" role="radiogroup" aria-label="Detail" hidden={!live} ref={ref} onKeyDown={onKeyDown}>
+    <div className="view-ctl" role="radiogroup" aria-label="Detail" hidden={!live} onKeyDown={onKeyDown}>
       {VIEWS.map(([v, label]) => (
-        <button key={v} type="button" role="radio" aria-checked={String(v === view)} tabIndex={live ? (v === view ? 0 : -1) : undefined} data-view={v} onClick={() => choose(v)}>
+        <button key={v} type="button" role="radio" aria-checked={String(v === view)} tabIndex={live ? (v === view ? 0 : -1) : undefined} data-view={v} ref={(el) => { buttons.current[v] = el; }} onClick={() => choose(v)}>
           {label}
         </button>
       ))}
@@ -53,13 +53,13 @@ function ViewControl({ live, view }) {
 
 const Title = ({ item }) => (item.code ? <code>{item.title}</code> : item.title);
 
-const Section = memo(function Section({ s, current, item, open, onToggle, inMenu }) {
+const Section = memo(function Section({ s, current, item, open, onToggle, inMenu, onGo, reading }) {
   const isHidden = useHidden();
   const items = s.items.filter((it) => !isHidden(it.dom));
   const head = (
     <>
       {/* its number and place say it is a section */}
-      <ItemLink to={s.dom} icon={false} preview={false} aria-current={current ? 'location' : undefined}>
+      <ItemLink to={s.dom} icon={false} preview={false} onClick={onGo} ref={current && !item ? reading : undefined} aria-current={current ? 'location' : undefined}>
         {s.num != null && (
           <>
             <span className="num">{s.num}.</span>{' '}
@@ -83,7 +83,7 @@ const Section = memo(function Section({ s, current, item, open, onToggle, inMenu
         <ul>
           {items.map((it) => (
             <li key={it.dom}>
-              <ItemLink to={it.dom} preview={!inMenu} tap="follow" aria-current={it.dom === item ? 'true' : undefined}>
+              <ItemLink to={it.dom} preview={!inMenu} tap="follow" onClick={onGo} ref={it.dom === item ? reading : undefined} aria-current={it.dom === item ? 'true' : undefined}>
                 <Title item={it} />
               </ItemLink>
             </li>
@@ -96,17 +96,18 @@ const Section = memo(function Section({ s, current, item, open, onToggle, inMenu
 
 // Where the reader is: the last section whose top is above 30% of the
 // window (else the first), and within it the last item above that line.
-function whereNow(sections) {
+function whereNow(sections, spots) {
+  const elementOf = (dom) => spots.find(`dom:${dom}`)?.el;
   const line = window.innerHeight * 0.3;
   let cur = null;
   for (const s of sections) {
-    const n = document.getElementById(s.dom);
+    const n = elementOf(s.dom);
     if (n && n.getBoundingClientRect().top < line) cur = s;
   }
   if (!cur) cur = sections[0] ?? null;
   let item = null;
   for (const it of cur?.items ?? []) {
-    const n = document.getElementById(it.dom);
+    const n = elementOf(it.dom);
     if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = it.dom;
   }
   return { section: cur?.dom ?? null, item };
@@ -126,6 +127,7 @@ function runsOf(sections) {
 // What the contents know: the section and item being read, and which sections are open.
 export function useContents(nav) {
   const live = useHydrated();
+  const spots = useContext(SpotsContext);
   const [where, setWhere] = useState({ section: null, item: null });
   // the one being read opens (and stays open), and the reader can open or close any
   const [opened, setOpened] = useState({});
@@ -138,7 +140,7 @@ export function useContents(nav) {
     let reading = null;
     const mark = () => {
       queued = false;
-      const now = whereNow(nav.sections);
+      const now = whereNow(nav.sections, spots);
       setWhere((was) => (was.section === now.section && was.item === now.item ? was : now));
       if (now.section && now.section !== reading) setOpened((o) => ({ ...o, [now.section]: true }));
       reading = now.section;
@@ -151,7 +153,7 @@ export function useContents(nav) {
     mark();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, [live, nav]);
+  }, [live, nav, spots]);
 
   const onToggle = useCallback((dom, isOpen) => setOpened((o) => (Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen })), []);
 
@@ -160,27 +162,27 @@ export function useContents(nav) {
 
 // `indexHref`: where the shared server's list of reviews is (null when the
 // page has no such list, as in a static copy), linked at the top.
-// `inMenu`: it is in the phone menu's dialog, where a tap only goes somewhere.
-export const Contents = memo(function Contents({ nav, contents, indexHref = null, inMenu = false }) {
+// `inMenu`: it is in the phone menu's dialog, where a tap only goes somewhere,
+// and `onGo` puts the menu away first. `reading`: a ref for the entry being read.
+export const Contents = memo(function Contents({ nav, contents, indexHref = null, inMenu = false, onGo, reading }) {
   const { where, opened, onToggle, listOpen, setListOpen } = contents;
   const detail = useContext(ViewContext);
   const changes = useContext(ChangesContext);
   const live = detail !== null;
   const view = detail ?? 'default';
-  const listRef = useRef(null);
+  const side = useRef(null);
 
   // keep the item being read in view, when the sidebar scrolls on its own
   useEffect(() => {
-    const a = listRef.current?.querySelector('.toc-sec ul a[aria-current]');
-    const side = a?.closest('.toc-nav');
-    if (!a || !side || side.scrollHeight <= side.clientHeight || getComputedStyle(side).position !== 'sticky') return;
-    const r = a.getBoundingClientRect();
-    const b = side.getBoundingClientRect();
-    if (r.top < b.top || r.bottom > b.bottom) side.scrollTop += r.top - b.top - side.clientHeight / 3;
-  }, [where.item]);
+    const el = side.current;
+    if (inMenu || !where.item || !reading.current || el.scrollHeight <= el.clientHeight || getComputedStyle(el).position !== 'sticky') return;
+    const r = reading.current.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) el.scrollBy(0, r.top - b.top - el.clientHeight / 3);
+  }, [where.item, inMenu, reading]);
 
   return (
-    <>
+    <nav className="toc-nav" aria-label="Contents" ref={side}>
       {indexHref && (
         <p className="toc-index">
           <a href={indexHref}>← All reviews</a>
@@ -195,7 +197,7 @@ export const Contents = memo(function Contents({ nav, contents, indexHref = null
         <p className="view-none">No attention ratings yet, so there is no detail filter and every item shows in full.</p>
       )}
       <div className="chg-slot">{changes?.control}</div>
-      <details suppressHydrationWarning className="toc" open={listOpen} onToggle={(e) => { if (e.target === e.currentTarget) setListOpen(e.currentTarget.open); }} ref={listRef}>
+      <details suppressHydrationWarning className="toc" open={listOpen} onToggle={(e) => { if (e.target === e.currentTarget) setListOpen(e.currentTarget.open); }}>
         <summary>Contents</summary>
         {runsOf(nav.sections).map((run, i) => (
           <Fragment key={i}>
@@ -210,12 +212,14 @@ export const Contents = memo(function Contents({ nav, contents, indexHref = null
                   open={Boolean(opened[s.dom])}
                   onToggle={onToggle}
                   inMenu={inMenu}
+                  onGo={onGo}
+                  reading={reading}
                 />
               ))}
             </ul>
           </Fragment>
         ))}
       </details>
-    </>
+    </nav>
   );
 });

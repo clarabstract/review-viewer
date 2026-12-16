@@ -24,7 +24,8 @@ export function Acts({ view, how }) {
   if (questions) parts.push(`${questions} question${questions === 1 ? '' : 's'}${waiting ? ` (${waiting} waiting)` : ''}`);
   if (fresh) parts.push(`${fresh} new`);
   return (
-    <span className={`ia-acts ia-${how}`} data-target={target}>
+    // a press here is for the panel it opens, which a press elsewhere closes (Panel.jsx)
+    <span className={`ia-acts ia-${how}`} data-target={target} onPointerDown={(e) => e.stopPropagation()}>
       <button
         type="button"
         ref={anchor}

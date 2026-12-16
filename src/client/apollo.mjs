@@ -66,6 +66,7 @@ export const fetchWithin = (ms, fetchFn = fetchNow) => (uri, init = {}) => {
   const timer = setTimeout(() => stop(new DOMException('The request timed out.', 'TimeoutError')), ms);
   if (outer) {
     if (outer.aborted) follow();
+    // eslint-disable-next-line no-restricted-syntax -- a signal, not the page
     else outer.addEventListener('abort', follow, { once: true });
   }
   return fetchFn(uri, { ...init, signal: own.signal });

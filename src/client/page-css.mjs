@@ -16,7 +16,7 @@ export const PAGE_CSS = [
   '  .rv-scroll-hint { display: none; }',
   '  .rv-tap-hint { display: block; margin: 0 0 0.3rem; font-size: 0.82rem; color: var(--muted); }',
   '}',
-  '.rv-viewer { z-index: 50; background: var(--surface); display: flex; flex-direction: column; }',
+  '.rv-viewer { z-index: 50; box-sizing: border-box; padding-top: var(--conn-h, 0px); background: var(--surface); display: flex; flex-direction: column; }',
   '.rv-viewer-bar { display: flex; gap: 0.5rem; justify-content: flex-end; padding: 0.5rem; border-bottom: 1px solid var(--rule); }',
   '.rv-viewer-bar button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); border-radius: 4px; }',
   '.rv-viewer-pane { flex: 1; overflow: auto; padding: 0.5rem; -webkit-overflow-scrolling: touch; }',

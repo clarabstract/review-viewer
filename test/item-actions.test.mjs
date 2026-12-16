@@ -306,7 +306,7 @@ test('the panel opens beside its item when there is room, and never under the ba
   const layout = (w) => {
     Object.defineProperty(w.HTMLHtmlElement.prototype, 'clientHeight', { configurable: true, get: () => 768 });
     Object.defineProperty(w.HTMLHtmlElement.prototype, 'clientWidth', { configurable: true, get: () => 1200 });
-    Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return this.classList.contains('ia-panel') ? 450 : 0; } });
+    Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return this.classList.contains('ia-panel') ? 450 : this.className === 'rv-bars' ? w.barsHeight ?? 0 : 0; } });
     Object.defineProperty(w.HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return this.classList.contains('ia-panel') ? 448 : 0; } });
     const rect = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b, width: r - l, height: b - t, x: l, y: t });
     w.HTMLElement.prototype.getBoundingClientRect = function () {
@@ -327,10 +327,12 @@ test('the panel opens beside its item when there is room, and never under the ba
   p.openOn('note:A', 'comment');
   await settle(0);
   assert.equal(panel.style.top, '44px');
-  // with a bar pinned at the top, never under it
-  p.key(p.d.body, 'Escape');
-  p.d.documentElement.style.setProperty('--conn-h', '60px');
-  p.openOn('note:A', 'comment');
+  // with a bar pinned at the top (a save failed: not connected), never under it
+  p.w.barsHeight = 60;
+  p.server.offline = true;
+  p.type(panel.querySelector('.ia-text'), 'a comment');
+  panel.querySelector('.ia-submit').click();
+  await p.waitFor(() => p.w.getComputedStyle(p.d.documentElement).getPropertyValue('--conn-h').trim() === '60px', 'the bar made no room');
   await settle(0);
   assert.equal(panel.style.top, '68px');
 });

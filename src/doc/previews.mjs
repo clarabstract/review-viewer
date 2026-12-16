@@ -3,7 +3,7 @@
 // popover they open (src/client/Previews.jsx) is one for the whole page.
 
 import { useContext } from 'react';
-import { DocumentContext, PreviewsContext, ScopeContext, usePlace } from './context.mjs';
+import { DocumentContext, FollowContext, PreviewsContext, ScopeContext, usePlace } from './context.mjs';
 
 // Whether a link in this scope (folds.mjs) is already inside what it names,
 // on its own entry or on a copy: a preview would show what is around it.
@@ -20,13 +20,19 @@ function isInside(scope, dom, holders) {
 //   tap      what a tap does: 'preview' (the first previews, the second follows the link),
 //            'follow' (it follows the link) or 'only' (it previews, and a second puts it away)
 //   big      beside a target this can be wide, the preview goes by the pointer
-//   onClick  what the element does of its own on a click, after
-export function usePreview(what, { tap = 'preview', big = false, onClick } = {}) {
+//   to       the element id on the page it is a link to, where a click that isn't a preview's goes
+//   onClick  what the element does of its own on a click, before it goes there
+export function usePreview(what, { tap = 'preview', big = false, to = null, onClick } = {}) {
+  const follow = useContext(FollowContext);
   const previews = useContext(PreviewsContext);
   const holders = useContext(DocumentContext)?.holders;
   const scope = useContext(ScopeContext);
   const inPreview = usePlace() === 'preview';
-  if (!previews || !what || inPreview) return onClick ? { onClick } : {};
+  const go = (e) => {
+    onClick?.(e);
+    if (to != null) follow(e, to);
+  };
+  if (!previews || !what || inPreview) return onClick || to != null ? { onClick: go } : {};
   // worked out when something happens, not for every link drawn
   const when = (f) => (e) => { if (what.dom == null || !isInside(scope, what.dom, holders)) f(e); };
   return {
@@ -36,9 +42,10 @@ export function usePreview(what, { tap = 'preview', big = false, onClick } = {})
     onPointerDown: previews.press,
     onFocus: when((e) => previews.focus(e, what)),
     onBlur: previews.blur,
+    onKeyDown: previews.key,
     onClick: (e) => {
       when(() => previews.click(e, what, { tap, big }))(e);
-      onClick?.(e);
+      go(e);
     },
   };
 }

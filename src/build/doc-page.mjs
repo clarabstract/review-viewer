@@ -1,135 +1,11 @@
 // Built by scripts/build.mjs (npm run build). Do not edit.
 
 // src/doc/App.jsx
-import { useCallback as useCallback6, useContext as useContext20, useMemo as useMemo9, useState as useState9 } from "react";
+import { useCallback as useCallback7, useContext as useContext20, useMemo as useMemo10, useRef as useRef7, useState as useState10 } from "react";
 import useLocalStorageState2 from "use-local-storage-state";
 
 // src/ui/Menu.jsx
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-
-// src/doc/hooks.mjs
-import { useMemo, useSyncExternalStore } from "react";
-var never = () => () => {
-};
-var useHydrated = () => useSyncExternalStore(never, () => true, () => false);
-function useMediaQuery(query, server = false) {
-  const [subscribe, matches] = useMemo(() => {
-    const list = typeof window === "undefined" || !window.matchMedia ? null : window.matchMedia(query);
-    return [
-      (changed) => {
-        list?.addEventListener("change", changed);
-        return () => list?.removeEventListener("change", changed);
-      },
-      () => list ? list.matches : server
-    ];
-  }, [query, server]);
-  return useSyncExternalStore(subscribe, matches, () => server);
-}
-var useNarrow = () => useMediaQuery("(max-width: 700px)");
-
-// src/ui/Menu.jsx
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-function useInMenu() {
-  const beside = useMediaQuery("(min-width: 61em)", true);
-  const hydrated = useHydrated();
-  return hydrated && !beside && typeof HTMLDialogElement === "function" && typeof HTMLDialogElement.prototype.showModal === "function";
-}
-var VIEW = { high: "Must look", all: "All shown", default: "Normal" };
-function menuEffect({ view, first, changes }) {
-  const out = [];
-  if (view) out.push(`${VIEW[view] || VIEW.default}${view === "high" && first ? `: ${first} to look at first` : ""}`);
-  if (changes) out.push(`Changes: ${changes.tally}${changes.only ? " (changed only)" : ""}`);
-  return out.join(" · ");
-}
-var BarIcon = () => /* @__PURE__ */ jsx("svg", { width: "22", height: "22", viewBox: "0 0 22 22", "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ jsx("path", { d: "M3 6h16M3 11h16M3 16h16", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round" }) });
-function Menu({ inMenu = false, where = "", view = null, first = null, changes = null, children = null }) {
-  const btn = useRef(null);
-  const dlg = useRef(null);
-  const body = useRef(null);
-  const closeBtn = useRef(null);
-  const [open, setOpen] = useState(false);
-  const [used, setUsed] = useState(false);
-  const size = () => {
-    const vv = window.visualViewport;
-    const keyboard = vv && vv.scale <= 1.01 && window.innerHeight - vv.height > 120;
-    if (keyboard) dlg.current.style.setProperty("--menu-h", `${Math.round(vv.height)}px`);
-    else dlg.current.style.removeProperty("--menu-h");
-  };
-  const openMenu = () => {
-    if (!inMenu || dlg.current.open) return;
-    size();
-    flushSync(() => {
-      setUsed(true);
-      setOpen(true);
-    });
-    dlg.current.showModal();
-    closeBtn.current.focus({ preventScroll: true });
-    const cur = body.current.querySelector('a[aria-current="true"]') || body.current.querySelector("a[aria-current]");
-    if (cur) body.current.scrollTop += cur.getBoundingClientRect().top - body.current.getBoundingClientRect().top - (body.current.clientHeight - cur.offsetHeight) / 2;
-  };
-  const closed = () => {
-    if (!open) return;
-    flushSync(() => setOpen(false));
-    if (btn.current.offsetParent !== null || getComputedStyle(btn.current).display !== "none") btn.current.focus({ preventScroll: true });
-  };
-  const close = () => {
-    if (!dlg.current?.open) return;
-    dlg.current.close();
-    closed();
-  };
-  const onClick = (e) => {
-    if (e.target === dlg.current) {
-      const r = dlg.current.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
-      return;
-    }
-    const a = e.target.closest('a[href^="#"]');
-    if (a && !a.getAttribute("target")) close();
-  };
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle("menu-on", inMenu);
-    return () => document.documentElement.classList.remove("menu-on");
-  }, [inMenu]);
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle("menu-open", open);
-    return () => document.documentElement.classList.remove("menu-open");
-  }, [open]);
-  const onBack = useEffectEvent(close);
-  const onViewport = useEffectEvent(() => {
-    if (open) size();
-  });
-  useEffect(() => {
-    const vv = window.visualViewport;
-    window.addEventListener("popstate", onBack);
-    vv?.addEventListener("resize", onViewport);
-    return () => {
-      window.removeEventListener("popstate", onBack);
-      vv?.removeEventListener("resize", onViewport);
-    };
-  }, []);
-  if (open && !inMenu) setOpen(false);
-  return /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsxs("div", { className: "menu-bar", children: [
-      /* @__PURE__ */ jsx("button", { type: "button", className: "menu-btn", "aria-label": "Menu", "aria-haspopup": "dialog", "aria-expanded": open, ref: btn, onClick: openMenu, children: /* @__PURE__ */ jsx(BarIcon, {}) }),
-      /* @__PURE__ */ jsx("span", { className: "menu-where", "aria-hidden": "true", children: where })
-    ] }),
-    inMenu && /* @__PURE__ */ jsxs("dialog", { className: "menu-dialog", "aria-label": "Contents", ref: dlg, onClick, onClose: closed, children: [
-      /* @__PURE__ */ jsxs("div", { className: "menu-head", children: [
-        /* @__PURE__ */ jsx("span", { className: "menu-title", children: "Contents" }),
-        /* @__PURE__ */ jsx("button", { type: "button", className: "menu-close", "aria-label": "Close menu", ref: closeBtn, onClick: close, children: "×" }),
-        /* @__PURE__ */ jsx("p", { className: "menu-effect", "aria-live": "polite", children: used ? menuEffect({ view, first, changes }) : "" })
-      ] }),
-      /* @__PURE__ */ jsx("div", { className: "menu-body", ref: body, children })
-    ] })
-  ] });
-}
-
-// src/doc/Contents.jsx
-import { Fragment as Fragment2, memo as memo2, useCallback as useCallback2, useContext as useContext5, useEffect as useEffect2, useMemo as useMemo2, useRef as useRef2, useState as useState2 } from "react";
-
-// src/doc/hidden.mjs
-import { useCallback, useContext as useContext2 } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // src/doc/context.mjs
 import { createContext, useContext } from "react";
@@ -227,7 +103,120 @@ var DiagramContext = createContext(null);
 var ComparisonContext = createContext(null);
 var ChangesContext = createContext(null);
 var JumpContext = createContext(nothing);
+var FollowContext = createContext(nothing);
+var LayerContext = createContext(null);
+var TopmostContext = createContext(null);
+var OverlaysContext = createContext([{ progress: false, panel: false }, nothing]);
 var DraftsContext = createContext(null);
+
+// src/doc/hooks.mjs
+import { useMemo, useSyncExternalStore } from "react";
+var never = () => () => {
+};
+var useHydrated = () => useSyncExternalStore(never, () => true, () => false);
+function useMediaQuery(query, server = false) {
+  const [subscribe, matches] = useMemo(() => {
+    const list = typeof window === "undefined" || !window.matchMedia ? null : window.matchMedia(query);
+    return [
+      (changed) => {
+        list?.addEventListener("change", changed);
+        return () => list?.removeEventListener("change", changed);
+      },
+      () => list ? list.matches : server
+    ];
+  }, [query, server]);
+  return useSyncExternalStore(subscribe, matches, () => server);
+}
+var watchViewport = (changed) => {
+  const vv = window.visualViewport;
+  for (const type of ["resize", "scroll"]) {
+    window.addEventListener(type, changed, { passive: true });
+    vv?.addEventListener(type, changed);
+  }
+  return () => {
+    for (const type of ["resize", "scroll"]) {
+      window.removeEventListener(type, changed);
+      vv?.removeEventListener(type, changed);
+    }
+  };
+};
+var useViewport = (read, server = 0) => useSyncExternalStore(watchViewport, read, () => server);
+var aboveKeyboard = () => {
+  const vv = window.visualViewport;
+  return vv && vv.scale <= 1.01 && window.innerHeight - vv.height > 120 ? Math.round(vv.height) : 0;
+};
+var useAboveKeyboard = () => useViewport(aboveKeyboard);
+var useNarrow = () => useMediaQuery("(max-width: 700px)");
+
+// src/ui/Menu.jsx
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+function useInMenu() {
+  const beside = useMediaQuery("(min-width: 61em)", true);
+  const hydrated = useHydrated();
+  return hydrated && !beside && typeof HTMLDialogElement === "function" && typeof HTMLDialogElement.prototype.showModal === "function";
+}
+var VIEW = { high: "Must look", all: "All shown", default: "Normal" };
+function menuEffect({ view, first, changes }) {
+  const out = [];
+  if (view) out.push(`${VIEW[view] || VIEW.default}${view === "high" && first ? `: ${first} to look at first` : ""}`);
+  if (changes) out.push(`Changes: ${changes.tally}${changes.only ? " (changed only)" : ""}`);
+  return out.join(" · ");
+}
+var BarIcon = () => /* @__PURE__ */ jsx("svg", { width: "22", height: "22", viewBox: "0 0 22 22", "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ jsx("path", { d: "M3 6h16M3 11h16M3 16h16", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round" }) });
+var keepEscape = (e) => {
+  if (e.key === "Escape") e.stopPropagation();
+};
+function Menu({ inMenu = false, where = "", view = null, first = null, changes = null, reading, children }) {
+  const [dlg, setDlg] = useState(null);
+  const body = useRef(null);
+  const closeBtn = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [used, setUsed] = useState(false);
+  const height = useAboveKeyboard();
+  const openMenu = () => {
+    if (!dlg || dlg.open) return;
+    setUsed(true);
+    setOpen(true);
+    dlg.showModal();
+    closeBtn.current.focus({ preventScroll: true });
+    if (!reading.current) return;
+    const at = reading.current.getBoundingClientRect();
+    const box = body.current.getBoundingClientRect();
+    body.current.scrollBy(0, at.top - box.top - (box.height - at.height) / 2);
+  };
+  const close = useCallback(() => dlg?.close(), [dlg]);
+  const onClick = (e) => {
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+  };
+  useEffect(() => {
+    window.addEventListener("popstate", close);
+    return () => window.removeEventListener("popstate", close);
+  }, [close]);
+  if (open && !inMenu) setOpen(false);
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsxs("div", { className: inMenu ? "menu-bar menu-on" : "menu-bar", children: [
+      /* @__PURE__ */ jsx("button", { type: "button", className: "menu-btn", "aria-label": "Menu", "aria-haspopup": "dialog", "aria-expanded": open, onClick: openMenu, children: /* @__PURE__ */ jsx(BarIcon, {}) }),
+      /* @__PURE__ */ jsx("span", { className: "menu-where", "aria-hidden": "true", children: where })
+    ] }),
+    open && /* @__PURE__ */ jsx("style", { children: "html { overflow: hidden; scrollbar-gutter: stable; }" }),
+    inMenu && /* @__PURE__ */ jsx("dialog", { className: "menu-dialog", "aria-label": "Contents", ref: setDlg, style: height ? { height } : void 0, onClick, onKeyDown: keepEscape, onClose: () => setOpen(false), children: /* @__PURE__ */ jsxs(LayerContext.Provider, { value: dlg, children: [
+      /* @__PURE__ */ jsxs("div", { className: "menu-head", children: [
+        /* @__PURE__ */ jsx("span", { className: "menu-title", children: "Contents" }),
+        /* @__PURE__ */ jsx("button", { type: "button", className: "menu-close", "aria-label": "Close menu", ref: closeBtn, onClick: close, children: "×" }),
+        /* @__PURE__ */ jsx("p", { className: "menu-effect", "aria-live": "polite", children: used ? menuEffect({ view, first, changes }) : "" })
+      ] }),
+      /* @__PURE__ */ jsx("div", { className: "menu-body", ref: body, children: children(close) })
+    ] }) })
+  ] });
+}
+
+// src/doc/Contents.jsx
+import { Fragment as Fragment2, memo as memo2, useCallback as useCallback3, useContext as useContext5, useEffect as useEffect2, useMemo as useMemo2, useRef as useRef2, useState as useState2 } from "react";
+
+// src/doc/hidden.mjs
+import { useCallback as useCallback2, useContext as useContext2 } from "react";
 
 // src/doc/folds.mjs
 var FOLLOWS = /* @__PURE__ */ new Set(["shown", "body", "normal", "low", "more", "marker", "section"]);
@@ -248,7 +237,7 @@ var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) 
 var useHidden = () => useContext2(HiddenContext);
 function useLeaves() {
   const { openOnly, hideApproved } = useContext2(FiltersContext);
-  return useCallback((target) => openOnly || hideApproved && Boolean(target?.startsWith("finding:")), [openOnly, hideApproved]);
+  return useCallback2((target) => openOnly || hideApproved && Boolean(target?.startsWith("finding:")), [openOnly, hideApproved]);
 }
 function useHiding() {
   const { document: document2, holders } = useContext2(DocumentContext);
@@ -258,7 +247,7 @@ function useHiding() {
   const target = useContext2(TargetContext);
   const landed = useContext2(LandedContext);
   const selection = review?.selection;
-  const hidden = useCallback((dom) => {
+  const hidden = useCallback2((dom) => {
     const item = document2.items[dom];
     if (!leaves(item.target) || !selection.get(item.target ?? `#${dom}`).done) return false;
     return ![target, landed && domOf(landed)].some((to) => to && (to === dom || holders.get(to)?.items.includes(dom)));
@@ -441,12 +430,17 @@ function isInside(scope, dom, holders) {
   const held = holders.get(around[0]);
   return around.includes(dom) || held?.section === dom || Boolean(held?.items.includes(dom));
 }
-function usePreview(what, { tap = "preview", big = false, onClick } = {}) {
+function usePreview(what, { tap = "preview", big = false, to = null, onClick } = {}) {
+  const follow = useContext3(FollowContext);
   const previews = useContext3(PreviewsContext);
   const holders = useContext3(DocumentContext)?.holders;
   const scope = useContext3(ScopeContext);
   const inPreview = usePlace() === "preview";
-  if (!previews || !what || inPreview) return onClick ? { onClick } : {};
+  const go = (e) => {
+    onClick?.(e);
+    if (to != null) follow(e, to);
+  };
+  if (!previews || !what || inPreview) return onClick || to != null ? { onClick: go } : {};
   const when2 = (f) => (e) => {
     if (what.dom == null || !isInside(scope, what.dom, holders)) f(e);
   };
@@ -457,9 +451,10 @@ function usePreview(what, { tap = "preview", big = false, onClick } = {}) {
     onPointerDown: previews.press,
     onFocus: when2((e) => previews.focus(e, what)),
     onBlur: previews.blur,
+    onKeyDown: previews.key,
     onClick: (e) => {
       when2(() => previews.click(e, what, { tap, big }))(e);
-      onClick?.(e);
+      go(e);
     }
   };
 }
@@ -468,7 +463,7 @@ function usePreview(what, { tap = "preview", big = false, onClick } = {}) {
 import { jsx as jsx3, jsxs as jsxs2 } from "react/jsx-runtime";
 function ItemLink({ to, icon = true, preview = true, tap, onClick, className = "", children, ...rest }) {
   const what = useContext4(DocumentContext)?.places.get(to);
-  const handlers = usePreview(preview && what ? { dom: to } : null, { tap, onClick });
+  const handlers = usePreview(preview && what ? { dom: to } : null, { tap, to, onClick });
   const kind = what ? kindOf2(what) : null;
   const drawn = Boolean(kind && icon);
   return /* @__PURE__ */ jsxs2("a", { className: `ref${className && ` ${className}`}`, href: `#${to}`, "aria-description": kind && !icon ? kind.words : void 0, ...rest, ...handlers, children: [
@@ -491,7 +486,7 @@ var HIDES = {
 };
 function ViewControl({ live, view }) {
   const { chooseView: choose } = useContext5(FiltersContext);
-  const ref = useRef2(null);
+  const buttons = useRef2({});
   const onKeyDown = (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
@@ -499,16 +494,18 @@ function ViewControl({ live, view }) {
     const i = VIEWS.findIndex(([v]) => v === view);
     const next = VIEWS[(i + step + VIEWS.length) % VIEWS.length][0];
     choose(next);
-    ref.current?.querySelector(`[data-view="${next}"]`)?.focus();
+    buttons.current[next].focus();
   };
-  return /* @__PURE__ */ jsx4("div", { className: "view-ctl", role: "radiogroup", "aria-label": "Detail", hidden: !live, ref, onKeyDown, children: VIEWS.map(([v, label]) => /* @__PURE__ */ jsx4("button", { type: "button", role: "radio", "aria-checked": String(v === view), tabIndex: live ? v === view ? 0 : -1 : void 0, "data-view": v, onClick: () => choose(v), children: label }, v)) });
+  return /* @__PURE__ */ jsx4("div", { className: "view-ctl", role: "radiogroup", "aria-label": "Detail", hidden: !live, onKeyDown, children: VIEWS.map(([v, label]) => /* @__PURE__ */ jsx4("button", { type: "button", role: "radio", "aria-checked": String(v === view), tabIndex: live ? v === view ? 0 : -1 : void 0, "data-view": v, ref: (el) => {
+    buttons.current[v] = el;
+  }, onClick: () => choose(v), children: label }, v)) });
 }
 var Title = ({ item }) => item.code ? /* @__PURE__ */ jsx4("code", { children: item.title }) : item.title;
-var Section = memo2(function Section2({ s, current, item, open, onToggle, inMenu }) {
+var Section = memo2(function Section2({ s, current, item, open, onToggle, inMenu, onGo, reading }) {
   const isHidden = useHidden();
   const items = s.items.filter((it) => !isHidden(it.dom));
   const head = /* @__PURE__ */ jsxs3(Fragment3, { children: [
-    /* @__PURE__ */ jsxs3(ItemLink, { to: s.dom, icon: false, preview: false, "aria-current": current ? "location" : void 0, children: [
+    /* @__PURE__ */ jsxs3(ItemLink, { to: s.dom, icon: false, preview: false, onClick: onGo, ref: current && !item ? reading : void 0, "aria-current": current ? "location" : void 0, children: [
       s.num != null && /* @__PURE__ */ jsxs3(Fragment3, { children: [
         /* @__PURE__ */ jsxs3("span", { className: "num", children: [
           s.num,
@@ -526,20 +523,21 @@ var Section = memo2(function Section2({ s, current, item, open, onToggle, inMenu
   if (!items.length) return /* @__PURE__ */ jsx4("li", { children: head });
   return /* @__PURE__ */ jsx4("li", { children: /* @__PURE__ */ jsxs3("details", { suppressHydrationWarning: true, className: "toc-sec", open, onToggle: (e) => onToggle(s.dom, e.currentTarget.open), children: [
     /* @__PURE__ */ jsx4("summary", { children: head }),
-    /* @__PURE__ */ jsx4("ul", { children: items.map((it) => /* @__PURE__ */ jsx4("li", { children: /* @__PURE__ */ jsx4(ItemLink, { to: it.dom, preview: !inMenu, tap: "follow", "aria-current": it.dom === item ? "true" : void 0, children: /* @__PURE__ */ jsx4(Title, { item: it }) }) }, it.dom)) })
+    /* @__PURE__ */ jsx4("ul", { children: items.map((it) => /* @__PURE__ */ jsx4("li", { children: /* @__PURE__ */ jsx4(ItemLink, { to: it.dom, preview: !inMenu, tap: "follow", onClick: onGo, ref: it.dom === item ? reading : void 0, "aria-current": it.dom === item ? "true" : void 0, children: /* @__PURE__ */ jsx4(Title, { item: it }) }) }, it.dom)) })
   ] }) });
 });
-function whereNow(sections) {
+function whereNow(sections, spots) {
+  const elementOf = (dom) => spots.find(`dom:${dom}`)?.el;
   const line = window.innerHeight * 0.3;
   let cur = null;
   for (const s of sections) {
-    const n = document.getElementById(s.dom);
+    const n = elementOf(s.dom);
     if (n && n.getBoundingClientRect().top < line) cur = s;
   }
   if (!cur) cur = sections[0] ?? null;
   let item = null;
   for (const it of cur?.items ?? []) {
-    const n = document.getElementById(it.dom);
+    const n = elementOf(it.dom);
     if (n && n.offsetParent !== null && n.getBoundingClientRect().top < line) item = it.dom;
   }
   return { section: cur?.dom ?? null, item };
@@ -555,6 +553,7 @@ function runsOf(sections) {
 }
 function useContents(nav) {
   const live = useHydrated();
+  const spots = useContext5(SpotsContext);
   const [where, setWhere] = useState2({ section: null, item: null });
   const [opened, setOpened] = useState2({});
   const [listOpen, setListOpen] = useState2(true);
@@ -564,7 +563,7 @@ function useContents(nav) {
     let reading = null;
     const mark = () => {
       queued = false;
-      const now = whereNow(nav.sections);
+      const now = whereNow(nav.sections, spots);
       setWhere((was) => was.section === now.section && was.item === now.item ? was : now);
       if (now.section && now.section !== reading) setOpened((o) => ({ ...o, [now.section]: true }));
       reading = now.section;
@@ -577,26 +576,25 @@ function useContents(nav) {
     mark();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [live, nav]);
-  const onToggle = useCallback2((dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen }), []);
+  }, [live, nav, spots]);
+  const onToggle = useCallback3((dom, isOpen) => setOpened((o) => Boolean(o[dom]) === isOpen ? o : { ...o, [dom]: isOpen }), []);
   return useMemo2(() => ({ where, opened, onToggle, listOpen, setListOpen }), [where, opened, onToggle, listOpen]);
 }
-var Contents = memo2(function Contents2({ nav, contents, indexHref = null, inMenu = false }) {
+var Contents = memo2(function Contents2({ nav, contents, indexHref = null, inMenu = false, onGo, reading }) {
   const { where, opened, onToggle, listOpen, setListOpen } = contents;
   const detail = useContext5(ViewContext);
   const changes = useContext5(ChangesContext);
   const live = detail !== null;
   const view = detail ?? "default";
-  const listRef = useRef2(null);
+  const side = useRef2(null);
   useEffect2(() => {
-    const a = listRef.current?.querySelector(".toc-sec ul a[aria-current]");
-    const side = a?.closest(".toc-nav");
-    if (!a || !side || side.scrollHeight <= side.clientHeight || getComputedStyle(side).position !== "sticky") return;
-    const r = a.getBoundingClientRect();
-    const b = side.getBoundingClientRect();
-    if (r.top < b.top || r.bottom > b.bottom) side.scrollTop += r.top - b.top - side.clientHeight / 3;
-  }, [where.item]);
-  return /* @__PURE__ */ jsxs3(Fragment3, { children: [
+    const el = side.current;
+    if (inMenu || !where.item || !reading.current || el.scrollHeight <= el.clientHeight || getComputedStyle(el).position !== "sticky") return;
+    const r = reading.current.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) el.scrollBy(0, r.top - b.top - el.clientHeight / 3);
+  }, [where.item, inMenu, reading]);
+  return /* @__PURE__ */ jsxs3("nav", { className: "toc-nav", "aria-label": "Contents", ref: side, children: [
     indexHref && /* @__PURE__ */ jsx4("p", { className: "toc-index", children: /* @__PURE__ */ jsx4("a", { href: indexHref, children: "← All reviews" }) }),
     nav.view === "ctl" ? /* @__PURE__ */ jsxs3(Fragment3, { children: [
       /* @__PURE__ */ jsx4(ViewControl, { live, view }),
@@ -605,7 +603,7 @@ var Contents = memo2(function Contents2({ nav, contents, indexHref = null, inMen
     /* @__PURE__ */ jsx4("div", { className: "chg-slot", children: changes?.control }),
     /* @__PURE__ */ jsxs3("details", { suppressHydrationWarning: true, className: "toc", open: listOpen, onToggle: (e) => {
       if (e.target === e.currentTarget) setListOpen(e.currentTarget.open);
-    }, ref: listRef, children: [
+    }, children: [
       /* @__PURE__ */ jsx4("summary", { children: "Contents" }),
       runsOf(nav.sections).map((run, i) => /* @__PURE__ */ jsxs3(Fragment2, { children: [
         run.group != null && /* @__PURE__ */ jsx4("p", { className: "toc-group", children: run.group }),
@@ -617,7 +615,9 @@ var Contents = memo2(function Contents2({ nav, contents, indexHref = null, inMen
             item: where.section === s.dom ? where.item : null,
             open: Boolean(opened[s.dom]),
             onToggle,
-            inMenu
+            inMenu,
+            onGo,
+            reading
           },
           s.dom
         )) })
@@ -651,22 +651,21 @@ function Folds({ view, children }) {
 }
 
 // src/doc/Page.jsx
-import { Fragment as Fragment15, memo as memo7, useContext as useContext19, useMemo as useMemo8, useState as useState8 } from "react";
+import { Fragment as Fragment15, memo as memo7, useContext as useContext19, useMemo as useMemo9, useState as useState9 } from "react";
 
 // src/client/ReturnOffer.jsx
-import { useContext as useContext6, useEffect as useEffect3, useEffectEvent as useEffectEvent2, useState as useState4 } from "react";
+import { useContext as useContext6, useEffect as useEffect3, useEffectEvent, useState as useState4 } from "react";
 import useLocalStorageState from "use-local-storage-state";
 
 // src/client/place.mjs
-var stableId = (id) => Boolean(id) && !/^(rv|ia)-/.test(id);
 var shown = (el) => el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
-function scrollAnchor(doc = document) {
+function scrollAnchor(spots) {
   let best = null;
-  for (const el of doc.querySelectorAll("main [id], .top [id]")) {
+  for (const { id, el } of spots.parts()) {
     const r = el.getBoundingClientRect();
     if (!r.height || r.top > 1 || best && r.top <= best.top) continue;
-    if (!stableId(el.id) || !shown(el) || getComputedStyle(el).position === "sticky") continue;
-    best = { id: el.id, top: r.top };
+    if (!shown(el) || getComputedStyle(el).position === "sticky") continue;
+    best = { id, top: r.top };
   }
   return best ? { id: best.id, offset: -best.top } : null;
 }
@@ -679,14 +678,15 @@ function ReturnOffer({ name }) {
   const [kept, keep] = useLocalStorageState(`review-return:${name}`);
   const { holders } = useContext6(DocumentContext);
   const places = usePlaces();
+  const spots = useContext6(SpotsContext);
   const titleOf = (id) => {
     const s = places.get(holders.get(id)?.section)?.section;
     return s ? `${s.num != null ? `${s.num}. ` : ""}${s.title}`.slice(0, 80) : "";
   };
   const [offer, setOffer] = useState4(null);
   const [gone, setGone] = useState4(null);
-  const remember = useEffectEvent2(() => {
-    const a = scrollAnchor();
+  const remember = useEffectEvent(() => {
+    const a = scrollAnchor(spots);
     if (a) keep({ id: a.id, title: titleOf(a.id), y: window.scrollY, at: Date.now() });
   });
   useEffect3(() => {
@@ -705,18 +705,18 @@ function ReturnOffer({ name }) {
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("pagehide", now);
-    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("visibilitychange", onHidden);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pagehide", now);
-      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("visibilitychange", onHidden);
     };
   }, []);
-  const check = useEffectEvent2(() => {
+  const check = useEffectEvent(() => {
     if (location.hash || window.scrollY > window.innerHeight / 2) return;
     const r = usable(kept);
-    if (!r || !document.getElementById(r.id) || Date.now() - r.at < RETURN_AFTER || !(r.y > window.innerHeight)) return;
+    if (!r || !spots.find(`dom:${r.id}`) || Date.now() - r.at < RETURN_AFTER || !(r.y > window.innerHeight)) return;
     setOffer({ id: r.id, title: r.title, from: window.scrollY });
   });
   useEffect3(() => {
@@ -751,7 +751,7 @@ function ReturnOffer({ name }) {
 import { useContext as useContext8 } from "react";
 
 // src/doc/spots.mjs
-import { useCallback as useCallback3, useContext as useContext7 } from "react";
+import { useCallback as useCallback4, useContext as useContext7, useLayoutEffect, useState as useState5 } from "react";
 var inPageOrder = (a, b) => a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 function createSpots() {
   const spots = /* @__PURE__ */ new Map();
@@ -768,24 +768,53 @@ function createSpots() {
     find(name) {
       const all = [...spots.get(name) ?? []].sort(inPageOrder);
       return all.find((s) => !s.el.closest("[hidden]")) ?? all.find((s) => s.own) ?? all[0] ?? null;
-    }
+    },
+    // of this name, the one that `el` is in, and the first that is in `el`, or null
+    around: (name, el) => spots.get(name)?.find((s) => s.el.contains(el)) ?? null,
+    inside: (name, el) => [...spots.get(name) ?? []].sort(inPageOrder).find((s) => el.contains(s.el)) ?? null,
+    // every part of the page with an element id, in page order: [{ id, el, land }]
+    parts: () => [...spots].filter(([name]) => name.startsWith("dom:")).flatMap(([name, all]) => all.map(({ el, land }) => ({ id: name.slice(4), el, land }))).sort(inPageOrder)
   };
 }
-function useSpot(names, { around, at } = {}) {
+function useSpot(names, { around, at, land } = {}) {
   const spots = useContext7(SpotsContext);
   const here = useContext7(AroundContext);
   const place = usePlace();
   const scope = useContext7(ScopeContext);
   const folds = around ?? here;
   const dom = at ?? domOf(scope);
-  const key = place === "preview" ? "" : names.filter(Boolean).join("\n");
-  return useCallback3((el) => {
+  const key = names.filter(Boolean).map((name) => place === "preview" ? `preview:${name}` : name).join("\n");
+  return useCallback4((el) => {
     if (!el || !spots || !key) return void 0;
-    const offs = key.split("\n").map((name) => spots.add(name, { el, around: folds, at: dom, own: place === "page" }));
+    const offs = key.split("\n").map((name) => spots.add(name, { el, around: folds, at: dom, own: place === "page", land }));
     return () => {
       for (const off of offs) off();
     };
-  }, [spots, key, folds, dom, place]);
+  }, [spots, key, folds, dom, place, land]);
+}
+function useLanding(names, opts) {
+  const [landing, land] = useState5(null);
+  const ref = useSpot(names, { ...opts, land });
+  useLayoutEffect(() => {
+    if (!landing) return;
+    landing.el.focus({ preventScroll: true });
+    if (landing.pass) landing.el.blur();
+  }, [landing]);
+  return {
+    ref,
+    tabIndex: landing ? -1 : void 0,
+    onBlur: landing ? (e) => {
+      if (e.target === e.currentTarget) land(null);
+    } : void 0
+  };
+}
+function focusOn({ el, land }, { pass = false } = {}) {
+  if (land) {
+    land({ el, pass });
+    return;
+  }
+  el.focus({ preventScroll: true });
+  if (pass) el.blur();
 }
 
 // src/ui/Acts.jsx
@@ -802,26 +831,29 @@ function Acts({ view, how }) {
   if (outcome) parts.push("the outcome");
   if (questions) parts.push(`${questions} question${questions === 1 ? "" : "s"}${waiting ? ` (${waiting} waiting)` : ""}`);
   if (fresh) parts.push(`${fresh} new`);
-  return /* @__PURE__ */ jsx7("span", { className: `ia-acts ia-${how}`, "data-target": target, children: /* @__PURE__ */ jsxs5(
-    "button",
-    {
-      type: "button",
-      ref: anchor,
-      className: `ia-bubble ia-mark${total ? " ia-has" : ""}${fresh ? " ia-new" : ""}`,
-      "aria-haspopup": "dialog",
-      "aria-label": total ? `Show ${parts.join(", ")} on ${name}` : `Ask or comment on ${name}`,
-      title: total ? void 0 : "Ask or comment",
-      onClick: (e) => {
-        e.preventDefault();
-        openPanel(target, e.currentTarget, preview);
-      },
-      children: [
-        /* @__PURE__ */ jsx7(Icon, { name: "comment", size: 15 }),
-        total ? /* @__PURE__ */ jsx7("span", { className: "ia-count", children: String(total) }) : null,
-        fresh ? /* @__PURE__ */ jsx7("span", { className: "ia-new-tag", children: "new" }) : null
-      ]
-    }
-  ) });
+  return (
+    // a press here is for the panel it opens, which a press elsewhere closes (Panel.jsx)
+    /* @__PURE__ */ jsx7("span", { className: `ia-acts ia-${how}`, "data-target": target, onPointerDown: (e) => e.stopPropagation(), children: /* @__PURE__ */ jsxs5(
+      "button",
+      {
+        type: "button",
+        ref: anchor,
+        className: `ia-bubble ia-mark${total ? " ia-has" : ""}${fresh ? " ia-new" : ""}`,
+        "aria-haspopup": "dialog",
+        "aria-label": total ? `Show ${parts.join(", ")} on ${name}` : `Ask or comment on ${name}`,
+        title: total ? void 0 : "Ask or comment",
+        onClick: (e) => {
+          e.preventDefault();
+          openPanel(target, e.currentTarget, preview);
+        },
+        children: [
+          /* @__PURE__ */ jsx7(Icon, { name: "comment", size: 15 }),
+          total ? /* @__PURE__ */ jsx7("span", { className: "ia-count", children: String(total) }) : null,
+          fresh ? /* @__PURE__ */ jsx7("span", { className: "ia-new-tag", children: "new" }) : null
+        ]
+      }
+    ) })
+  );
 }
 
 // src/ui/ItemState.jsx
@@ -966,10 +998,10 @@ function LevelMark({ mark, view, about }) {
 }
 
 // src/ui/NoteControls.jsx
-import { useActionState, useCallback as useCallback5, useContext as useContext13, useEffect as useEffect4, useId as useId2, useState as useState5 } from "react";
+import { useActionState, useCallback as useCallback6, useContext as useContext13, useEffect as useEffect4, useId as useId2, useState as useState6 } from "react";
 
 // src/doc/Fold.jsx
-import { useCallback as useCallback4, useContext as useContext11, useEffectEvent as useEffectEvent3, useLayoutEffect as useLayoutEffect2, useMemo as useMemo4, useRef as useRef3 } from "react";
+import { useCallback as useCallback5, useContext as useContext11, useEffectEvent as useEffectEvent2, useLayoutEffect as useLayoutEffect2, useMemo as useMemo4, useRef as useRef3 } from "react";
 import { jsx as jsx10 } from "react/jsx-runtime";
 function useFold(kind, { drawn = false, high = false } = {}) {
   const id = foldId(useContext11(ScopeContext), kind);
@@ -984,11 +1016,11 @@ function Details({ fold, children, ...props }) {
   const outside = useContext11(AroundContext);
   const around = useMemo4(() => [...outside, { id, open }], [outside, id, open]);
   const spot = useSpot([`fold:${id}`], { around });
-  const hold = useCallback4((el) => {
+  const hold = useCallback5((el) => {
     ref.current = el;
     return spot(el);
   }, [spot]);
-  const takeUp = useEffectEvent3(() => {
+  const takeUp = useEffectEvent2(() => {
     if (ref.current.open !== open) set(ref.current.open);
   });
   useLayoutEffect2(() => takeUp(), []);
@@ -1126,14 +1158,14 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
   const saved = savedIn ? savedIn(view.answer ?? {}) ?? "" : null;
   const box = useDraft(draft, saved, { fresh, about: () => `${about} ${view.name}` });
   const ref = useSpot([spot]);
-  const [inUse, setInUse] = useState5(false);
-  const [caughtUp, setCaughtUp] = useState5(box.text);
+  const [inUse, setInUse] = useState6(false);
+  const [caughtUp, setCaughtUp] = useState6(box.text);
   useEffect4(() => {
     const t = setTimeout(() => setCaughtUp(box.text), 200);
     return () => clearTimeout(t);
   }, [box.text]);
-  const [refused, setRefused] = useState5("");
-  const [landed, setLanded] = useState5(null);
+  const [refused, setRefused] = useState6("");
+  const [landed, setLanded] = useState6(null);
   const done = (text) => {
     setLanded(text);
     onSaved?.();
@@ -1142,7 +1174,7 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
     const error = await save(view.target, null, { box: { draft, text, change, check, savedIn, onSaved: done } });
     return { text, error };
   }, null);
-  const action = useCallback5(() => send(drafts.now(draft)?.text ?? (fresh ? "" : saved ?? "")), [send, drafts, draft, fresh, saved]);
+  const action = useCallback6(() => send(drafts.now(draft)?.text ?? (fresh ? "" : saved ?? "")), [send, drafts, draft, fresh, saved]);
   const onSubmit = (e) => {
     const why = off || (box.newer != null ? CHOOSE_FIRST : check(box.text));
     setRefused(why);
@@ -1209,7 +1241,7 @@ function NoteBox({ view, answerable }) {
   const { save } = useContext13(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
-  const [asking, setAsking] = useState5(false);
+  const [asking, setAsking] = useState6(false);
   if (answerable) {
     return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-note", children: /* @__PURE__ */ jsx12(TextBox, { view, label: "Your answer", button: "Save answer", answer: true, about: "Your answer to", spot: `answer:${id}`, savedIn: (x) => x.answer, draft: `${id}|answer`, change: (answer) => ({ answer }) }) });
   }
@@ -1292,14 +1324,11 @@ function ReqBox({ view }) {
     if (at >= 0) list.splice(at, 1);
     return { missing: list };
   });
-  const missing = (a.missing || []).map((m, i) => (
-    // eslint-disable-next-line react/no-array-index-key
-    /* @__PURE__ */ jsxs9("li", { children: [
-      /* @__PURE__ */ jsx12("span", { children: m }),
-      " ",
-      /* @__PURE__ */ jsx12(Sender, { className: "rv-btn rv-small", "aria-label": `Remove missing case: ${m}`, onClick: () => remove(i, m), children: "remove" })
-    ] }, `${i}:${m}`)
-  ));
+  const missing = (a.missing || []).map((m, i) => /* @__PURE__ */ jsxs9("li", { children: [
+    /* @__PURE__ */ jsx12("span", { children: m }),
+    " ",
+    /* @__PURE__ */ jsx12(Sender, { className: "rv-btn rv-small", "aria-label": `Remove missing case: ${m}`, onClick: () => remove(i, m), children: "remove" })
+  ] }, `${i}:${m}`));
   const changed = /* @__PURE__ */ jsx12("p", { className: "rv-changed", "data-rv-changed": "", hidden: !a.casesChanged, children: changedText(a) });
   if (!high) {
     return /* @__PURE__ */ jsxs9(Wrap, { view, cls: "rv-req rv-req-routine", children: [
@@ -1347,7 +1376,7 @@ function ReqBox({ view }) {
 }
 
 // src/ui/Marks.jsx
-import { Fragment as Fragment6, useEffect as useEffect5, useRef as useRef4, useState as useState6 } from "react";
+import { Fragment as Fragment6, useEffect as useEffect5, useEffectEvent as useEffectEvent3, useRef as useRef4, useState as useState7 } from "react";
 
 // src/ui/Refs.jsx
 import { createContext as createContext2, Fragment as Fragment5, memo as memo3, useContext as useContext14, useMemo as useMemo5 } from "react";
@@ -1450,7 +1479,18 @@ function CaseChanges({ cases }) {
     ] }, j))
   ] }, i));
 }
-function ChangeBox({ row, open }) {
+function ChangeBox({ row, open, close }) {
+  const onKey = useEffectEvent3((e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    close();
+  });
+  useEffect5(() => {
+    if (!open) return void 0;
+    const key = (e) => onKey(e);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [open]);
   return /* @__PURE__ */ jsxs10("div", { className: "chg-box", hidden: !open, children: [
     /* @__PURE__ */ jsxs10("dl", { children: [
       row.breaking ? /* @__PURE__ */ jsxs10(Fragment7, { children: [
@@ -1477,26 +1517,19 @@ function Tag({ row, open, toggle, tagRef }) {
 }
 var NO_MARK = { className: "", tag: null, box: null };
 function useMark(row, as = "item") {
-  const [opened, setOpened] = useState6(null);
+  const [opened, setOpened] = useState7(null);
   const tag = useRef4(null);
   const open = Boolean(row) && opened === row;
-  useEffect5(() => {
-    if (!open) return void 0;
-    const onKey = (e) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      setOpened(null);
-      tag.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  const close = () => {
+    setOpened(null);
+    tag.current?.focus({ preventScroll: true });
+  };
   if (!row) return NO_MARK;
   const changed = row.change === "changed";
   return {
     className: as === "block" ? ` chg-has chg-block-${row.change}` : ` chg chg-${row.change}`,
     tag: /* @__PURE__ */ jsx14(Tag, { row, open, toggle: changed ? () => setOpened(open ? null : row) : void 0, tagRef: tag }),
-    box: changed ? /* @__PURE__ */ jsx14(ChangeBox, { row, open }) : null
+    box: changed ? /* @__PURE__ */ jsx14(ChangeBox, { row, open, close }) : null
   };
 }
 
@@ -1504,7 +1537,7 @@ function useMark(row, as = "item") {
 import { useContext as useContext16, useEffect as useEffect6, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
 
 // src/ui/ThreadView.jsx
-import { createContext as createContext3, useContext as useContext15 } from "react";
+import { createContext as createContext3, useContext as useContext15, useMemo as useMemo6 } from "react";
 
 // src/ui/Markdown.jsx
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
@@ -1637,9 +1670,10 @@ function Decision({ item, q, p, status, now, readOnly, off }) {
     ] }) : null
   ] });
 }
-function Question({ item, now, readOnly, off, words }) {
+function Question({ item, now, readOnly, off, words, entryRef }) {
   const { q } = item;
-  return /* @__PURE__ */ jsxs12("div", { className: "th-qa", "data-qid": q.id, children: [
+  const ref = useMemo6(() => entryRef?.(q.id), [entryRef, q.id]);
+  return /* @__PURE__ */ jsxs12("div", { className: "th-qa", "data-qid": q.id, ref, children: [
     /* @__PURE__ */ jsxs12("section", { className: "th-blk th-you th-question", children: [
       /* @__PURE__ */ jsx17(Label, { who: "You asked", iso: q.asked, now }),
       /* @__PURE__ */ jsx17("p", { className: "th-text", children: q.text })
@@ -1655,12 +1689,13 @@ function Question({ item, now, readOnly, off, words }) {
     ] }) : /* @__PURE__ */ jsx17("p", { className: "th-wait", role: "status", children: item.waiting || "Waiting for a reply" })
   ] });
 }
-function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = "", onProp = null, words = pageWords() }) {
+function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = [], now, readOnly = false, propsOff = "", onProp = null, words = pageWords(), entryRef }) {
+  const ref = useMemo6(() => entryRef?.(null), [entryRef]);
   if (!comment && !outcomeTree && !questions.length) return null;
   return /* @__PURE__ */ jsxs12("div", { className: "th", children: [
     comment || outcomeTree ? (
       // the comment and what was done about it are one group
-      /* @__PURE__ */ jsxs12("div", { className: "th-qa", children: [
+      /* @__PURE__ */ jsxs12("div", { className: "th-qa", ref, children: [
         comment ? /* @__PURE__ */ jsxs12("section", { className: "th-blk th-you th-comment", children: [
           /* @__PURE__ */ jsx17(Label, { who: "You commented" }),
           /* @__PURE__ */ jsx17("p", { className: "th-text", children: comment })
@@ -1668,7 +1703,7 @@ function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = 
         outcomeTree ? /* @__PURE__ */ jsx17(Outcome, { tree: outcomeTree, resolved, fresh: outcomeFresh, now }) : null
       ] })
     ) : null,
-    /* @__PURE__ */ jsx17(PropContext.Provider, { value: onProp, children: questions.map((x, i) => /* @__PURE__ */ jsx17(Question, { item: x, now, readOnly, off: propsOff, words }, x.q.id || i)) })
+    /* @__PURE__ */ jsx17(PropContext.Provider, { value: onProp, children: questions.map((x, i) => /* @__PURE__ */ jsx17(Question, { item: x, now, readOnly, off: propsOff, words, entryRef }, x.q.id || i)) })
   ] });
 }
 
@@ -1699,11 +1734,11 @@ function OutcomeBlock({ view }) {
 }
 
 // src/doc/Diagram.jsx
-import { useContext as useContext17, useEffect as useEffect7, useMemo as useMemo7, useRef as useRef6, useState as useState7 } from "react";
+import { useContext as useContext17, useEffect as useEffect7, useMemo as useMemo8, useRef as useRef6, useState as useState8 } from "react";
 
 // src/doc/Diagrams.jsx
 import { EyeOff as EyeOff2 } from "lucide-react";
-import { Fragment as Fragment10, useMemo as useMemo6 } from "react";
+import { Fragment as Fragment10, useMemo as useMemo7 } from "react";
 
 // src/map-layout.mjs
 var MARGIN = 36;
@@ -1822,7 +1857,7 @@ var idIn = (href) => href?.startsWith("#") ? href.slice(1) : null;
 function useBoxPreview({ peek, href, previews, onFollow }, tap) {
   const places = usePlaces();
   const dom = previews && peek != null ? [peek, idIn(href)].find((id) => id && places.has(id)) : null;
-  return usePreview(dom ? { dom } : null, { tap, big: true, onClick: onFollow });
+  return usePreview(dom ? { dom } : null, { tap, big: true, to: idIn(href), onClick: onFollow });
 }
 function Shape({ box: { x, y, w, h }, shape }) {
   const whole = { x, y, w, h };
@@ -1941,7 +1976,7 @@ function Step({ number, y, from, to, lines }) {
   ] });
 }
 function Flow({ steps, label, size = "fit", previews = true, onFollow }) {
-  const lay = useMemo6(() => layoutFlow(steps), [steps]);
+  const lay = useMemo7(() => layoutFlow(steps), [steps]);
   const xOf = (party) => lay.xs[lay.index.get(lay.key(party))];
   return /* @__PURE__ */ jsxs13(Canvas, { className: "flow", label, width: lay.width, height: lay.height, size, children: [
     lay.order.map((party, i) => /* @__PURE__ */ jsxs13(Fragment10, { children: [
@@ -2039,7 +2074,7 @@ var NONE2 = {};
 function useCells({ cells = NONE2 }) {
   const { items } = useDocument();
   const ratings = useContext17(ReviewContext)?.ratings;
-  return useMemo7(() => {
+  return useMemo8(() => {
     if (!ratings) return cells;
     const levelOf2 = ({ href, level }) => ratings[items[href.slice(1)]?.target]?.page ?? level;
     return Object.fromEntries(Object.entries(cells).map(([id, cell]) => [id, { ...cell, level: levelOf2(cell) }]));
@@ -2065,7 +2100,7 @@ function Key({ map, narrow }) {
   );
 }
 function DiagramHints({ of }) {
-  const [wide, setWide] = useState7(false);
+  const [wide, setWide] = useState8(false);
   useEffect7(() => {
     const measure = () => setWide(of.current.scrollWidth > of.current.clientWidth + 1);
     measure();
@@ -2094,7 +2129,7 @@ function Diagram({ drawn }) {
   return /* @__PURE__ */ jsxs15("figure", { className: "doc-diagram", children: [
     drawn.legend && /* @__PURE__ */ jsx22(Key, { map: drawn, narrow }),
     own && hydrated && /* @__PURE__ */ jsx22(DiagramHints, { of: at }),
-    /* @__PURE__ */ jsx22("div", { className: own && redrawn ? "diagram chg-ghostmap" : "diagram", ref: at, onClickCapture: opens ? onTap : void 0, children: /* @__PURE__ */ jsx22(Drawing, { diagram }) }),
+    /* @__PURE__ */ jsx22("div", { className: own && redrawn ? "diagram chg-ghostmap" : "diagram", ref: at, tabIndex: opens ? -1 : void 0, onClickCapture: opens ? onTap : void 0, children: /* @__PURE__ */ jsx22(Drawing, { diagram }) }),
     drawn.caption && /* @__PURE__ */ jsx22("figcaption", { children: /* @__PURE__ */ jsx22(Prose, { text: drawn.caption }) })
   ] });
 }
@@ -2105,6 +2140,7 @@ import { jsx as jsx23, jsxs as jsxs16 } from "react/jsx-runtime";
 function HideApproved({ hidden, all, approved }) {
   const { openOnly, setOpenOnly, hideApproved, setHideApproved } = useContext18(FiltersContext);
   const on = openOnly || hideApproved;
+  const spot = useSpot([`hide:${domOf(useContext18(ScopeContext))}`]);
   const press = () => {
     setHideApproved(!on);
     if (on) setOpenOnly(false);
@@ -2112,19 +2148,16 @@ function HideApproved({ hidden, all, approved }) {
   const count = all ? `${hidden} finding${hidden === 1 ? "" : "s"} hidden` : `${hidden} hidden`;
   return /* @__PURE__ */ jsxs16("span", { className: "doc-hide", children: [
     /* @__PURE__ */ jsx23("span", { className: "doc-hide-said", role: "status", children: hidden ? `${all && approved ? "Approved · " : ""}${count}` : "" }),
-    /* @__PURE__ */ jsx23("button", { type: "button", className: "rv-btn", "data-hide-approved": "", "aria-pressed": String(on), onClick: press, children: "Hide approved" })
+    /* @__PURE__ */ jsx23("button", { type: "button", className: "rv-btn", "data-hide-approved": "", ref: spot, "aria-pressed": String(on), onClick: press, children: "Hide approved" })
   ] });
 }
 var shows = (el) => el.getClientRects().length > 0;
-var PARTS2 = "main .doc-item, main .doc-section";
-var CONTROLS = "button:not([disabled]), summary, a[href], textarea, input";
 var Keep = class extends Component2 {
   getSnapshotBeforeUpdate(was) {
     if (!this.props.on && !was.on) return null;
     const el = document.activeElement;
-    if (!el?.closest("main") || !shows(el)) return null;
-    const parts = [];
-    for (let p = el.closest(PARTS2); p; p = p.parentElement.closest(PARTS2)) parts.push({ el: p, ...edges(p) });
+    const parts = this.parts().filter((p) => p.el.contains(el)).reverse().map((p) => ({ ...p, ...edges(p.el) }));
+    if (!parts.length || !shows(el)) return null;
     const { top, bottom } = edges(el);
     return bottom > 0 && top < window.innerHeight ? { el, top, parts } : null;
   }
@@ -2138,12 +2171,18 @@ var Keep = class extends Component2 {
     const part = around.find((p) => shows(p.el));
     if (!part) return;
     const gone = around[around.indexOf(part) - 1];
-    const items = [...part.el.querySelectorAll(".doc-item")].filter(shows);
-    const next = gone && (items.find((i) => gone.el.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) ?? items.at(-1));
-    const to = (next && [...next.querySelectorAll(CONTROLS)].find(shows)) ?? part.el.querySelector("[data-hide-approved]");
-    to?.focus({ preventScroll: true });
+    const { spots } = this.props;
+    const items = this.parts().filter((p) => p.item && p.el !== part.el && part.el.contains(p.el) && shows(p.el));
+    const next = gone && (items.find((i) => gone.el.compareDocumentPosition(i.el) & Node.DOCUMENT_POSITION_FOLLOWING) ?? items.at(-1));
+    const to = next ? spots.inside(`bubble:${next.item.target}`, next.el) ?? next : spots.inside(`hide:${part.id}`, part.el);
+    if (to) focusOn(to);
     if (part.top < 0 && !items.length) stay(edges(part.el).bottom - part.bottom);
-    else if (gone && gone.top < 0 && next && edges(next).top < gone.bottom) stay(edges(next).top - gone.bottom);
+    else if (gone && gone.top < 0 && next && edges(next.el).top < gone.bottom) stay(edges(next.el).top - gone.bottom);
+  }
+  // the items and sections of the page, in its order: [{ id, el, item }]
+  parts() {
+    const { spots, places } = this.props;
+    return spots.parts().map((p) => ({ ...p, ...places.get(p.id) })).filter((p) => p.item || p.section);
   }
   render() {
     return null;
@@ -2159,7 +2198,7 @@ var stay = (moved) => {
 function KeepPlace() {
   useContext18(ReviewContext);
   const { openOnly, hideApproved } = useContext18(FiltersContext);
-  return /* @__PURE__ */ jsx23(Keep, { on: openOnly || hideApproved });
+  return /* @__PURE__ */ jsx23(Keep, { on: openOnly || hideApproved, spots: useContext18(SpotsContext), places: useContext18(DocumentContext).places });
 }
 
 // src/doc/Gherkin.jsx
@@ -2342,7 +2381,7 @@ var Fields2 = memo7(function Fields3({ fields }) {
 var flaggedLines = (item) => (item.fields ?? []).flatMap((f) => Array.isArray(f.value) ? f.value.filter((v) => markOf(v) === "check").map((v) => ({ v, list: f.label })) : []);
 var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 function useFilled(open) {
-  const [opened, setOpened] = useState8(false);
+  const [opened, setOpened] = useState9(false);
   const hydrated = useHydrated();
   if (open && hydrated && !opened) setOpened(true);
   return opened || open && hydrated;
@@ -2452,14 +2491,14 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
   const { target } = item;
   const level = levelOf(item, view);
   const Tag3 = target && /^(note|finding):/.test(target) ? "aside" : "article";
-  const spot = useSpot([copy ? null : `dom:${item.dom}`, target && `card:${target}`], { around });
+  const landing = useLanding([copy ? null : `dom:${item.dom}`, target && `card:${target}`], { around });
   return /* @__PURE__ */ jsx25(
     Tag3,
     {
       className: `doc-item doc-${item.kindSlug}${copy ? " doc-occurrence" : ""}${className}${item.edge ? ` doc-edge-${item.edge}` : ""}`,
       id: copy || inPreview ? void 0 : item.dom,
       hidden,
-      ref: spot,
+      ...landing,
       "data-target": target,
       "data-card": target ? void 0 : `#${item.dom}`,
       "data-accepts": target ? item.accepts.join(" ") : void 0,
@@ -2478,9 +2517,9 @@ var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, tags, vi
   const { setFold } = useContext19(FoldActionsContext);
   const outside = useContext19(AroundContext);
   const shown2 = foldId(scope, "shown");
-  const around = useMemo8(() => [...outside, { id: shown2, open: !folded }], [outside, shown2, folded]);
+  const around = useMemo9(() => [...outside, { id: shown2, open: !folded }], [outside, shown2, folded]);
   const mark = useMark(row);
-  const changedCases = useMemo8(() => row?.change === "changed" && row.cases?.length ? new Set(row.cases.map((c) => c.label)) : null, [row]);
+  const changedCases = useMemo9(() => row?.change === "changed" && row.cases?.length ? new Set(row.cases.map((c) => c.label)) : null, [row]);
   const level = levelOf(item, view);
   const body = /* @__PURE__ */ jsxs18(Fragment16, { children: [
     item.brief ? /* @__PURE__ */ jsx25(Brieffed, { item, level, compact }) : /* @__PURE__ */ jsxs18(Fragment16, { children: [
@@ -2526,7 +2565,7 @@ var Item = memo7(function Item2({ entry, grouped, headed = false, nth = 0 }) {
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== "preview";
   const left = inPage && (!landed && (own ? isHidden(item.dom) : leaves(item.target) && Boolean(view?.done)) || Boolean(comparison?.only) && !row);
-  const tags = useMemo8(() => own && headed ? (item.tags ?? []).filter((t) => !t.group) : item.tags, [own, headed, item]);
+  const tags = useMemo9(() => own && headed ? (item.tags ?? []).filter((t) => !t.group) : item.tags, [own, headed, item]);
   let folded = null;
   if (!isTarget && !folds[foldId(scope, "shown")]?.open) {
     if (own && finishedState(view)) folded = "done";
@@ -2741,8 +2780,8 @@ function OwnBlock({ block, children }) {
   const accepts = block.accepts ?? COMMENT;
   const row = useContext19(ComparisonContext)?.rows.get(dom);
   const mark = useMark(inPage && row ? row : null, "block");
-  const spot = useSpot([`dom:${dom}`, at != null && `card:at:${at}`]);
-  return /* @__PURE__ */ jsxs18("div", { className: `doc-block doc-block-${block.block}${mark.className}`, id: inPage ? dom : void 0, ref: spot, ...address(at, accepts), "data-target-head": at != null ? "row" : void 0, children: [
+  const landing = useLanding([`dom:${dom}`, at != null && `card:at:${at}`]);
+  return /* @__PURE__ */ jsxs18("div", { className: `doc-block doc-block-${block.block}${mark.className}`, id: inPage ? dom : void 0, ...landing, ...address(at, accepts), "data-target-head": at != null ? "row" : void 0, children: [
     mark.tag,
     mark.box,
     /* @__PURE__ */ jsx25(PartHead, { at, how: "row" }),
@@ -2767,7 +2806,7 @@ function Section3({ section: s }) {
   const comparison = useContext19(ComparisonContext);
   const has = inPage && Boolean(comparison?.has.has(s.dom));
   const mark = useMark(inPage && comparison?.rows.get(s.dom) || null);
-  const spot = useSpot([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
+  const landing = useLanding([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
   const body = /* @__PURE__ */ jsxs18(Fragment16, { children: [
     s.text && /* @__PURE__ */ jsx25(Prose, { text: s.text }),
     /* @__PURE__ */ jsx25(Blocks2, { blocks: s.blocks })
@@ -2776,14 +2815,14 @@ function Section3({ section: s }) {
   const review = useContext19(ReviewContext);
   const isHidden = useHidden();
   const target = useContext19(TargetContext);
-  const { items, other } = useMemo8(() => listed(s.blocks), [s]);
+  const { items, other } = useMemo9(() => listed(s.blocks), [s]);
   const findings = items.filter((dom) => document2.items[dom].target?.startsWith("finding:"));
   const list = inPage && Boolean(review) && findings.length > 0;
   const hidden = list ? findings.filter(isHidden).length : 0;
   const inside = target !== s.dom && holders.get(target)?.section === s.dom;
   const short = hidden > 0 && !other && !inside && items.every(isHidden);
   const H = s.headed ? "h3" : "h2";
-  return /* @__PURE__ */ jsx25(ScopeContext.Provider, { value: s.dom, children: /* @__PURE__ */ jsxs18("section", { className: `doc-section${mark.className}${has ? " chg-has" : ""}${short ? " doc-section-short" : ""}`, id: inPage ? s.dom : void 0, hidden: inPage && Boolean(comparison?.only) && !has, ref: spot, ...address(s.at, s.accepts), children: [
+  return /* @__PURE__ */ jsx25(ScopeContext.Provider, { value: s.dom, children: /* @__PURE__ */ jsxs18("section", { className: `doc-section${mark.className}${has ? " chg-has" : ""}${short ? " doc-section-short" : ""}`, id: inPage ? s.dom : void 0, hidden: inPage && Boolean(comparison?.only) && !has, ...landing, ...address(s.at, s.accepts), children: [
     /* @__PURE__ */ jsxs18(H, { "data-target-head": s.at != null ? "" : void 0, children: [
       /* @__PURE__ */ jsx25(PartHead, { at: s.at, how: "head" }),
       s.num != null && /* @__PURE__ */ jsxs18(Fragment16, { children: [
@@ -2820,8 +2859,8 @@ var Header = memo7(function Header2({ tools = null }) {
   const changes = useContext19(ChangesContext);
   const comparison = useContext19(ComparisonContext);
   const mark = useMark(comparison?.rows.get("top") ?? null, "block");
-  const here = useMemo8(() => comparison && { ...comparison, only: false }, [comparison]);
-  const spot = useSpot([at != null && `card:at:${at}`], { at: "top" });
+  const here = useMemo9(() => comparison && { ...comparison, only: false }, [comparison]);
+  const landing = useLanding([at != null && `card:at:${at}`], { at: "top" });
   return /* @__PURE__ */ jsxs18("header", { className: `top${mark.className}`, id: "top", children: [
     doc.kicker && /* @__PURE__ */ jsxs18("p", { className: "kicker", children: [
       doc.kindIcon && /* @__PURE__ */ jsx25(Icon, { name: doc.kindIcon, size: 15 }),
@@ -2842,7 +2881,7 @@ var Header = memo7(function Header2({ tools = null }) {
       l.label != null && l.text ? " " : null,
       l.text != null && /* @__PURE__ */ jsx25(InlineProse, { text: l.text })
     ] }, i)),
-    doc.summary && /* @__PURE__ */ jsxs18("div", { className: "summary", ref: spot, ...address(at, COMMENT), "data-target-head": at != null ? "" : void 0, children: [
+    doc.summary && /* @__PURE__ */ jsxs18("div", { className: "summary", ...landing, ...address(at, COMMENT), "data-target-head": at != null ? "" : void 0, children: [
       /* @__PURE__ */ jsx25(PartHead, { at, how: "head" }),
       /* @__PURE__ */ jsx25("div", { className: "summary-text", children: /* @__PURE__ */ jsx25(Prose, { text: doc.summary }) }),
       at != null && /* @__PURE__ */ jsx25("span", { className: "summary-tags", children: mark.tag })
@@ -2872,8 +2911,8 @@ var Main = memo7(function Main2() {
   ] });
 });
 function GroupHead({ head }) {
-  const spot = useSpot([`dom:${head.dom}`], { at: head.dom });
-  return /* @__PURE__ */ jsx25("h2", { className: "doc-group-head", id: usePlace() === "page" ? head.dom : void 0, ref: spot, children: head.title });
+  const landing = useLanding([`dom:${head.dom}`], { at: head.dom });
+  return /* @__PURE__ */ jsx25("h2", { className: "doc-group-head", id: usePlace() === "page" ? head.dom : void 0, ...landing, children: head.title });
 }
 
 // src/doc/App.jsx
@@ -2882,9 +2921,9 @@ var KEPT = { storageSync: false, serializer: { parse: String, stringify: String 
 function useKeptChoice(key, choices, hydrated) {
   const [first] = choices;
   const [kept, keep] = useLocalStorageState2(key, KEPT);
-  const [chosen, setChosen] = useState9(null);
+  const [chosen, setChosen] = useState10(null);
   if (hydrated && chosen === null) setChosen(choices.includes(kept) ? kept : first);
-  const choose = useCallback6((next) => {
+  const choose = useCallback7((next) => {
     setChosen(next);
     keep(next);
   }, [keep]);
@@ -2893,19 +2932,19 @@ function useKeptChoice(key, choices, hydrated) {
 var VIEWS2 = ["default", "high", "all"];
 var HIDE = ["show", "hide"];
 function PageState({ document: document2, children }) {
-  const value = useMemo9(() => documentValue(document2), [document2]);
-  const [spots] = useState9(createSpots);
+  const value = useMemo10(() => documentValue(document2), [document2]);
+  const [spots] = useState10(createSpots);
   const hydrated = useHydrated();
   const [detail, chooseView] = useKeptChoice("review-view", VIEWS2, hydrated);
   const [approved, chooseApproved] = useKeptChoice("review-approved", HIDE, hydrated);
   const hideApproved = approved === "hide";
-  const setHideApproved = useCallback6((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
-  const [openOnly, setOpenOnly] = useState9(false);
-  const filters = useMemo9(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }), [openOnly, hideApproved, setHideApproved, chooseView]);
+  const setHideApproved = useCallback7((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
+  const [openOnly, setOpenOnly] = useState10(false);
+  const filters = useMemo10(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }), [openOnly, hideApproved, setHideApproved, chooseView]);
   const view = hydrated && value.nav?.view === "ctl" ? detail : null;
   return /* @__PURE__ */ jsx26(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx26(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx26(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx26(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx26(Folds, { view, children }) }) }) }) });
 }
-function PageTree({ indexHref = null, tools, first = null }) {
+function PageTree({ indexHref = null, tools, served = false, first = null }) {
   const { nav } = useContext20(DocumentContext);
   const contents = useContents(nav);
   const inMenu = useInMenu();
@@ -2913,16 +2952,17 @@ function PageTree({ indexHref = null, tools, first = null }) {
   const view = useContext20(ViewContext);
   const review = useContext20(ReviewContext);
   const changes = useContext20(ChangesContext);
-  const list = nav && /* @__PURE__ */ jsx26("nav", { className: "toc-nav", "aria-label": "Contents", children: /* @__PURE__ */ jsx26(Contents, { nav, contents, indexHref: hydrated ? indexHref : null, inMenu }) });
+  const reading = useRef7(null);
+  const list = (onGo) => /* @__PURE__ */ jsx26(Contents, { nav, contents, indexHref: hydrated ? indexHref : null, inMenu, onGo, reading });
   const hidden = useHiding();
   const at = nav?.sections.find((s) => s.dom === contents.where.section);
   return /* @__PURE__ */ jsxs19(HiddenContext.Provider, { value: hidden, children: [
     /* @__PURE__ */ jsx26(KindIcons, {}),
-    nav && /* @__PURE__ */ jsx26(Menu, { inMenu, where: at ? `${at.num != null ? `${at.num}. ` : ""}${at.title}` : "", view, first: review ? review.selection.first : first, changes: changes?.tally ? changes : null, children: list }),
-    /* @__PURE__ */ jsxs19("div", { className: "page", children: [
+    nav && /* @__PURE__ */ jsx26(Menu, { inMenu, where: at ? `${at.num != null ? `${at.num}. ` : ""}${at.title}` : "", view, first: review ? review.selection.first : first, changes: changes?.tally ? changes : null, reading, children: list }),
+    /* @__PURE__ */ jsxs19("div", { className: hydrated && served ? "page page-served" : "page", children: [
       /* @__PURE__ */ jsx26(Header, { tools }),
       /* @__PURE__ */ jsxs19("div", { className: "layout", children: [
-        !inMenu && list,
+        nav && !inMenu && list(),
         /* @__PURE__ */ jsx26(Main, {})
       ] })
     ] })

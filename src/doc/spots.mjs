@@ -8,9 +8,11 @@
 //   pill:<target>        its rating
 //   answer:<target>      the box its answer is typed in
 //   fold:<fold's name>   a fold (folds.mjs)
+//   hide:<element id>    the Hide approved switch of a list
+// and the same after `preview:` for what a preview shows.
 // Several elements can have one name; the first on the page that shows is it.
 
-import { useCallback, useContext } from 'react';
+import { useCallback, useContext, useLayoutEffect, useState } from 'react';
 import { AroundContext, ScopeContext, SpotsContext, usePlace } from './context.mjs';
 import { domOf } from './folds.mjs';
 
@@ -31,22 +33,59 @@ export function createSpots() {
       const all = [...(spots.get(name) ?? [])].sort(inPageOrder);
       return all.find((s) => !s.el.closest('[hidden]')) ?? all.find((s) => s.own) ?? all[0] ?? null;
     },
+    // of this name, the one that `el` is in, and the first that is in `el`, or null
+    around: (name, el) => spots.get(name)?.find((s) => s.el.contains(el)) ?? null,
+    inside: (name, el) => [...(spots.get(name) ?? [])].sort(inPageOrder).find((s) => el.contains(s.el)) ?? null,
+    // every part of the page with an element id, in page order: [{ id, el, land }]
+    parts: () => [...spots]
+      .filter(([name]) => name.startsWith('dom:'))
+      .flatMap(([name, all]) => all.map(({ el, land }) => ({ id: name.slice(4), el, land })))
+      .sort(inPageOrder),
   };
 }
 
 // A ref for the element of the spots `names` (those that are null are left
-// out). `around` and `at`, when they are not what they are here.
-export function useSpot(names, { around, at } = {}) {
+// out). `around` and `at`, when they are not what they are here. `land`: useLanding's.
+export function useSpot(names, { around, at, land } = {}) {
   const spots = useContext(SpotsContext);
   const here = useContext(AroundContext);
   const place = usePlace();
   const scope = useContext(ScopeContext);
   const folds = around ?? here;
   const dom = at ?? domOf(scope);
-  const key = place === 'preview' ? '' : names.filter(Boolean).join('\n');
+  const key = names.filter(Boolean).map((name) => (place === 'preview' ? `preview:${name}` : name)).join('\n');
   return useCallback((el) => {
     if (!el || !spots || !key) return undefined;
-    const offs = key.split('\n').map((name) => spots.add(name, { el, around: folds, at: dom, own: place === 'page' }));
+    const offs = key.split('\n').map((name) => spots.add(name, { el, around: folds, at: dom, own: place === 'page', land }));
     return () => { for (const off of offs) off(); };
-  }, [spots, key, folds, dom, place]);
+  }, [spots, key, folds, dom, place, land]);
+}
+
+// The same for what takes no focus by itself, such as an item: it can have
+// it when a jump goes to it, and only for as long as it has it. Always, and a
+// press on its text would put focus on it, and the next key outline it. The
+// props of its element: { ref, tabIndex, onBlur }.
+export function useLanding(names, opts) {
+  const [landing, land] = useState(null); // { el, pass }, as focusOn says
+  const ref = useSpot(names, { ...opts, land });
+  useLayoutEffect(() => {
+    if (!landing) return;
+    landing.el.focus({ preventScroll: true });
+    if (landing.pass) landing.el.blur();
+  }, [landing]);
+  return {
+    ref,
+    tabIndex: landing ? -1 : undefined,
+    onBlur: landing ? (e) => { if (e.target === e.currentTarget) land(null); } : undefined,
+  };
+}
+
+// Focus on a spot. `pass`: it is let go at once, and Tab goes on from there.
+export function focusOn({ el, land }, { pass = false } = {}) {
+  if (land) {
+    land({ el, pass });
+    return;
+  }
+  el.focus({ preventScroll: true });
+  if (pass) el.blur();
 }

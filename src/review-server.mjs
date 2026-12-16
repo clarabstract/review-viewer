@@ -42,7 +42,7 @@ import {
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
 } from './review-files.mjs';
 import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, readProvenance, readRatings, rerate } from './attention.mjs';
-import { buildOf, modulesHash, readClient } from './build-id.mjs';
+import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
@@ -226,7 +226,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   if (wrong) throw new StartError(wrong);
   const readClientNow = () => readClient(SCRIPTS_DIR, adapter.clientFiles);
   // the code that is running, as it was at start-up: the viewer's and the adapter's
-  const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], adapter.codeFiles ?? []);
+  const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], [...STYLE_FILES, ...(adapter.codeFiles ?? [])]);
   const serverTag = (files, version) => serverTagFor({ error: false, build: buildOf(modules, files), version, ...(adapter.words ? { words: adapter.words } : {}), ...(host ? { hub: true } : {}) });
   // the page's token from before pages were reached by path: a link with it is sent on to /<name>/
   const oldToken = readOldToken(reviewDir);
@@ -1499,7 +1499,7 @@ function errorPage(message) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review: render error</title>
 <style>:root{color-scheme:light dark;--bg:#faf9fc;--fg:#1e1c24;--rule:#d9d5e0}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--fg:#e6e3ec;--rule:#3b3646}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:60rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;border:1px solid var(--rule);padding:1rem}</style>
-</head><body><main><h1>The page can't be rendered</h1><p>Fix the file and save it; this page reloads by itself.</p><pre>${esc(message)}</pre></main>${serverTagFor({ error: true })}${clientBundleTag()}\n</body></html>`;
+</head><body><main><h1>The page can't be rendered</h1><p>Fix the file and save it; this page reloads by itself.</p><pre>${esc(message)}</pre></main><div id="root"></div>${serverTagFor({ error: true })}${clientBundleTag()}\n</body></html>`;
 }
 
 // ---- The reply command -------------------------------------------------------

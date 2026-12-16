@@ -16,7 +16,7 @@ import { useReview } from './LiveRoot.jsx';
 import { bannerWith, noticeText, wordsOf } from './words.mjs';
 
 // The review page's names for what the generic pieces in src/live take.
-export const TopBars = (props) => <LiveBars rootClass="rv-conn-on" vars={{ first: '--banner-h', total: '--conn-h' }} {...props} />;
+export const TopBars = (props) => <LiveBars className="rv-bars" property="--conn-h" {...props} />;
 export const UpdateNotice = (props) => <LiveNotice messageClass="rv-update-msg" buttonClass="rv-btn" {...props} />;
 
 // The time now, again every `ms` while `on`: for text that says how long ago.
@@ -41,7 +41,8 @@ function useChangesSource(notice) {
 }
 
 // Drawn under the page's LiveRoot (LiveRoot.jsx), which has the connection and the notice.
-export function ReviewBars() {
+// `height` and `onHeight`: how high the bars are, 0 for none.
+export function ReviewBars({ height, onHeight }) {
   const words = wordsOf(window.REVIEW_SERVER);
   const { connection: conn, notice, unreadable, dismiss, reload } = useLive();
   const review = useReview();
@@ -72,5 +73,5 @@ export function ReviewBars() {
       ),
     },
   ];
-  return <TopBars bars={bars} />;
+  return <TopBars bars={bars} height={height} onHeight={onHeight} />;
 }

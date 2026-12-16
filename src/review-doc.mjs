@@ -12,7 +12,9 @@ import { MENU_CSS } from './menu.mjs';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { App } from './build/doc-page.mjs';
+import { PAGE_CSS } from './client/page-css.mjs';
 import { clientBundleTag } from './client-tag.mjs';
+import { CSS as UI_CSS } from './ui/css.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
 import { casesCount, documentTag, listBlocks } from './document-data.mjs';
@@ -292,13 +294,14 @@ export function documentOf(doc) {
 // into src/build), the phone menu's bar, the document itself as data, and the
 // browser bundle (client-tag.mjs). `bodyEnd` goes before </body>.
 // `bundle` is the text of the bundle to inline (the current file's, unless given).
+// Its styles are the page's too, before the first paint.
 export function renderDoc(doc, { bodyEnd = '', bundle } = {}) {
   const document = documentOf(doc);
   const nav = document.sections.length > 0;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(doc.pageTitle ?? doc.title)}</title>
-<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${nav ? MENU_CSS : ''}</style>
+<style>${DOC_CSS}${HIGHLIGHT_CSS}${CODE_CSS}${nav ? MENU_CSS : ''}${UI_CSS}${PAGE_CSS}</style>
 </head><body><div id="root">${renderToString(createElement(App, { document }))}</div>
 ${documentTag(document, scriptJson)}${clientBundleTag(bundle)}${bodyEnd}</body></html>`;
 }
@@ -357,7 +360,6 @@ export const DOC_CSS = `
   --bg: #faf9fc; --surface: #ffffff; --fg: #1e1c24; --muted: #5e5a69; --rule: #d9d5e0;
   --accent: #5b34a8; --accent-tint: #efeaf8; --warn: #8a4b00; --warn-tint: #fbf1e3; --danger: #b3261e; --ok: #2e6b3a;
   --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
-  --bar1: 2.6rem; --bar2: 2.2rem;
   --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
