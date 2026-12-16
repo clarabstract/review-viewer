@@ -246,7 +246,6 @@ export function Panel({ under = 0 }) {
   const act = useActOnProposal();
   // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
   const [{ panel: open }, setOverlays] = useContext(OverlaysContext);
-  const setOpen = (on) => setOverlays((o) => ({ ...o, panel: on }));
   const [about, setView] = useState(CLOSED);
   const view = useMemo(() => ({ ...about, open }), [about, open]);
   const [mine, setNext] = useState(NEXT); // what the next draw of the thread does: focus the box or button, show what was submitted
@@ -352,7 +351,7 @@ export function Panel({ under = 0 }) {
     moveTo(at.x + dx, at.y + dy);
   }
   const onHeadDown = (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (closeBtn.current.contains(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault(); // no text selection while dragging
     head.current.focus({ preventScroll: true });
     const m = clampMoved(fixedAt());
@@ -397,7 +396,7 @@ export function Panel({ under = 0 }) {
     const anchor = from ? anchorOf(peek.trigger, from) : anchorOf(opener);
     flushSync(() => {
       setNext({ ...NEXT, focus: true });
-      setOpen(true);
+      setOverlays({ progress: false, panel: true }); // it may be opened by a bubble the progress panel hears no press on
       setView((v) => ({
         target, mode, hint, done: '', readOnly, preview, anchor, opener,
         wide: anchor.getBoundingClientRect().width > 448,
@@ -417,7 +416,7 @@ export function Panel({ under = 0 }) {
       setDrag(null);
       setDrawn(null);
       setCue(false);
-      setOpen(false);
+      setOverlays((o) => ({ ...o, panel: false }));
     });
     if (refocus) back?.focus({ preventScroll: true });
   }
@@ -586,7 +585,7 @@ export function Panel({ under = 0 }) {
         >
           <span className="ia-grip" aria-hidden="true">⠿</span>
           <p className="ia-p-title">{label}</p>
-          <button type="button" className="ia-close" aria-label="Close" ref={closeBtn} onPointerDown={(e) => e.stopPropagation()} onClick={() => close(true)}>×</button>
+          <button type="button" className="ia-close" aria-label="Close" ref={closeBtn} onClick={() => close(true)}>×</button>
         </div>
         <div className="ia-context" hidden={!view.preview}>
           {/* what the preview showed, so the reader keeps its context: to read, so without what the review says of it */}

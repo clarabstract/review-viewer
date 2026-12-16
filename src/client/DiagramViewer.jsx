@@ -6,7 +6,7 @@
 
 import { FloatingFocusManager, FloatingOverlay, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { DiagramContext } from '../doc/context.mjs';
 import { Drawing } from '../doc/Diagram.jsx';
@@ -58,6 +58,9 @@ export function DiagramViewer({ children }) {
     setShown(what);
     navigate({ search: location.search, hash: location.hash }, { state: { ...location.state, viewer: true } });
   });
+  // reloaded, or come back to, on its entry: there is nothing to show, so off it, or the first Back would do nothing
+  const stepOff = useEffectEvent(() => { if (location.state?.viewer) navigate(-1); });
+  useEffect(() => stepOff(), []);
   const close = () => {
     setShown(null);
     navigate(-1);

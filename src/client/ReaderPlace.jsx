@@ -25,6 +25,7 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { FoldActionsContext, FoldsContext, FollowContext, JumpContext, LandedContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
 import { forView, kindOf, scopeOf } from '../doc/folds.mjs';
 import { useHydrated } from '../doc/hooks.mjs';
+import { focusOn } from '../doc/spots.mjs';
 import { decoded, here, scrollToPlace } from './place.mjs';
 
 const read = (key) => {
@@ -130,8 +131,7 @@ export function ReaderPlace({ children }) {
     spot.el.scrollIntoView({ block });
     // the same address again, but from somewhere else: an entry to come back to
     if (!moves && (viewer || closed.length || Math.abs(window.scrollY - from.y) > 2)) flushSync(() => go(location.hash));
-    spot.el.focus({ preventScroll: true });
-    if (pass) spot.el.blur(); // Tab goes on from there
+    flushSync(() => focusOn(spot, { pass }));
   }, [trail, spots, at, named, location, navigate, openFolds]);
 
   // an entry nobody here made: the first one, or an address typed in

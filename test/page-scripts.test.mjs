@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { renderDoc } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { CSS } from '../src/ui/css.mjs';
 import { faultyFetch } from './fault-fetch.mjs';
@@ -227,4 +228,12 @@ test('the banner and the update notice both make room at the top: the page, the 
   assert.match(CSS, /(?<![.\w-] )body::before \{[^}]*height: var\(--conn-h, 0px\)/);
   assert.match(CSS, /\.toc-nav \{ top: calc\(var\(--conn-h, 0px\) \+ 1rem\)/);
   assert.match(CSS, /\.rv-bars \{ position: fixed; z-index: 60; top: 0/);
+});
+
+// Each time something floated over the page, the browser would work out the
+// style of everything after it again, and of everything in it.
+test('no rule styles whatever comes after the page', () => {
+  const html = renderDoc({ title: 'A page', sections: [] });
+  assert.match(html, /\.page-served/);
+  assert.doesNotMatch(html.slice(html.indexOf('<style'), html.lastIndexOf('</style>')), /\.page(-served)?\s*[~+]/);
 });

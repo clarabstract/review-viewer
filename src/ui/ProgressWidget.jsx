@@ -223,8 +223,8 @@ export function ProgressWidget() {
     if (refocus) pill.focus({ preventScroll: true });
   }
 
-  // nothing to clear: the menu goes
-  if (view && !view.canClear && menu) setMenu(false);
+  // the panel closed, or nothing to clear: the menu goes
+  if (menu && (!open || (view && !view.canClear))) setMenu(false);
 
   // a row that had focus keeps it across a redraw, or it goes to its list's first row (or close)
   useLayoutEffect(() => {

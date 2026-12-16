@@ -126,9 +126,11 @@ export const ATTENTION_CSS = [
 ].join('\n');
 
 // What the page around the widget needs, on a page that has one (`served`,
-// App.jsx). Not html:has(.pw): the browser would match that again on every key typed.
+// App.jsx), and what floats over it, by name: a rule for whatever comes after the
+// page (`~`), or html:has(.pw), has the browser go over the whole page again each
+// time something floats, or on every key typed.
 const WITH_PROGRESS_CSS = [
-  '.page-served, .page-served ~ *, .menu-dialog { overflow-wrap: anywhere; }',
+  '.page-served, .menu-dialog, .rv-bars, .rv-peek, .rv-att-pop, .pw, .ia-panel, .rv-viewer, .git-ref-pop { overflow-wrap: anywhere; }',
   '.page-served { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px)); }',
   '@media not all and (min-width: 61em) { .menu-on ~ .page-served { padding-bottom: 5rem; } }',
 ].join('\n');

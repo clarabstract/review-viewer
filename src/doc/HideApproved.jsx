@@ -4,7 +4,7 @@
 import { Component, useContext } from 'react';
 import { DocumentContext, FiltersContext, ReviewContext, ScopeContext, SpotsContext } from './context.mjs';
 import { domOf } from './folds.mjs';
-import { useSpot } from './spots.mjs';
+import { focusOn, useSpot } from './spots.mjs';
 
 // `hidden`: how many of the list's findings are left out. `all`: there is
 // nothing else to show of the list. `approved`: the list itself is. While Hide
@@ -60,7 +60,7 @@ class Keep extends Component {
     const next = gone && (items.find((i) => gone.el.compareDocumentPosition(i.el) & Node.DOCUMENT_POSITION_FOLLOWING) ?? items.at(-1));
     // an item's speech bubble is the first control in it
     const to = next ? spots.inside(`bubble:${next.item.target}`, next.el) ?? next : spots.inside(`hide:${part.id}`, part.el);
-    to?.el.focus({ preventScroll: true });
+    if (to) focusOn(to);
     if (part.top < 0 && !items.length) stay(edges(part.el).bottom - part.bottom);
     else if (gone && gone.top < 0 && next && edges(next.el).top < gone.bottom) stay(edges(next.el).top - gone.bottom);
   }

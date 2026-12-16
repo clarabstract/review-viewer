@@ -182,7 +182,7 @@ test('the progress panel: Escape closes the menu in it, then it, with focus back
   expect(await y(page)).toBe(from);
 });
 
-test('Escape closes one thing at a time: the preview, the rating, the progress panel, the panel', async ({ page }, info) => {
+test('Escape closes one thing at a time: the rating, the thread panel, the progress panel', async ({ page }, info) => {
   test.skip(phone(info), 'the progress panel covers the rest there');
   const s = await serve(LONG);
   await page.goto(s.url);
@@ -201,10 +201,10 @@ test('Escape closes one thing at a time: the preview, the rating, the progress p
   await expect(why).toHaveCount(0);
   await expect(progress).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(progress).toBeHidden();
-  await expect(panel).toBeVisible();
-  await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
+  await expect(progress).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(progress).toBeHidden();
 });
 
 test('Reviewer settings: the page behind is out of reach, and Escape gives focus back and leaves the progress panel', async ({ page }) => {
@@ -289,4 +289,88 @@ test('on a phone, the progress pill steps aside for the keyboard while a box in 
   await page.evaluate(() => window.keyboard(300));
   await expect.poll(async () => { const b = await panel.boundingBox(); return b.y + b.height; }).toBeLessThanOrEqual(544);
   await expect(away).toHaveCount(0);
+});
+
+test('the panel closed with its ×, then opened again: the next press elsewhere closes it', async ({ page }) => {
+  const s = await serve(LONG);
+  await page.goto(s.url);
+  await ready(page);
+  const panel = page.locator('.ia-panel');
+  const bubble = item(page, 'on:x5').locator('.ia-bubble').first();
+  await bubble.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await bubble.click();
+  await panel.locator('.ia-close').click();
+  await expect(panel).toBeHidden();
+  await bubble.click();
+  await expect(panel).toBeVisible();
+  await page.mouse.click(3, 120);
+  await expect(panel).toBeHidden();
+});
+
+test('a bubble pressed with the progress panel open closes that, and one Escape closes the thread', async ({ page }) => {
+  const s = await serve(LONG);
+  await page.goto(s.url);
+  await ready(page);
+  const bubble = item(page, 'on:x5').locator('.ia-bubble').first();
+  await bubble.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.locator('.pw-pill').click();
+  await expect(page.locator('.pw-panel')).toBeVisible();
+  // on a phone the progress panel may be over it
+  await bubble.dispatchEvent('pointerdown', { bubbles: true });
+  await bubble.dispatchEvent('click', { bubbles: true });
+  await expect(page.locator('.ia-panel')).toBeVisible();
+  await expect(page.locator('.pw-panel')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ia-panel')).toBeHidden();
+});
+
+test('a press on plain text leaves focus where a key outlines nothing; a jump still puts it on the item, until it goes', async ({ page }) => {
+  const s = await serve(LONG);
+  await page.goto(s.url);
+  await ready(page);
+  const focused = () => page.evaluate(() => document.activeElement?.closest('main, .top') !== null);
+  const text = item(page, 'on:x5').locator('p').first();
+  await text.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  for (const at of [text, page.locator('#section-more h2').first(), page.locator('.summary p').first()]) {
+    await at.click({ position: { x: 3, y: 3 } });
+    await page.keyboard.press('Shift');
+    expect(await focused()).toBe(false);
+  }
+  await page.locator('.pw-pill').click();
+  await page.locator('.pw-panel .pw-item', { hasText: 'Choice a' }).first().click();
+  const landed = item(page, 'note:a');
+  await expect(landed).toBeFocused();
+  await landed.evaluate((el) => el.blur());
+  await expect(landed).not.toHaveAttribute('tabindex');
+});
+
+test('the diagram viewer: after a reload with it open, the first Back goes back', async ({ page }, info) => {
+  test.skip(!phone(info), 'for a narrow screen');
+  const s = await serveKind('plan');
+  await page.goto(s.url);
+  await ready(page);
+  await page.locator('main a.ref[href^="#component-"]').first().evaluate((a) => a.click());
+  await expect(page).toHaveURL(/#component-/);
+  const url = page.url();
+  await page.locator('.diagram').first().tap();
+  await expect(page.locator('.rv-viewer')).toBeVisible();
+  await page.reload();
+  await ready(page);
+  await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.usr?.viewer))).toBe(false);
+  expect(page.url()).toBe(url);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#/);
+});
+
+test('the diagram viewer: a bar at the top leaves its buttons in view', async ({ page }, info) => {
+  test.skip(!phone(info), 'for a narrow screen');
+  const s = await serveKind('plan');
+  await page.goto(s.url);
+  await ready(page);
+  await page.locator('.diagram').first().tap();
+  await s.stop();
+  await expect(page.locator('.rv-conn')).toBeVisible();
+  await page.locator('.rv-viewer').getByRole('button', { name: 'Close' }).tap({ timeout: 3000 });
+  await expect(page.locator('.rv-viewer')).toHaveCount(0);
+  page.said.length = 0; // the lost connection's own
 });
