@@ -38,6 +38,13 @@ test('planner page: the filter shows rated Look alone, the default, or everythin
   await expect(item(page, 'note:b')).toBeVisible();
 });
 
+// a verdict on findings, given on the page as it is now
+async function judge(s, target, verdict) {
+  const { version } = (await gql(s, '{ review { version } }')).data.review;
+  const { errors } = await gql(s, 'mutation($input: AnswerInput!, $v: String) { answer(input: $input, seenVersion: $v) { target } }', { input: { target, verdict }, v: version });
+  expect(errors).toBeUndefined();
+}
+
 test('contract page: unrated findings show in full in every view; a fixed one needs no decision', async ({ page }) => {
   const s = await serve(CONTRACT, { answers: [{ finding: 'fixed-one', outcome: 'Fixed: it says so now.', status: 'fixed' }] });
   await page.goto(s.url);
@@ -54,7 +61,7 @@ test('contract page: unrated findings show in full in every view; a fixed one ne
   // the header counts the open finding's list only: one thing to decide (approving the list)
   await expect(page.locator('[data-left-count]')).toHaveText('1 left to decide');
   // dismissed, the open one is decided: no list left to approve
-  await gql(s, 'mutation($input: AnswerInput!) { answer(input: $input) { target } }', { input: { target: 'finding:open-one', verdict: 'overrule' } });
+  await judge(s, 'finding:open-one', 'overrule');
   await expect(page.locator('[data-left-count]')).toHaveText(/All decided/);
 });
 
@@ -161,7 +168,7 @@ test('two lists of findings, one approved: the header, the callout and the cards
   await expect(item(page, 'finding:second').locator('.doc-card-state')).toHaveAttribute('data-state', 'open');
   await expect(strip.locator('[data-open-count]')).toHaveText('1 of 2 left');
   await expect(strip.locator('li[data-state-row="finding:second"]')).toHaveAttribute('data-state', 'open');
-  await gql(s, ANSWER, { input: { target: 'at:findings-second', verdict: 'accept' } });
+  await judge(s, 'at:findings-second', 'accept');
   await expect(left).toHaveText(/All decided/);
   await expect(strip.locator('[data-open-count]')).toHaveText(/all decided/);
 });
