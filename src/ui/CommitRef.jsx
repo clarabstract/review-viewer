@@ -13,7 +13,7 @@ const PLACING = [
   size({ padding: 8, apply: ({ availableHeight, elements }) => Object.assign(elements.floating.style, { maxHeight: `${Math.max(80, availableHeight)}px` }) }),
 ];
 const HOVER = { mouseOnly: true, delay: { open: 150, close: 200 } };
-const DISMISS = { ancestorScroll: true, capture: { escapeKey: true } };
+const DISMISS = { capture: { escapeKey: true } }; // not on scrolling: focus scrolls to a commit that is out of view
 
 // `control`: it is in a link or a button, which is what takes focus and taps.
 export function CommitRef({ name, commit, control = false }) {

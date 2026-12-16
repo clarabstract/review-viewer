@@ -181,10 +181,11 @@ const pageAdapter = docAdapter({
   load: (dir, reader = folderReader(dir)) => ({ model: JSON.parse(reader.read(PAGE)), lines: [] }),
   doc: (model) => model,
 });
+const COMMITTED = '2026-12-01T09:00:00Z'; // the same hash each run: one of digits alone is taken for a number
 export async function serveChanged(before, now, answers = () => []) {
   const dir = mkdtempSync(path.join(tmp, 'folder-'));
   dirs.push(dir);
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=Ann Author', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Ann Author', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: COMMITTED, GIT_COMMITTER_DATE: COMMITTED } }).trim();
   mkdirSync(path.join(dir, 'doc'));
   mkdirSync(path.join(dir, 'review'));
   writeFileSync(path.join(dir, PAGE), JSON.stringify(before));
