@@ -83,12 +83,14 @@ export function readRatings(dir, reader = folderReader(dir), file = RATINGS_FILE
 
 // The ratings of every file of an attentionConfig as one: { ratings, problems }.
 // `ratings` is null when there are none; `problems`: what is wrong with a file that was left out.
-export function readAllRatings(dir, reader, files) {
+// `reviewer`: who the review is for: a finding's ratings made for someone else are left out too.
+export function readAllRatings(dir, reader, files, reviewer = null) {
   const read = [];
   const problems = [];
   for (const { file, of } of files) {
     try {
       const r = readRatings(dir, reader, file, of);
+      if (r && of && reviewer && String(r.reviewer).toLowerCase() !== reviewer.toLowerCase()) throw new AttentionError(`${file} was rated for ${r.reviewer ?? 'nobody'}, and the reviewer is ${reviewer}, so what is in it counts as unrated`);
       if (r) read.push(r);
     } catch (e) {
       if (!(e instanceof AttentionError)) throw e;
@@ -192,12 +194,18 @@ export const correctableOf = (rater) => rater?.log?.CORRECTABLE ?? DEFAULT_CORRE
 
 // What the page is sent for each rated target on it: the rating as the
 // reviewer's corrections leave it. { [targetId]: view }.
-export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true, provenance = {} } = {}) {
+// `judge`: what a finding's records are judged by (finding-records.mjs); without it findings are like any other item.
+export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true, provenance = {}, judge = null } = {}) {
   const byId = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.factors)).map((a) => [answerId(a), a.factors]));
   const decisions = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.decision)).map((a) => [answerId(a), a.decision]));
   const out = {};
   for (const [id, { ref, item, primary }] of Object.entries(ratedTargets(ratings, targetOf))) {
     if (!onPage(id)) continue;
+    if (judge && id.startsWith('finding:')) {
+      const view = findingView(id, ref, item, { rate, judge, entry: provenance[ref], corrections: byId.get(id) ?? null, decision: decisions.get(id) ?? null });
+      if (view) out[id] = view;
+      continue;
+    }
     const corrections = byId.get(primary) ?? byId.get(id) ?? null;
     let now;
     try {
@@ -220,6 +228,36 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
     };
   }
   return out;
+}
+
+// A finding's rating may let it go ahead without the reviewer, so nothing in
+// it is taken on its word. Its level comes from its factors, never the one
+// stored: without the rule, or with factors the rule can't take, it is
+// unrated (null). Only the provenance record says that a specialist decided,
+// in an entry for the finding as it reads now (its `of`), by one that decides
+// alone; any other's decision needs the reviewer's approval. `holds`: why its
+// level can't let it go ahead, or null.
+function findingView(id, ref, item, { rate, judge, entry, corrections, decision }) {
+  const stale = judge.staleFactors(id);
+  if (stale) corrections = null;
+  const specialist = typeof item.specialist === 'string' && item.specialist ? item.specialist : null;
+  const sr = isObject(entry) && (entry.origin === 'specialist' ? entry : entry['specialist-review']);
+  const by = isObject(sr) && typeof sr.specialist === 'string' ? sr.specialist.trim() : '';
+  const counts = by && entry.of === judge.sum(id) && (!specialist || by.toLowerCase() === specialist.toLowerCase());
+  let specialistNow = specialistState({ specialist }, counts ? entry : null);
+  if (specialistNow?.state === 'decided' && !judge.alone(by)) specialistNow = { ...specialistNow, state: 'needs-approval' };
+  let now;
+  try {
+    now = rate(correctedFactors(item, corrections), { specialist, specialistCantDecide: Boolean(specialist) && specialistNow?.state === 'cant-decide' });
+  } catch {
+    return null;
+  }
+  const holds = stale ? 'the reviewer corrected the rating of an earlier wording'
+    : item.factors?.decided?.origin === 'specialist' && specialistNow?.state !== 'decided' ? 'its rating rests on a specialist\u2019s decision that isn\u2019t on record' : null;
+  return {
+    ref, level: now.level, page: PAGE_LEVEL[now.level] ?? null, route: now.route ?? 'reviewer', step: now.step ?? null,
+    rated: { level: item.level, route: item.route }, factors: item.factors ?? {}, corrections, decision, specialist, specialistState: specialistNow, holds,
+  };
 }
 
 // The ratings as the reviewer's factor corrections leave them: each corrected

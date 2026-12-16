@@ -12,7 +12,7 @@
 //
 // Target ids: "note:<key>", "finding:<id>", "on:<reference>", "at:<address>".
 
-import { aheadBy, finishedFinding, ratingsById } from '../select-review.mjs';
+import { selectReview } from '../select-review.mjs';
 
 export const tid = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
 export const targetOf = (id) => {
@@ -46,8 +46,8 @@ export function allMarks(index) {
   return marks;
 }
 
-// `review`: the review as the cache has it, or null. `words`: { agent, work }.
-export function indexReview(review, words) {
+// `review`: the review as the cache has it, or null. `words`: { agent, work }. `selection`: selectReview of it.
+export function indexReview(review, words, selection = review && selectReview(review, review)) {
   if (!review) return null;
   const answers = {}; // target id -> entry
   for (const e of review.answers || []) if (isObject(e)) answers[e.target || tid(e)] = e;
@@ -73,12 +73,12 @@ export function indexReview(review, words) {
   for (const m of (review.reviewer && review.reviewer.seen) || []) seen[m.id] = m.value;
 
   const isNew = (q) => Boolean(q && q.status === 'answered' && q.replyTree) && seen[q.id] !== (q.replied || 'yes');
-  // An outcome on a finding that went ahead without the reviewer, or that is
-  // finished, and on which they said nothing, has nothing for them to read:
-  // it shows on the card, and isn't news. What they wrote, asked or dismissed there gets an answer, which is.
-  const ratings = ratingsById(review.attention);
+  // An outcome on a finding that went ahead without the reviewer, or that they
+  // agreed to, and on which they said nothing, has nothing for them to read:
+  // it shows on the card, and isn't news. What they wrote, asked or dismissed
+  // there gets an answer, which is; so is the end of one they never agreed to.
   const routine = (id, a) => id.indexOf('finding:') === 0 && !a.comment && a.verdict !== 'overrule' && !(byTarget[id] || []).length
-    && Boolean(finishedFinding({ ...a, verdict: null }) || aheadBy(ratings.get(id), a));
+    && selection.get(id).quiet && selection.get(id).because !== 'handed-back';
   const outcomeNew = (id) => {
     const a = answers[id];
     return Boolean(a && a.outcomeTree) && !routine(id, a) && seen[`o:${id}`] !== (a.resolved || 'yes');

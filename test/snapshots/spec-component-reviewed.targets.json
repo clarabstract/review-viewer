@@ -528,7 +528,13 @@
    "what": "a finding",
    "info": {
     "kind": "finding"
-   }
+   },
+   "wording": [
+    "confirm-cancelled",
+    "a finding",
+    "{schema.Mutation.confirmBooking} says nothing about a cancelled booking."
+   ],
+   "run": null
   }
  ]
 }

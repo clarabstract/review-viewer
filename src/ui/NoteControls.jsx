@@ -29,14 +29,29 @@ const changedText = (a) => (a.casesChanged === 'unrecorded'
 const FINISHED = { moot: 'Moot: nothing to decide', fixed: 'Fixed: nothing to decide' };
 // a finished finding folds to its head, its outcome and its controls (Page.jsx)
 export const finishedState = (view) => (view?.target?.startsWith('finding:') && FINISHED[view.state] ? view.state : undefined);
-function findingText(a, { state, listId, decidedBy }) {
-  if (a.verdict === 'overrule') return 'Dismissed';
-  if (a.verdict === 'accept') return 'Agreed';
-  if (FINISHED[state]) return FINISHED[state];
-  if (decidedBy != null) return `Decided by the ${decidedBy ? `${decidedBy} ` : ''}specialist: goes ahead unless you dismiss it`;
-  if (state === 'skip') return 'Rated Skip: goes ahead unless you dismiss it';
-  if (state === 'decided') return 'Agreed with the list';
-  return listId ? 'Agreed when you approve the list' : 'Not decided';
+// why one that waits does, where its pill doesn't say it
+const WAITS = {
+  broken: 'The findings can’t all be read, so nothing goes ahead. ',
+  'handed-back': 'Handed back to you. ',
+  before: 'You dismissed this before, in an earlier wording. ',
+  comment: 'Waits for an answer to your comment. ',
+  question: 'Waits for an answer to your question. ',
+  unrated: 'Not rated yet. ',
+  approval: 'A specialist’s decision needs your approval. ',
+  undecided: 'The specialist couldn’t decide. ',
+};
+function findingText(a, { because, state, listId, specialist, rating, rated }) {
+  const by = `the ${specialist ? `${specialist} ` : ''}specialist`;
+  const says = {
+    dismissed: 'Dismissed', agreed: 'Agreed', list: 'Agreed with the list', ...FINISHED,
+    specialist: `Waits for ${by}, not for you`,
+    decided: `Decided by ${by}: goes ahead unless you dismiss it`,
+    skip: 'Rated Skip: goes ahead unless you dismiss it',
+  }[because];
+  if (says) return says;
+  const again = a.outdated?.includes('outcome') && FINISHED[a.status] && because !== 'comment' ? 'Found again since the outcome below. ' : '';
+  const why = because === 'doubt' ? `Waits for you: ${rating.holds}. ` : WAITS[because] ?? '';
+  return `${again}${why}${listId ? 'Agreed when you approve the list' : 'Not decided'}`;
 }
 
 // What a box says of its last press. `result`: { text, error } once it is
@@ -207,15 +222,16 @@ export function NoteBox({ view, answerable }) {
 // with every finding left undismissed. An accept saved on a finding itself
 // (by a proposal, say) shows as agreed.
 export function FindingBox({ view }) {
-  const { save } = useContext(ActionsContext);
+  const { judge } = useContext(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
+  const dismissed = view.because === 'dismissed';
   return (
     <Wrap view={view} cls="rv-finding">
       <div className="rv-row" role="group" aria-label="Finding">
         {/* pressing it again takes the dismissal back; one that no longer applies has nothing to dismiss. One that is fixed
             may have gone ahead without the reviewer, so they can still dismiss it: whoever fixed it takes that back */}
-        <Sender why={view.state === 'moot' ? 'Moot: there is nothing to dismiss' : ''} title={view.state === 'fixed' ? 'Not a problem after all: the fix is taken back' : undefined} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => save(id, { verdict: a.verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
+        <Sender why={view.state === 'moot' ? 'Moot: there is nothing to dismiss' : ''} title={view.state === 'fixed' ? 'Not a problem after all: the fix is taken back' : undefined} data-verdict="overrule" aria-pressed={String(dismissed)} onClick={() => judge(id, dismissed ? '' : 'overrule')}>Dismiss</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{findingText(a, view)}</span>
       </div>
     </Wrap>
@@ -224,17 +240,18 @@ export function FindingBox({ view }) {
 
 // Approve list: one verdict on the section of findings.
 const listText = (a, { state }) => {
-  if (a.verdict === 'accept') return 'Approved: every finding not dismissed is agreed';
-  return state === 'open' ? 'Not approved yet' : 'Nothing here waits for you';
+  if (state !== 'open') return a.verdict === 'accept' ? 'Approved: every finding not dismissed is agreed' : 'Nothing here waits for you';
+  return a.verdict === 'accept' ? 'Approved before, but not what came or changed since: approve again to agree with that too' : 'Not approved yet';
 };
 export function ApproveBox({ view }) {
-  const { save } = useContext(ActionsContext);
+  const { judge } = useContext(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
+  const approved = a.verdict === 'accept' && view.state !== 'open';
   return (
     <Wrap view={view} cls="rv-approve">
       <div className="rv-row" role="group" aria-label="The list">
-        <Sender data-verdict="accept" aria-pressed={String(a.verdict === 'accept')} onClick={() => save(id, { verdict: a.verdict === 'accept' ? '' : 'accept' })}>Approve list</Sender>
+        <Sender data-verdict="accept" aria-pressed={String(approved)} onClick={() => judge(id, approved ? '' : 'accept')}>Approve list</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{listText(a, view)}</span>
       </div>
     </Wrap>

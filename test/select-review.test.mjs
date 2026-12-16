@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { documentIn, partsOf, withDocument } from '../src/document-data.mjs';
 import { docTargets, renderDoc } from '../src/review-doc.mjs';
-import { finishedFinding, reviewedNow, selectReview } from '../src/select-review.mjs';
+import { reviewedNow, selectReview } from '../src/select-review.mjs';
 
 const select = (document, answers = [], attention = null) => selectReview(document, { answers, attention });
 const stateOf = (document, id, answers, attention) => select(document, answers, attention).get(id).state;
@@ -77,11 +77,11 @@ const LISTS = {
 };
 
 test('a finding is finished only by an outcome whose status is fixed or moot, never by its text', () => {
-  assert.equal(finishedFinding({ outcome: 'Done.', status: 'fixed' }), 'fixed');
-  assert.equal(finishedFinding({ outcome: 'The option went.', status: 'moot' }), 'moot');
-  for (const a of [{ outcome: 'Not fixed. You decide.', status: 'not-fixed' }, { outcome: 'Fixed: the constructors are declared.' }, { outcome: 'Moot: the option went.' }, { status: 'fixed' }, {}, null]) assert.equal(finishedFinding(a), null);
-  // dismissed or agreed by the reviewer, it is theirs, whatever the outcome says
-  assert.equal(finishedFinding({ outcome: 'Fixed.', status: 'fixed', verdict: 'overrule' }), null);
+  const of = (a) => stateOf(LISTS, 'finding:a', [{ finding: 'a', ...a }]);
+  assert.equal(of({ outcome: 'The option went.', status: 'moot' }), 'moot');
+  for (const a of [{ outcome: 'Not fixed. You decide.', status: 'not-fixed' }, { outcome: 'Fixed: the constructors are declared.' }, { outcome: 'Moot: the option went.' }, { status: 'fixed' }, {}]) assert.equal(of(a), 'open');
+  // dismissed, it is the reviewer's, whatever the outcome says
+  assert.equal(of({ outcome: 'Fixed.', status: 'fixed', verdict: 'overrule' }), 'decided');
   assert.equal(stateOf(LISTS, 'finding:a', [{ finding: 'a', outcome: 'x', status: 'fixed' }]), 'fixed');
   assert.equal(stateOf(LISTS, 'finding:a', [{ finding: 'a', outcome: 'x', status: 'not-fixed' }]), 'open');
 });

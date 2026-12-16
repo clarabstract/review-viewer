@@ -83,7 +83,13 @@
    "what": "a finding",
    "info": {
     "kind": "finding"
-   }
+   },
+   "wording": [
+    "b",
+    "",
+    ""
+   ],
+   "run": null
   }
  ]
 }

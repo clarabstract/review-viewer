@@ -34,7 +34,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
-    "Replaces the answer on input.target. seenVersion is Review.version as the page had it; a cases tick needs it to match."
+    "Replaces the answer on input.target. seenVersion is Review.version as the page had it; a cases tick needs it to match, and so does a verdict sent with it."
     answer(input: AnswerInput!, seenVersion: String): Answer!
     "key is the page's for this send: the same key again returns the question already filed, without asking again."
     ask(target: ID!, text: String!, key: String): Question!
@@ -147,6 +147,8 @@ export const typeDefs = /* GraphQL */ `
     proposedBy: ID
     "changed or unrecorded: a cases tick that no longer counts."
     casesChanged: String
+    "What of it no longer counts, since what it was about changed: verdict, outcome or factors on a finding; on an approved list, the findings it doesn't cover."
+    outdated: [String!]
     factors: JSON
     decision: Decision
   }
@@ -222,6 +224,8 @@ export const typeDefs = /* GraphQL */ `
     decision: Decision
     specialist: String
     specialistState: SpecialistState
+    "Why a finding's level doesn't let it go ahead, or null."
+    holds: String
   }
   type RatedLevel { level: String, route: String }
   type SpecialistState { state: String!, specialist: String, decision: String, why: String, date: String }

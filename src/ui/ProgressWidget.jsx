@@ -117,7 +117,7 @@ function LeftRow({ row, onPick }) {
     return button(`approve:${row.list.at}`, (
       <>
         <span className="pw-meta"><span className="pw-kind">Findings</span></span>
-        <span className="pw-name">{`Dismiss what isn’t a problem, then approve the list (${plural(row.findings, 'finding')})`}</span>
+        <span className="pw-name">{row.list.broken ? 'The findings can’t all be read' : `Dismiss what isn’t a problem, then approve the list (${plural(row.findings, 'finding')})`}</span>
       </>
     ));
   }

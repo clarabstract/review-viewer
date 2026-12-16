@@ -95,7 +95,7 @@ export function docTargets(doc) {
         wording: [item.title, item.body ?? ''],
       });
     } else if (t.finding != null) {
-      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' } });
+      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' }, wording: [t.finding, item.what ?? '', item.body ?? ''], run: item.run ?? null });
     } else if (t.on != null) {
       const accepts = item.accepts ?? ACCEPTS_DEFAULT.on;
       items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, level: item.level ?? null, casesCount: item.cases && accepts.includes('cases') ? casesCount(item.cases) : null, accepts, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
@@ -105,7 +105,7 @@ export function docTargets(doc) {
   // the summary has no id: it is found by its selector
   if (doc.summaryTarget != null) walkthrough.push({ at: doc.summaryTarget, name: 'Summary', dom: null, sel: '.top > .summary', accepts: ['comment'], what: 'the summary', info: {} });
   for (const s of doc.sections ?? []) {
-    if (sectionAt(s) != null) walkthrough.push({ at: sectionAt(s), name: s.title, dom: sectionDom(s), accepts: s.accepts ?? ['comment'], what: 'a section of the page', info: {} });
+    if (sectionAt(s) != null) walkthrough.push({ at: sectionAt(s), name: s.title, dom: sectionDom(s), accepts: s.accepts ?? ['comment'], what: 'a section of the page', info: {}, ...(s.broken?.length ? { broken: s.broken } : {}) });
     (s.blocks ?? []).forEach((b, i) => {
       if (b.target == null) return;
       walkthrough.push({ at: b.target, name: b.title ?? `${b.block} in "${s.title}"`, dom: blockDom(s, i), accepts: b.accepts ?? ['comment'], what: 'a part of the page', info: {} });

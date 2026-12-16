@@ -522,8 +522,13 @@ function LevelGroups({ block, list }) {
   const quiet = useContext(ViewContext) !== 'high'; // the fold of the normal ones is always open, so it doesn't show as one
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
-    const unrated = Boolean(item.target?.startsWith('finding:')) && !ratings?.[item.target] && item.level == null;
-    return { entry, unrated, level: ratings?.[item.target]?.page ?? item.level ?? 'normal', flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
+    const finding = Boolean(item.target?.startsWith('finding:'));
+    const rated = ratings?.[item.target];
+    const unrated = finding && !rated && (item.level == null || Boolean(review));
+    const level = rated?.page ?? item.level ?? 'normal';
+    // a finding rated Skip that waits all the same isn't folded away
+    const waits = finding && level === 'low' && review?.selection?.get(item.target).state === 'open';
+    return { entry, unrated, level: waits ? 'normal' : level, flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
   });
   // one the document keeps on show (shown: the prose names it as central) is never folded as Skip
   const skipped = (r) => r.level === 'low' && !r.flagged && !r.shown;

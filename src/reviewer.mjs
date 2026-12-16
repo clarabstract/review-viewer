@@ -116,6 +116,27 @@ export function writeProfile(root, name, text, hash) {
   return { text: written, hash: hashOf(written ?? '') };
 }
 
+// The specialists a profile says decide alone, by name in lower case: the rows
+// of its Specialists table whose "Decides alone" begins with yes. "Specialist
+// agent: security" is named security.
+export function decidesAlone(text) {
+  const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const out = new Set();
+  let at = null;
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    if (!line.trim().startsWith('|')) { at = null; continue; }
+    const row = cells(line);
+    if (!at) {
+      const [who, alone] = [/^specialist$/i, /^decides alone$/i].map((re) => row.findIndex((c) => re.test(c)));
+      at = { who, alone };
+    } else if (at.who >= 0 && at.alone >= 0 && /^yes\b/i.test(row[at.alone] ?? '')) {
+      const name = (row[at.who] ?? '').replace(/^specialist agent:\s*/i, '').split(',')[0].trim().toLowerCase();
+      if (name) out.add(name);
+    }
+  }
+  return out;
+}
+
 // A new reviewer's folder, with a profile to fill in. Leaves an existing one alone.
 export function addReviewer(root, name) {
   checkName(name);

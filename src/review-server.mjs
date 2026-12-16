@@ -46,11 +46,12 @@ import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
-import { NAME, ReviewerError, addReviewer, checkName, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
+import { NAME, ReviewerError, addReviewer, checkName, decidesAlone, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { documentIn, linkOf, withDocument } from './document-data.mjs';
 import { selectReview } from './select-review.mjs';
+import { findingJudge, findingSum, markOutdated, stamp } from './finding-records.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
@@ -238,7 +239,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   let ratingsProblem = null;
   const ratingsNow = () => {
     if (!att) return null;
-    const { ratings, problems } = readAllRatings(dir, readerNow() ?? undefined, att.files);
+    const { ratings, problems } = readAllRatings(dir, readerNow() ?? undefined, att.files, whoNow());
     const problem = problems.join('; ') || null;
     if (problem && ratingsProblem !== problem) for (const p of problems) log(`Attention ratings: ${p}`);
     ratingsProblem = problem;
@@ -251,14 +252,17 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const attentionState = (targets) => {
     if (!att) return null;
     const ratings = ratingsNow();
-    if (!ratings) return null;
+    // findings are rated in every package that has them: with no ratings yet, they are unrated
+    if (!ratings && !(targets.findings?.length && att.files.some((f) => f.of))) return null;
     const onPage = (id) => !findTarget(targets, addressOfId(id)).error;
-    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), items: attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage, provenance: readProvenance(dir, att.provenance) }) };
+    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), items: viewOf({ dir, att, rater, ratings, answers, targets, who: who(), onPage }) };
   };
 
   // The rated item a page target stands for: { rated, target, found }, where
   // target is where its corrections live. An item shown twice keeps one set
   // of corrections, on its first target when that is on the page.
+  // the corrections on an entry, but not those made on an earlier wording of a finding
+  const currentFactors = (list, entry) => (entry && !markOutdated(plan().targets, list).find((e) => e && targetIdOf(e) === targetIdOf(entry))?.outdated?.includes('factors') ? entry.factors ?? null : null);
   const ratedAt = (id) => {
     if (!att) throw badInput('This page has no attention ratings');
     const { targets } = plan();
@@ -290,7 +294,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
     const corrected = (list) => {
       const old = list.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
-      let factors = old?.factors ?? null;
+      let factors = currentFactors(list, old);
       if (rater && correctableOf(rater).includes('decided')) factors = applyCorrection(rated.item, factors, 'decided', 'yes', correctableOf(rater));
       return { old, factors };
     };
@@ -316,10 +320,14 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // Reviewer settings (reviewer.mjs): who the review is for. The page's pick
   // holds for this run, and is saved in the settings file for the next.
   let chosen = null;
-  const who = () => resolveReviewer({ flags: { reviewersRoot, reviewer: chosen ?? reviewer }, env: reviewerEnv, ratedFor: ratingsNow()?.reviewer ?? null });
+  const ratedFor = () => (att ? readAllRatings(dir, readerNow() ?? undefined, att.files).ratings?.reviewer ?? null : null);
+  const who = () => resolveReviewer({ flags: { reviewersRoot, reviewer: chosen ?? reviewer }, env: reviewerEnv, ratedFor: ratedFor() });
+  const whoNow = () => {
+    try { return who().reviewer; } catch { return null; }
+  };
   const reviewerView = () => {
     const r = who();
-    const out = { ...r, settingsFile: settingsFile(reviewerEnv), reviewers: [], ratedFor: ratingsNow()?.reviewer ?? null, profile: null, log: null, canEdit: false };
+    const out = { ...r, settingsFile: settingsFile(reviewerEnv), reviewers: [], ratedFor: ratedFor(), profile: null, log: null, canEdit: false };
     if (r.reviewerFrom === 'flag' && chosen) out.reviewerFrom = 'page';
     if (!r.root) return out;
     out.reviewers = listReviewers(r.root);
@@ -353,9 +361,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // returns the new list (or the same one, to write nothing). Locks are only
   // ever nested in one order, questions.yaml, then the provenance record, then
   // answers.yaml, so two writers can't wait on each other.
-  const changeAnswers = (fn) => {
+  // `fresh`: the target of a verdict given just now (finding-records.mjs).
+  const changeAnswers = (fn, { fresh = null } = {}) => {
     try {
-      answers = updateAnswers(reviewDir, fn);
+      const { targets } = plan();
+      answers = updateAnswers(reviewDir, (list) => {
+        const next = fn(list);
+        if (!next || next === list) return next;
+        return targets.findings?.length ? stamp(targets, list, next, { fresh, items: attentionState(targets)?.items }) : next;
+      });
       answersProblem = null;
       return answers;
     } catch (e) {
@@ -673,6 +687,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const c = plan();
     const { model, targets, version } = c;
     const questions = lastQuestions;
+    const attention = attentionState(targets);
     return {
       solution: adapter.title(model),
       revision: revisionView(c),
@@ -689,11 +704,11 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       summaryLive: targets.summaryLive,
       reviewer: seenName() === NO_REVIEWER ? null : seenName(),
       seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
-      answers: answers.map((a) => answerView(c, a)),
+      answers: (targets.findings.length ? markOutdated(targets, answers, attention?.items) : answers).map((a) => answerView(c, a)),
       questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
-      attention: attentionState(targets),
-      problems: [answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
+      attention,
+      problems: [...targets.walkthrough.flatMap((w) => w.broken ?? []), answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
     };
   }
 
@@ -827,11 +842,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         // records the cases as the server has them, so they must be what
         // the reviewer read.
         let fresh = false;
+        let judged = false; // a verdict given now is on the findings as the page that sent it shows them
         if (isMapping(data) && 'seen' in data) {
           const { seen, ...rest } = data;
           if (rest.cases === 'reviewed') {
             if (seen !== version) throw conflict('Not saved: the plan has changed since this page was drawn. Reload to read the cases as they are now.');
             fresh = true;
+          } else if (rest.verdict && (rest.finding != null || rest.at != null)) {
+            if (seen !== version) throw conflict('Not saved: the page has changed since it was drawn. Reload to read the findings as they are now.');
+            judged = true;
           }
           data = rest;
         }
@@ -839,9 +858,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         changeAnswers((list) => {
           entry = stampReviewed(targets, list, carryProposedBy(list, carryOutcome(list, normalizeAnswer(targets, data))), { fresh });
           return setAnswer(list, entry);
-        });
+        }, { fresh: judged ? targetIdOf(data) : null });
         pushState();
-        return entry;
+        return answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === targetIdOf(entry)) ?? entry;
       } catch (e) {
         if (e instanceof FileError) throw badInput(e.message);
         throw e;
@@ -888,7 +907,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const old = list.find((e) => e && typeof e === 'object' && targetIdOf(e) === target);
         let factors;
         try {
-          factors = applyCorrection(rated.item, old?.factors, data.factor, data.value, correctableOf(rater));
+          factors = applyCorrection(rated.item, currentFactors(list, old), data.factor, data.value, correctableOf(rater));
         } catch (e) {
           if (e instanceof AttentionError) throw badInput(e.message);
           throw e;
@@ -1508,14 +1527,18 @@ export function outcome(dir, address, text, { adapter, status } = {}) {
   dir = path.resolve(dir);
   const reviewDir = path.join(dir, 'review');
   let targets = null;
-  try {
-    targets = adapter.targets(adapter.load(dir, currentReader(dir)).model); // while a revision holds, what the reviewer sees
-  } catch {} // the plan can't be read: only an address in the file works
+  // a finding as it is now, also in the middle of a revision; if that can't be read, or for anything else, what the reviewer sees
+  for (const reader of [...(address.finding != null ? [undefined] : []), currentReader(dir)]) {
+    try {
+      targets ??= adapter.targets(adapter.load(dir, reader).model);
+    } catch {} // the plan can't be read: only an address in the file works
+  }
   let entry;
   updateAnswers(reviewDir, (entries) => { // as on disk, under its lock: the server may write it too
     const r = setOutcome(entries, address, text, { targets, status });
-    entry = r.entry;
-    return r.entries;
+    const next = targets ? stamp(targets, entries, r.entries) : r.entries;
+    entry = next[r.entries.indexOf(r.entry)];
+    return next;
   });
   return entry;
 }
@@ -1551,43 +1574,86 @@ export async function calibrate(dir, { adapter, reviewersRoot = null, reviewer =
 
 // ---- The findings command ----------------------------------------------------
 
-// Where each finding stands for whoever works on them, from the page's own
-// selection (select-review.mjs), so the two can't disagree:
-//   { findings: [{ id, what, does, why }], waiting }
+// The ratings by target, as the page and the findings command both have them.
+// `who`: the reviewer and the reviewers folder (resolveReviewer), whose
+// profile says which specialists decide alone.
+function viewOf({ dir, att, rater, ratings, answers, targets, who, onPage }) {
+  let profile = null;
+  try {
+    if (who.root && who.reviewer && targets.findings?.length) profile = readProfile(who.root, who.reviewer).text;
+  } catch {} // no profile: no specialist decides alone
+  return attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage, provenance: readProvenance(dir, att.provenance), judge: findingJudge(targets, answers, decidesAlone(profile)) });
+}
+
+// what the command does about a finding, by why it stands as it does (select-review.mjs), and how it says why
+const DOES = {
+  dismissed: ['dismissed', () => 'the reviewer dismissed it: take back anything already done for it'],
+  fixed: ['done', () => 'fixed'],
+  moot: ['done', () => 'moot'],
+  agreed: ['go', () => 'the reviewer agreed with it'],
+  list: ['go', () => 'agreed with the list'],
+  specialist: ['specialist', (t) => `for the ${t.specialist} specialist to decide`],
+  decided: ['go', (t) => `decided by the ${t.specialist} specialist: do what the decision on record says`],
+  skip: ['go', () => 'rated Skip'],
+  broken: ['wait', () => 'the findings can\u2019t all be read'],
+  'handed-back': ['wait', () => 'handed back to the reviewer'],
+  before: ['wait', () => 'the reviewer dismissed it before, in an earlier wording'],
+  comment: ['wait', () => 'the reviewer\u2019s comment has no answer yet: answer it with an outcome'],
+  question: ['wait', () => 'the reviewer\u2019s question has no answer yet'],
+  unrated: ['wait', () => 'not rated'],
+  approval: ['wait', () => 'the specialist\u2019s decision needs the reviewer\u2019s approval'],
+  undecided: ['wait', () => 'the specialist couldn\u2019t decide'],
+  doubt: ['wait', (t, r) => r.holds],
+  level: ['wait', (t, r) => `rated ${LEVEL_LABEL[r.level] ?? r.level}`],
+};
+
+// Where each finding stands for whoever works on them: the page's own
+// selection (select-review.mjs) of the files as they are now, put in words.
+//   { findings: [{ id, what, does, why, of, comment, questions }], waiting, specialists, problems, broken }
 // does: 'go'         it may be worked on now
 //       'wait'       it waits for the reviewer (`waiting`: how many do)
-//       'specialist' it waits for the specialist it is routed to
+//       'specialist' it waits for a specialist (`specialists`: how many do)
 //       'undo'       dismissed after it was fixed: the fix is to be taken back
-//       'dismissed'  leave it
+//       'dismissed'  leave it, and take back what was begun
 //       'done'       fixed or moot
+// of: the sum of its wording, for the decision on record. comment and
+// questions: what the reviewer wrote there. `broken`: what is wrong with the
+// findings file; then nothing goes ahead that the reviewer didn't agree to themselves.
 // Without the rater a correction can't be applied, so nothing counts as rated.
-export async function findingsNow(dir, { adapter }) {
+// In the middle of a revision the page may show the files as they were before it.
+export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer = null, env = process.env }) {
   dir = path.resolve(dir);
-  const reader = currentReader(dir);
+  const reader = folderReader(dir);
+  const att = attentionConfig(adapter);
+  const from = (att?.files ?? []).map((f) => f.of).filter(Boolean);
+  if (from.length && !from.some((f) => reader.exists(f))) throw new AttentionError(`There is no ${from.join(' or ')}: no review has written its findings, so there is nothing to go ahead with`);
   const { model } = adapter.load(dir, reader);
   const targets = adapter.targets(model);
-  const answers = readAnswers(path.join(dir, 'review'));
-  const att = attentionConfig(adapter);
+  const reviewDir = path.join(dir, 'review');
+  const stored = readAnswers(reviewDir);
+  const questions = readQuestions(reviewDir);
   const rater = att ? await att.rater() : null;
-  const { ratings, problems } = att ? readAllRatings(dir, reader, att.files) : { ratings: null, problems: [] };
+  let who = { root: null, reviewer: null };
+  if (att) who = resolveReviewer({ flags: { reviewersRoot, reviewer }, env, ratedFor: readAllRatings(dir, reader, att.files).ratings?.reviewer ?? null });
+  const { ratings, problems } = att ? readAllRatings(dir, reader, att.files, who.reviewer) : { ratings: null, problems: [] };
   if (ratings && !rater) problems.push('the attention-rater skill could not be loaded, so every finding counts as unrated');
-  const items = ratings && rater ? attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater.rate, provenance: readProvenance(dir, att.provenance) }) : {};
-  const selection = selectReview(targets, { answers, attention: { items } });
+  const items = att ? viewOf({ dir, att, rater, ratings, answers: stored, targets, who }) : {};
+  const answers = markOutdated(targets, stored, items);
+  const selection = selectReview(targets, { answers, questions, attention: { items } });
   const findings = (targets.findings ?? []).map((f) => {
     const id = `finding:${f.finding}`;
-    const a = answers.find((e) => e.finding === f.finding) ?? {};
-    const rating = items[id];
-    const { state, decidedBy } = selection.get(id);
-    const at = (does, why) => ({ id: f.finding, what: f.what, does, why });
-    if (a.verdict === 'overrule') return a.outcome && a.status === 'fixed' ? at('undo', 'dismissed after it was fixed') : at('dismissed', 'the reviewer dismissed it');
-    if (state === 'fixed' || state === 'moot') return at('done', state);
-    if (state === 'decided' && decidedBy == null) return at('go', a.verdict === 'accept' ? 'the reviewer agreed with it' : 'agreed with the list');
-    if (rating?.specialistState?.state === 'waiting') return at('specialist', `for the ${rating.specialistState.specialist} specialist to decide`);
-    if (decidedBy != null) return at('go', `decided by the ${decidedBy ? `${decidedBy} ` : ''}specialist: do what the decision on record says`);
-    if (state === 'skip') return at('go', 'rated Skip');
-    return at('wait', a.status === 'not-fixed' ? 'handed back to the reviewer' : rating?.specialistState?.state === 'needs-approval' ? 'the specialist’s decision needs the reviewer’s approval' : rating ? `rated ${LEVEL_LABEL[rating.level] ?? rating.level}` : 'not rated');
+    const a = answers.find((e) => e && e.finding === f.finding) ?? {};
+    const t = selection.get(id);
+    const undo = t.because === 'dismissed' && a.outcome && a.status === 'fixed';
+    const [does, why] = undo ? ['undo', () => 'dismissed after it was fixed'] : DOES[t.because];
+    return {
+      id: f.finding, what: f.what, does, why: why(t, items[id]), of: findingSum(f),
+      comment: a.comment ?? null,
+      questions: questions.filter((q) => q && q.finding === f.finding).map((q) => ({ id: q.id, text: q.text, answered: q.status === 'answered' })),
+    };
   });
-  return { findings, problems, waiting: findings.filter((f) => f.does === 'wait').length };
+  const count = (what) => findings.filter((f) => f.does === what).length;
+  return { findings, problems, waiting: count('wait'), specialists: count('specialist'), broken: targets.walkthrough.flatMap((w) => w.broken ?? []) };
 }
 
 // ---- The revising and revised commands ---------------------------------------
@@ -1653,7 +1719,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
-    `  node review-server.mjs findings <${folder}>`,
+    `  node review-server.mjs findings <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     '  node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]',
     ...extra.map((l) => `  node review-server.mjs ${l}`),
   ].join('\n');
@@ -1784,10 +1850,19 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 2;
     }
     try {
-      const { findings, problems, waiting } = await findingsNow(dir, { adapter });
-      for (const p of problems) console.error(p);
-      for (const f of findings) console.log(`${f.does.toUpperCase()} ${f.id} (${f.what}): ${f.why}`);
-      console.log(`WAITING FOR THE REVIEWER: ${waiting || 'none'}`);
+      const { findings, problems, waiting, specialists, broken } = await findingsNow(dir, { adapter, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null });
+      for (const p of [...broken, ...problems]) console.error(p);
+      const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+      for (const f of findings) {
+        console.log(`${f.does.toUpperCase()} ${f.id} (${f.what}): ${f.why} [of ${f.of}]`);
+        if (f.comment) console.log(`  COMMENT: ${oneLine(f.comment)}`);
+        for (const q of f.questions) console.log(`  QUESTION ${q.id}${q.answered ? '' : ', not answered'}: ${oneLine(q.text)}`);
+      }
+      if (broken.length) {
+        console.log('WAITING FOR THE REVIEWER: can\u2019t tell, because the findings can\u2019t all be read. Nothing goes ahead on its rating until they are put right');
+        return 1;
+      }
+      console.log(`WAITING FOR THE REVIEWER: ${waiting || 'none'}${specialists ? `. WAITING FOR A SPECIALIST: ${specialists}, so this isn\u2019t finished` : ''}`);
       return 0;
     } catch (e) {
       console.error(e instanceof AttentionError || adapter.isLoadError(e) ? e.message : `Failed: ${e.message}`);

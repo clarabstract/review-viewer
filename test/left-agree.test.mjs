@@ -8,7 +8,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { REVIEW } from '../src/client/documents.mjs';
-import { docAdapter } from '../src/review-doc.mjs';
+import { stamp } from '../src/finding-records.mjs';
+import { docAdapter, docTargets } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { selectReview } from '../src/select-review.mjs';
 import { RATINGS } from './fake-rater.mjs';
@@ -98,7 +99,7 @@ for (const [name, over] of [
   }],
 ]) {
   test(`over GraphQL the page has all it needs to say where things stand: ${name}`, async () => {
-    const s = await serve({ over, answers: 'answers:\n  - { at: f1, verdict: accept }\n' });
+    const s = await serve({ over, answers: JSON.stringify({ answers: stamp(docTargets(doc), [], [{ at: 'f1', verdict: 'accept' }]) }) });
     try {
       const { review } = (await query(s, REVIEW)).data;
       assert.deepEqual(review.items, [{ on: 'doc', type: 'requirement', dom: 'requirement-doc', level: 'high', casesCount: 2 }]);

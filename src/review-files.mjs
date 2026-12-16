@@ -182,12 +182,13 @@ export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeTree', 'status'];
 // finish the finding; not-fixed, or no status, leaves it to the reviewer.
 export const OUTCOME_STATUSES = ['fixed', 'moot', 'not-fixed'];
 // Written only by the server, when the reviewer records a proposed answer
-// (see recordProposal); a page that sends it back is not refused, and not
+// (see recordProposal), or as what a record on a finding was made of (see
+// finding-records.mjs); a page that sends it back is not refused, and not
 // believed either.
-export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash'];
-// Worked out by the server for the page (see casesState), never stored; a
+export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'outcome-of', 'factors-of'];
+// Worked out by the server for the page (see casesState and markOutdated), never stored; a
 // page that sends an entry back with it is not refused.
-export const DERIVED_FIELDS = ['casesChanged'];
+export const DERIVED_FIELDS = ['casesChanged', 'outdated'];
 // The reviewer's attention corrections ({ impact: medium }), written only
 // through the server's factors action (POST /api/factors), which checks them
 // against the ratings; a save from the page carries them over (see carryOutcome).

@@ -191,16 +191,16 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
 test('findings are agreed unless dismissed: Dismiss, and Approve list for the rest', async () => {
   const p = await page();
   const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
-  assert.equal(text('finding:F1'), 'Agreed when you approve the list');
+  assert.equal(text('finding:F1'), 'Not rated yet. Agreed when you approve the list');
   assert.equal(text('at:findings'), 'Not approved yet');
   wrap(p, 'finding:F1').querySelector('[data-verdict="overrule"]').click();
   await p.waitFor(() => text('finding:F1') === 'Dismissed', 'the dismissal never showed');
-  assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: 'overrule' });
+  assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: 'overrule', seen: 'v1' });
   assert.equal(text('finding:F1'), 'Dismissed');
   assert.ok(p.q('#f1').hasAttribute('data-rv-done'));
   wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => text('finding:F2') === 'Agreed with the list', 'the approval never showed');
-  assert.deepEqual(posts(p).at(-1), { at: 'findings', verdict: 'accept' });
+  assert.deepEqual(posts(p).at(-1), { at: 'findings', verdict: 'accept', seen: 'v1' });
   assert.equal(text('at:findings'), 'Approved: every finding not dismissed is agreed');
   assert.equal(text('finding:F2'), 'Agreed with the list');
   assert.ok(p.q('#f2').hasAttribute('data-rv-done'));

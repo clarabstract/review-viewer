@@ -62,8 +62,8 @@ export function ReviewShared({ children }) {
   const [drafts] = useState(() => createDrafts());
   const review = useReview();
   const { connection, pageVersion } = useLive();
-  const index = useMemo(() => indexReview(review, wordsOf(window.REVIEW_SERVER)), [review]);
   const selection = useMemo(() => (review ? selectReview(review, review) : null), [review]);
+  const index = useMemo(() => indexReview(review, wordsOf(window.REVIEW_SERVER), selection), [review, selection]);
   const ratings = useMemo(() => Object.fromEntries(((review && review.attention && review.attention.items) || []).map((r) => [r.target, r])), [review]);
 
   const [fails, setFails] = useState({});
@@ -97,6 +97,8 @@ export function ReviewShared({ children }) {
   const actions = useMemo(() => ({
     save,
     // a tick records the cases as the page shows them, so it says which version that is
+    // as a verdict on findings does: it is on what the page shows, not on what came since
+    judge: (id, verdict) => save(id, { verdict, outdated: null }, verdict ? { seenVersion: pageVersion } : {}),
     tickCases: (id, on) => save(id, { cases: on ? 'reviewed' : '', casesChanged: '' }, on ? { seenVersion: pageVersion } : {}),
     markSeen,
     markAllRead(marks) {

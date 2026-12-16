@@ -10,7 +10,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { textSum } from '../src/attention.mjs';
-import { docAdapter } from '../src/review-doc.mjs';
+import { findingSum, stamp } from '../src/finding-records.mjs';
+import { docAdapter, docTargets } from '../src/review-doc.mjs';
 import { calibrate, findingsNow, startServer } from '../src/review-server.mjs';
 import { selectReview } from '../src/select-review.mjs';
 import { allMarks, indexReview, newMarks } from '../src/ui/review-index.mjs';
@@ -53,7 +54,8 @@ test('one rated Skip can still be dismissed, approved with its list, finished, a
   assert.equal(of([{ at: 'findings', verdict: 'accept' }]), 'decided');
   assert.equal(of([{ finding: 'a', outcome: 'x', status: 'fixed' }]), 'fixed');
   assert.equal(of([{ finding: 'a', verdict: 'overrule', outcome: 'x', status: 'fixed' }]), 'decided');
-  assert.equal(of([{ finding: 'a', comment: 'hm' }]), 'skip');
+  assert.equal(of([{ finding: 'a', comment: 'hm' }]), 'open', 'what she wrote waits for an answer');
+  assert.equal(of([{ finding: 'a', comment: 'hm', outcome: 'x', status: 'fixed' }]), 'fixed');
   assert.equal(of([{ finding: 'a', outcome: 'You say.', status: 'not-fixed' }]), 'open', 'handed back, it waits');
   assert.equal(of([], rated({ a: 'high' })), 'open');
   assert.equal(select([], rated({ a: 'high', b: 'low', c: 'low' })).left, 1);
@@ -62,26 +64,30 @@ test('one rated Skip can still be dismissed, approved with its list, finished, a
 
 test('a specialist\'s decision stands without the reviewer, until they correct its rating; one that needs their approval waits', () => {
   const with_ = (over) => select([], rated({ a: { page: 'high', specialistState: { state: 'decided', specialist: 'security' }, ...over } })).get('finding:a');
-  assert.deepEqual([with_({}).state, with_({}).decidedBy], ['decided', 'security']);
+  assert.deepEqual([with_({}).state, with_({}).specialist], ['decided', 'security']);
   assert.equal(with_({ corrections: {} }).state, 'decided');
   assert.equal(with_({ corrections: { impact: 'high' } }).state, 'open');
   assert.equal(with_({ page: 'low', specialistState: { state: 'needs-approval' } }).state, 'open');
-  assert.equal(with_({ specialistState: { state: 'waiting' } }).state, 'open');
+  assert.equal(with_({ specialistState: { state: 'waiting' } }).state, 'specialist');
+  assert.equal(with_({ page: 'low', specialistState: { state: 'cant-decide' } }).state, 'open');
+  assert.equal(with_({ page: 'low', specialistState: null, holds: 'x' }).state, 'open');
 });
 
 // ---- What is new ----------------------------------------------------------
 
-const indexOf = (answer, { page = null, questions = [] } = {}) => indexReview({
-  answers: [{ finding: 'a', outcomeTree: [], outcome: 'x', resolved: 't', ...answer }], questions, findings: [{ finding: 'a' }],
+const indexOf = (answer, { page = null, questions = [], approved = false } = {}) => indexReview({
+  answers: [...(approved ? [{ at: 'findings', verdict: 'accept' }] : []), { finding: 'a', outcomeTree: [], outcome: 'x', resolved: 't', ...answer }], questions, findings: [{ finding: 'a', listId: 'at:findings' }], walkthrough: [{ at: 'findings' }],
   attention: { items: page ? [{ target: 'finding:a', page }] : [] },
 }, { agent: 'a', work: 'w' });
 
 test('an outcome is news unless its finding needed nothing from the reviewer and they said nothing there', () => {
   const asked = { questions: [{ finding: 'a', id: 'q1', status: 'answered', replyTree: [], replied: 'r' }] };
   for (const [name, answer, opts, isNew] of [
-    ['rated Skip', {}, { page: 'low' }, false],
-    ['fixed', { status: 'fixed' }, {}, false],
-    ['moot, rated Look', { status: 'moot' }, { page: 'high' }, false],
+    ['rated Skip', { status: 'fixed' }, { page: 'low' }, false],
+    ['fixed, unrated', { status: 'fixed' }, {}, true],
+    ['moot, rated Look, never agreed to', { status: 'moot' }, { page: 'high' }, true],
+    ['moot, rated Look, in an approved list', { status: 'moot' }, { page: 'high', approved: true }, false],
+    ['rated Skip, with no status', {}, { page: 'low' }, true],
     ['fixed after the list was approved', { status: 'fixed', verdict: 'accept' }, {}, false],
     ['rated Look, nothing done yet', {}, { page: 'high' }, true],
     ['unrated, no status', {}, {}, true],
@@ -138,12 +144,18 @@ function folder({ answers = [], of = textSum(FOUND), levels = LEVELS, over = {},
   write('findings.yaml', FOUND);
   write('attention.json', JSON.stringify({ ...head, scope: 'contract', items: { doc: item('review') } }));
   write('findings-attention.json', JSON.stringify({ ...head, scope: 'the-findings', of, items: Object.fromEntries(Object.entries(levels).map(([f, l]) => [`finding:${f}`, item(l, over[f])])) }));
-  if (answers.length) write('answers.yaml', JSON.stringify({ answers }));
+  if (answers.length) write('answers.yaml', JSON.stringify({ answers: stored(answers) }));
   if (provenance) write('provenance.yaml', JSON.stringify(provenance));
+  mkdirSync(path.join(dir, 'people', 'ann'), { recursive: true });
+  writeFileSync(path.join(dir, 'people', 'ann', 'profile.md'), '| Area | Specialist | Decides alone |\n| --- | --- | --- |\n| Auth | Specialist agent: security | Yes |\n| Tests | Specialist agent: tests, then me | No |\n');
   return dir;
 }
+// the answers as the server stores them when they are given on the findings as they are
+const stored = (answers, d = DOC) => stamp(docTargets(d), [], answers);
+const people = (dir) => ({ reviewersRoot: path.join(dir, 'people'), reviewer: 'ann' });
+const sumOf = (id, d = DOC) => findingSum(docTargets(d).findings.find((f) => f.finding === id));
 const does = async (dir, over = {}) => {
-  const r = await findingsNow(dir, { adapter: { ...adapter, ...over } });
+  const r = await findingsNow(dir, { adapter: { ...adapter, ...over }, ...people(dir) });
   return { ...Object.fromEntries(r.findings.map((f) => [f.id, f.does])), waiting: r.waiting, problems: r.problems };
 };
 
@@ -168,10 +180,12 @@ test('findings: one routed to a specialist waits for it, and what it decided goe
   const over = { shut: { specialist: 'security', route: 'specialist:security' }, skip: { specialist: 'security', route: 'specialist:security' } };
   const before = await does(folder({ over }));
   assert.deepEqual([before.shut, before.skip, before.waiting], ['specialist', 'specialist', 2]);
-  const decided = { 'finding:shut': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-15' } };
-  const r = await findingsNow(folder({ over, provenance: decided }), { adapter });
-  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says' });
-  const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' } } };
+  const decided = { 'finding:shut': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-15', of: sumOf('shut') } };
+  const there = folder({ over, provenance: decided });
+  const r = await findingsNow(there, { adapter, ...people(there) });
+  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), comment: null, questions: [] });
+  assert.deepEqual([r.waiting, r.specialists], [2, 1]);
+  const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' }, of: sumOf('skip') } };
   assert.equal((await does(folder({ over, provenance: held }))).skip, 'wait');
 });
 

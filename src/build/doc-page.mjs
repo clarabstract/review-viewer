@@ -828,7 +828,7 @@ import { useContext as useContext9 } from "react";
 
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", skip: "Rated Skip" };
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", skip: "Rated Skip", specialist: "With a specialist" };
 var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
 
 // src/ui/ItemState.jsx
@@ -874,7 +874,7 @@ function viewOf(review, target) {
   const { index, selection, ratings, fails } = review;
   const answer = index.answer(target);
   const questions = index.questions(target);
-  const { state, level, needsCases, listId, decidedBy = null } = selection.get(target);
+  const { state, level, needsCases, listId, because = null, specialist = null } = selection.get(target);
   const rating = ratings[target];
   const outcomeNew = index.outcomeNew(target);
   return {
@@ -887,7 +887,8 @@ function viewOf(review, target) {
     state,
     level,
     listId,
-    decidedBy,
+    because,
+    specialist,
     done: Boolean(selection.targets[target]?.done),
     // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
@@ -1076,14 +1077,31 @@ import { jsx as jsx12, jsxs as jsxs9 } from "react/jsx-runtime";
 var changedText = (a) => a.casesChanged === "unrecorded" ? "Marked checked before the page recorded what was read. Read the cases again, then tick the box." : "Changed since you marked the cases checked. Read them again, then tick the box.";
 var FINISHED = { moot: "Moot: nothing to decide", fixed: "Fixed: nothing to decide" };
 var finishedState = (view) => view?.target?.startsWith("finding:") && FINISHED[view.state] ? view.state : void 0;
-function findingText(a, { state, listId, decidedBy }) {
-  if (a.verdict === "overrule") return "Dismissed";
-  if (a.verdict === "accept") return "Agreed";
-  if (FINISHED[state]) return FINISHED[state];
-  if (decidedBy != null) return `Decided by the ${decidedBy ? `${decidedBy} ` : ""}specialist: goes ahead unless you dismiss it`;
-  if (state === "skip") return "Rated Skip: goes ahead unless you dismiss it";
-  if (state === "decided") return "Agreed with the list";
-  return listId ? "Agreed when you approve the list" : "Not decided";
+var WAITS = {
+  broken: "The findings can’t all be read, so nothing goes ahead. ",
+  "handed-back": "Handed back to you. ",
+  before: "You dismissed this before, in an earlier wording. ",
+  comment: "Waits for an answer to your comment. ",
+  question: "Waits for an answer to your question. ",
+  unrated: "Not rated yet. ",
+  approval: "A specialist’s decision needs your approval. ",
+  undecided: "The specialist couldn’t decide. "
+};
+function findingText(a, { because, state, listId, specialist, rating, rated }) {
+  const by = `the ${specialist ? `${specialist} ` : ""}specialist`;
+  const says = {
+    dismissed: "Dismissed",
+    agreed: "Agreed",
+    list: "Agreed with the list",
+    ...FINISHED,
+    specialist: `Waits for ${by}, not for you`,
+    decided: `Decided by ${by}: goes ahead unless you dismiss it`,
+    skip: "Rated Skip: goes ahead unless you dismiss it"
+  }[because];
+  if (says) return says;
+  const again = a.outdated?.includes("outcome") && FINISHED[a.status] && because !== "comment" ? "Found again since the outcome below. " : "";
+  const why = because === "doubt" ? `Waits for you: ${rating.holds}. ` : WAITS[because] ?? "";
+  return `${again}${why}${listId ? "Agreed when you approve the list" : "Not decided"}`;
 }
 function said({ box, saved, fresh, sending, result, landed, fail }) {
   if (box.draft != null ? box.sending : sending) return "Saving…";
@@ -1223,24 +1241,26 @@ function NoteBox({ view, answerable }) {
   ] });
 }
 function FindingBox({ view }) {
-  const { save } = useContext13(ActionsContext);
+  const { judge } = useContext13(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
+  const dismissed = view.because === "dismissed";
   return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-finding", children: /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "Finding", children: [
-    /* @__PURE__ */ jsx12(Sender, { why: view.state === "moot" ? "Moot: there is nothing to dismiss" : "", title: view.state === "fixed" ? "Not a problem after all: the fix is taken back" : void 0, "data-verdict": "overrule", "aria-pressed": String(a.verdict === "overrule"), onClick: () => save(id, { verdict: a.verdict === "overrule" ? "" : "overrule" }), children: "Dismiss" }),
+    /* @__PURE__ */ jsx12(Sender, { why: view.state === "moot" ? "Moot: there is nothing to dismiss" : "", title: view.state === "fixed" ? "Not a problem after all: the fix is taken back" : void 0, "data-verdict": "overrule", "aria-pressed": String(dismissed), onClick: () => judge(id, dismissed ? "" : "overrule"), children: "Dismiss" }),
     /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: findingText(a, view) })
   ] }) });
 }
 var listText = (a, { state }) => {
-  if (a.verdict === "accept") return "Approved: every finding not dismissed is agreed";
-  return state === "open" ? "Not approved yet" : "Nothing here waits for you";
+  if (state !== "open") return a.verdict === "accept" ? "Approved: every finding not dismissed is agreed" : "Nothing here waits for you";
+  return a.verdict === "accept" ? "Approved before, but not what came or changed since: approve again to agree with that too" : "Not approved yet";
 };
 function ApproveBox({ view }) {
-  const { save } = useContext13(ActionsContext);
+  const { judge } = useContext13(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
+  const approved = a.verdict === "accept" && view.state !== "open";
   return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-approve", children: /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "The list", children: [
-    /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(a.verdict === "accept"), onClick: () => save(id, { verdict: a.verdict === "accept" ? "" : "accept" }), children: "Approve list" }),
+    /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(approved), onClick: () => judge(id, approved ? "" : "accept"), children: "Approve list" }),
     /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: listText(a, view) })
   ] }) });
 }
@@ -2513,8 +2533,12 @@ function LevelGroups({ block, list }) {
   const quiet = useContext19(ViewContext) !== "high";
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
-    const unrated = Boolean(item.target?.startsWith("finding:")) && !ratings?.[item.target] && item.level == null;
-    return { entry, unrated, level: ratings?.[item.target]?.page ?? item.level ?? "normal", flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
+    const finding = Boolean(item.target?.startsWith("finding:"));
+    const rated = ratings?.[item.target];
+    const unrated = finding && !rated && (item.level == null || Boolean(review));
+    const level = rated?.page ?? item.level ?? "normal";
+    const waits = finding && level === "low" && review?.selection?.get(item.target).state === "open";
+    return { entry, unrated, level: waits ? "normal" : level, flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
   });
   const skipped = (r) => r.level === "low" && !r.flagged && !r.shown;
   const entriesOf = (f) => rows.filter(f).map((r) => r.entry);
