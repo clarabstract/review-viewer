@@ -29,10 +29,12 @@ const changedText = (a) => (a.casesChanged === 'unrecorded'
 const FINISHED = { moot: 'Moot: nothing to decide', fixed: 'Fixed: nothing to decide' };
 // a finished finding folds to its head, its outcome and its controls (Page.jsx)
 export const finishedState = (view) => (view?.target?.startsWith('finding:') && FINISHED[view.state] ? view.state : undefined);
-function findingText(a, { state, listId }) {
+function findingText(a, { state, listId, decidedBy }) {
   if (a.verdict === 'overrule') return 'Dismissed';
   if (a.verdict === 'accept') return 'Agreed';
   if (FINISHED[state]) return FINISHED[state];
+  if (decidedBy != null) return `Decided by the ${decidedBy ? `${decidedBy} ` : ''}specialist: goes ahead unless you dismiss it`;
+  if (state === 'skip') return 'Rated Skip: goes ahead unless you dismiss it';
   if (state === 'decided') return 'Agreed with the list';
   return listId ? 'Agreed when you approve the list' : 'Not decided';
 }
@@ -144,9 +146,9 @@ function Wrap({ view, cls, children }) {
     </div>
   );
 }
-function Sender({ why = '', ...props }) {
+function Sender({ why = '', title, ...props }) {
   const off = useContext(OffContext) || why;
-  return <button type="button" className="rv-btn" disabled={off ? true : undefined} title={off || undefined} {...props} />;
+  return <button type="button" className="rv-btn" disabled={off ? true : undefined} title={off || title} {...props} />;
 }
 
 // A note takes an answer (when it asks a question) or a verdict.
@@ -211,8 +213,9 @@ export function FindingBox({ view }) {
   return (
     <Wrap view={view} cls="rv-finding">
       <div className="rv-row" role="group" aria-label="Finding">
-        {/* pressing it again takes the dismissal back; a finished finding has nothing to dismiss */}
-        <Sender why={finishedState(view) ? 'Fixed or moot: there is nothing to dismiss' : ''} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => save(id, { verdict: a.verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
+        {/* pressing it again takes the dismissal back; one that no longer applies has nothing to dismiss. One that is fixed
+            may have gone ahead without the reviewer, so they can still dismiss it: whoever fixed it takes that back */}
+        <Sender why={view.state === 'moot' ? 'Moot: there is nothing to dismiss' : ''} title={view.state === 'fixed' ? 'Not a problem after all: the fix is taken back' : undefined} data-verdict="overrule" aria-pressed={String(a.verdict === 'overrule')} onClick={() => save(id, { verdict: a.verdict === 'overrule' ? '' : 'overrule' })}>Dismiss</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{findingText(a, view)}</span>
       </div>
     </Wrap>
@@ -220,6 +223,10 @@ export function FindingBox({ view }) {
 }
 
 // Approve list: one verdict on the section of findings.
+const listText = (a, { state }) => {
+  if (a.verdict === 'accept') return 'Approved: every finding not dismissed is agreed';
+  return state === 'open' ? 'Not approved yet' : 'Nothing here waits for you';
+};
 export function ApproveBox({ view }) {
   const { save } = useContext(ActionsContext);
   const { target: id } = view;
@@ -228,7 +235,7 @@ export function ApproveBox({ view }) {
     <Wrap view={view} cls="rv-approve">
       <div className="rv-row" role="group" aria-label="The list">
         <Sender data-verdict="accept" aria-pressed={String(a.verdict === 'accept')} onClick={() => save(id, { verdict: a.verdict === 'accept' ? '' : 'accept' })}>Approve list</Sender>
-        <span className="rv-state" data-rv-state="" aria-live="polite">{a.verdict === 'accept' ? 'Approved: every finding not dismissed is agreed' : 'Not approved yet'}</span>
+        <span className="rv-state" data-rv-state="" aria-live="polite">{listText(a, view)}</span>
       </div>
     </Wrap>
   );

@@ -7,9 +7,12 @@
 // per question id (with the reply's time, so a later reply is new again),
 // and the agent's outcome on an answer the same way, under "o:" and the
 // target. The server keeps the record for each reviewer (Reviewer.seen), so
-// every device of theirs agrees.
+// every device of theirs agrees. An outcome on a finding that needed nothing
+// from the reviewer (routine, below) is never new.
 //
 // Target ids: "note:<key>", "finding:<id>", "on:<reference>", "at:<address>".
+
+import { aheadBy, finishedFinding, ratingsById } from '../select-review.mjs';
 
 export const tid = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`);
 export const targetOf = (id) => {
@@ -70,9 +73,15 @@ export function indexReview(review, words) {
   for (const m of (review.reviewer && review.reviewer.seen) || []) seen[m.id] = m.value;
 
   const isNew = (q) => Boolean(q && q.status === 'answered' && q.replyTree) && seen[q.id] !== (q.replied || 'yes');
+  // An outcome on a finding that went ahead without the reviewer, or that is
+  // finished, and on which they said nothing, has nothing for them to read:
+  // it shows on the card, and isn't news. What they wrote, asked or dismissed there gets an answer, which is.
+  const ratings = ratingsById(review.attention);
+  const routine = (id, a) => id.indexOf('finding:') === 0 && !a.comment && a.verdict !== 'overrule' && !(byTarget[id] || []).length
+    && Boolean(finishedFinding({ ...a, verdict: null }) || aheadBy(ratings.get(id), a));
   const outcomeNew = (id) => {
     const a = answers[id];
-    return Boolean(a && a.outcomeTree) && seen[`o:${id}`] !== (a.resolved || 'yes');
+    return Boolean(a && a.outcomeTree) && !routine(id, a) && seen[`o:${id}`] !== (a.resolved || 'yes');
   };
   return {
     review,

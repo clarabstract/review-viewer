@@ -41,7 +41,7 @@ import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
 } from './review-files.mjs';
-import { AttentionError, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readProvenance, readRatings, rerate } from './attention.mjs';
+import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, readProvenance, readRatings, rerate } from './attention.mjs';
 import { buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
@@ -238,16 +238,11 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   let ratingsProblem = null;
   const ratingsNow = () => {
     if (!att) return null;
-    try {
-      const r = readRatings(dir, readerNow() ?? undefined, att.file);
-      ratingsProblem = null;
-      return r;
-    } catch (e) {
-      if (!(e instanceof AttentionError)) throw e;
-      if (ratingsProblem !== e.message) log(`Attention ratings: ${e.message}`);
-      ratingsProblem = e.message;
-      return null;
-    }
+    const { ratings, problems } = readAllRatings(dir, readerNow() ?? undefined, att.files);
+    const problem = problems.join('; ') || null;
+    if (problem && ratingsProblem !== problem) for (const p of problems) log(`Attention ratings: ${p}`);
+    ratingsProblem = problem;
+    return ratings;
   };
   const addressOfId = (id) => {
     const i = id.indexOf(':');
@@ -471,7 +466,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // so every level the page draws (folds, filters, counts) follows them.
   const pageReader = (st) => {
     const base = st.status === 'holding' ? heldReader(dir) : folderReader(dir);
-    return att && rater ? correctedReader(base, att.file, () => answers, { targetOf: att.targetOf, rate: rater.rate }) : base;
+    return att && rater ? correctedReader(base, att.files.map((f) => f.file), () => answers, { targetOf: att.targetOf, rate: rater.rate }) : base;
   };
   // the corrections the page was drawn with: a new one draws it again
   const correctionsKey = () => JSON.stringify((answers ?? []).filter((a) => a && typeof a === 'object' && a.factors).map((a) => [targetIdOf(a), a.factors]));
@@ -1540,16 +1535,59 @@ export async function calibrate(dir, { adapter, reviewersRoot = null, reviewer =
   if (!att) throw new CalibrateError(`${adapter.name ?? 'This skill'}'s pages have no attention ratings`);
   const rater = await att.rater();
   if (!rater) throw new CalibrateError('calibrate needs the attention-rater skill (its rule and calibration log), which could not be loaded');
-  const ratings = readRatings(dir, undefined, att.file);
-  if (!ratings) throw new CalibrateError(`There is no ratings file (${att.file})`);
-  const r = resolveReviewer({ flags: { reviewersRoot, reviewer }, env, ratedFor: ratings.reviewer });
+  // a correction is of the rating it was made on, whether or not what was rated has changed since; each file has its own scope and skill
+  const ratings = att.files.map((f) => readRatings(dir, undefined, f.file)).filter(Boolean);
+  if (!ratings.length) throw new CalibrateError(`There is no ratings file (${att.files.map((f) => f.file).join(' or ')})`);
+  const r = resolveReviewer({ flags: { reviewersRoot, reviewer }, env, ratedFor: ratings[0].reviewer });
   reviewersRoot = r.root;
   reviewer = r.reviewer;
   if (!reviewersRoot || !reviewer) throw new CalibrateError('calibrate needs --reviewers-root (or REVIEWERS_ROOT) and --reviewer (or REVIEWER, or the ratings file\'s reviewer)');
   const file = rater.log.logPath({ reviewersRoot, reviewer });
-  const entries = correctionLines(ratings, readAnswers(path.join(dir, 'review')), { targetOf: att.targetOf, rate: rater.rate, log: rater.log, date });
+  const answers = readAnswers(path.join(dir, 'review'));
+  const entries = ratings.flatMap((one) => correctionLines(one, answers, { targetOf: att.targetOf, rate: rater.rate, log: rater.log, date }));
   rater.log.appendEntries(file, entries);
   return { file, entries };
+}
+
+// ---- The findings command ----------------------------------------------------
+
+// Where each finding stands for whoever works on them, from the page's own
+// selection (select-review.mjs), so the two can't disagree:
+//   { findings: [{ id, what, does, why }], waiting }
+// does: 'go'         it may be worked on now
+//       'wait'       it waits for the reviewer (`waiting`: how many do)
+//       'specialist' it waits for the specialist it is routed to
+//       'undo'       dismissed after it was fixed: the fix is to be taken back
+//       'dismissed'  leave it
+//       'done'       fixed or moot
+// Without the rater a correction can't be applied, so nothing counts as rated.
+export async function findingsNow(dir, { adapter }) {
+  dir = path.resolve(dir);
+  const reader = currentReader(dir);
+  const { model } = adapter.load(dir, reader);
+  const targets = adapter.targets(model);
+  const answers = readAnswers(path.join(dir, 'review'));
+  const att = attentionConfig(adapter);
+  const rater = att ? await att.rater() : null;
+  const { ratings, problems } = att ? readAllRatings(dir, reader, att.files) : { ratings: null, problems: [] };
+  if (ratings && !rater) problems.push('the attention-rater skill could not be loaded, so every finding counts as unrated');
+  const items = ratings && rater ? attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater.rate, provenance: readProvenance(dir, att.provenance) }) : {};
+  const selection = selectReview(targets, { answers, attention: { items } });
+  const findings = (targets.findings ?? []).map((f) => {
+    const id = `finding:${f.finding}`;
+    const a = answers.find((e) => e.finding === f.finding) ?? {};
+    const rating = items[id];
+    const { state, decidedBy } = selection.get(id);
+    const at = (does, why) => ({ id: f.finding, what: f.what, does, why });
+    if (a.verdict === 'overrule') return a.outcome && a.status === 'fixed' ? at('undo', 'dismissed after it was fixed') : at('dismissed', 'the reviewer dismissed it');
+    if (state === 'fixed' || state === 'moot') return at('done', state);
+    if (state === 'decided' && decidedBy == null) return at('go', a.verdict === 'accept' ? 'the reviewer agreed with it' : 'agreed with the list');
+    if (rating?.specialistState?.state === 'waiting') return at('specialist', `for the ${rating.specialistState.specialist} specialist to decide`);
+    if (decidedBy != null) return at('go', `decided by the ${decidedBy ? `${decidedBy} ` : ''}specialist: do what the decision on record says`);
+    if (state === 'skip') return at('go', 'rated Skip');
+    return at('wait', a.status === 'not-fixed' ? 'handed back to the reviewer' : rating?.specialistState?.state === 'needs-approval' ? 'the specialist’s decision needs the reviewer’s approval' : rating ? `rated ${LEVEL_LABEL[rating.level] ?? rating.level}` : 'not rated');
+  });
+  return { findings, problems, waiting: findings.filter((f) => f.does === 'wait').length };
 }
 
 // ---- The revising and revised commands ---------------------------------------
@@ -1615,6 +1653,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
+    `  node review-server.mjs findings <${folder}>`,
     '  node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]',
     ...extra.map((l) => `  node review-server.mjs ${l}`),
   ].join('\n');
@@ -1735,6 +1774,23 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 0;
     } catch (e) {
       console.error(e instanceof CalibrateError || e instanceof AttentionError ? e.message : `Failed: ${e.message}`);
+      return 1;
+    }
+  }
+  if (rest[0] === 'findings') {
+    const [, dir] = rest;
+    if (!dir || rest.length > 2) {
+      console.error(usageText());
+      return 2;
+    }
+    try {
+      const { findings, problems, waiting } = await findingsNow(dir, { adapter });
+      for (const p of problems) console.error(p);
+      for (const f of findings) console.log(`${f.does.toUpperCase()} ${f.id} (${f.what}): ${f.why}`);
+      console.log(`WAITING FOR THE REVIEWER: ${waiting || 'none'}`);
+      return 0;
+    } catch (e) {
+      console.error(e instanceof AttentionError || adapter.isLoadError(e) ? e.message : `Failed: ${e.message}`);
       return 1;
     }
   }

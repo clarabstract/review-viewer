@@ -11,7 +11,7 @@ export function viewOf(review, target) {
   const { index, selection, ratings, fails } = review;
   const answer = index.answer(target);
   const questions = index.questions(target);
-  const { state, level, needsCases, listId } = selection.get(target);
+  const { state, level, needsCases, listId, decidedBy = null } = selection.get(target);
   const rating = ratings[target];
   const outcomeNew = index.outcomeNew(target);
   return {
@@ -21,7 +21,7 @@ export function viewOf(review, target) {
     asks: Boolean(selection.targets[target]) && (isDecision(target) || needsCases),
     name: index.label(target),
     answer,
-    state, level, listId,
+    state, level, listId, decidedBy,
     done: Boolean(selection.targets[target]?.done), // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
     rating: rating ? rating.level : null,

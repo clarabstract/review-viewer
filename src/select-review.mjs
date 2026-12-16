@@ -14,10 +14,11 @@
 // selection.
 //
 // The selection:
-//   targets   { [id]: { state, level, needsCases, listId, done } }
+//   targets   { [id]: { state, level, needsCases, listId, done } }, and
+//             decidedBy, the specialist's name ('' when not on record), on a finding one decided
 //   get(id)   the same, with "nothing to decide" for an id it doesn't know
 //   count(ids) -> { open, total }, each target once, leaving out undecided notes
-//             rated Skip and ids the page doesn't have
+//             and findings rated Skip and ids the page doesn't have
 //   rows      what is left to decide, in the order to take it: lists of
 //             findings, what is rated Look, then the other notes. Each is
 //             { kind: 'list' | 'finding' | 'note' | 'cases', id, ... }
@@ -30,8 +31,8 @@
 //   decided   decided, or nothing to decide
 //   fixed     a finding whose outcome's status is fixed: nothing to decide
 //   moot      a finding whose outcome's status is moot: nothing to decide
-//   skip      a note rated Skip that nobody has decided: it goes ahead as
-//             chosen, so it isn't open (she can still decide it)
+//   skip      a note or a finding rated Skip that nobody has decided: it goes
+//             ahead as it is, so it isn't open (she can still decide it)
 // done: neither it nor anything it holds is open, so a page that shows only
 // what is open leaves it out.
 
@@ -48,17 +49,32 @@ export function finishedFinding(a) {
   return a.status === 'fixed' || a.status === 'moot' ? a.status : null;
 }
 
+// Whether a finding goes ahead without the reviewer, and why: 'specialist'
+// (one decided it), 'skip' (it is rated Skip), or null: it waits. `rating`:
+// its rating as attention has it, null when it has none; `a`: its answer. An
+// unrated one waits, and so does one whose specialist's decision needs the
+// reviewer's approval, one the reviewer corrected up, and one handed back to
+// the reviewer by an outcome (not-fixed). Who works on findings asks the same
+// here (the `findings` command).
+export function aheadBy(rating, a) {
+  if (!rating || (a && a.status === 'not-fixed')) return null;
+  const specialist = rating.specialistState && rating.specialistState.state;
+  const corrected = isObject(rating.corrections) && Object.keys(rating.corrections).length > 0;
+  if (specialist === 'decided' && !corrected) return 'specialist';
+  return rating.page === 'low' && specialist !== 'needs-approval' ? 'skip' : null;
+}
+
 export const STATE_LABEL = { open: 'Open', decided: 'Decided', fixed: 'Fixed', moot: 'Moot', skip: 'Rated Skip' };
 
 const NOTHING = Object.freeze({ state: 'decided', level: null, needsCases: false, listId: null, done: true });
 const RANK = { high: 0, normal: 1, low: 2 };
 const rank = (level) => RANK[level] ?? RANK.normal;
 
-// the ratings' levels by target id; the server's state has them by id, GraphQL as a list
-function ratedLevels(attention) {
+// the ratings by target id; the server's state has them by id, GraphQL as a list
+export function ratingsById(attention) {
   const items = (attention && attention.items) || [];
   const list = Array.isArray(items) ? items : Object.entries(items).map(([target, r]) => ({ ...r, target }));
-  return new Map(list.filter((r) => r && r.page).map((r) => [r.target, r.page]));
+  return new Map(list.filter((r) => r && r.page).map((r) => [r.target, r]));
 }
 
 // the first of each target a document declares: one declared twice is one
@@ -77,7 +93,8 @@ export function selectReview(document, review) {
   const walkthrough = distinct(doc.walkthrough ?? [], (w) => `at:${w.at}`);
   review = review ?? {};
   const answers = new Map((review.answers || []).filter(isObject).map((a) => [a.target || idOf(a), a]));
-  const rated = ratedLevels(review.attention);
+  const ratings = ratingsById(review.attention);
+  const rated = new Map([...ratings].map(([id, r]) => [id, r.page]));
   const targets = {};
   const add = (id, own, state, more) => {
     targets[id] = { ...NOTHING, state, level: rated.get(id) ?? own ?? null, ...more };
@@ -105,8 +122,8 @@ export function selectReview(document, review) {
     if (t.state === 'open') caseRows.push({ kind: 'cases', id, item: it, again: Boolean(a && a.casesChanged) });
   }
 
-  // a finding is settled by its own verdict, by being finished, or by the approval (accept) of the list it is in
-  const lists = new Map(); // list id -> { open, waits }: findings still open, and those not finished
+  // a finding is settled by its own verdict, by being finished, by the approval (accept) of the list it is in, or by going ahead without the reviewer
+  const lists = new Map(); // list id -> { open, waits }: findings still open, and those that are or were the reviewer's to settle
   const parts = new Set(walkthrough.map((w) => `at:${w.at}`));
   const loose = []; // open findings in no list
   let waitingLoose = 0;
@@ -116,14 +133,17 @@ export function selectReview(document, review) {
     const listId = parts.has(f.listId) ? f.listId : null;
     const finished = finishedFinding(a);
     const approved = listId !== null && answers.get(listId)?.verdict === 'accept';
-    const t = add(id, f.level, finished ?? ((a && a.verdict) || approved ? 'decided' : 'open'), { listId });
+    const settled = Boolean(a && a.verdict) || approved;
+    const ahead = finished || settled ? null : aheadBy(ratings.get(id), a);
+    const t = add(id, f.level, finished ?? (settled || ahead === 'specialist' ? 'decided' : ahead ?? 'open'), { listId, ...(ahead === 'specialist' ? { decidedBy: ratings.get(id).specialistState.specialist ?? '' } : {}) });
+    const waits = !finished && !ahead;
     if (listId === null) {
-      if (!finished) waitingLoose += 1;
+      if (waits) waitingLoose += 1;
       if (t.state === 'open') loose.push({ kind: 'finding', id, finding: f });
       continue;
     }
     const l = lists.get(listId) ?? { open: 0, waits: 0 };
-    lists.set(listId, { open: l.open + (t.state === 'open' ? 1 : 0), waits: l.waits + (finished ? 0 : 1) });
+    lists.set(listId, { open: l.open + (t.state === 'open' ? 1 : 0), waits: l.waits + (waits ? 1 : 0) });
   }
   const listRows = [];
   for (const w of walkthrough) {

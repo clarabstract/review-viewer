@@ -6,6 +6,7 @@
 // skill's adapter hands them over as `attention.rater()` (see loadRater).
 // Format of the ratings file: attention-rater's references/ratings-format.md.
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Document, isMap, parse, parseDocument } from 'yaml';
 import path from 'node:path';
@@ -48,7 +49,8 @@ export function attentionConfig(adapter) {
   if (!a) return null;
   let rater;
   return {
-    file: a.file ?? RATINGS_FILE,
+    // one ratings file or several: each { file, of }, where `of` names the file whose text as it is now the ratings must have been made from
+    files: [].concat(a.file ?? RATINGS_FILE).map((f) => (typeof f === 'string' ? { file: f, of: null } : { of: null, ...f })),
     // the skill's provenance record, where a decision confirmed on the page
     // is written as a `told` entry (attention-rater's provenance-format.md)
     provenance: a.provenance ?? PROVENANCE_FILE,
@@ -58,9 +60,15 @@ export function attentionConfig(adapter) {
   };
 }
 
+// What a ratings file made from another file says of it (its `of`): the
+// SHA-256 of that file's text with \n line ends, in hex.
+export const textSum = (text) => createHash('sha256').update(String(text).replace(/\r\n/g, '\n')).digest('hex');
+
 // The ratings file, parsed, or null when there is none. `reader` is a
 // readers.mjs reader over the folder (the folder itself unless given).
-export function readRatings(dir, reader = folderReader(dir), file = RATINGS_FILE) {
+// `of`: the file it must have been made from: ratings that don't say so, or
+// were made before it changed, are refused, so that what is in it now counts as unrated.
+export function readRatings(dir, reader = folderReader(dir), file = RATINGS_FILE, of = null) {
   if (!reader.exists(file)) return null;
   let r;
   try {
@@ -69,7 +77,25 @@ export function readRatings(dir, reader = folderReader(dir), file = RATINGS_FILE
     throw new AttentionError(`${reader.describe(file)} is not JSON: ${e.message}`);
   }
   if (!isObject(r) || !isObject(r.items)) throw new AttentionError(`${reader.describe(file)} has no items`);
+  if (of && (!reader.exists(of) || r.of !== textSum(reader.read(of)))) throw new AttentionError(`${reader.describe(file)} wasn't made from ${of} as it is now, so what is in it counts as unrated until it is rated again`);
   return r;
+}
+
+// The ratings of every file of an attentionConfig as one: { ratings, problems }.
+// `ratings` is null when there are none; `problems`: what is wrong with a file that was left out.
+export function readAllRatings(dir, reader, files) {
+  const read = [];
+  const problems = [];
+  for (const { file, of } of files) {
+    try {
+      const r = readRatings(dir, reader, file, of);
+      if (r) read.push(r);
+    } catch (e) {
+      if (!(e instanceof AttentionError)) throw e;
+      problems.push(e.message);
+    }
+  }
+  return { ratings: read.length ? { ...read[0], items: Object.assign({}, ...read.map((r) => r.items)) } : null, problems };
 }
 
 const valueOf = (f) => (isObject(f) ? f.value : f);
@@ -218,7 +244,7 @@ export function correctRatings(ratings, answers, { targetOf = (ref) => `on:${ref
   return { ...ratings, items };
 }
 
-// A reader (readers.mjs) whose ratings file (`file`) reads as the
+// A reader (readers.mjs) whose ratings file (`file`, or each of several) reads as the
 // corrections leave it (correctRatings with `opts`), so an adapter that
 // draws levels from the ratings draws the corrected ones; `answers()` gives
 // the answers now. Every other file reads as `base` has it.
@@ -227,7 +253,7 @@ export function correctedReader(base, file, answers, opts) {
     ...base,
     read(rel) {
       const text = base.read(rel);
-      if (rel !== file) return text;
+      if (![].concat(file).includes(rel)) return text;
       let r;
       try {
         r = JSON.parse(text);
@@ -382,10 +408,8 @@ export function withRatings(base, ratingsOf) {
     load(dir, reader) {
       const r = base.load(dir, reader);
       if (r && isObject(r.model)) {
-        try {
-          const ratings = readRatings(dir, reader ?? folderReader(dir), cfg.file);
-          if (ratings) ratingsOf.set(r.model, { ratings, targetOf: cfg.targetOf });
-        } catch {} // a bad ratings file: the server says so; the page is drawn without
+        const { ratings } = readAllRatings(dir, reader ?? folderReader(dir), cfg.files); // a bad ratings file: the server says so; the page is drawn without
+        if (ratings) ratingsOf.set(r.model, { ratings, targetOf: cfg.targetOf });
       }
       return r;
     },
