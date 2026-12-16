@@ -86,7 +86,7 @@ export function stamp(targets, before, after, { fresh = null, items = {}, reply 
       const written = e.outcome !== was.outcome || e.status !== was.status || e.resolved !== was.resolved;
       set('outcome-of', written, () => outcomeSum(f));
       set('comment-of', written, () => commentSum(e));
-      set('back-of', written && !(reply && was['back-of']), () => handedBack(reply ? was : { outcome: e.outcome, status: e.status }));
+      set('back-of', written, () => handedBack(reply ? was : { outcome: e.outcome, status: e.status }));
     }
     if (f && e.factors) set('factors-of', !same(e.factors, was.factors), () => findingSum(f));
     else delete out['factors-of'];

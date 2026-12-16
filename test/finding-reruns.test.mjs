@@ -238,6 +238,9 @@ test('a specialist\u2019s decision shows through an approved list, and the list 
   const r = await both(dir, 'decided');
   assert.match(r.cmd.findings[0].why, /decided by the security specialist/);
   assert.equal(r.states.a.because, 'decided');
+  // also one the list did cover, when a specialist decides on it without being asked
+  const covered = await both(folder({ now: ONE, rated: look, answers: APPROVED, open: decided(sum(ONE, 'a')) }), 'covered');
+  assert.deepEqual([covered.states.a.because, covered.states.b.because], ['decided', 'list']);
   // one the list never covered waits, when the specialist hands it back
   writeFileSync(path.join(dir, 'review/findings-provenance.yaml'), JSON.stringify({ 'finding:a': { origin: 'own', of: sum(ONE, 'a'), 'specialist-review': { outcome: 'cant-decide', specialist: 'security' } } }));
   assert.equal((await both(dir, 'handed back')).does.a, 'wait');
@@ -330,6 +333,9 @@ test('a verdict covers what the page showed: one from before something came back
     const third = await versionOf(s);
     writeFileSync(path.join(dir, 'review/findings-provenance.yaml'), JSON.stringify({ 'finding:a': { origin: 'own', of: sum(ONE, 'a'), 'specialist-review': { outcome: 'needs-approval', decision: 'd', specialist: 'security' } } }));
     await refused(third);
+    const fourth = await versionOf(s);
+    writeFileSync(path.join(dir, 'review/findings-provenance.yaml'), JSON.stringify({ 'finding:a': { origin: 'own', of: sum(ONE, 'a'), 'specialist-review': { outcome: 'needs-approval', decision: 'something else', specialist: 'security' } } }));
+    await refused(fourth);
     assert.deepEqual(await doesOf(dir), { a: 'wait', b: 'wait' });
     await save({ target: 'at:findings', verdict: 'accept' }, await versionOf(s));
     assert.deepEqual(await doesOf(dir), { a: 'go', b: 'go' });
