@@ -2,7 +2,7 @@
 // own text is on its way, in every box; a browser that refuses to keep
 // drafts, is full, or fills up later; text whose box has gone from the page.
 import { expect, openAll, test } from './page.mjs';
-import { PLAN, gql, serve, serveKind } from './serve.mjs';
+import { PLAN, gql, serve, serveKind, serveNotes } from './serve.mjs';
 
 const REVIEW = '{ review { answers { target verdict answer comment missing } questions { target text } } }';
 const review = async (s) => (await gql(s, REVIEW)).data.review;
@@ -182,6 +182,41 @@ test('text whose item has gone from the page is in the progress panel, to copy o
   await page.reload();
   await page.locator('.pw-pill').click();
   await expect(page.locator('.pw-drafts')).toHaveCount(0);
+});
+
+test('Retry waits for words where the box needs them', async ({ page }) => {
+  const s = await serve(DOC);
+  await open(page, s);
+  const box = await BOXES['what to do instead'].to(page);
+  await box.fill('x');
+  const failing = (route) => ((route.request().postData() ?? '').includes('"Answer"') ? route.abort() : route.fallback());
+  await page.route('**/graphql', failing);
+  await box.press('Control+Enter');
+  const retry = item(page, 'note:a').locator('.rv-fail button');
+  await expect(retry).toBeEnabled();
+  await box.fill('  ');
+  await expect(retry).toBeDisabled();
+  await box.fill('Use the other one');
+  await page.unroute('**/graphql', failing);
+  await retry.click();
+  await expect.poll(async () => (await said(s, 'note:a')).comment).toBe('Use the other one');
+  page.said.length = 0; // the requests that were made to fail
+});
+
+test('text whose box goes while it is being typed is in the progress panel at once, also where nothing can be kept', async ({ page }) => {
+  await page.addInitScript(STORAGE['is full']);
+  const s = await serveNotes(['one: Goes.', 'two: Stays.']);
+  await open(page, s);
+  await item(page, 'note:one').locator('[data-verdict="overrule"]').click();
+  await item(page, 'note:one').locator('.rv-field textarea').fill('Half a reason');
+  await page.locator('.pw-pill').click();
+  await expect(page.locator('.pw-drafts')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  s.write(['two: Stays.']);
+  await expect(item(page, 'note:one').locator('.rv-field')).toHaveCount(0); // the item stays until the page is updated
+  await page.locator('.pw-pill').click();
+  await page.locator('.pw-drafts summary').click();
+  await expect(page.locator('.pw-drafts blockquote')).toHaveText('Half a reason');
 });
 
 test('the detail view chosen in one tab leaves the others as they are, and is there for the next load', async ({ page, context }) => {

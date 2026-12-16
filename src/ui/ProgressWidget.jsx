@@ -24,6 +24,7 @@ import { leftText } from './ItemState.jsx';
 import { Refs } from './Refs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
+import { useLeaves } from '../doc/hidden.mjs';
 
 const KIND = { choice: 'Choice', inferred: 'Inferred', provisional: 'Provisional', unresolved: 'Unresolved', 'left-out': 'Left out' };
 const STATE = { new: 'New reply', waiting: 'Waiting', answered: 'Answered' };
@@ -162,6 +163,7 @@ export function ProgressWidget() {
   const [away, setAway] = useState(false);
   const [staleOpen, setStaleOpen] = useState(false);
   const { openOnly, setOpenOnly } = useContext(FiltersContext);
+  const leaves = useLeaves();
   const jump = useContext(JumpContext);
   const spots = useContext(SpotsContext);
   const [focused, setFocused] = useState(null); // the list a row had focus in, to keep it there across a redraw
@@ -279,8 +281,8 @@ export function ProgressWidget() {
   }, []);
 
   // ---- Jumping ----
-  // the open-only filter leaves out an item that is done (a section never is)
-  const filteredOut = (target) => openOnly && !target.startsWith('at:') && shared.selection.get(target).done;
+  // the hiding switches leave out an item that is done (a section never is)
+  const filteredOut = (target) => leaves(target) && !target.startsWith('at:') && shared.selection.get(target).done;
   const pick = (row) => {
     const { dom } = row.list || row.item || row.finding || {};
     const spot = row.kind === 'note' ? spots.find(`card:note:${row.note.note}`) : dom ? spots.find(`dom:${dom}`) : null;

@@ -216,7 +216,7 @@ var ScopeContext = createContext("");
 var NONE = [];
 var AroundContext = createContext(NONE);
 var SpotsContext = createContext(null);
-var FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, chooseView: nothing });
+var FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, hideApproved: false, setHideApproved: nothing, chooseView: nothing });
 var nothingHidden = () => false;
 var HiddenContext = createContext(nothingHidden);
 var TargetContext = createContext(null);
@@ -244,19 +244,24 @@ var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) 
 
 // src/doc/hidden.mjs
 var useHidden = () => useContext2(HiddenContext);
+function useLeaves() {
+  const { openOnly, hideApproved } = useContext2(FiltersContext);
+  return useCallback((target) => openOnly || hideApproved && Boolean(target?.startsWith("finding:")), [openOnly, hideApproved]);
+}
 function useHiding() {
   const { document: document2, holders } = useContext2(DocumentContext);
   const review = useContext2(ReviewContext);
-  const { openOnly } = useContext2(FiltersContext);
+  const { openOnly, hideApproved } = useContext2(FiltersContext);
+  const leaves = useLeaves();
   const target = useContext2(TargetContext);
   const landed = useContext2(LandedContext);
   const selection = review?.selection;
   const hidden = useCallback((dom) => {
     const item = document2.items[dom];
-    if (!selection.get(item.target ?? `#${dom}`).done) return false;
+    if (!leaves(item.target) || !selection.get(item.target ?? `#${dom}`).done) return false;
     return ![target, landed && domOf(landed)].some((to) => to && (to === dom || holders.get(to)?.items.includes(dom)));
-  }, [selection, document2, holders, target, landed]);
-  return openOnly && selection ? hidden : nothingHidden;
+  }, [selection, document2, holders, target, landed, leaves]);
+  return (openOnly || hideApproved) && selection ? hidden : nothingHidden;
 }
 function listed(blocks) {
   const items = [];
@@ -977,7 +982,7 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
     onSaved?.();
   };
   const [result, send, sending] = useActionState(async (_was, text) => {
-    const error = await save(view.target, null, { box: { draft, text, change, savedIn, onSaved: done } });
+    const error = await save(view.target, null, { box: { draft, text, change, check, savedIn, onSaved: done } });
     return { text, error };
   }, null);
   const action = useCallback5(() => send(drafts.now(draft)?.text ?? (fresh ? "" : saved ?? "")), [send, drafts, draft, fresh, saved]);
@@ -1029,12 +1034,13 @@ function Wrap({ view, cls: cls2, children }) {
   const { target: id, fail } = view;
   const { retry } = useContext11(ActionsContext);
   const box = fail?.opts.box;
-  const choose = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? "" : null).newer != null;
+  const typed2 = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? "" : null);
+  const refused = typed2.newer != null ? CHOOSE_FIRST : typed2.draft != null && box?.check?.(typed2.text) || "";
   return /* @__PURE__ */ jsxs8("div", { className: `rv ${cls2}`, "data-rv": id, children: [
     children,
     fail ? /* @__PURE__ */ jsxs8("p", { className: "rv-fail", role: "alert", children: [
       /* @__PURE__ */ jsx11("span", { children: `Not saved: ${fail.message}. What you entered is kept. ` }),
-      /* @__PURE__ */ jsx11("button", { type: "button", className: "rv-btn rv-small", disabled: choose, title: choose ? CHOOSE_FIRST : void 0, onClick: () => retry(id, fail), children: "Retry" })
+      /* @__PURE__ */ jsx11("button", { type: "button", className: "rv-btn rv-small", disabled: Boolean(refused), title: refused || void 0, onClick: () => retry(id, fail), children: "Retry" })
     ] }) : null
   ] });
 }
@@ -1925,11 +1931,16 @@ function Diagram({ drawn }) {
 import { Component, useContext as useContext16 } from "react";
 import { jsx as jsx20, jsxs as jsxs14 } from "react/jsx-runtime";
 function HideApproved({ hidden, all, approved }) {
-  const { openOnly, setOpenOnly } = useContext16(FiltersContext);
+  const { openOnly, setOpenOnly, hideApproved, setHideApproved } = useContext16(FiltersContext);
+  const on = openOnly || hideApproved;
+  const press = () => {
+    setHideApproved(!on);
+    if (on) setOpenOnly(false);
+  };
   const count = all ? `${hidden} finding${hidden === 1 ? "" : "s"} hidden` : `${hidden} hidden`;
   return /* @__PURE__ */ jsxs14("span", { className: "doc-hide", children: [
     /* @__PURE__ */ jsx20("span", { className: "doc-hide-said", role: "status", children: hidden ? `${all && approved ? "Approved · " : ""}${count}` : "" }),
-    /* @__PURE__ */ jsx20("button", { type: "button", className: "rv-btn", "data-hide-approved": "", "aria-pressed": String(openOnly), onClick: () => setOpenOnly(!openOnly), children: "Hide approved" })
+    /* @__PURE__ */ jsx20("button", { type: "button", className: "rv-btn", "data-hide-approved": "", "aria-pressed": String(on), onClick: press, children: "Hide approved" })
   ] });
 }
 var shows = (el) => el.getClientRects().length > 0;
@@ -1975,8 +1986,8 @@ var stay = (moved) => {
 };
 function KeepPlace() {
   useContext16(ReviewContext);
-  const { openOnly } = useContext16(FiltersContext);
-  return /* @__PURE__ */ jsx20(Keep, { on: openOnly });
+  const { openOnly, hideApproved } = useContext16(FiltersContext);
+  return /* @__PURE__ */ jsx20(Keep, { on: openOnly || hideApproved });
 }
 
 // src/doc/Gherkin.jsx
@@ -2326,7 +2337,7 @@ var Item = memo5(function Item2({ entry, grouped, nth = 0 }) {
   const view = useItemView(item);
   const detail = useContext17(ViewContext);
   const folds = useContext17(FoldsContext);
-  const { openOnly } = useContext17(FiltersContext);
+  const leaves = useLeaves();
   const isHidden = useHidden();
   const target = useContext17(TargetContext);
   const comparison = useContext17(ComparisonContext);
@@ -2337,7 +2348,7 @@ var Item = memo5(function Item2({ entry, grouped, nth = 0 }) {
   const isTarget = own && target === item.dom;
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== "preview";
-  const left = inPage && (!landed && (own ? isHidden(item.dom) : openOnly && Boolean(view?.done)) || Boolean(comparison?.only) && !row);
+  const left = inPage && (!landed && (own ? isHidden(item.dom) : leaves(item.target) && Boolean(view?.done)) || Boolean(comparison?.only) && !row);
   let folded = null;
   if (!isTarget && !folds[foldId(scope, "shown")]?.open) {
     if (own && finishedState(view)) folded = "done";
@@ -2679,9 +2690,10 @@ function PageState({ document: document2, children }) {
   const hydrated = useHydrated();
   const [detail, chooseView] = useKeptChoice("review-view", VIEWS2, hydrated);
   const [approved, chooseApproved] = useKeptChoice("review-approved", HIDE, hydrated);
-  const openOnly = approved === "hide";
-  const setOpenOnly = useCallback7((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
-  const filters = useMemo9(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, setOpenOnly, chooseView]);
+  const hideApproved = approved === "hide";
+  const setHideApproved = useCallback7((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
+  const [openOnly, setOpenOnly] = useState9(false);
+  const filters = useMemo9(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }), [openOnly, hideApproved, setHideApproved, chooseView]);
   const view = hydrated && value.nav?.view === "ctl" ? detail : null;
   return /* @__PURE__ */ jsx23(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx23(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx23(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx23(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx23(Folds, { view, children }) }) }) }) });
 }

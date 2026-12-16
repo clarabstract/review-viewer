@@ -1,5 +1,4 @@
-// Text typed before the page was loaded, and not saved, whose box the page
-// no longer has: what it was about has gone, or is not asked about now. Shown
+// Text typed and not saved whose box the page no longer has: what it was about has gone, or is not asked about now. Shown
 // in the progress widget to copy or discard, and nowhere dropped by itself.
 
 import { useContext, useState } from 'react';
@@ -17,12 +16,13 @@ function boxOf(key) {
 
 function hasBox({ target, box }, { index, selection, ratings }, items) {
   const accepts = items.find((i) => i.target === target)?.accepts;
+  if (box !== 'rating' && !index.known(target, false)) return false; // its controls go before the page is updated
   switch (box) {
     case 'rating': return Boolean(ratings[target]);
     case 'answer': return Boolean(accepts?.includes('answer'));
     case 'missing': return Boolean(accepts?.includes('cases')) && selection.get(target).level === 'high';
     case 'overrule': return Boolean(accepts) && !accepts.includes('answer') && !index.answer(target)?.comment;
-    default: return index.known(target, false);
+    default: return true;
   }
 }
 
@@ -31,10 +31,10 @@ export function useDraftsLeft() {
   const review = useContext(ReviewContext);
   const { document } = useContext(DocumentContext);
   const drafts = useContext(DraftsContext);
-  const kept = drafts.useKept();
-  if (!review || !kept.length) return [];
+  const held = drafts.useHeld();
+  if (!review || !held.length) return [];
   const items = Object.values(document.items);
-  return kept.filter((key) => {
+  return held.filter((key) => {
     const at = boxOf(key);
     return at && drafts.now(key)?.text.trim() && !hasBox(at, review, items);
   });

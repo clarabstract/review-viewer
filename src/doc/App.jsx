@@ -5,7 +5,7 @@
 // thing first.
 //
 // PageState holds what the page shows of the document: the detail view, the
-// folds, Hide approved, and where everything is. PageTree draws it.
+// folds, what is hidden, and where everything is. PageTree draws it.
 // Between the two, the browser puts what knows the address and the server
 // (ReaderPlace.jsx, Changes.jsx).
 
@@ -44,9 +44,11 @@ export function PageState({ document, children }) {
   const hydrated = useHydrated();
   const [detail, chooseView] = useKeptChoice('review-view', VIEWS, hydrated);
   const [approved, chooseApproved] = useKeptChoice('review-approved', HIDE, hydrated);
-  const openOnly = approved === 'hide';
-  const setOpenOnly = useCallback((on) => chooseApproved(on ? 'hide' : 'show'), [chooseApproved]);
-  const filters = useMemo(() => ({ openOnly, setOpenOnly, chooseView }), [openOnly, setOpenOnly, chooseView]);
+  const hideApproved = approved === 'hide';
+  const setHideApproved = useCallback((on) => chooseApproved(on ? 'hide' : 'show'), [chooseApproved]);
+  // not kept: it can leave out most of a page, and only the progress panel says it is on
+  const [openOnly, setOpenOnly] = useState(false);
+  const filters = useMemo(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }), [openOnly, hideApproved, setHideApproved, chooseView]);
   const view = hydrated && value.nav?.view === 'ctl' ? detail : null;
   return (
     <DocumentContext.Provider value={value}>

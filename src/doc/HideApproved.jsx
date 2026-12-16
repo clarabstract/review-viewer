@@ -5,14 +5,21 @@ import { Component, useContext } from 'react';
 import { FiltersContext, ReviewContext } from './context.mjs';
 
 // `hidden`: how many of the list's findings are left out. `all`: there is
-// nothing else to show of the list. `approved`: the list itself is.
+// nothing else to show of the list. `approved`: the list itself is. While Hide
+// finished items is on the findings are hidden too, so this shows as pressed,
+// and pressing it brings them back by turning off both.
 export function HideApproved({ hidden, all, approved }) {
-  const { openOnly, setOpenOnly } = useContext(FiltersContext);
+  const { openOnly, setOpenOnly, hideApproved, setHideApproved } = useContext(FiltersContext);
+  const on = openOnly || hideApproved;
+  const press = () => {
+    setHideApproved(!on);
+    if (on) setOpenOnly(false);
+  };
   const count = all ? `${hidden} finding${hidden === 1 ? '' : 's'} hidden` : `${hidden} hidden`;
   return (
     <span className="doc-hide">
       <span className="doc-hide-said" role="status">{hidden ? `${all && approved ? 'Approved · ' : ''}${count}` : ''}</span>
-      <button type="button" className="rv-btn" data-hide-approved="" aria-pressed={String(openOnly)} onClick={() => setOpenOnly(!openOnly)}>Hide approved</button>
+      <button type="button" className="rv-btn" data-hide-approved="" aria-pressed={String(on)} onClick={press}>Hide approved</button>
     </span>
   );
 }
@@ -69,6 +76,6 @@ const stay = (moved) => {
 
 export function KeepPlace() {
   useContext(ReviewContext); // drawn again with every answer
-  const { openOnly } = useContext(FiltersContext);
-  return <Keep on={openOnly} />;
+  const { openOnly, hideApproved } = useContext(FiltersContext);
+  return <Keep on={openOnly || hideApproved} />;
 }

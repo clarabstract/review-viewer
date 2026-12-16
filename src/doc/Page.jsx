@@ -28,7 +28,7 @@ import { Diagram } from './Diagram.jsx';
 import { Details, Fold, useFold } from './Fold.jsx';
 import { foldId, hiddenInView, within } from './folds.mjs';
 import { HideApproved, KeepPlace } from './HideApproved.jsx';
-import { listed, useHidden } from './hidden.mjs';
+import { listed, useHidden, useLeaves } from './hidden.mjs';
 import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
 import { useSpot } from './spots.mjs';
@@ -455,7 +455,7 @@ export function useItemView(item) {
 // An item of a list: `entry` is its element id, or { ref, compact } where it
 // is shown again, for the `nth` time in the list. What the page shows of it
 // is worked out here: folded by the detail view or because it is finished,
-// left out by Hide approved or Changed only. What the address names
+// left out by Hide approved, Hide finished items or Changed only. What the address names
 // shows all the same, and so does what that is in.
 const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const { document } = useContext(DocumentContext);
@@ -465,7 +465,7 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const view = useItemView(item);
   const detail = useContext(ViewContext);
   const folds = useContext(FoldsContext);
-  const { openOnly } = useContext(FiltersContext);
+  const leaves = useLeaves();
   const isHidden = useHidden();
   const target = useContext(TargetContext);
   const comparison = useContext(ComparisonContext);
@@ -476,7 +476,7 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const isTarget = own && target === item.dom;
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== 'preview';
-  const left = inPage && ((!landed && (own ? isHidden(item.dom) : openOnly && Boolean(view?.done))) || (Boolean(comparison?.only) && !row));
+  const left = inPage && ((!landed && (own ? isHidden(item.dom) : leaves(item.target) && Boolean(view?.done))) || (Boolean(comparison?.only) && !row));
   let folded = null;
   if (!isTarget && !folds[foldId(scope, 'shown')]?.open) {
     if (own && finishedState(view)) folded = 'done';

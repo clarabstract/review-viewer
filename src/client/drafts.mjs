@@ -20,7 +20,7 @@ const NONE = makeVar(null);
 export function createDrafts(storage = () => window.sessionStorage) {
   const at = `${window.location.pathname}|`;
   const vars = new Map(); // key -> its reactive variable: the draft, or null
-  const fromBefore = makeVar([]); // the keys of those the page was loaded with, until each goes
+  const held = makeVar([]); // the keys of those there are
   const varOf = (key) => {
     if (!vars.has(key)) vars.set(key, makeVar(null));
     return vars.get(key);
@@ -31,7 +31,7 @@ export function createDrafts(storage = () => window.sessionStorage) {
     const path = PARTS.text + at;
     const found = Array.from({ length: kept.length }, (_, i) => kept.key(i)).filter((k) => k.startsWith(path)).map((k) => k.slice(path.length));
     for (const key of found) vars.set(key, makeVar({ ...Object.fromEntries(Object.entries(PARTS).map(([part, prefix]) => [part, kept.getItem(prefix + at + key)])), sent: [] }));
-    fromBefore(found);
+    held(found);
   } catch {} // none to be had
 
   const keep = (key, was, now) => {
@@ -52,11 +52,11 @@ export function createDrafts(storage = () => window.sessionStorage) {
       const now = f(was);
       if (now === was) return;
       draft(now);
-      if (!now && fromBefore().includes(key)) fromBefore(fromBefore().filter((k) => k !== key));
+      if (!was !== !now) held(now ? [...held(), key] : held().filter((k) => k !== key));
       keep(key, was, now);
     },
-    // hooks: the draft under a key (null: none), and the keys of those the page was loaded with that are still there
+    // hooks: the draft under a key (null: none), and the keys of all there are
     useDraftOf: (key) => useReactiveVar(key == null ? NONE : varOf(key)),
-    useKept: () => useReactiveVar(fromBefore),
+    useHeld: () => useReactiveVar(held),
   };
 }

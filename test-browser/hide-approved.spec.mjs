@@ -51,18 +51,40 @@ test('an approved list is one line with its switch, is left out of the contents,
   await page.reload();
   await ready(page);
   await short();
-  // the panel's is the same switch
-  await page.locator('.pw-pill').click();
-  const inPanel = page.getByRole('button', { name: 'Hide finished items' });
-  await expect(inPanel).toHaveAttribute('aria-pressed', 'true');
-  await inPanel.click();
+  await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await page.keyboard.press('Escape');
   await expect(approve(page)).toHaveCount(2);
   await approve(page).first().click();
   await expect(approve(page).first()).toHaveAttribute('aria-pressed', 'false');
   await toggle(page).click();
   await expect(list(page).locator('.doc-item:visible')).toHaveCount(3);
+});
+
+test('it leaves out findings and nothing else; Hide finished items leaves out the rest too, until the next load', async ({ page }) => {
+  await open(page, CONTRACT);
+  const others = page.locator('main .doc-item:not([data-target^="finding:"]):visible');
+  const before = await others.count();
+  expect(before).toBeGreaterThan(0);
+  await toggle(page).click();
+  await item(page, 'finding:open-one').getByRole('button', { name: 'Dismiss' }).click();
+  await expect(item(page, 'finding:open-one')).toBeHidden();
+  await expect(others).toHaveCount(before);
+  const inPanel = page.getByRole('button', { name: 'Hide finished items' });
+  await page.locator('.pw-pill').click();
+  await expect(inPanel).toHaveAttribute('aria-pressed', 'false');
+  await inPanel.click();
+  await expect.poll(() => others.count()).toBeLessThan(before);
+  await page.reload();
+  await ready(page);
+  await expect(others).toHaveCount(before);
+  await expect(item(page, 'finding:open-one')).toBeHidden();
+  // with both on, the list's own switch brings its findings back
+  await page.locator('.pw-pill').click();
+  await inPanel.click();
+  await page.keyboard.press('Escape');
+  await toggle(page).click();
+  await expect(item(page, 'finding:open-one')).toBeVisible();
+  await expect(others).toHaveCount(before);
 });
 
 test('a partly hidden list says how many: what was dismissed or fixed goes, what is open stays', async ({ page }) => {

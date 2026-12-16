@@ -178,12 +178,12 @@ The controls on the page are drawn with the ReviewDoc. The elements carry these 
 | `data-state-of="<target>"`, `data-state-row` | In a list whose rows name items: the empty element that gets an item's state icon, and the row around it |
 | `data-open-count` | That list's count: how many of its items are still open |
 | `data-live-left` | The element for the line that counts the targets of `summaryLive` (below), hidden when none is open |
-| `data-card="#<element id>"` | An item with no `data-target`, so Hide approved can leave it out |
+| `data-card="#<element id>"` | An item with no `data-target`, so Hide finished items can leave it out |
 | `data-preview`, `data-copy` | A preview popup and a copy of the page's content (such as a diagram viewer), which get no controls of their own |
 
 Where an item stands and what is left to decide come from `selectReview` (`src/select-review.mjs`), on the page, in the phone menu and in the shared server's list of reviews. What it needs of the document comes from the document itself (`partsOf`), which the server adds to the adapter's targets, so an adapter has nothing to do: each item's level and cases, the list that settles each finding, the items that hold others, the lists that count their open items, and what the `data-live-left` line counts.
 
-The rules: a note is decided by a verdict, an answer or an outcome, and one rated Skip and undecided is neither open nor counted. An item rated Look with cases waits for its tick, and a tick made before the cases changed counts as none. A finding is settled by its own verdict, by an outcome whose status is `fixed` or `moot`, or by Approve list (`accept`) on its own list. Hide finished items keeps what is open and what holds something open.
+The rules: a note is decided by a verdict, an answer or an outcome, and one rated Skip and undecided is neither open nor counted. An item rated Look with cases waits for its tick, and a tick made before the cases changed counts as none. A finding is settled by its own verdict, by an outcome whose status is `fixed` or `moot`, or by Approve list (`accept`) on its own list. Hide finished items, in the progress panel, keeps what is open and what holds something open, until the page is loaded again. Hide approved, on a list of findings, leaves out only settled findings, says how many, and is remembered.
 
 ## Tests
 

@@ -77,7 +77,7 @@ function TextBox({ view, label, button, change, check = () => '', onSaved, saved
     onSaved?.();
   };
   const [result, send, sending] = useActionState(async (_was, text) => {
-    const error = await save(view.target, null, { box: { draft, text, change, savedIn, onSaved: done } });
+    const error = await save(view.target, null, { box: { draft, text, change, check, savedIn, onSaved: done } });
     return { text, error };
   }, null);
   // what is in the box when it is called; the same function from key to key, since React writes a new one to the page
@@ -129,14 +129,16 @@ function Wrap({ view, cls, children }) {
   const { target: id, fail } = view;
   const { retry } = useContext(ActionsContext);
   const box = fail?.opts.box;
-  const choose = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? '' : null).newer != null;
+  const typed = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? '' : null);
+  // what is in the box may not be what failed, so it is checked as its own button would
+  const refused = typed.newer != null ? CHOOSE_FIRST : (typed.draft != null && box?.check?.(typed.text)) || '';
   return (
     <div className={`rv ${cls}`} data-rv={id}>
       {children}
       {fail ? (
         <p className="rv-fail" role="alert">
           <span>{`Not saved: ${fail.message}. What you entered is kept. `}</span>
-          <button type="button" className="rv-btn rv-small" disabled={choose} title={choose ? CHOOSE_FIRST : undefined} onClick={() => retry(id, fail)}>Retry</button>
+          <button type="button" className="rv-btn rv-small" disabled={Boolean(refused)} title={refused || undefined} onClick={() => retry(id, fail)}>Retry</button>
         </p>
       ) : null}
     </div>
