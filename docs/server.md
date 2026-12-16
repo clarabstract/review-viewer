@@ -154,18 +154,20 @@ With several ratings files, each line has the scope and skill of the file its it
 node review-server.mjs findings <folder>
 ```
 
-Says where each finding stands, from the page's own selection, for whoever works on them. One line each on stdout, `<WORD> <id> (<what>): <why>`, then `WAITING FOR THE REVIEWER: <how many, or none>`:
+Says where each finding stands, from the page's own selection, for whoever works on them. It reads the files as they are now, also while a revision is in progress. One line each on stdout, `<WORD> <id> (<what>): <why> [of <sum>]` (the sum goes in a decision's provenance entry, as `of`), with what the reviewer wrote there under it (`  COMMENT: ...`, `  QUESTION <id>, not answered: ...`). The last line is `WAITING FOR THE REVIEWER: <how many, or none>`, and when a specialist has some, `. WAITING FOR A SPECIALIST: <how many>, so this isn't finished`:
 
 | Word | Means |
 | --- | --- |
 | `GO` | It may be worked on now: rated Skip, decided by a specialist (do what its decision in the provenance record says), or agreed by the reviewer |
-| `WAIT` | It waits for the reviewer: rated Look or Maybe, not rated, its specialist's decision needs their approval, or an outcome handed it back (`not-fixed`) |
+| `WAIT` | It waits for the reviewer: rated Look or Maybe, not rated, a comment or question of theirs has no answer, its specialist's decision needs their approval, an outcome handed it back (`not-fixed`, or no status), or what they decided was about an earlier wording |
 | `SPECIALIST` | It waits for the specialist it is routed to |
 | `UNDO` | The reviewer dismissed it after it was fixed: take the fix back, then write an outcome without a status |
-| `DISMISSED` | Leave it |
+| `DISMISSED` | Don't work on it, and take back anything already done for it |
 | `DONE` | Fixed or moot |
 
 What is wrong with a ratings file goes to stderr, and its findings count as unrated. Without the attention-rater skill the reviewer's corrections can't be applied, so every finding does.
+
+When the list of findings can't be read whole (the document's `broken`), the reasons go to stderr and onto the page, no finding goes ahead on its rating, the last line says it can't tell, and the command exits 1. It also exits 1 when the findings file isn't there. `--reviewers-root` and `--reviewer` say whose ratings and specialists count, as for `serve`.
 
 ## "Already decided": find where I said it
 
