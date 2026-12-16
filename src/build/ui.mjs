@@ -4235,6 +4235,7 @@ function ProgressWidget() {
     const q2 = tab === "qs" || Boolean(view && view.nNew);
     flushSync3(() => {
       if (q2) setTab("qs");
+      setMenu(false);
       setOpen(true);
     });
     (rowsOf(q2 ? "qs" : "notes")[0] ?? (q2 ? tabQs : tabNotes).current).focus({ preventScroll: true });
@@ -4247,7 +4248,7 @@ function ProgressWidget() {
     });
     if (refocus) pill.focus({ preventScroll: true });
   }
-  if (menu && (!open || view && !view.canClear)) setMenu(false);
+  if (view && !view.canClear && menu) setMenu(false);
   useLayoutEffect4(() => {
     if (!focused) return;
     if (document.activeElement && document.activeElement !== document.body) return;

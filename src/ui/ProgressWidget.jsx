@@ -226,6 +226,7 @@ export function ProgressWidget() {
     const q = tab === 'qs' || Boolean(view && view.nNew);
     flushSync(() => {
       if (q) setTab('qs');
+      setMenu(false); // left open when a bubble closed the panel
       setOpen(true);
     });
     (rowsOf(q ? 'qs' : 'notes')[0] ?? (q ? tabQs : tabNotes).current).focus({ preventScroll: true });
@@ -236,8 +237,8 @@ export function ProgressWidget() {
     if (refocus) pill.focus({ preventScroll: true });
   }
 
-  // the panel closed, or nothing to clear: the menu goes
-  if (menu && (!open || (view && !view.canClear))) setMenu(false);
+  // nothing to clear: the menu goes
+  if (view && !view.canClear && menu) setMenu(false);
 
   // a row that had focus keeps it across a redraw, or it goes to its list's first row (or close)
   useLayoutEffect(() => {
