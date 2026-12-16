@@ -92,6 +92,28 @@ export const FINDINGS = {
   ],
 };
 
+// Findings in three groups, as spec-component draws them, with ratings: the contract's has every level (and one nobody rated), the plan's is all Skip.
+const KIND_TAG = (text) => ({ icon: 'finding', text, group: true, why: { title: `A ${text} finding`, text: 'What it is about.' } });
+const graded = (key, kind, severity) => finding(key, { tags: [KIND_TAG(kind), { text: severity, dot: severity, why: { title: `Severity: ${severity}`, text: 'How much harm it would do.' } }] });
+const group = (title, text, items) => ({ block: 'items', group: 'level', noun: 'findings', title, text, items });
+export const GROUPS = {
+  title: 'groups',
+  kicker: 'Service contract',
+  summary: 'Findings by what they are about.',
+  sections: [
+    { key: 'findings', title: 'Findings', count: 7, accepts: ['verdict', 'comment'], text: 'Each is agreed unless you dismiss it.', blocks: [
+      group('About the contract', 'The contract is wrong or unclear. Approved ones are fixed in it.', [graded('look-one', 'contract', 'low'), graded('unrated-one', 'contract', 'medium'), graded('maybe-one', 'contract', 'high'), graded('skip-one', 'contract', 'high'), graded('skip-two', 'contract', 'low')]),
+      group('About the code', 'The code doesn’t do what the contract says.', [graded('code-look', 'code', 'high')]),
+      group('About the plan', 'A requirement is the problem.', [graded('plan-skip', 'plan', 'low')]),
+    ] },
+    { key: 'after', title: 'After', text: 'See {finding:look-one}.', blocks: [{ block: 'items', items: Array.from({ length: 6 }, (_, i) => note(`later-${i}`, 'high')) }] },
+  ],
+};
+const factor = (value) => ({ value, why: `It is ${value}.` });
+const ratedAs = (level) => ({ factors: { decided: factor(level === 'skip' ? 'yes' : 'no'), uncertainty: factor('low'), impact: factor(level === 'review' ? 'high' : 'low'), leverage: factor('high') }, specialist: null, level, route: 'reviewer', step: 4 });
+export const ratingsOf = (levels) => ({ ...RATINGS, items: Object.fromEntries(Object.entries(levels).map(([id, level]) => [id, ratedAs(level)])) });
+export const GROUP_RATINGS = { ratings: ratingsOf({ 'finding:look-one': 'review', 'finding:maybe-one': 'maybe', 'finding:skip-one': 'skip', 'finding:skip-two': 'skip', 'finding:code-look': 'review', 'finding:plan-skip': 'skip' }), targetOf: (ref) => ref };
+
 // Items with nothing to decide, alone and around one that has: an export with a choice about it inside, one with no address holding nothing, and a copy.
 export const NESTED = {
   title: 'nested',

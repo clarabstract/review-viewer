@@ -95,7 +95,7 @@ export function docTargets(doc) {
         wording: [item.title, item.body ?? ''],
       });
     } else if (t.finding != null) {
-      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: 'a finding', info: { kind: 'finding' } });
+      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' } });
     } else if (t.on != null) {
       const accepts = item.accepts ?? ACCEPTS_DEFAULT.on;
       items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, level: item.level ?? null, casesCount: item.cases && accepts.includes('cases') ? casesCount(item.cases) : null, accepts, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
@@ -445,6 +445,8 @@ button.doc-kind { border: 0; padding: 0.05rem 0; }
 button.doc-tag:hover, button.doc-kind:hover { color: var(--fg); } button.doc-tag:hover { border-color: var(--muted); }
 button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doc-kind + .doc-kind { margin-left: -0.2rem; }
+/* one with a dot states a fact (a severity): plain text, so that the pill beside it is the rating's alone */
+.doc-tag-dotted, button.doc-tag-dotted { border: 0; padding: 0.05rem 0; }
 .doc-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); }
 .doc-dot-high { background: var(--danger); } .doc-dot-medium { background: var(--warn); } .doc-dot-low { background: var(--rule); border: 1px solid var(--muted); }
 .rv-icon { flex: none; vertical-align: -0.15em; }
@@ -599,6 +601,8 @@ table.gk-table caption { text-align: left; font-size: 0.8rem; color: var(--muted
 .doc-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .doc-empty { color: var(--muted); font-style: italic; }
 .doc-block-heading { margin: 1rem 0 0.5rem; }
+.doc-item-group-title { margin: 1.6rem 0 0.3rem; font-size: 1.1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.doc-item-group-title + p, .doc-item-group-title + .doc-prose { color: var(--muted); max-width: 75ch; margin: 0 0 0.8rem; }
 .doc-block-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0.9rem 0 0.3rem; }
 .doc-marker { display: block; margin: 0.4rem 0; font-size: 0.85rem; }
 .doc-marker > summary { display: inline-flex; align-items: center; cursor: pointer; color: var(--accent); }

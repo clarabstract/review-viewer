@@ -40,6 +40,8 @@ import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 // A tag: a chip of text, coloured only when its tone means something; one
 // with an `icon` (a kind: library, service, requirement...) is the icon and
 // its word, no chip; one with a `dot` (a tone) leads with a dot of that colour.
+// `group` marks one that says what the heading of its group in a list does:
+// the item's own entry there leaves it out (Item).
 // `title` says more on hover; `why` ({ title, text }) says what the tag means
 // on hover, focus or a press, as a preview: the tag is then a button, except
 // inside a preview.
@@ -407,7 +409,7 @@ export function ItemBody({ item }) {
 // of it comes as `view`, plain values compared one by one. `folded`: only its
 // head shows ('view': the detail view hides its level; 'done': a finding
 // someone finished, whose outcome and controls show too). `row`: what changed in it.
-const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, view, scope, folded, hidden, isTarget, row }) {
+const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, tags, view, scope, folded, hidden, isTarget, row }) {
   const { hasLevels, collapse } = useDocument();
   const inPreview = usePlace() === 'preview';
   const { setFold } = useContext(FoldActionsContext);
@@ -445,7 +447,7 @@ const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, view, sc
       <ScopeContext.Provider value={scope}>
         <ItemElement item={item} view={view} copy={copy} hidden={hidden} around={around} className={className}>
           {/* outside the level groups an item folds away to its head in the views that hide its level, unless the document says not to */}
-          <ItemHead item={item} view={view} copy={copy} collapsible={hasLevels && collapse && !grouped} onShow={folded ? () => setFold(shown, true) : null} mark={mark.tag} />
+          <ItemHead item={item} view={view} copy={copy} collapsible={hasLevels && collapse && !grouped} onShow={folded ? () => setFold(shown, true) : null} mark={mark.tag} tags={tags} />
           {mark.box}
           {copy && !inPreview ? <PlaceContext.Provider value="copy">{body}</PlaceContext.Provider> : body}
           <ItemControls item={item} view={view} copy={copy} />
@@ -467,7 +469,7 @@ export function useItemView(item) {
 // is worked out here: folded by the detail view or because it is finished,
 // left out by Hide approved, Hide finished items or Changed only. What the address names
 // shows all the same, and so does what that is in.
-const Item = memo(function Item({ entry, grouped, nth = 0 }) {
+const Item = memo(function Item({ entry, grouped, headed = false, nth = 0 }) {
   const { document } = useContext(DocumentContext);
   const { hasLevels, collapse } = document;
   const item = document.items[entryDom(entry)];
@@ -487,12 +489,13 @@ const Item = memo(function Item({ entry, grouped, nth = 0 }) {
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== 'preview';
   const left = inPage && ((!landed && (own ? isHidden(item.dom) : leaves(item.target) && Boolean(view?.done))) || (Boolean(comparison?.only) && !row));
+  const tags = useMemo(() => (own && headed ? (item.tags ?? []).filter((t) => !t.group) : item.tags), [own, headed, item]);
   let folded = null;
   if (!isTarget && !folds[foldId(scope, 'shown')]?.open) {
     if (own && finishedState(view)) folded = 'done';
     if (item.target && hasLevels && collapse && !grouped && hiddenInView(detail, levelOf(item, view))) folded = 'view';
   }
-  return <ItemCard item={item} compact={Boolean(entry.compact)} copy={!own} grouped={grouped} view={view} scope={scope} folded={folded} hidden={left} isTarget={isTarget || landed} row={row} />;
+  return <ItemCard item={item} compact={Boolean(entry.compact)} copy={!own} grouped={grouped} tags={tags} view={view} scope={scope} folded={folded} hidden={left} isTarget={isTarget || landed} row={row} />;
 });
 
 // An item with a line to check stays on show, whatever its level.
@@ -509,21 +512,30 @@ const nounOf = (noun) => {
 // with a line to check, on show; the normal ones in a fold that is open
 // unless the view is Must look (a quiet one, its summary hidden, when
 // nothing else is beside them); the low ones in a closed fold, "N rated Skip".
+// A finding nobody has rated yet waits like one rated Look, so it is on show
+// after those. A fold whose items are all left out (hidden.mjs) goes too.
 function LevelGroups({ block, list }) {
   const { items } = useDocument();
-  const ratings = useContext(ReviewContext)?.ratings;
+  const review = useContext(ReviewContext);
+  const ratings = review?.ratings;
+  const isHidden = useHidden();
   const quiet = useContext(ViewContext) !== 'high'; // the fold of the normal ones is always open, so it doesn't show as one
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
-    return { entry, level: ratings?.[item.target]?.page ?? item.level ?? 'normal', flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
+    const unrated = Boolean(item.target?.startsWith('finding:')) && !ratings?.[item.target] && item.level == null;
+    return { entry, unrated, level: ratings?.[item.target]?.page ?? item.level ?? 'normal', flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
   });
   // one the document keeps on show (shown: the prose names it as central) is never folded as Skip
   const skipped = (r) => r.level === 'low' && !r.flagged && !r.shown;
   const entriesOf = (f) => rows.filter(f).map((r) => r.entry);
-  const high = [...entriesOf((r) => r.level === 'high'), ...entriesOf((r) => r.level !== 'high' && r.flagged)];
+  const high = [...entriesOf((r) => r.level === 'high'), ...entriesOf((r) => r.level !== 'high' && (r.flagged || r.unrated))];
   const low = entriesOf(skipped);
-  const normal = entriesOf((r) => r.level !== 'high' && !r.flagged && !skipped(r));
+  const normal = entriesOf((r) => r.level !== 'high' && !r.flagged && !r.unrated && !skipped(r));
   const word = nounOf(block.noun);
+  const goes = (entries) => entries.length > 0 && entries.every((e) => isOwn(e) && isHidden(e));
+  // of the findings rated Skip, how many go ahead without the reviewer: not those they decided, nor finished ones
+  const ahead = low.filter((e) => items[entryDom(e)].target?.startsWith('finding:') && review?.selection.get(items[entryDom(e)].target).state === 'skip').length;
+  const lowSays = ahead === 0 ? '' : ahead === low.length ? ` ${ahead === 1 ? 'goes' : 'go'} ahead without you` : `, ${ahead} of them going ahead without you`;
   return (
     <div className="doc-level-groups">
       {/* block.empty: what the group says when everything in it is rated Skip */}
@@ -531,7 +543,7 @@ function LevelGroups({ block, list }) {
       {high.length > 0 && list(high)}
       {/* the rest are on show: a fold of their own (its summary hidden) only so Must look can fold them */}
       {normal.length > 0 && (
-        <Fold kind="normal" className={`doc-level-fold${quiet ? ' doc-level-quiet' : ''}`} data-fold="normal">
+        <Fold kind="normal" className={`doc-level-fold${quiet ? ' doc-level-quiet' : ''}`} data-fold="normal" hidden={goes(normal)}>
           <summary>
             {normal.length}
             {high.length ? ' more' : ''} {word(normal.length)}
@@ -540,10 +552,10 @@ function LevelGroups({ block, list }) {
         </Fold>
       )}
       {low.length > 0 && (
-        <Fold kind="low" className="doc-level-fold" data-fold="low">
+        <Fold kind="low" className="doc-level-fold" data-fold="low" hidden={goes(low)}>
           <summary>
             <Icon name="skip" />
-            {`${low.length} ${word(low.length)} rated Skip`}
+            {`${low.length} ${word(low.length)} rated Skip${lowSays}`}
           </summary>
           {list(low)}
         </Fold>
@@ -563,7 +575,7 @@ function Items({ block }) {
   const list = (es) => (
     <div className={block.ruled ? 'doc-items doc-ruled' : 'doc-items'}>
       {es.map((e) => (
-        <Item key={isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`} entry={e} nth={nth(e)} grouped={grouped} />
+        <Item key={isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`} entry={e} nth={nth(e)} grouped={grouped} headed={block.title != null} />
       ))}
     </div>
   );
@@ -588,6 +600,22 @@ function Items({ block }) {
         </Fold>
       )}
     </>
+  );
+}
+
+// An `items` block with a `title`: one group of a section's items, under a
+// heading and what `text` says of them. It goes when all of them are left out.
+function ItemGroup({ block }) {
+  const inPage = usePlace() === 'page';
+  const isHidden = useHidden();
+  const comparison = useContext(ComparisonContext);
+  const gone = inPage && block.items.every((e) => isOwn(e) && (isHidden(e) || (Boolean(comparison?.only) && !comparison.rows.has(e))));
+  return (
+    <div className="doc-item-group" hidden={gone}>
+      <h3 className="doc-item-group-title"><Refs text={block.title} /></h3>
+      {block.text && <Prose text={block.text} />}
+      <Items block={block} />
+    </div>
   );
 }
 
@@ -821,7 +849,7 @@ function BlockBody({ block }) {
       </pre>
     );
   if (block.block === 'diagram') return <Diagram drawn={block.drawn} />;
-  if (block.block === 'items') return <Items block={block} />;
+  if (block.block === 'items') return block.title == null ? <Items block={block} /> : <ItemGroup block={block} />;
   if (block.block === 'fields') return <FactsBlock block={block} />;
   if (block.block === 'list') return <ListBlock block={block} />;
   if (block.block === 'steps') return <StepsBlock block={block} />;

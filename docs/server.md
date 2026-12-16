@@ -146,6 +146,27 @@ node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <
 
 Writes one line per corrected factor to `<reviewers-root>/<reviewer>/calibration.jsonl` with the rater's log module: scope and skill from the ratings file, `why` the rater's reason for its value, `level: { from, to }` the item's rated level and its level with all of its corrections. The reviewers root and reviewer are worked out as under [Reviewer settings](#reviewer-settings). It prints each line logged to stderr and leaves the answers alone: the skill runs it while applying answers, then removes them.
 
+With several ratings files, each line has the scope and skill of the file its item is in. A correction is logged whether or not what it was made on has changed since.
+
+## Findings: what goes ahead
+
+```
+node review-server.mjs findings <folder>
+```
+
+Says where each finding stands, from the page's own selection, for whoever works on them. One line each on stdout, `<WORD> <id> (<what>): <why>`, then `WAITING FOR THE REVIEWER: <how many, or none>`:
+
+| Word | Means |
+| --- | --- |
+| `GO` | It may be worked on now: rated Skip, decided by a specialist (do what its decision in the provenance record says), or agreed by the reviewer |
+| `WAIT` | It waits for the reviewer: rated Look or Maybe, not rated, its specialist's decision needs their approval, or an outcome handed it back (`not-fixed`) |
+| `SPECIALIST` | It waits for the specialist it is routed to |
+| `UNDO` | The reviewer dismissed it after it was fixed: take the fix back, then write an outcome without a status |
+| `DISMISSED` | Leave it |
+| `DONE` | Fixed or moot |
+
+What is wrong with a ratings file goes to stderr, and its findings count as unrated. Without the attention-rater skill the reviewer's corrections can't be applied, so every finding does.
+
 ## "Already decided": find where I said it
 
 Setting already decided to **yes** in the popup (when the rater said partly or no) saves nothing at first. The page runs the `findDecision(target)` mutation, and the server asks a question of kind `find-decision` on the item ("I already decided this. Find where I said it."), which reaches the watcher or the wake command like any question. Its QUESTION line carries `"kind": "find-decision"`.
@@ -185,7 +206,7 @@ answers:
 
 ## What the reviewer has read
 
-The "new" badges (a reply or outcome not yet opened) are kept by the server, per reviewer, in `review/seen.yaml`, so a phone and a PC show the same ones. The review's `reviewer` carries `name` and `seen` (that reviewer's marks: a question id, or `o:<target>` for an outcome, mapped to the reply or outcome time that was read; a later reply is new again). The `markSeen(marks: [{ id, value }])` mutation adds them to the current reviewer's record; marks only accumulate. Every other open page gets the new review at once. With no reviewer set, the marks are kept under `_`. Unlike `answers.yaml` the file is not applied or deleted by the agent. A page that finds marks its browser kept before (localStorage `review-ia-seen:<title>`, v0.8.5 and earlier) hands over those the server lacks, once, and drops them. "Mark all as read" is under the progress widget's ⋯ menu.
+The "new" badges (a reply or outcome not yet opened, but not a routine outcome on a finding: README, Findings) are kept by the server, per reviewer, in `review/seen.yaml`, so a phone and a PC show the same ones. The review's `reviewer` carries `name` and `seen` (that reviewer's marks: a question id, or `o:<target>` for an outcome, mapped to the reply or outcome time that was read; a later reply is new again). The `markSeen(marks: [{ id, value }])` mutation adds them to the current reviewer's record; marks only accumulate. Every other open page gets the new review at once. With no reviewer set, the marks are kept under `_`. Unlike `answers.yaml` the file is not applied or deleted by the agent. A page that finds marks its browser kept before (localStorage `review-ia-seen:<title>`, v0.8.5 and earlier) hands over those the server lacks, once, and drops them. "Mark all as read" is under the progress widget's ⋯ menu.
 
 ## What changed
 

@@ -874,7 +874,7 @@ function viewOf(review, target) {
   const { index, selection, ratings, fails } = review;
   const answer = index.answer(target);
   const questions = index.questions(target);
-  const { state, level, needsCases, listId } = selection.get(target);
+  const { state, level, needsCases, listId, decidedBy = null } = selection.get(target);
   const rating = ratings[target];
   const outcomeNew = index.outcomeNew(target);
   return {
@@ -887,6 +887,7 @@ function viewOf(review, target) {
     state,
     level,
     listId,
+    decidedBy,
     done: Boolean(selection.targets[target]?.done),
     // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
@@ -1075,10 +1076,12 @@ import { jsx as jsx12, jsxs as jsxs9 } from "react/jsx-runtime";
 var changedText = (a) => a.casesChanged === "unrecorded" ? "Marked checked before the page recorded what was read. Read the cases again, then tick the box." : "Changed since you marked the cases checked. Read them again, then tick the box.";
 var FINISHED = { moot: "Moot: nothing to decide", fixed: "Fixed: nothing to decide" };
 var finishedState = (view) => view?.target?.startsWith("finding:") && FINISHED[view.state] ? view.state : void 0;
-function findingText(a, { state, listId }) {
+function findingText(a, { state, listId, decidedBy }) {
   if (a.verdict === "overrule") return "Dismissed";
   if (a.verdict === "accept") return "Agreed";
   if (FINISHED[state]) return FINISHED[state];
+  if (decidedBy != null) return `Decided by the ${decidedBy ? `${decidedBy} ` : ""}specialist: goes ahead unless you dismiss it`;
+  if (state === "skip") return "Rated Skip: goes ahead unless you dismiss it";
   if (state === "decided") return "Agreed with the list";
   return listId ? "Agreed when you approve the list" : "Not decided";
 }
@@ -1170,9 +1173,9 @@ function Wrap({ view, cls: cls2, children }) {
     ] }) : null
   ] });
 }
-function Sender({ why = "", ...props }) {
+function Sender({ why = "", title, ...props }) {
   const off = useContext13(OffContext) || why;
-  return /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn", disabled: off ? true : void 0, title: off || void 0, ...props });
+  return /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn", disabled: off ? true : void 0, title: off || title, ...props });
 }
 function NoteBox({ view, answerable }) {
   const { save } = useContext13(ActionsContext);
@@ -1224,17 +1227,21 @@ function FindingBox({ view }) {
   const { target: id } = view;
   const a = view.answer || {};
   return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-finding", children: /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "Finding", children: [
-    /* @__PURE__ */ jsx12(Sender, { why: finishedState(view) ? "Fixed or moot: there is nothing to dismiss" : "", "data-verdict": "overrule", "aria-pressed": String(a.verdict === "overrule"), onClick: () => save(id, { verdict: a.verdict === "overrule" ? "" : "overrule" }), children: "Dismiss" }),
+    /* @__PURE__ */ jsx12(Sender, { why: view.state === "moot" ? "Moot: there is nothing to dismiss" : "", title: view.state === "fixed" ? "Not a problem after all: the fix is taken back" : void 0, "data-verdict": "overrule", "aria-pressed": String(a.verdict === "overrule"), onClick: () => save(id, { verdict: a.verdict === "overrule" ? "" : "overrule" }), children: "Dismiss" }),
     /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: findingText(a, view) })
   ] }) });
 }
+var listText = (a, { state }) => {
+  if (a.verdict === "accept") return "Approved: every finding not dismissed is agreed";
+  return state === "open" ? "Not approved yet" : "Nothing here waits for you";
+};
 function ApproveBox({ view }) {
   const { save } = useContext13(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-approve", children: /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "The list", children: [
     /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(a.verdict === "accept"), onClick: () => save(id, { verdict: a.verdict === "accept" ? "" : "accept" }), children: "Approve list" }),
-    /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: a.verdict === "accept" ? "Approved: every finding not dismissed is agreed" : "Not approved yet" })
+    /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: listText(a, view) })
   ] }) });
 }
 function ReqBox({ view }) {
@@ -2430,7 +2437,7 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
     }
   );
 }
-var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, view, scope, folded, hidden, isTarget, row }) {
+var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, tags, view, scope, folded, hidden, isTarget, row }) {
   const { hasLevels, collapse } = useDocument();
   const inPreview = usePlace() === "preview";
   const { setFold } = useContext19(FoldActionsContext);
@@ -2453,7 +2460,7 @@ var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, view, sc
   ] });
   const className = [grouped || hasLevels && !collapse ? " doc-lv" : "", folded ? ` doc-folded-${folded}` : "", isTarget ? " doc-target" : "", mark.className].join("");
   return /* @__PURE__ */ jsx25(AroundContext.Provider, { value: around, children: /* @__PURE__ */ jsx25(ScopeContext.Provider, { value: scope, children: /* @__PURE__ */ jsxs18(ItemElement, { item, view, copy, hidden, around, className, children: [
-    /* @__PURE__ */ jsx25(ItemHead, { item, view, copy, collapsible: hasLevels && collapse && !grouped, onShow: folded ? () => setFold(shown2, true) : null, mark: mark.tag }),
+    /* @__PURE__ */ jsx25(ItemHead, { item, view, copy, collapsible: hasLevels && collapse && !grouped, onShow: folded ? () => setFold(shown2, true) : null, mark: mark.tag, tags }),
     mark.box,
     copy && !inPreview ? /* @__PURE__ */ jsx25(PlaceContext.Provider, { value: "copy", children: body }) : body,
     /* @__PURE__ */ jsx25(ItemControls, { item, view, copy })
@@ -2464,7 +2471,7 @@ function useItemView(item) {
   if (!review) return null;
   return item.target ? viewOf(review, item.target) : { done: review.selection.get(`#${item.dom}`).done };
 }
-var Item = memo7(function Item2({ entry, grouped, nth = 0 }) {
+var Item = memo7(function Item2({ entry, grouped, headed = false, nth = 0 }) {
   const { document: document2 } = useContext19(DocumentContext);
   const { hasLevels, collapse } = document2;
   const item = document2.items[entryDom(entry)];
@@ -2484,12 +2491,13 @@ var Item = memo7(function Item2({ entry, grouped, nth = 0 }) {
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== "preview";
   const left = inPage && (!landed && (own ? isHidden(item.dom) : leaves(item.target) && Boolean(view?.done)) || Boolean(comparison?.only) && !row);
+  const tags = useMemo8(() => own && headed ? (item.tags ?? []).filter((t) => !t.group) : item.tags, [own, headed, item]);
   let folded = null;
   if (!isTarget && !folds[foldId(scope, "shown")]?.open) {
     if (own && finishedState(view)) folded = "done";
     if (item.target && hasLevels && collapse && !grouped && hiddenInView(detail, levelOf(item, view))) folded = "view";
   }
-  return /* @__PURE__ */ jsx25(ItemCard, { item, compact: Boolean(entry.compact), copy: !own, grouped, view, scope, folded, hidden: left, isTarget: isTarget || landed, row });
+  return /* @__PURE__ */ jsx25(ItemCard, { item, compact: Boolean(entry.compact), copy: !own, grouped, tags, view, scope, folded, hidden: left, isTarget: isTarget || landed, row });
 });
 var hasFlags = (item) => flaggedLines(item).length > 0;
 var nounOf = (noun) => {
@@ -2499,22 +2507,28 @@ var nounOf = (noun) => {
 };
 function LevelGroups({ block, list }) {
   const { items } = useDocument();
-  const ratings = useContext19(ReviewContext)?.ratings;
+  const review = useContext19(ReviewContext);
+  const ratings = review?.ratings;
+  const isHidden = useHidden();
   const quiet = useContext19(ViewContext) !== "high";
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
-    return { entry, level: ratings?.[item.target]?.page ?? item.level ?? "normal", flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
+    const unrated = Boolean(item.target?.startsWith("finding:")) && !ratings?.[item.target] && item.level == null;
+    return { entry, unrated, level: ratings?.[item.target]?.page ?? item.level ?? "normal", flagged: hasFlags(item), shown: Boolean(entry.shown || item.shown) };
   });
   const skipped = (r) => r.level === "low" && !r.flagged && !r.shown;
   const entriesOf = (f) => rows.filter(f).map((r) => r.entry);
-  const high = [...entriesOf((r) => r.level === "high"), ...entriesOf((r) => r.level !== "high" && r.flagged)];
+  const high = [...entriesOf((r) => r.level === "high"), ...entriesOf((r) => r.level !== "high" && (r.flagged || r.unrated))];
   const low = entriesOf(skipped);
-  const normal = entriesOf((r) => r.level !== "high" && !r.flagged && !skipped(r));
+  const normal = entriesOf((r) => r.level !== "high" && !r.flagged && !r.unrated && !skipped(r));
   const word = nounOf(block.noun);
+  const goes = (entries) => entries.length > 0 && entries.every((e) => isOwn(e) && isHidden(e));
+  const ahead = low.filter((e) => items[entryDom(e)].target?.startsWith("finding:") && review?.selection.get(items[entryDom(e)].target).state === "skip").length;
+  const lowSays = ahead === 0 ? "" : ahead === low.length ? ` ${ahead === 1 ? "goes" : "go"} ahead without you` : `, ${ahead} of them going ahead without you`;
   return /* @__PURE__ */ jsxs18("div", { className: "doc-level-groups", children: [
     !high.length && !normal.length && block.empty ? /* @__PURE__ */ jsx25("p", { className: "doc-empty", children: block.empty }) : null,
     high.length > 0 && list(high),
-    normal.length > 0 && /* @__PURE__ */ jsxs18(Fold, { kind: "normal", className: `doc-level-fold${quiet ? " doc-level-quiet" : ""}`, "data-fold": "normal", children: [
+    normal.length > 0 && /* @__PURE__ */ jsxs18(Fold, { kind: "normal", className: `doc-level-fold${quiet ? " doc-level-quiet" : ""}`, "data-fold": "normal", hidden: goes(normal), children: [
       /* @__PURE__ */ jsxs18("summary", { children: [
         normal.length,
         high.length ? " more" : "",
@@ -2523,10 +2537,10 @@ function LevelGroups({ block, list }) {
       ] }),
       list(normal)
     ] }),
-    low.length > 0 && /* @__PURE__ */ jsxs18(Fold, { kind: "low", className: "doc-level-fold", "data-fold": "low", children: [
+    low.length > 0 && /* @__PURE__ */ jsxs18(Fold, { kind: "low", className: "doc-level-fold", "data-fold": "low", hidden: goes(low), children: [
       /* @__PURE__ */ jsxs18("summary", { children: [
         /* @__PURE__ */ jsx25(Icon, { name: "skip" }),
-        `${low.length} ${word(low.length)} rated Skip`
+        `${low.length} ${word(low.length)} rated Skip${lowSays}`
       ] }),
       list(low)
     ] })
@@ -2539,7 +2553,7 @@ function Items2({ block }) {
   const entries = inPreview ? block.items.slice(0, PREVIEWED) : block.items;
   const grouped = block.group === "level";
   const nth = (e) => isOwn(e) ? 0 : entries.slice(0, entries.indexOf(e)).filter((x) => x.ref === e.ref).length;
-  const list = (es) => /* @__PURE__ */ jsx25("div", { className: block.ruled ? "doc-items doc-ruled" : "doc-items", children: es.map((e) => /* @__PURE__ */ jsx25(Item, { entry: e, nth: nth(e), grouped }, isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`)) });
+  const list = (es) => /* @__PURE__ */ jsx25("div", { className: block.ruled ? "doc-items doc-ruled" : "doc-items", children: es.map((e) => /* @__PURE__ */ jsx25(Item, { entry: e, nth: nth(e), grouped, headed: block.title != null }, isOwn(e) ? e : `copy ${e.ref} ${nth(e)}`)) });
   if (grouped && !inPreview) return /* @__PURE__ */ jsx25(LevelGroups, { block, list });
   if (entries.length < block.items.length) {
     return /* @__PURE__ */ jsxs18(Fragment16, { children: [
@@ -2555,6 +2569,17 @@ function Items2({ block }) {
       /* @__PURE__ */ jsx25("summary", { children: fold.label ?? `${folded.length} more` }),
       list(folded)
     ] })
+  ] });
+}
+function ItemGroup({ block }) {
+  const inPage = usePlace() === "page";
+  const isHidden = useHidden();
+  const comparison = useContext19(ComparisonContext);
+  const gone = inPage && block.items.every((e) => isOwn(e) && (isHidden(e) || Boolean(comparison?.only) && !comparison.rows.has(e)));
+  return /* @__PURE__ */ jsxs18("div", { className: "doc-item-group", hidden: gone, children: [
+    /* @__PURE__ */ jsx25("h3", { className: "doc-item-group-title", children: /* @__PURE__ */ jsx25(Refs, { text: block.title }) }),
+    block.text && /* @__PURE__ */ jsx25(Prose, { text: block.text }),
+    /* @__PURE__ */ jsx25(Items2, { block })
   ] });
 }
 function FactValue({ value }) {
@@ -2691,7 +2716,7 @@ function BlockBody({ block }) {
   if (block.block === "code")
     return /* @__PURE__ */ jsx25("pre", { className: "doc-pre wrap", children: /* @__PURE__ */ jsx25(Code, { lines: block.lines }) });
   if (block.block === "diagram") return /* @__PURE__ */ jsx25(Diagram, { drawn: block.drawn });
-  if (block.block === "items") return /* @__PURE__ */ jsx25(Items2, { block });
+  if (block.block === "items") return block.title == null ? /* @__PURE__ */ jsx25(Items2, { block }) : /* @__PURE__ */ jsx25(ItemGroup, { block });
   if (block.block === "fields") return /* @__PURE__ */ jsx25(FactsBlock, { block });
   if (block.block === "list") return /* @__PURE__ */ jsx25(ListBlock, { block });
   if (block.block === "steps") return /* @__PURE__ */ jsx25(StepsBlock, { block });

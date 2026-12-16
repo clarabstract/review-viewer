@@ -28,6 +28,7 @@ node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at 
 node review-server.mjs revising <folder> [--minutes n]
 node review-server.mjs revised <folder>
 node review-server.mjs calibrate <folder> [--reviewers-root <dir>] [--reviewer <name>]
+node review-server.mjs findings <folder>
 node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
 ```
 
@@ -73,12 +74,14 @@ A default-export object. The solution planner's ([`scripts/review-adapter.mjs`](
 | `compare(dir, source, reader)`, `changesTags(cfg)` | The "what changed" view for a comparison source, and what goes in the page for it |
 | `clientFiles`, `codeFiles` | Extra files read for every page (a name and a file; the browser bundle is read the same way) and modules read once by its renderer, so both count toward the page's build id |
 | `answerer` | `{ readFirst(dir), readable(dir), held(copy), unfinished }`: what a woken session reads first, the folders it may read, and what it is told while a revision is in progress or didn't finish |
-| `attention` | Optional `{ file?, provenance?, targetOf?(ref), rater?() }`: attention ratings (below). `file` is the ratings file in the folder (`review/attention.json` unless given); `provenance` the skill's provenance record, where a decision the reviewer confirms is written (`review/provenance.yaml` unless given); `targetOf(ref)` turns a rated item's reference into its target id (`'on:' + ref` unless given), or a list of ids for an item drawn in more than one place, which all show the same rating and keep their corrections on the first; `rater()` resolves to the attention-rater skill's `{ rate, log }` (its `rule.mjs` `rate` and its `calibration-log.mjs` module), or null |
+| `attention` | Optional `{ file?, provenance?, targetOf?(ref), rater?() }`: attention ratings (below). `file` is the ratings file in the folder (`review/attention.json` unless given), or a list of them, read as one: a path, or `{ file, of }` for ratings that count only while the file `of` reads as it did when they were made (the ratings file's `of`, the SHA-256 of that text with `\n` line ends); `provenance` the skill's provenance record, where a decision the reviewer confirms is written (`review/provenance.yaml` unless given); `targetOf(ref)` turns a rated item's reference into its target id (`'on:' + ref` unless given), or a list of ids for an item drawn in more than one place, which all show the same rating and keep their corrections on the first; `rater()` resolves to the attention-rater skill's `{ rate, log }` (its `rule.mjs` `rate` and its `calibration-log.mjs` module), or null |
 | `words` | Optional `{ agent, work }`: what the page calls the agent that answers and the thing under review (`planner` and `plan` unless given) |
 
 A **target** has `accepts` (some of `verdict`, `answer`, `comment`, `cases`, `missing`), `what` (how messages name it, such as "a requirement"), `info` (what a question about it carries), and, where it has them, `wording` (what a proposal on it was made against) and `reviewed` (what a "cases reviewed" tick records). Notes are found by key, findings by id, walkthrough parts by address, and items through `resolve`.
 
 A **finding** is a reviewer's claim that something is wrong (spec-reviewer's, in [its findings format](https://github.com/clarabstract/spec-reviewer/blob/main/docs/findings-format.md)), addressed as `finding: <id>`. It is agreed unless dismissed: its Dismiss button records `verdict: overrule`, and **Approve list** on the section that lists the findings (a walkthrough part whose `accepts` has `verdict`) records `verdict: accept` there, agreeing with every finding in it not dismissed.
+
+With a rating, a finding can go ahead without the reviewer (`aheadBy` in `src/select-review.mjs`): one rated Skip, or one a specialist decided, as long as they haven't corrected or dismissed it, its specialist's decision isn't waiting for their approval, and no outcome handed it back (`not-fixed`). It isn't open and isn't left to decide; a list where every finding goes ahead waits for nobody. It can still be opened, commented on and dismissed, also once it is fixed. An unrated finding waits. `review-viewer findings` (the `findings` command, [docs/server.md](docs/server.md#findings-what-goes-ahead)) prints the same for whoever works on them. An outcome on a finding that went ahead or is finished isn't marked new, unless the reviewer commented, asked or dismissed there.
 
 ### Attention ratings
 
@@ -98,7 +101,7 @@ const skills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 export default { /* ... */ attention: { rater: () => loadRater([process.env.ATTENTION_RATER_DIR, path.join(skills, 'attention-rater')]) } };
 ```
 
-`readRatings(dir, reader?, file?)` reads the file (null when there is none). A `docAdapter` page draws its rated items' `data-attention` from the ratings, with `item.level` as the fallback.
+`readRatings(dir, reader?, file?, of?)` reads the file (null when there is none), and refuses one that wasn't made from `of` as it is now. A `docAdapter` page draws its rated items' `data-attention` from the ratings, with `item.level` as the fallback.
 
 ### The page's data: ReviewDoc
 
@@ -131,6 +134,8 @@ Items with more structure:
 - A field value can be a link, `{ href, text? }` (only an http or https address becomes a link; anything else is drawn as code), and a list value's lines can be marked: `{ text, mark: 'check' | 'routine', why?, label? }`. A line to check is labelled (`label`, else "Check") and bold, its why under it; a routine line is dimmed, says its label to a screen reader, and its why is only in its title. `field.empty`: text for an empty list.
 - `item.blocks`: blocks drawn inside the item, at the end of its body (`lead: true`: right after the head, before the body). Items in them are items of their own (`itemsOf` lists them after the item, with `parent`; they are rated and targeted like any other; the sidebar leaves them out). Inside a copy everything is drawn as a copy, without ids.
 - An items block with `group: 'level'` draws its items in three groups, as a page with attention levels wants them: the high ones, and any with a line to check, on show; the normal ones in a fold (`details[data-fold="normal"]`, open; "N more <noun>" after high ones, and a quiet fold whose summary only shows in the Must look view when nothing else is beside them); the low ones in a closed fold "N <noun> rated Skip" (`data-fold="low"`). `noun` is `[one, many]` or a plural (default `items`). The detail control closes the normal folds for Must look and opens the low ones for All; items in the groups don't fold away on their own (no "show"). All opens every fold that holds items or what is said about them (item bodies, the level groups, the notes on an item, "N more", a folded section); folds of detail inside an item (its cases, "add a missing case", a diagram's Key, a declaration) stay as drawn in every view.
+- An items block with a `title` is one group of its section's items: the title (a heading, `h3`) and `text` (prose, what the group is for) over them. The group goes when all its items are left out (Hide approved, Changed only). A tag with `group: true` says what the heading does, so an item's own entry there leaves it out; copies and previews keep it. With `group: 'level'`, a finding nobody has rated is on show after the high ones, and the fold of the low ones says how many go ahead without the reviewer.
+- A tag with a `dot` (`high`, `medium`, `low`) is a fact, such as a severity: plain text led by a dot, with no border.
 - Any block: `heading` puts a heading (`h4`) over it; `label` puts a small heading over it; `folded` puts it in a closed fold with that summary (such as "2 notes").
 
 Diagrams:
