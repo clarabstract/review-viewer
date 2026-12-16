@@ -9,7 +9,7 @@ const page = (items) => ({ title: 'Links', kicker: 'Library contract', summary: 
 const before = page([item('export', 'claims'), item('rule', 'old-rule', { body: 'It said this.' })]);
 const now = page([
   item('export', 'claims', { body: 'About claims, now.' }),
-  item('finding', `finding:${SLUG}`, { title: SLUG, target: { finding: SLUG }, accepts: ['verdict', 'comment'], body: 'The expiry is judged before the key has been fetched, so a token that runs out during a slow `fetchKey` is still let through. It should be judged after.' }),
+  item('finding', `finding:${SLUG}`, { title: SLUG, target: { finding: SLUG }, accepts: ['verdict', 'comment'], tags: [{ text: 'medium', dot: 'medium', why: { title: 'Severity: medium', text: 'How much harm it would do if left.' } }], body: 'The expiry is judged before the key has been fetched, so a token that runs out during a slow `fetchKey` is still let through. It should be judged after.' }),
   ...Array.from({ length: 20 }, (_, i) => item('operation', `op-${i}`)),
 ]);
 const answers = (sha) => [{ finding: SLUG, comment: 'Fix it.', outcome: `Done in ${sha.slice(0, 8)}, see [that](https://example.com/${sha.slice(0, 8)}) and \`claims\`. <b>Not bold</b>`, resolved: '2026-12-01T10:00:00Z' }];
@@ -103,5 +103,34 @@ test('an outcome: its links and commits are the page\'s own, and HTML in it is t
     await page.keyboard.press('Escape');
     await expect(says).toBeHidden();
     await expect(commit).toBeFocused();
+  }
+});
+
+test('a tag that says what it means: on hover, focus or a press, and in words alone inside a preview', async ({ page, isMobile }) => {
+  await open(page);
+  const tag = page.locator(`main .doc-item[data-target="finding:${SLUG}"] .doc-head button.doc-tag`);
+  await expect(tag).toHaveText('medium');
+  const says = preview(page).getByText('How much harm it would do if left.');
+  if (isMobile) {
+    await tag.tap();
+    await expect(says).toBeVisible();
+    await tag.tap();
+    await expect(says).toBeHidden();
+  } else {
+    await tag.hover();
+    await expect(says).toBeVisible();
+    await tag.click(); // it stays
+    await expect(says).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(says).toBeHidden();
+    await page.keyboard.press('Tab');
+    await tag.focus();
+    await expect(says).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(says).toBeHidden();
+    await expect(tag).toBeFocused();
+    await page.locator(`.chg-strip a[href="#finding-finding-${SLUG}"]`).hover();
+    await expect(preview(page).locator('span.doc-tag')).toHaveText('medium');
+    await expect(preview(page).locator('button.doc-tag')).toHaveCount(0);
   }
 });

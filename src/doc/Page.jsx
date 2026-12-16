@@ -31,6 +31,7 @@ import { HideApproved, KeepPlace } from './HideApproved.jsx';
 import { listed, useHidden, useLeaves } from './hidden.mjs';
 import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
+import { usePreview } from './previews.mjs';
 import { useSpot } from './spots.mjs';
 import { Icon } from './icons.jsx';
 import { ItemLink } from './ItemLink.jsx';
@@ -39,20 +40,27 @@ import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
 // A tag: a chip of text, coloured only when its tone means something; one
 // with an `icon` (a kind: library, service, requirement...) is the icon and
 // its word, no chip; one with a `dot` (a tone) leads with a dot of that colour.
-// `title` says more on hover.
+// `title` says more on hover; `why` ({ title, text }) says what the tag means
+// on hover, focus or a press, as a preview: the tag is then a button, except
+// inside a preview.
 export function Tag({ tag }) {
+  const handlers = usePreview(tag.why ? { why: tag.why } : null, { tap: 'only' });
+  const inPreview = usePlace() === 'preview';
+  const says = Boolean(tag.why) && !inPreview;
+  const Box = says ? 'button' : 'span';
+  const button = says ? { type: 'button', 'data-why': '', 'aria-description': plainText(tag.why.text), ...handlers } : {};
   if (tag.icon)
     return (
-      <span className={`doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ''}`} title={tag.title ?? undefined}>
+      <Box {...button} className={`doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ''}`} title={tag.title ?? undefined}>
         <Icon name={tag.icon} />
         {tag.text ? <span><Refs text={tag.text} /></span> : <span className="doc-sr-only">{tag.title ?? tag.icon}</span>}
-      </span>
+      </Box>
     );
   return (
-    <span className={`doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ''}${tag.dot ? ' doc-tag-dotted' : ''}`} title={tag.title ?? undefined}>
+    <Box {...button} className={`doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ''}${tag.dot ? ' doc-tag-dotted' : ''}`} title={tag.title ?? undefined}>
       {tag.dot && <span className={`doc-dot doc-dot-${tag.dot}`} aria-hidden="true" />}
       <Refs text={tag.text} />
-    </span>
+    </Box>
   );
 }
 

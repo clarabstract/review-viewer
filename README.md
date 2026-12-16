@@ -119,6 +119,7 @@ For a page that keeps element ids and addresses of its own, and draws levels and
 
 Items with more structure:
 
+- `item.tags[].why`: `{ title, text }`, what the tag means (`text` is prose). The tag is then a button, and hovering, focusing or pressing it shows this.
 - `item.tags[].tone`: `warn`, `accent` or `strong` (a dark outline).
 - `item.edge`: `build`, `modify`, `reuse` or `external`, drawn as the item's left edge (solid, double, thin or dashed).
 - `item.kind`: also the kind a link to the item shows, as an icon and in words (`kindOf` in `src/doc/kinds.mjs`; the icons, one for each kind the two skills have, are `ICONS` in `src/doc/icons.jsx`). A kind with no icon there gets a plain one, and its name is said with spaces for hyphens. A `component` is said by the `icon` of its first tag that has one ("service component"), and a `note` by its tag's text.

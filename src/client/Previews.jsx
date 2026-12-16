@@ -16,7 +16,7 @@ import { autoUpdate, flip, offset, shift, size, useDismiss, useFloating } from '
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react';
 import { PreviewsContext, ShownPreviewContext, SpotsContext } from '../doc/context.mjs';
-import { GonePreview, Preview } from '../doc/Preview.jsx';
+import { GonePreview, Preview, WhyPreview } from '../doc/Preview.jsx';
 import { useTravelled } from './ReaderPlace.jsx';
 import { focusOn } from './place.mjs';
 
@@ -155,7 +155,7 @@ export function PreviewPopover() {
       onFocus={stay}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) hide(); }}
     >
-      {what?.gone ? <GonePreview key={what.gone.key} row={what.gone} /> : what ? <Preview key={what.dom} dom={what.dom} /> : null}
+      {what?.gone ? <GonePreview key={what.gone.key} row={what.gone} /> : what?.why ? <WhyPreview why={what.why} /> : what ? <Preview key={what.dom} dom={what.dom} /> : null}
     </div>
   );
 }

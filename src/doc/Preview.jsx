@@ -70,6 +70,14 @@ export function GonePreview({ row }) {
   );
 }
 
+// What a tag means (item.tags[].why).
+export const WhyPreview = ({ why }) => (
+  <PlaceContext.Provider value="preview">
+    <p className="doc-peek-text">{why.title}</p>
+    <Prose text={why.text} />
+  </PlaceContext.Provider>
+);
+
 export function Preview({ dom }) {
   const what = usePlaces().get(dom);
   const view = useContext(ViewContext);

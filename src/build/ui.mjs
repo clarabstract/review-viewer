@@ -447,7 +447,7 @@ function usePreview(what, { tap: tap2 = "preview", big = false, onClick } = {}) 
   const inPreview = usePlace() === "preview";
   if (!previews || !what || inPreview) return onClick ? { onClick } : {};
   const when2 = (f) => (e) => {
-    if (what.gone || !isInside(scope, what.dom, holders)) f(e);
+    if (what.dom == null || !isInside(scope, what.dom, holders)) f(e);
   };
   return {
     onPointerEnter: when2((e) => previews.enter(e, what, big)),
@@ -2267,12 +2267,17 @@ var Gherkin = memo6(function Gherkin2({ body, changed = null }) {
 // src/doc/Page.jsx
 import { Fragment as Fragment16, jsx as jsx25, jsxs as jsxs18 } from "react/jsx-runtime";
 function Tag2({ tag }) {
+  const handlers = usePreview(tag.why ? { why: tag.why } : null, { tap: "only" });
+  const inPreview = usePlace() === "preview";
+  const says = Boolean(tag.why) && !inPreview;
+  const Box2 = says ? "button" : "span";
+  const button = says ? { type: "button", "data-why": "", "aria-description": plainText(tag.why.text), ...handlers } : {};
   if (tag.icon)
-    return /* @__PURE__ */ jsxs18("span", { className: `doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, title: tag.title ?? void 0, children: [
+    return /* @__PURE__ */ jsxs18(Box2, { ...button, className: `doc-kind${tag.tone ? ` doc-tag-${tag.tone}` : ""}`, title: tag.title ?? void 0, children: [
       /* @__PURE__ */ jsx25(Icon, { name: tag.icon }),
       tag.text ? /* @__PURE__ */ jsx25("span", { children: /* @__PURE__ */ jsx25(Refs, { text: tag.text }) }) : /* @__PURE__ */ jsx25("span", { className: "doc-sr-only", children: tag.title ?? tag.icon })
     ] });
-  return /* @__PURE__ */ jsxs18("span", { className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}${tag.dot ? " doc-tag-dotted" : ""}`, title: tag.title ?? void 0, children: [
+  return /* @__PURE__ */ jsxs18(Box2, { ...button, className: `doc-tag${tag.tone ? ` doc-tag-${tag.tone}` : ""}${tag.dot ? " doc-tag-dotted" : ""}`, title: tag.title ?? void 0, children: [
     tag.dot && /* @__PURE__ */ jsx25("span", { className: `doc-dot doc-dot-${tag.dot}`, "aria-hidden": "true" }),
     /* @__PURE__ */ jsx25(Refs, { text: tag.text })
   ] });

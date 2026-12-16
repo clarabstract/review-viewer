@@ -16,7 +16,7 @@ function isInside(scope, dom, holders) {
 
 // The handlers of an element that previews `what`: { dom }, the element id
 // of something on the page, or { gone }, a comparison's row for an item that
-// no longer is. None for null, and none in a preview.
+// no longer is, or { why }, a tag's explanation. None for null, and none in a preview.
 //   tap      what a tap does: 'preview' (the first previews, the second follows the link),
 //            'follow' (it follows the link) or 'only' (it previews, and a second puts it away)
 //   big      beside a target this can be wide, the preview goes by the pointer
@@ -28,7 +28,7 @@ export function usePreview(what, { tap = 'preview', big = false, onClick } = {})
   const inPreview = usePlace() === 'preview';
   if (!previews || !what || inPreview) return onClick ? { onClick } : {};
   // worked out when something happens, not for every link drawn
-  const when = (f) => (e) => { if (what.gone || !isInside(scope, what.dom, holders)) f(e); };
+  const when = (f) => (e) => { if (what.dom == null || !isInside(scope, what.dom, holders)) f(e); };
   return {
     onPointerEnter: when((e) => previews.enter(e, what, big)),
     ...(big ? { onPointerMove: previews.move } : {}),

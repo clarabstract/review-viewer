@@ -439,6 +439,10 @@ main h2 .num { color: inherit; }
 .doc-tag-warn { border-color: var(--warn); color: var(--warn); background: var(--warn-tint); }
 .doc-tag-accent { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
 .doc-kind { display: inline-flex; align-items: center; gap: 0.25rem; font: 0.8rem/1.3 var(--sans); color: var(--muted); white-space: nowrap; }
+button.doc-tag, button.doc-kind { appearance: none; background: none; margin: 0; cursor: pointer; }
+button.doc-kind { border: 0; padding: 0.05rem 0; }
+button.doc-tag:hover, button.doc-kind:hover { color: var(--fg); } button.doc-tag:hover { border-color: var(--muted); }
+button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doc-kind + .doc-kind { margin-left: -0.2rem; }
 .doc-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); }
 .doc-dot-high { background: var(--danger); } .doc-dot-medium { background: var(--warn); } .doc-dot-low { background: var(--rule); border: 1px solid var(--muted); }
