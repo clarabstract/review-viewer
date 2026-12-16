@@ -8,9 +8,9 @@
 // top says what the controls did: the detail view, and the comparison if
 // there is one.
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { useHydrated, useMediaQuery } from '../doc/hooks.mjs';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LayerContext } from '../doc/context.mjs';
+import { useAboveKeyboard, useHydrated, useMediaQuery } from '../doc/hooks.mjs';
 
 // whether the contents are in the menu: never on the server, nor in a browser without modal dialogs
 export function useInMenu() {
@@ -37,92 +37,64 @@ const BarIcon = () => (
   </svg>
 );
 
-// `where`: the section being read. `children`: the contents, while they are in the menu (`inMenu`).
-export function Menu({ inMenu = false, where = '', view = null, first = null, changes = null, children = null }) {
-  const btn = useRef(null);
-  const dlg = useRef(null);
+// Escape in a dialog is the dialog's, not what floats over the page behind it.
+export const keepEscape = (e) => { if (e.key === 'Escape') e.stopPropagation(); };
+
+// `where`: the section being read. `children(close)`: the contents, drawn
+// while they are in the menu (`inMenu`). `reading`: a ref to their entry for
+// what is being read. The panel is a native dialog: the browser keeps the
+// page behind it out of reach, closes it on Escape and gives focus back.
+export function Menu({ inMenu = false, where = '', view = null, first = null, changes = null, reading, children }) {
+  const [dlg, setDlg] = useState(null);
   const body = useRef(null);
   const closeBtn = useRef(null);
   const [open, setOpen] = useState(false);
   const [used, setUsed] = useState(false); // the line says nothing until the panel has been opened
-
   // with the on-screen keyboard up the panel shrinks to what is left, so its text boxes stay in reach
-  const size = () => {
-    const vv = window.visualViewport;
-    const keyboard = vv && vv.scale <= 1.01 && window.innerHeight - vv.height > 120;
-    if (keyboard) dlg.current.style.setProperty('--menu-h', `${Math.round(vv.height)}px`); else dlg.current.style.removeProperty('--menu-h');
-  };
-  const openMenu = () => {
-    if (!inMenu || dlg.current.open) return;
-    size();
-    flushSync(() => {
-      setUsed(true);
-      setOpen(true);
-    });
-    dlg.current.showModal();
-    closeBtn.current.focus({ preventScroll: true });
-    const cur = body.current.querySelector('a[aria-current="true"]') || body.current.querySelector('a[aria-current]');
-    if (cur) body.current.scrollTop += cur.getBoundingClientRect().top - body.current.getBoundingClientRect().top - (body.current.clientHeight - cur.offsetHeight) / 2;
-  };
-  // however it closed: the button, a contents entry, the backdrop, Escape
-  const closed = () => {
-    if (!open) return;
-    flushSync(() => setOpen(false));
-    if (btn.current.offsetParent !== null || getComputedStyle(btn.current).display !== 'none') btn.current.focus({ preventScroll: true });
-  };
-  const close = () => {
-    if (!dlg.current?.open) return;
-    dlg.current.close();
-    closed();
-  };
-  const onClick = (e) => {
-    if (e.target === dlg.current) { // the backdrop, or the panel's own padding
-      const r = dlg.current.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
-      return;
-    }
-    const a = e.target.closest('a[href^="#"]');
-    if (a && !a.getAttribute('target')) close();
-  };
+  const height = useAboveKeyboard();
 
-  // the page makes room for the bar, and stands still behind the panel
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('menu-on', inMenu);
-    return () => document.documentElement.classList.remove('menu-on');
-  }, [inMenu]);
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('menu-open', open);
-    return () => document.documentElement.classList.remove('menu-open');
-  }, [open]);
-  const onBack = useEffectEvent(close);
-  const onViewport = useEffectEvent(() => { if (open) size(); });
+  const openMenu = () => {
+    if (!dlg || dlg.open) return;
+    setUsed(true);
+    setOpen(true);
+    dlg.showModal();
+    closeBtn.current.focus({ preventScroll: true });
+    if (!reading.current) return;
+    const at = reading.current.getBoundingClientRect();
+    const box = body.current.getBoundingClientRect();
+    body.current.scrollBy(0, at.top - box.top - (box.height - at.height) / 2);
+  };
+  const close = useCallback(() => dlg?.close(), [dlg]);
+  // a press on the backdrop, not on the panel's own padding
+  const onClick = (e) => {
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+  };
   useEffect(() => {
-    const vv = window.visualViewport;
-    window.addEventListener('popstate', onBack);
-    vv?.addEventListener('resize', onViewport);
-    return () => {
-      window.removeEventListener('popstate', onBack);
-      vv?.removeEventListener('resize', onViewport);
-    };
-  }, []);
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
+  }, [close]);
   if (open && !inMenu) setOpen(false); // the window grew: the contents are the sidebar again
 
   return (
     <>
-      <div className="menu-bar">
-        <button type="button" className="menu-btn" aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} ref={btn} onClick={openMenu}>
+      <div className={inMenu ? 'menu-bar menu-on' : 'menu-bar'}>
+        <button type="button" className="menu-btn" aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} onClick={openMenu}>
           <BarIcon />
         </button>
         <span className="menu-where" aria-hidden="true">{where}</span>
       </div>
       {inMenu && (
-        <dialog className="menu-dialog" aria-label="Contents" ref={dlg} onClick={onClick} onClose={closed}>
-          <div className="menu-head">
-            <span className="menu-title">Contents</span>
-            <button type="button" className="menu-close" aria-label="Close menu" ref={closeBtn} onClick={close}>×</button>
-            <p className="menu-effect" aria-live="polite">{used ? menuEffect({ view, first, changes }) : ''}</p>
-          </div>
-          <div className="menu-body" ref={body}>{children}</div>
+        <dialog className="menu-dialog" aria-label="Contents" ref={setDlg} style={height ? { height } : undefined} onClick={onClick} onKeyDown={keepEscape} onClose={() => setOpen(false)}>
+          <LayerContext.Provider value={dlg}>
+            <div className="menu-head">
+              <span className="menu-title">Contents</span>
+              <button type="button" className="menu-close" aria-label="Close menu" ref={closeBtn} onClick={close}>×</button>
+              <p className="menu-effect" aria-live="polite">{used ? menuEffect({ view, first, changes }) : ''}</p>
+            </div>
+            <div className="menu-body" ref={body}>{children(close)}</div>
+          </LayerContext.Provider>
         </dialog>
       )}
     </>

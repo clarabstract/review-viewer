@@ -35,7 +35,7 @@ test('narrow: a tap opens the diagram full-screen as a copy; zoom changes its si
   assert.ok(width > 0);
   v.querySelector('[aria-label="Zoom in"]').click();
   await waitFor(() => sized() > width, { message: 'zoom did nothing' });
-  assert.equal(p.d.activeElement.textContent, 'Close');
+  await waitFor(() => p.d.activeElement.textContent === 'Close', { message: 'Close never had focus' });
   v.querySelector('.rv-viewer-bar button:last-child').click();
   await waitFor(() => !viewer(p), { message: 'Close did nothing' });
   assert.equal(p.d.activeElement, diagram, 'focus back on the diagram');

@@ -16,6 +16,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "lint": "eslint src",
     "test": "node --import ./src/isolate-hub.mjs --test \"test/*.test.mjs\"",
     "test:browser": "playwright test"
   },
@@ -45,6 +46,8 @@
   "devDependencies": {
     "@playwright/test": "1.66.0",
     "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "31.0.1"
   }
 }

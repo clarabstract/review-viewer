@@ -3,7 +3,8 @@
 // verdict on the section that lists them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { docTargets, renderDoc } from '../src/review-doc.mjs';
+import { docTargets } from '../src/review-doc.mjs';
+import { drawn } from './drawn.mjs';
 import { findTarget, targetId } from '../src/review-address.mjs';
 import { carryOutcome, normalizeAnswer, setOutcome, staleAnswers } from '../src/review-files.mjs';
 
@@ -24,7 +25,7 @@ test('targets: a finding, and a section that takes a verdict', () => {
 });
 
 test('page: a finding is marked as one, and the list takes a verdict', () => {
-  const html = renderDoc(doc);
+  const html = drawn(doc);
   assert.match(html, /<aside [^>]*id="finding-f-make-throws" data-target="finding:make-throws" data-accepts="verdict comment"/);
   assert.match(html, /data-target="at:findings" data-accepts="verdict comment">/);
 });

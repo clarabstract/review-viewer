@@ -222,9 +222,9 @@ test('a note row jumps to its card; the filter button hides what is finished', a
   assert.equal(filter.getAttribute('aria-pressed'), 'true');
 });
 
-// that both bars set --conn-h when they show is checked in the page (live.test.mjs)
+// that --conn-h is the height of the bars showing is checked in the page (live.test.mjs)
 test('the banner and the update notice both make room at the top: the page, the sidebar and the pinned headings start below them', () => {
-  assert.match(CSS, /html\.rv-conn-on body::before \{[^}]*height: var\(--conn-h, 0px\)/);
-  assert.match(CSS, /html\.rv-conn-on \.toc-nav \{ top: calc\(var\(--conn-h, 0px\) \+ 1rem\)/);
-  assert.match(CSS, /\.rv-update \{ position: fixed; z-index: 59; top: var\(--banner-h, 0px\)/);
+  assert.match(CSS, /(?<![.\w-] )body::before \{[^}]*height: var\(--conn-h, 0px\)/);
+  assert.match(CSS, /\.toc-nav \{ top: calc\(var\(--conn-h, 0px\) \+ 1rem\)/);
+  assert.match(CSS, /\.rv-bars \{ position: fixed; z-index: 60; top: 0/);
 });

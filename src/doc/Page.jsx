@@ -375,6 +375,7 @@ export function ItemElement({ item, view, copy = false, inPreview = false, hidde
       id={copy || inPreview ? undefined : item.dom}
       hidden={hidden}
       ref={spot}
+      tabIndex={inPreview ? undefined : -1}
       data-target={target}
       data-card={target ? undefined : `#${item.dom}`}
       data-accepts={target ? item.accepts.join(' ') : undefined}
@@ -801,7 +802,7 @@ function OwnBlock({ block, children }) {
   const mark = useMark(inPage && row ? row : null, 'block');
   const spot = useSpot([`dom:${dom}`, at != null && `card:at:${at}`]);
   return (
-    <div className={`doc-block doc-block-${block.block}${mark.className}`} id={inPage ? dom : undefined} ref={spot} {...address(at, accepts)} data-target-head={at != null ? 'row' : undefined}>
+    <div className={`doc-block doc-block-${block.block}${mark.className}`} id={inPage ? dom : undefined} ref={spot} tabIndex={inPage ? -1 : undefined} {...address(at, accepts)} data-target-head={at != null ? 'row' : undefined}>
       {/* a block has no head of its own: the tag leads it */}
       {mark.tag}
       {mark.box}
@@ -856,7 +857,7 @@ export function Section({ section: s }) {
   const H = s.headed ? 'h3' : 'h2';
   return (
     <ScopeContext.Provider value={s.dom}>
-    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}${short ? ' doc-section-short' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} ref={spot} {...address(s.at, s.accepts)}>
+    <section className={`doc-section${mark.className}${has ? ' chg-has' : ''}${short ? ' doc-section-short' : ''}`} id={inPage ? s.dom : undefined} hidden={inPage && Boolean(comparison?.only) && !has} ref={spot} tabIndex={inPage ? -1 : undefined} {...address(s.at, s.accepts)}>
       <H data-target-head={s.at != null ? '' : undefined}>
         <PartHead at={s.at} how="head" />
         {s.num != null && (
@@ -934,7 +935,7 @@ export const Header = memo(function Header({ tools = null }) {
         </p>
       ))}
       {doc.summary && (
-        <div className="summary" ref={spot} {...address(at, COMMENT)} data-target-head={at != null ? '' : undefined}>
+        <div className="summary" ref={spot} tabIndex={-1} {...address(at, COMMENT)} data-target-head={at != null ? '' : undefined}>
           <PartHead at={at} how="head" />
           <div className="summary-text">
             <Prose text={doc.summary} />
@@ -982,7 +983,7 @@ export const Main = memo(function Main() {
 export function GroupHead({ head }) {
   const spot = useSpot([`dom:${head.dom}`], { at: head.dom });
   return (
-    <h2 className="doc-group-head" id={usePlace() === 'page' ? head.dom : undefined} ref={spot}>
+    <h2 className="doc-group-head" id={usePlace() === 'page' ? head.dom : undefined} ref={spot} tabIndex={-1}>
       {head.title}
     </h2>
   );

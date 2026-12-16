@@ -9,12 +9,12 @@
 import { Icon } from '../doc/icons.jsx';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { Fragment, useActionState, useContext, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { doc } from '../client/apollo.mjs';
 import { CHOOSE_REVIEWER, REVIEWER_SETTINGS, SAVE_PROFILE } from '../client/documents.mjs';
 import { DraftsContext } from '../doc/context.mjs';
 import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
+import { keepEscape } from './Menu.jsx';
 
 const FROM = {
   flag: 'set when the server was started (--reviewers-root / --reviewer)',
@@ -166,8 +166,7 @@ function Calibration({ v }) {
 }
 
 export function ReviewerSettings() {
-  const dlg = useRef(null);
-  const opener = useRef(null); // what had focus when the dialog opened: it has it again when the dialog closes
+  const [dlg, setDlg] = useState(null);
   const [asked, setAsked] = useState(false); // the dialog has been opened: the settings are read from then on
   const settings = useQuery(doc(REVIEWER_SETTINGS), { skip: !asked, fetchPolicy: 'network-only', notifyOnNetworkStatusChange: true });
   const drafts = useContext(DraftsContext);
@@ -186,10 +185,7 @@ export function ReviewerSettings() {
   const CLOSE = 'Close without saving your profile changes?';
 
   const open = () => {
-    if (!dlg.current.open) {
-      opener.current = document.activeElement;
-      dlg.current.showModal();
-    }
+    if (!dlg.open) dlg.showModal();
     if (asked) settings.refetch().catch(() => {}); // the error shows through settings.error
     else setAsked(true);
   };
@@ -197,33 +193,31 @@ export function ReviewerSettings() {
   useEffect(() => {
     if (!asked) return undefined;
     const again = () => {
-      if (document.visibilityState === 'hidden' || !dlg.current || !dlg.current.open || dirty()) return;
+      if (document.visibilityState === 'hidden' || !dlg?.open || dirty()) return;
       settings.refetch().catch(() => {});
     };
     window.addEventListener('focus', again);
-    document.addEventListener('visibilitychange', again);
+    window.addEventListener('visibilitychange', again);
     return () => {
       window.removeEventListener('focus', again);
-      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('visibilitychange', again);
     };
   });
   return (
     <>
       <button type="button" className="rv-rs-gear" aria-label="Reviewer settings" title="Reviewer settings" onClick={open}><Icon name="settings" size={18} /></button>
-      {createPortal(<dialog
-        ref={dlg}
+      {/* a native dialog: the browser keeps the page behind it out of reach, closes it on Escape and gives focus back */}
+      <dialog
+        ref={setDlg}
         className="rv-rs"
         aria-label="Reviewer settings"
-        onClose={() => {
-          const was = opener.current;
-          opener.current = null;
-          if (was && was !== document.body && was.isConnected) was.focus({ preventScroll: true });
-        }}
+        onKeyDown={keepEscape}
+        onPointerDown={(e) => e.stopPropagation()} // a press in it is none elsewhere on the page, which would close the progress panel
         onCancel={(e) => { if (!leave(CLOSE)) e.preventDefault(); }}
       >
         <div className="rv-rs-head">
           <strong>Reviewer settings</strong>
-          <button type="button" className="rv-rs-close" aria-label="Close" onClick={() => { if (leave(CLOSE)) dlg.current.close(); }}>×</button>
+          <button type="button" className="rv-rs-close" aria-label="Close" onClick={() => { if (leave(CLOSE)) dlg.close(); }}>×</button>
         </div>
         <div className="rv-rs-body">
           {!view ? message : (
@@ -239,7 +233,7 @@ export function ReviewerSettings() {
             </>
           )}
         </div>
-      </dialog>, document.body)}
+      </dialog>
     </>
   );
 }

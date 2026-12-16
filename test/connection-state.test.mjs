@@ -105,7 +105,7 @@ test('the served page carries the bundle once, then the server\'s settings, and 
     assert.match(after, /^<\/script>\s*<script>window\.REVIEW_SERVER = /);
     assert.equal(after.split('<script').length, 2, 'nothing runs after the settings');
     assert.ok(html.indexOf('data-review-client') < html.lastIndexOf('window.REVIEW_SERVER'));
-    assert.match(html, /\.rv-conn \{ position: fixed; z-index: 60; top: 0/);
+    assert.match(html, /\.rv-bars \{ position: fixed; z-index: 60; top: 0/);
   } finally {
     await s.close();
   }

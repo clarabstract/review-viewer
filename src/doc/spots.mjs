@@ -8,6 +8,8 @@
 //   pill:<target>        its rating
 //   answer:<target>      the box its answer is typed in
 //   fold:<fold's name>   a fold (folds.mjs)
+//   hide:<element id>    the Hide approved switch of a list
+// and the same after `preview:` for what a preview shows.
 // Several elements can have one name; the first on the page that shows is it.
 
 import { useCallback, useContext } from 'react';
@@ -31,11 +33,20 @@ export function createSpots() {
       const all = [...(spots.get(name) ?? [])].sort(inPageOrder);
       return all.find((s) => !s.el.closest('[hidden]')) ?? all.find((s) => s.own) ?? all[0] ?? null;
     },
+    // of this name, the one that `el` is in, and the first that is in `el`, or null
+    around: (name, el) => spots.get(name)?.find((s) => s.el.contains(el)) ?? null,
+    inside: (name, el) => [...(spots.get(name) ?? [])].sort(inPageOrder).find((s) => el.contains(s.el)) ?? null,
+    // every part of the page with an element id, in page order: [{ id, el }]
+    parts: () => [...spots]
+      .filter(([name]) => name.startsWith('dom:'))
+      .flatMap(([name, all]) => all.map(({ el }) => ({ id: name.slice(4), el })))
+      .sort(inPageOrder),
   };
 }
 
 // A ref for the element of the spots `names` (those that are null are left
-// out). `around` and `at`, when they are not what they are here.
+// out). `around` and `at`, when they are not what they are here. What a jump
+// goes to takes focus, so it has a tabIndex, -1 if nothing else.
 export function useSpot(names, { around, at } = {}) {
   const spots = useContext(SpotsContext);
   const here = useContext(AroundContext);
@@ -43,7 +54,7 @@ export function useSpot(names, { around, at } = {}) {
   const scope = useContext(ScopeContext);
   const folds = around ?? here;
   const dom = at ?? domOf(scope);
-  const key = place === 'preview' ? '' : names.filter(Boolean).join('\n');
+  const key = names.filter(Boolean).map((name) => (place === 'preview' ? `preview:${name}` : name)).join('\n');
   return useCallback((el) => {
     if (!el || !spots || !key) return undefined;
     const offs = key.split('\n').map((name) => spots.add(name, { el, around: folds, at: dom, own: place === 'page' }));

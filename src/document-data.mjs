@@ -35,6 +35,7 @@ export function documentIn(html) {
 }
 // The same, from the page open in a browser.
 export function pageDocument(page = document) {
+  // eslint-disable-next-line no-restricted-properties -- the server's JSON, outside what React draws
   const el = page.getElementById(DOCUMENT_ID);
   return el ? JSON.parse(el.textContent) : null;
 }

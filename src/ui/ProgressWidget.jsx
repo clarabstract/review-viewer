@@ -14,10 +14,12 @@
 // chosen. "Mark all as read" sits under the panel's "more" menu, since
 // nothing has to be cleared per device.
 
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useDismiss, useFloating, useInteractions } from '@floating-ui/react';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { FiltersContext, JumpContext, SpotsContext } from '../doc/context.mjs';
+import { FiltersContext, JumpContext, OverlaysContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { foldId } from '../doc/folds.mjs';
+import { useViewport } from '../doc/hooks.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { DraftsLeft, useDraftsLeft } from './DraftsLeft.jsx';
 import { leftText } from './ItemState.jsx';
@@ -107,10 +109,11 @@ function viewOf(index, selection, words, nDrafts) {
 }
 
 // One thing left to decide: the selection's row.
-function LeftRow({ row, onPick }) {
+// `itemProps`: the button's, as a row of its list.
+function LeftRow({ row, onPick, itemProps }) {
   const button = (id, children) => (
     <li>
-      <button type="button" className="pw-item" data-id={id} onClick={() => onPick(row)}>{children}</button>
+      <button type="button" className="pw-item" data-id={id} {...itemProps} onClick={() => onPick(row)}>{children}</button>
     </li>
   );
   if (row.kind === 'list') {
@@ -151,31 +154,47 @@ function LeftRow({ row, onPick }) {
   ));
 }
 
+const PRESS = { outsidePress: false }; // heard where a dialog can keep it to itself (ReviewerSettings.jsx)
+const windowWidth = () => window.innerWidth;
+const heightInView = () => Math.round((window.visualViewport?.height ?? 0) * (window.visualViewport?.scale ?? 1));
+const watchFocus = (changed) => {
+  window.addEventListener('focusin', changed);
+  window.addEventListener('focusout', changed);
+  return () => {
+    window.removeEventListener('focusin', changed);
+    window.removeEventListener('focusout', changed);
+  };
+};
+const isTextBox = (el) => el?.tagName === 'TEXTAREA' || (el?.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(el.type));
+
 export function ProgressWidget() {
   const shared = useReviewShared();
   const { index } = shared;
   const words = index ? index.words : null;
   const conn = useLive().connection;
   const state = index ? index.review : null;
-  const [open, setOpen] = useState(false);
+  const [{ progress: open }, setOverlays] = useContext(OverlaysContext);
+  const setOpen = (on) => setOverlays((o) => ({ ...o, progress: on }));
+  const onTop = useContext(TopmostContext) === 'progress';
   const [tab, setTab] = useState('notes');
   const [menu, setMenu] = useState(false);
-  const [away, setAway] = useState(false);
   const [staleOpen, setStaleOpen] = useState(false);
   const { openOnly, setOpenOnly } = useContext(FiltersContext);
   const leaves = useLeaves();
   const jump = useContext(JumpContext);
   const spots = useContext(SpotsContext);
   const [focused, setFocused] = useState(null); // the list a row had focus in, to keep it there across a redraw
-  const root = useRef(null);
-  const pill = useRef(null);
   const closeBtn = useRef(null);
-  const more = useRef(null);
   const allRead = useRef(null);
   const tabNotes = useRef(null);
   const tabQs = useRef(null);
-  const list = useRef(null);
-  const qList = useRef(null);
+  const rows = useRef({ notes: [], qs: [] }); // each list's buttons, in order
+  const rowsOf = (which) => rows.current[which].filter(Boolean);
+  // the panel, by its pill, and the menu in it, by its button: where they go is the style sheet's
+  const { refs, context, elements: { domReference: pill } } = useFloating({ open, onOpenChange: (_on, _e, why) => closePanel(why === 'escape-key') });
+  const more = useFloating({ open: menu, onOpenChange: (_on, _e, why) => showMenu(false, why === 'escape-key') });
+  const panelProps = useInteractions([useDismiss(context, { capture: PRESS, escapeKey: onTop && !menu })]);
+  const menuProps = useInteractions([useDismiss(more.context, { escapeKey: onTop })]);
 
   const draftsLeft = useDraftsLeft();
   const view = state ? viewOf(index, shared.selection, words, draftsLeft.length) : null;
@@ -183,7 +202,7 @@ export function ProgressWidget() {
   function showMenu(on, refocus) {
     flushSync(() => setMenu(on));
     if (on) allRead.current.focus({ preventScroll: true });
-    else if (refocus) more.current.focus({ preventScroll: true });
+    else if (refocus) more.refs.domReference.current.focus({ preventScroll: true });
   }
   function selectTab(which, focus) {
     flushSync(() => setTab(which));
@@ -196,14 +215,12 @@ export function ProgressWidget() {
       if (q) setTab('qs');
       setOpen(true);
     });
-    const pane = root.current.querySelector(q ? '#pw-pane-qs' : '#pw-pane-notes');
-    const first = pane.querySelector('.pw-item') || (q ? tabQs : tabNotes).current;
-    first.focus({ preventScroll: true });
+    (rowsOf(q ? 'qs' : 'notes')[0] ?? (q ? tabQs : tabNotes).current).focus({ preventScroll: true });
   }
   function closePanel(refocus) {
     if (!open) return;
     flushSync(() => { setMenu(false); setOpen(false); });
-    if (refocus) pill.current.focus({ preventScroll: true });
+    if (refocus) pill.focus({ preventScroll: true });
   }
 
   // nothing to clear: the menu goes
@@ -212,73 +229,32 @@ export function ProgressWidget() {
   // a row that had focus keeps it across a redraw, or it goes to its list's first row (or close)
   useLayoutEffect(() => {
     if (!focused) return;
-    const ul = (focused === 'qs' ? qList : list).current;
-    const a = document.activeElement;
-    if (!ul || (a && a !== document.body && a.isConnected)) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
     setFocused(null);
-    (ul.querySelector('.pw-item') || closeBtn.current).focus({ preventScroll: true });
-  });
+    (rowsOf(focused)[0] ?? closeBtn.current).focus({ preventScroll: true });
+  }, [focused, view]);
 
-  // a dialog over the panel (Reviewer settings) is the topmost: Escape and a click in it belong to it
-  const inDialog = (e) => Boolean(e.target.closest?.('dialog'));
-  const onKey = useEffectEvent((e) => {
-    if (e.key === 'Escape' && open && !e.defaultPrevented && !inDialog(e)) { e.preventDefault(); closePanel(true); }
-  });
-  // a click or tap anywhere else closes it
-  const onDown = useEffectEvent((e) => { if (open && root.current && !root.current.contains(e.target) && !inDialog(e)) closePanel(false); });
-  const onAway = useEffectEvent((isAway) => {
-    setAway(isAway);
-    if (isAway && open) closePanel(false);
-  });
-  useEffect(() => {
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onDown, true);
-
-    // ---- Out of the way of the on-screen keyboard ----
-    // While someone types in a box in the page with the on-screen keyboard up, the
-    // widget steps aside: the browser tends to scroll that box to the bottom edge,
-    // under the pill. A box in a movable panel needs no room (the panels draw above
-    // the widget), and with no on-screen keyboard (a desktop) nothing is covered.
-    // There is no media query for the keyboard, and the VirtualKeyboard API only
-    // reports it when the page opts into overlaying content, so the keyboard is
-    // read from the visual viewport: shorter by more than 120px than the tallest it
-    // has been at this width. Both conditions are needed. The viewport alone also
-    // shrank when a phone's address bar slid in on scroll, and the pill flickered.
-    function typing() {
-      const a = document.activeElement;
-      if (!a || (a.closest && a.closest('.ia-panel, .pw'))) return false;
-      if (a.tagName === 'TEXTAREA' || a.isContentEditable) return true;
-      return a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(a.type);
-    }
-    let tallest = { width: 0, height: 0 };
-    function keyboardUp() {
-      const vv = window.visualViewport;
-      if (!vv) return false;
-      const w = window.innerWidth;
-      const h = vv.height * vv.scale;
-      if (w !== tallest.width) tallest = { width: w, height: 0 }; // turned or resized: measure again
-      if (h > tallest.height) tallest.height = h;
-      return tallest.height - h > 120;
-    }
-    function placeAway() {
-      const up = keyboardUp(); // always, so the tallest height stays current
-      onAway(up && typing());
-    }
-    let soon = 0;
-    const onOut = () => { clearTimeout(soon); soon = setTimeout(placeAway, 0); };
-    document.addEventListener('focusin', placeAway);
-    document.addEventListener('focusout', onOut);
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', placeAway);
-    placeAway();
-    return () => {
-      clearTimeout(soon);
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onDown, true);
-      document.removeEventListener('focusin', placeAway);
-      document.removeEventListener('focusout', onOut);
-      if (window.visualViewport) window.visualViewport.removeEventListener('resize', placeAway);
-    };
-  }, []);
+  // ---- Out of the way of the on-screen keyboard ----
+  // While someone types in a box in the page with the on-screen keyboard up, the
+  // widget steps aside: the browser tends to scroll that box to the bottom edge,
+  // under the pill. A box in a movable panel needs no room (the panels draw above
+  // the widget), and with no on-screen keyboard (a desktop) nothing is covered.
+  // There is no media query for the keyboard, and the VirtualKeyboard API only
+  // reports it when the page opts into overlaying content, so the keyboard is
+  // read from the visual viewport: shorter by more than 120px than the tallest it
+  // has been at this width. Both conditions are needed. The viewport alone also
+  // shrank when a phone's address bar slid in on scroll, and the pill flickered.
+  const width = useViewport(windowWidth);
+  const height = useViewport(heightInView);
+  const [tallest, setTallest] = useState({ width, height });
+  if (width !== tallest.width || height > tallest.height) setTallest({ width, height }); // turned or resized: measured again
+  const typing = useSyncExternalStore(watchFocus, () => {
+    const a = document.activeElement;
+    return isTextBox(a) && !refs.floating.current?.contains(a) && !spots.find('panel')?.el.contains(a);
+  }, () => false);
+  const away = typing && width === tallest.width && tallest.height - height > 120;
+  const steppedAside = useEffectEvent(() => closePanel(false));
+  useEffect(() => { if (away) steppedAside(); }, [away]);
 
   // ---- Jumping ----
   // the hiding switches leave out an item that is done (a section never is)
@@ -287,7 +263,7 @@ export function ProgressWidget() {
     const { dom } = row.list || row.item || row.finding || {};
     const spot = row.kind === 'note' ? spots.find(`card:note:${row.note.note}`) : dom ? spots.find(`dom:${dom}`) : null;
     closePanel(false);
-    if (!spot) pill.current.focus({ preventScroll: true });
+    if (!spot) pill.focus({ preventScroll: true });
     // a requirement at the top, with its cases open; a list by its start
     else if (row.kind === 'cases' || row.kind === 'list') jump(spot, { block: 'start', fold: spots.find(`fold:${foldId(dom, 'cases')}`) ?? undefined });
     else jump(spot);
@@ -295,18 +271,16 @@ export function ProgressWidget() {
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
-    if (shared.openThread(target, null, pill.current)) return;
+    if (shared.openThread(target, null, pill)) return;
     const spot = spots.find(`card:${target}`);
-    if (spot && !filteredOut(target)) jump(spot); else pill.current.focus({ preventScroll: true });
+    if (spot && !filteredOut(target)) jump(spot); else pill.focus({ preventScroll: true });
   };
 
   // arrows move between rows
   const onPanelKey = (e) => {
-    const ul = e.target.closest && e.target.closest('.pw-list');
-    if (!ul) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!step && e.key !== 'Home' && e.key !== 'End') return;
-    const items = [...ul.querySelectorAll('.pw-item')];
+    const items = rowsOf(tab);
     const i = items.indexOf(document.activeElement);
     if (i < 0) return;
     e.preventDefault();
@@ -319,9 +293,10 @@ export function ProgressWidget() {
     const toQs = e.key === 'End' || (e.key !== 'Home' && tab === 'notes');
     selectTab(toQs ? 'qs' : 'notes', true);
   };
-  const track = (which) => ({
-    onFocus: (e) => { if (e.target.classList.contains('pw-item')) setFocused(which); },
-    onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null); },
+  const itemProps = (which, i) => ({
+    ref: (el) => { rows.current[which][i] = el; },
+    onFocus: () => setFocused(which),
+    onBlur: () => setFocused(null),
   });
 
   // a small indicator while the server can't be reached
@@ -330,16 +305,15 @@ export function ProgressWidget() {
   const v = view || { rows: [], qs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: '', pillLabel: '', fill: '0%', title: '', qTitle: '' };
   const cls = ['pw', open ? 'pw-is-open' : '', off ? 'pw-offline-on' : '', away ? 'pw-away' : ''].filter(Boolean).join(' ');
   return (
-    <div className={cls} hidden={!view} ref={root}>
+    <div className={cls} hidden={!view}>
       <div
         className="pw-panel"
         id="pw-panel"
         role="dialog"
         aria-label="Review progress"
         hidden={!open}
-        onKeyDown={onPanelKey}
-        // a tap elsewhere in the panel puts the menu away
-        onPointerDownCapture={(e) => { if (menu && !e.target.closest('.pw-menu, .pw-more')) showMenu(false); }}
+        ref={refs.setFloating}
+        {...panelProps.getFloatingProps({ onKeyDown: onPanelKey })}
       >
         <div className="pw-head">
           <div className="pw-tabs" role="tablist" aria-label="Lists" onKeyDown={onTabsKey}>
@@ -351,9 +325,9 @@ export function ProgressWidget() {
               {v.nNew ? <span className="pw-dot" aria-label={plural(v.nNew, 'new reply', 'new replies')} /> : null}
             </button>
           </div>
-          <button type="button" className="pw-more" aria-haspopup="menu" aria-expanded={menu ? 'true' : 'false'} aria-label="More" hidden={!v.canClear} ref={more} onClick={() => showMenu(!menu)}>⋯</button>
+          <button type="button" className="pw-more" aria-haspopup="menu" aria-expanded={menu ? 'true' : 'false'} aria-label="More" hidden={!v.canClear} ref={more.refs.setReference} onClick={() => showMenu(!menu)}>⋯</button>
           <button type="button" className="pw-close" aria-label="Close" ref={closeBtn} onClick={() => closePanel(true)}>×</button>
-          <div className="pw-menu" role="menu" aria-label="More" hidden={!menu} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showMenu(false, true); } }}>
+          <div className="pw-menu" role="menu" aria-label="More" hidden={!menu} ref={more.refs.setFloating} {...menuProps.getFloatingProps()}>
             {/* read marks are the server's, per reviewer, so one clear shows on every device */}
             <button
               type="button"
@@ -373,18 +347,18 @@ export function ProgressWidget() {
         {/* what's left to decide */}
         <div className="pw-pane" role="tabpanel" id="pw-pane-notes" aria-labelledby="pw-tab-notes" hidden={q}>
           <p className="pw-title" id="pw-title">{v.title}</p>
-          <ul className="pw-list" aria-labelledby="pw-title" hidden={!v.rows.length} ref={list} {...track('notes')}>
-            {v.rows.map((r) => <LeftRow key={r.id} row={r} onPick={pick} />)}
+          <ul className="pw-list" aria-labelledby="pw-title" hidden={!v.rows.length}>
+            {v.rows.map((r, i) => <LeftRow key={r.id} row={r} onPick={pick} itemProps={itemProps('notes', i)} />)}
           </ul>
           <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
         </div>
         {/* the questions */}
         <div className="pw-pane" role="tabpanel" id="pw-pane-qs" aria-labelledby="pw-tab-qs" hidden={!q}>
           <p className="pw-title" id="pw-qtitle">{v.qTitle}</p>
-          <ul className="pw-list" aria-labelledby="pw-qtitle" hidden={!v.qs.length} ref={qList} {...track('qs')}>
-            {v.qs.map((x) => (
+          <ul className="pw-list" aria-labelledby="pw-qtitle" hidden={!v.qs.length}>
+            {v.qs.map((x, i) => (
               <li key={x.q.id}>
-                <button type="button" className={`pw-item pw-q pw-q-${x.st}`} data-id={x.q.id} data-target={x.target} onClick={() => pickQuestion(x.target)}>
+                <button type="button" className={`pw-item pw-q pw-q-${x.st}`} data-id={x.q.id} data-target={x.target} {...itemProps('qs', i)} onClick={() => pickQuestion(x.target)}>
                   <span className="pw-meta">
                     <span className={`pw-qstate pw-st-${x.st}`}>{STATE[x.st]}</span>
                     <span className="pw-on">{`on ${x.on}`}</span>
@@ -414,7 +388,7 @@ export function ProgressWidget() {
           </div>
         </div>
       </div>
-      <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={pill} onClick={() => { if (open) closePanel(true); else openPanel(); }}>
+      <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={refs.setReference} onClick={() => { if (open) closePanel(true); else openPanel(); }}>
         <span className="pw-pill-row">
           <span className="pw-pill-text">{v.pillText}</span>
           <span className="pw-new" hidden={!v.nFresh}>{v.nFresh ? `${v.nFresh} new` : ''}</span>

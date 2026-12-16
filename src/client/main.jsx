@@ -18,10 +18,10 @@
 // over it, once React has the page.
 //
 // The error page is the one served page without a document: it gets the
-// LiveRoot alone, in an element of its own, and only waits for a reload.
+// LiveRoot alone, in its empty #root, and only waits for a reload.
 
 import { ApolloProvider, useQuery } from '@apollo/client/react';
-import { useContext, useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { PageState, PageTree } from '../doc/App.jsx';
@@ -33,8 +33,8 @@ import { Attention } from '../ui/Attention.jsx';
 import { ReviewBars } from '../ui/Banner.jsx';
 import { Changes, changesConfig } from '../ui/Changes.jsx';
 import { CommitRef } from '../ui/CommitRef.jsx';
-import { CSS, WITH_PROGRESS_CSS } from '../ui/css.mjs';
 import { LiveRoot } from '../ui/LiveRoot.jsx';
+import { Overlays } from '../ui/Overlays.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { ProgressWidget } from '../ui/ProgressWidget.jsx';
 import { CommitsContext } from '../ui/Refs.jsx';
@@ -45,27 +45,22 @@ import { revisionDetail, STORE_TEXT, wordsOf } from '../ui/words.mjs';
 import { createApollo, doc } from './apollo.mjs';
 import { DiagramViewer } from './DiagramViewer.jsx';
 import { DOCUMENT } from './documents.mjs';
-import { PAGE_CSS } from './page-css.mjs';
 import { PreviewPopover, Previews } from './Previews.jsx';
 import { ReaderPlace } from './ReaderPlace.jsx';
 
-const style = document.createElement('style');
-style.textContent = CSS + PAGE_CSS;
-document.head.appendChild(style);
-
-// What floats over the page. Escape goes to the topmost: the preview, the
-// rating's popup, the progress panel, the thread panel, in the order they are here.
-function Overlays({ served }) {
+// What floats over the page (src/ui/Overlays.jsx says which is on top).
+function Floating({ served }) {
   const ready = useContext(ReviewContext) !== null;
+  const [bars, setBars] = useState(0); // how high the bars at the top are
   return (
     <>
       <PreviewPopover />
       {served && (
         <>
-          <ReviewBars />
+          <ReviewBars height={bars} onHeight={setBars} />
           <Attention />
           <ProgressWidget />
-          {ready && <Panel />}
+          {ready && <Panel under={bars} />}
         </>
       )}
     </>
@@ -83,10 +78,12 @@ const Page = ({ document, changes, served = false, ...tree }) => (
     <ReaderPlace>
       <Changes cfg={changes}>
         <Previews>
-          <DiagramViewer>
-            <PageTree {...tree} />
-            <OnceHydrated><Overlays served={served} /></OnceHydrated>
-          </DiagramViewer>
+          <Overlays>
+            <DiagramViewer>
+              <PageTree served={served} {...tree} />
+              <OnceHydrated><Floating served={served} /></OnceHydrated>
+            </DiagramViewer>
+          </Overlays>
         </Previews>
       </Changes>
     </ReaderPlace>
@@ -108,7 +105,6 @@ function start() {
   const server = window.REVIEW_SERVER; // none on a static copy
   const shown = pageDocument();
   if (!server && !shown) return;
-  if (server && shown) style.textContent += WITH_PROGRESS_CSS;
   const changes = changesConfig();
   let tree;
   if (server) {
@@ -134,15 +130,13 @@ function start() {
   } else tree = <StaticPage document={shown} changes={changes} />;
   // not in transitions: a jump scrolls to what it has just drawn
   tree = <BrowserRouter useTransitions={false}>{tree}</BrowserRouter>;
-  if (shown) {
-    hydrateRoot(document.getElementById('root'), tree);
-    return;
-  }
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  createRoot(host).render(tree);
+  // eslint-disable-next-line no-restricted-properties -- where React starts
+  const root = document.getElementById('root');
+  if (shown) hydrateRoot(root, tree);
+  else createRoot(root).render(tree);
 }
 
 // the server's settings come in a script after this one
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+// (DOMContentLoaded is the document's, and reaches the window)
+if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true });
 else start();

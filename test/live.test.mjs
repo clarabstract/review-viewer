@@ -53,7 +53,7 @@ async function serve({ git = false, ...opts } = {}) {
 
 // jsdom lays nothing out: here each bar is 30px high, anything else 0
 function heights(w) {
-  Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return /\brv-(conn|update)\b/.test(this.className) ? 30 : 0; } });
+  Object.defineProperty(w.HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return this.className === 'rv-bars' ? 30 * [...this.children].filter((bar) => !bar.hidden).length : 0; } });
 }
 // the page's settings as the server wrote them, with `extra` over them
 const settings = (w, extra) => {
@@ -147,7 +147,7 @@ for (const status of [403, 421]) {
     const tries = p.subscriptions();
     p.w.dispatchEvent(new p.w.Event('online'));
     p.w.dispatchEvent(new p.w.Event('focus'));
-    p.d.dispatchEvent(new p.w.Event('visibilitychange'));
+    p.d.dispatchEvent(new p.w.Event('visibilitychange', { bubbles: true }));
     await settle(1500);
     assert.equal(p.subscriptions(), tries, 'retrying is pointless');
   });
@@ -187,7 +187,7 @@ test('heartbeats keep a quiet stream alive', async () => {
 test('coming back into view subscribes again at once, starting with the review as it is', async () => {
   const s = await serve();
   const p = await load(s);
-  p.d.dispatchEvent(new p.w.Event('visibilitychange'));
+  p.d.dispatchEvent(new p.w.Event('visibilitychange', { bubbles: true }));
   await waitFor(() => p.subscriptions() === 2, { message: 'it never subscribed again' });
   assert.equal(p.banner(), null);
 });
@@ -284,24 +284,20 @@ test('a save sent from a stale page brings back the notice that was dismissed', 
   assert.equal(p.noticeText(), 'The plan has changed.');
 });
 
-test('each bar makes room at the top while it shows: --conn-h for both, --banner-h for the banner', async () => {
+test('the bars make room at the top while they show: --conn-h is how high they are', async () => {
   const s = await serve();
   const p = await load(s);
-  const root = p.d.documentElement;
-  const vars = () => [root.classList.contains('rv-conn-on'), root.style.getPropertyValue('--banner-h'), root.style.getPropertyValue('--conn-h')];
-  assert.deepEqual(vars(), [false, '', '']);
+  const room = () => p.w.getComputedStyle(p.d.documentElement).getPropertyValue('--conn-h').trim();
+  assert.equal(room(), '');
   edit(s.dir, 'The first note', 'The first note, changed');
-  await waitFor(() => vars()[2] === '30px', { timeout: 5000, message: 'the notice never made room' });
-  assert.deepEqual(vars(), [true, '0px', '30px'], 'the notice alone');
+  await waitFor(() => room() === '30px', { timeout: 5000, message: 'the notice never made room' });
   p.f.stream().drop();
-  await waitFor(() => vars()[2] === '60px', { message: 'the banner never made room' });
-  assert.deepEqual(vars(), [true, '30px', '60px'], 'the banner over the notice');
+  await waitFor(() => room() === '60px', { message: 'the banner never made room' });
+  assert.deepEqual([...p.d.querySelector('.rv-bars').children].map((bar) => bar.className.split(' ')[0]), ['rv-conn', 'rv-update'], 'the banner over the notice');
   p.button('Dismiss').click();
-  await waitFor(() => vars()[2] === '30px', { message: 'the notice never gave its room back' });
-  assert.deepEqual(vars(), [true, '30px', '30px']);
+  await waitFor(() => room() === '30px', { message: 'the notice never gave its room back' });
   p.w.dispatchEvent(new p.w.Event('online'));
-  await waitFor(() => !p.banner() && !vars()[0], { message: 'the banner never went' });
-  assert.deepEqual(vars(), [false, '', ''], 'and gives it back');
+  await waitFor(() => !p.banner() && room() === '', { message: 'the banner never gave its room back' });
 });
 
 test('with something to compare with, the notice offers "Reload and show changes", which opens the page on it', async () => {

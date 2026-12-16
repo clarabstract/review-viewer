@@ -1,29 +1,21 @@
-// The styles of what the browser bundle draws. One <style>, added by the
-// bundle when it loads.
+// The styles of what the browser bundle draws, in the page's one <style>
+// (renderDoc), so they are there before the first paint.
 
 // The banner and the update notice (TopBars).
 export const BARS_CSS = [
   // the banner and the update notice: overlays, with a spacer of their height (TopBars) at the top of the
   // page. The spacer is an element and not padding, which would turn off the browser's scroll
   // anchoring: scrolled down, the text being read stays where it is when a bar comes or goes.
-  'html.rv-conn-on body::before { content: ""; display: block; height: var(--conn-h, 0px); }',
-  '@media (min-width: 61em) { html.rv-conn-on .toc-nav { top: calc(var(--conn-h, 0px) + 1rem); max-height: calc(100vh - var(--conn-h, 0px) - 2rem); } }',
-  '.rv-conn { position: fixed; z-index: 60; top: 0; left: 0; right: 0; box-sizing: border-box; padding: 0.45rem 16px; font: 600 0.88rem/1.4 var(--sans); text-align: center; border-bottom: 2px solid var(--accent); background: var(--surface); color: var(--fg); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }',
+  'body::before { content: ""; display: block; height: var(--conn-h, 0px); }',
+  '@media (min-width: 61em) { .toc-nav { top: calc(var(--conn-h, 0px) + 1rem); max-height: calc(100vh - var(--conn-h, 0px) - 2rem); } }',
+  '.rv-bars { position: fixed; z-index: 60; top: 0; left: 0; right: 0; }',
+  '.rv-conn { position: relative; z-index: 1; box-sizing: border-box; padding: 0.45rem 16px; font: 600 0.88rem/1.4 var(--sans); text-align: center; border-bottom: 2px solid var(--accent); background: var(--surface); color: var(--fg); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }',
   '.rv-conn[hidden] { display: none; }',
   // the update notice sits where the banner would, under it when both show
-  '.rv-update { position: fixed; z-index: 59; top: var(--banner-h, 0px); left: 0; right: 0; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem 0.8rem; padding: 0.4rem 16px; font: 600 0.88rem/1.4 var(--sans); background: var(--accent-tint); color: var(--fg); border-bottom: 2px solid var(--accent); }',
+  '.rv-update { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem 0.8rem; padding: 0.4rem 16px; font: 600 0.88rem/1.4 var(--sans); background: var(--accent-tint); color: var(--fg); border-bottom: 2px solid var(--accent); }',
   '.rv-update[hidden] { display: none; }',
   '.rv-conn-bad { background: var(--fg); color: var(--bg); border-bottom-color: var(--accent); }',
   '.rv-conn-ok, .rv-conn-info { background: var(--accent-tint); }',
-  'html.rv-conn-on main h2, html.rv-conn-on .part > h3 { top: var(--conn-h, 0px); }',
-  'html.rv-conn-on main section.reference > h2 { top: auto; }',
-  'html.rv-conn-on .story .card > header, html.rv-conn-on .reference .card > header, html.rv-conn-on .story article.req > h4, html.rv-conn-on .reference .group > h4 { top: calc(var(--conn-h, 0px) + var(--bar1)); }',
-  'html.rv-conn-on .reference .group article.req > h4 { top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2)); }',
-  'html.rv-conn-on [id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2) + 0.75rem); }',
-  'html.rv-conn-on article[id], html.rv-conn-on li[id], html.rv-conn-on h4[id], html.rv-conn-on .group[id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + 0.25rem); }',
-  'html.rv-conn-on .reference .group article[id] { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1) + var(--bar2) + 0.25rem); }',
-  'html.rv-conn-on section.story[id], html.rv-conn-on section.checks[id], html.rv-conn-on .part > h3[id], html.rv-conn-on #top { scroll-margin-top: var(--conn-h, 0px); }',
-  '@media not all and (min-width: 61em) { html.rv-conn-on.menu-on section.story[id], html.rv-conn-on.menu-on section.checks[id], html.rv-conn-on.menu-on .part > h3[id], html.rv-conn-on.menu-on #top { scroll-margin-top: calc(var(--conn-h, 0px) + var(--bar1)); } }',
 ].join('\n');
 
 // Commits named on the page (CommitRef.jsx).
@@ -133,9 +125,13 @@ export const ATTENTION_CSS = [
   '.rv-att-reply p { margin: 0.2rem 0; }',
 ].join('\n');
 
-// What the page around the widget needs, on a page that has one. Not
-// html:has(.pw): the browser would match that again on every key typed.
-export const WITH_PROGRESS_CSS = 'html { overflow-wrap: anywhere; } body { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }';
+// What the page around the widget needs, on a page that has one (`served`,
+// App.jsx). Not html:has(.pw): the browser would match that again on every key typed.
+const WITH_PROGRESS_CSS = [
+  '.page-served, .page-served ~ *, .menu-dialog { overflow-wrap: anywhere; }',
+  '.page-served { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px)); }',
+  '@media not all and (min-width: 61em) { .menu-on ~ .page-served { padding-bottom: 5rem; } }',
+].join('\n');
 
 // The progress widget (ProgressWidget).
 export const PROGRESS_CSS = [
@@ -143,7 +139,6 @@ export const PROGRESS_CSS = [
   '.pw > * { pointer-events: auto; }',
   '.pw[hidden], .pw-panel[hidden], .pw-flag[hidden], .pw-list[hidden], .pw-empty[hidden], .pw-pane[hidden], .pw-new[hidden] { display: none; }',
   '.pw.pw-away { transform: translateY(calc(100% + 24px)); opacity: 0; visibility: hidden; pointer-events: none; }',
-  'html.viewer-open .pw { display: none; }',
   '.pw button { font: inherit; color: var(--fg); cursor: pointer; }',
   '.pw button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }',
   '.pw-pill { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 44px; min-width: 44px; padding: 6px 14px; border: 1px solid var(--accent); border-radius: 22px; background: var(--surface); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); }',
@@ -198,7 +193,6 @@ export const PROGRESS_CSS = [
   '.pw-stale > summary, .pw-drafts > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }',
   '.pw-stale ul { margin: 0; padding-left: 1.2rem; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }',
   '.pw-problem { overflow-wrap: anywhere; }',
-  'aside.note:focus, article.req:focus { outline: 2px solid var(--accent); outline-offset: 2px; }',
   '@media (prefers-reduced-motion: reduce) { .pw, .pw-fill { transition: none; } }',
   '@media (max-width: 700px) {',
   '  .pw { left: calc(12px + env(safe-area-inset-left, 0px)); }',
@@ -206,13 +200,12 @@ export const PROGRESS_CSS = [
   '}',
   // with the phone menu's bar, the count sits in the bar, at its right, and the panel opens below it: nothing on the page is covered
   '@media not all and (min-width: 61em) {',
-  'html.menu-on .pw { top: calc(var(--conn-h, 0px) + 4px); bottom: auto; flex-direction: column-reverse; z-index: 6; }',
-  'html.menu-on body { padding-bottom: 0; }',
-  'html.menu-on .pw-pill { min-height: 36px; padding: 2px 10px; gap: 2px; box-shadow: none; border-radius: 18px; }',
-  'html.menu-on .pw-pill-row { font-size: 0.8rem; }',
-  'html.menu-on .pw-bar { height: 2px; }',
-  'html.menu-on .menu-where { padding-right: 9.5rem; }',
-  'html.menu-on .pw.pw-away { transform: translateY(-120%); }',
+  '.menu-on ~ .pw { top: calc(var(--conn-h, 0px) + 4px); bottom: auto; flex-direction: column-reverse; z-index: 6; }',
+  '.menu-on ~ .pw .pw-pill { min-height: 36px; padding: 2px 10px; gap: 2px; box-shadow: none; border-radius: 18px; }',
+  '.menu-on ~ .pw .pw-pill-row { font-size: 0.8rem; }',
+  '.menu-on ~ .pw .pw-bar { height: 2px; }',
+  '.menu-on .menu-where { padding-right: 9.5rem; }',
+  '.menu-on ~ .pw.pw-away { transform: translateY(-120%); }',
   '}',
 ].join('\n');
 
@@ -278,9 +271,6 @@ export const ITEM_ACTIONS_CSS = [
   '.ia-carry { display: flex; align-items: center; gap: 0.3rem; margin: 0.2rem 0 0.4rem; font-weight: 600; }',
   '.ia-new-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }',
   '.ia-acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }',
-  '@media (hover: none) {',
-  '  :root { --bar1: 44px; --bar2: 44px; }',
-  '}',
   // the panel
   '.ia-panel { position: absolute; z-index: 21; box-sizing: border-box; width: 448px; max-width: calc(100vw - 16px); background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); padding: 0.2rem 0.7rem 0.6rem; font-size: 0.9rem; }',
   '.ia-panel[hidden], .ia-panel [hidden] { display: none; }',
@@ -368,4 +358,4 @@ export const CONTROLS_CSS = [
   '}',
 ].join('\n');
 
-export const CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');
+export const CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION_CSS, WITH_PROGRESS_CSS, PROGRESS_CSS, THREAD_CSS, ITEM_ACTIONS_CSS, CONTROLS_CSS].join('\n');

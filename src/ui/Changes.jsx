@@ -16,7 +16,7 @@ import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { doc } from '../client/apollo.mjs';
 import { CHANGES, CHANGE_SOURCES, VERSIONS, VISIT } from '../client/documents.mjs';
-import { shown } from '../client/place.mjs';
+import { inView } from '../client/place.mjs';
 import { ChangesContext, ComparisonContext, DocumentContext, FoldActionsContext, SpotsContext, useDocument } from '../doc/context.mjs';
 import { foldId, kindOf } from '../doc/folds.mjs';
 import { useHydrated } from '../doc/hooks.mjs';
@@ -284,11 +284,11 @@ function Strip({ cfg }) {
 
 // ---- The whole view --------------------------------------------------------------
 
-// Remembers the first thing in view, and returns what puts it back where it was once the page around it has changed.
-function holdPlace() {
+// Remembers the first part of the page in view, and returns what puts it back where it was once the page around it has changed.
+function holdPlace(spots) {
   if (!window.scrollY) return () => {};
   const top = (el) => el.getBoundingClientRect().top;
-  const el = [...document.querySelectorAll('main :is(h2, h4, p, li, textarea)')].find((n) => top(n) > 0 && shown(n) && !n.closest('.chg-strip, .chg-box'));
+  const el = inView(spots);
   const was = el && top(el);
   return () => { if (el && el.isConnected) window.scrollBy({ top: top(el) - was, behavior: 'instant' }); };
 }
@@ -360,6 +360,7 @@ function Compared({ comparison, error, only, control = null, children }) {
 // it, in the page already or asked of the server.
 function ServedChanges({ cfg, children }) {
   const [{ source, only }, choose] = useChoice();
+  const spots = useContext(SpotsContext);
   const [drawn, setDrawn] = useState(cfg); // what is on the page: stays until the next one is here
   const page = window.REVIEW_SERVER.version;
   const visit = useVisit(page);
@@ -372,12 +373,12 @@ function ServedChanges({ cfg, children }) {
   useEffect(() => {
     if (waiting || (drawn.comparison === comparison && drawn.error === problem)) return undefined;
     const t = setTimeout(() => {
-      const putBack = holdPlace();
+      const putBack = holdPlace(spots);
       flushSync(() => setDrawn({ comparison, error: problem }));
       putBack();
     });
     return () => clearTimeout(t);
-  }, [waiting, comparison, problem, drawn]);
+  }, [waiting, comparison, problem, drawn, spots]);
   const control = (
     <Control
       source={source}
@@ -401,6 +402,7 @@ function StaticChanges({ cfg, children }) {
 
 // What the server put in the page for this view, or null: no data, or data of another kind.
 export function changesConfig() {
+  // eslint-disable-next-line no-restricted-properties -- the server's JSON, outside what React draws
   const data = document.getElementById('changes-data');
   if (!data) return null;
   try {

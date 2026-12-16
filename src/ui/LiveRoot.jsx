@@ -194,12 +194,12 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
     const visible = () => { if (document.visibilityState === 'visible') again(); };
     const shown = (e) => { if (e.persisted) again(); };
     const focused = () => { if (ended) again(); };
-    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('visibilitychange', visible);
     window.addEventListener('online', again);
     window.addEventListener('pageshow', shown);
     window.addEventListener('focus', focused);
     return () => {
-      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('visibilitychange', visible);
       window.removeEventListener('online', again);
       window.removeEventListener('pageshow', shown);
       window.removeEventListener('focus', focused);

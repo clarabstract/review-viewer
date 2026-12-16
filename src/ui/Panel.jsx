@@ -8,11 +8,13 @@
 // their other fields; questions are sent as they are. What is typed is kept
 // (drafts.jsx) until it is saved.
 
-import { autoUpdate, flip, offset, shift, useDismiss, useFloating } from '@floating-ui/react';
+import { FloatingFocusManager, autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, ReviewContext, ShownPreviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
+import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, OverlaysContext, ReviewContext, ShownPreviewContext, SpotsContext, TargetContext, TopmostContext, ViewContext } from '../doc/context.mjs';
+import { useViewport } from '../doc/hooks.mjs';
 import { Preview } from '../doc/Preview.jsx';
+import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
 import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, typed, useDraft } from './drafts.jsx';
 import { errorText } from './error-text.mjs';
@@ -46,6 +48,8 @@ function reveal(th, entry, smooth) {
   if (smooth && !reduced() && th.scrollTo && Math.abs(to - th.scrollTop) <= th.clientHeight * 2) th.scrollTo({ top: to, behavior: 'smooth' });
   else th.scrollTop = to;
 }
+const heightInView = () => Math.round(window.visualViewport?.height ?? 0);
+const partInView = () => Object.values(viewport()).join(' ');
 function viewport() {
   const vv = window.visualViewport;
   return { left: vv ? vv.offsetLeft : 0, top: vv ? vv.offsetTop : 0, w: vv ? vv.width : document.documentElement.clientWidth, h: vv ? vv.height : window.innerHeight };
@@ -72,9 +76,6 @@ function anchorOf(el, from) {
   };
 }
 
-// never under the bars pinned at the top (lost connection, revising, updated)
-const barsHeight = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--conn-h')) || 0;
-const padding = () => ({ top: 8 + barsHeight(), right: 8, bottom: 8, left: 8 });
 // beside the item, where the window has room for it there, so the item stays readable
 const besideItem = (item, key) => ({
   name: 'besideItem',
@@ -87,7 +88,9 @@ const besideItem = (item, key) => ({
     return { x: right + 12 - ref.left + rects.reference.x, y: rects.reference.y - 4 };
   },
 });
-const ITEM = '[data-accepts][data-target^="note:"], [data-accepts][data-target^="finding:"], [data-accepts][data-target^="on:"]';
+const isItem = (target) => /^(note|finding|on):/.test(target);
+const PRESS = { outsidePress: false }; // heard where a bubble can keep it to itself (Acts.jsx)
+const wholeWindow = () => [document.body];
 
 // The thread of one target. A reply (or outcome) is shown as new for as long
 // as the panel shows it, though it is marked read as soon as it is shown:
@@ -95,7 +98,8 @@ const ITEM = '[data-accepts][data-target^="note:"], [data-accepts][data-target^=
 // while it is open, each as it was then (a later reply is new again). "Mark
 // all as read" ends it (`readAll`: ReviewShared.jsx). Its parent draws it
 // again from scratch (a key) for another target.
-function Thread({ index, target, open, mode, propStatus, off, readAll, onProp }) {
+// `entryRef`: ThreadView's.
+function Thread({ index, target, open, mode, propStatus, off, readAll, onProp, entryRef }) {
   const words = index.words;
   const qs = open ? index.questions(target) : [];
   const a = (open && index.answer(target)) || {};
@@ -115,11 +119,11 @@ function Thread({ index, target, open, mode, propStatus, off, readAll, onProp })
   });
   const comment = mode !== 'comment' ? a.comment : '';
   const hasThread = Boolean(comment || a.outcomeTree || questions.length);
-  if (hasThread) return <ThreadView comment={comment} outcomeTree={a.outcomeTree} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} onProp={onProp} words={words} />;
+  if (hasThread) return <ThreadView comment={comment} outcomeTree={a.outcomeTree} resolved={a.resolved} outcomeFresh={open && fresh(`o:${target}`)} questions={questions} propsOff={off} onProp={onProp} words={words} entryRef={entryRef} />;
   return mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null;
 }
 
-const CLOSED = { open: false, target: null, mode: 'view', hint: '', done: '', readOnly: false, preview: null, anchor: null, wide: false, beside: null, pinned: false, opener: null, trigger: null, seq: 0, turn: 0 };
+const CLOSED = { target: null, mode: 'view', hint: '', done: '', readOnly: false, preview: null, anchor: null, wide: false, beside: null, pinned: false, opener: null, trigger: null, seq: 0, turn: 0 };
 const NEXT = { focus: false, submitted: null, for: null, turn: null };
 const SENT = { turn: -1, status: '', retry: false };
 
@@ -229,7 +233,8 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
   );
 }
 
-export function Panel() {
+// `under`: how high the bars pinned at the top are (lost connection, revising, updated), which it is never under.
+export function Panel({ under = 0 }) {
   const peek = useContext(ShownPreviewContext); // the preview on show, for a bubble in it
   const shared = useReviewShared();
   const { index } = shared;
@@ -240,7 +245,10 @@ export function Panel() {
   const drafts = useContext(DraftsContext);
   const act = useActOnProposal();
   // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
-  const [view, setView] = useState(CLOSED);
+  const [{ panel: open }, setOverlays] = useContext(OverlaysContext);
+  const setOpen = (on) => setOverlays((o) => ({ ...o, panel: on }));
+  const [about, setView] = useState(CLOSED);
+  const view = useMemo(() => ({ ...about, open }), [about, open]);
   const [mine, setNext] = useState(NEXT); // what the next draw of the thread does: focus the box or button, show what was submitted
   const [moved, setMoved] = useState(null); // { x, y } in the window, once moved by its title bar
   const [drag, setDrag] = useState(null); // { id, dx, dy } while the title bar is dragged
@@ -254,6 +262,14 @@ export function Panel() {
   const th = useRef(null);
   const box = useRef(null);
   const closeBtn = useRef(null);
+  const askBtn = useRef(null);
+  const entries = useRef([]); // the thread's entries, in order: { id, el }
+  const entryRef = useCallback((id) => (el) => {
+    const entry = { id, el };
+    entries.current.push(entry);
+    return () => { entries.current = entries.current.filter((e) => e !== entry); };
+  }, []);
+  const entriesNow = () => [...entries.current].sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
   const saved = (view.open && index.answer(view.target)?.comment) || ''; // the comment
   // a verdict Edit first brought with a proposal: saved with the comment unless the reviewer unticks it
@@ -262,7 +278,7 @@ export function Panel() {
   // the panel is still as it was when it was sent. `since`: more was typed meanwhile, and stays.
   const onSent = useCallback((msg, q, turn, since) => {
     setNext({ focus: !since, submitted: q.mode === 'comment' ? 'comment' : 'ask', for: q.id, turn });
-    if (!since) setView((v) => (v.open && v.target === q.id && (v.mode === 'view' || v.turn === turn) ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
+    if (!since) setView((v) => (v.target === q.id && (v.mode === 'view' || v.turn === turn) ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
   }, []);
 
   function setMode(mode, focus, hint = '') {
@@ -274,24 +290,26 @@ export function Panel() {
 
   // ---- Where it sits ----
   // By the bubble it opened from, or beside the item; moved by the reader, where they put it.
+  const padding = { top: 8 + under, right: 8, bottom: 8, left: 8 };
   const { refs, floatingStyles, update, context } = useFloating({
     open: view.open,
-    onOpenChange: () => close(false),
+    onOpenChange: (_on, _e, why) => close(why === 'escape-key'),
     placement: view.wide ? 'bottom-start' : 'bottom-end',
     strategy: view.pinned ? 'fixed' : 'absolute',
     transform: false,
-    middleware: [offset(6), flip(() => ({ padding: padding() })), besideItem(view.beside, view.seq), shift(() => ({ padding: padding(), crossAxis: true }))],
+    middleware: [offset(6), flip({ padding }), besideItem(view.beside, view.seq), shift({ padding, crossAxis: true })],
     // it goes with the page as it scrolls, and back into the window when it is drawn again
     whileElementsMounted: (reference, floating, updateNow) => autoUpdate(reference, floating, updateNow, { ancestorScroll: false, layoutShift: false }),
   });
   useLayoutEffect(() => refs.setPositionReference(view.anchor), [refs, view.anchor]);
   // A click elsewhere closes it, but never while there's a box to type in, nor one that opens another.
-  // (Escape is heard below: what is over the panel, opened before it or after, has it first.)
-  useDismiss(context, { escapeKey: false, outsidePress: (e) => view.mode === 'view' && !e.target.closest?.('.ia-acts') });
+  const { getFloatingProps } = useInteractions([useDismiss(context, { capture: PRESS, escapeKey: useContext(TopmostContext) === 'panel', outsidePress: view.mode === 'view' })]);
+  const spot = useSpot(['panel']);
   const setPanel = useMemo(() => (el) => {
     refs.setFloating(el);
     setRoot(el);
-  }, [refs]);
+    return spot(el);
+  }, [refs, spot]);
   // what moves the item it is about moves it too: folds, filters, a comparison, the review
   useContext(FoldsContext);
   useContext(FiltersContext);
@@ -334,8 +352,7 @@ export function Panel() {
     moveTo(at.x + dx, at.y + dy);
   }
   const onHeadDown = (e) => {
-    // the close button is a control, not part of the handle
-    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault(); // no text selection while dragging
     head.current.focus({ preventScroll: true });
     const m = clampMoved(fixedAt());
@@ -376,16 +393,17 @@ export function Panel() {
 
   // ---- Opening and closing ----
   function openAt({ target, mode, opener, preview = null, readOnly = false, hint = '' }) {
-    const from = preview && peek ? opener.closest('[data-preview]').getBoundingClientRect() : null;
+    const from = preview && peek ? spots.find('preview').el.getBoundingClientRect() : null;
     const anchor = from ? anchorOf(peek.trigger, from) : anchorOf(opener);
     flushSync(() => {
       setNext({ ...NEXT, focus: true });
+      setOpen(true);
       setView((v) => ({
-        open: true, target, mode, hint, done: '', readOnly, preview, anchor, opener,
+        target, mode, hint, done: '', readOnly, preview, anchor, opener,
         wide: anchor.getBoundingClientRect().width > 448,
-        beside: from ? null : opener.closest(ITEM),
+        beside: from || !isItem(target) ? null : spots.around(`card:${target}`, opener)?.el,
         pinned: readOnly, // by the pill, which stays where it is in the window
-        trigger: from ? peek.trigger : null,
+        trigger: from ? peek.trigger : null, // the bubble goes with the preview
         seq: v.seq + 1,
         turn: v.turn + 1,
       }));
@@ -393,15 +411,15 @@ export function Panel() {
   }
   function close(refocus) {
     if (!view.open) return;
-    const back = view.opener && view.opener.isConnected && view.opener.offsetParent !== null && !view.opener.closest('[data-preview]') ? view.opener : view.trigger;
+    const back = view.trigger ?? view.opener;
     flushSync(() => {
       setMoved(null);
       setDrag(null);
       setDrawn(null);
       setCue(false);
-      setView((v) => ({ ...v, open: false }));
+      setOpen(false);
     });
-    if (refocus && back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+    if (refocus) back?.focus({ preventScroll: true });
   }
 
   // Opening an item's thread, for the progress widget, the note controls and
@@ -475,40 +493,17 @@ export function Panel() {
   const onProp = (qid, action, fp) => (action === 'edit' ? editFirst(qid) : proposal(qid, action, fp));
 
   // ---- The page around it ----
-  const onKey = useEffectEvent((e) => {
-    if (e.key !== 'Escape' || !view.open || e.defaultPrevented) return;
-    e.preventDefault();
-    close(true);
-  });
-  const onViewport = useEffectEvent((resized) => {
-    if (resized) document.documentElement.style.setProperty('--ia-vvh', `${viewport().h}px`);
-    if (view.open) keepInWindow();
-  });
+  // a moved panel stays within the part of the window that is in view, and its thread leaves room for the form over the on-screen keyboard
+  const seen = useViewport(partInView, '');
+  const inView = useViewport(heightInView);
+  const onViewport = useEffectEvent(() => { if (view.open) keepInWindow(); });
+  useLayoutEffect(() => onViewport(), [seen]);
+  // once what shrank for the keyboard has been drawn
   const keepFormInView = useEffectEvent(() => keepInView());
   useEffect(() => {
-    const on = (target, type, fn, opts) => {
-      target.addEventListener(type, fn, opts);
-      return () => target.removeEventListener(type, fn, opts);
-    };
-    const offs = [
-      on(document, 'keydown', (e) => onKey(e)),
-      on(window, 'resize', () => onViewport(false)),
-    ];
-    // the thread box shrinks with the on-screen keyboard, so the form below it stays in view with it
-    const vv = window.visualViewport;
-    let soon = 0;
-    if (vv) {
-      onViewport(true);
-      offs.push(
-        on(vv, 'resize', () => { onViewport(true); clearTimeout(soon); soon = setTimeout(() => keepFormInView(), 50); }),
-        on(vv, 'scroll', () => onViewport(false)),
-      );
-    }
-    return () => {
-      clearTimeout(soon);
-      for (const x of offs) x();
-    };
-  }, []);
+    const t = setTimeout(() => keepFormInView(), 50);
+    return () => clearTimeout(t);
+  }, [inView]);
 
   // After each draw of the thread: the reader's place in it, the panel within the window, and what has been read.
   const qs = view.open ? index.questions(view.target) : [];
@@ -526,10 +521,10 @@ export function Panel() {
     }
     // the reader's place in the thread: kept, unless the plan says to show an entry
     const plan = again ? scrollPlan({ submitted: next.submitted, atBottom: atEndBefore, newReply: Boolean(newReply), replyToAsked: Boolean(newReply) && asked === newReply }) : 'keep';
-    const entries = box2.querySelectorAll('.th-qa');
+    const shown = entriesNow();
     if (!again) box2.scrollTop = 0;
-    if (plan === 'start') reveal(box2, entries[0], true);
-    else if (plan === 'end') reveal(box2, (newReply && asked === newReply && box2.querySelector(`.th-qa[data-qid="${CSS.escape(newReply)}"]`)) || entries[entries.length - 1], true);
+    if (plan === 'start') reveal(box2, shown[0]?.el, true);
+    else if (plan === 'end') reveal(box2, (shown.find((x) => newReply && asked === newReply && x.id === newReply) ?? shown.at(-1))?.el, true);
     if (!again) setCue(false);
     else if (plan === 'cue') setCue(true);
     else if (plan !== 'keep' || atEnd(box2)) setCue(false);
@@ -538,8 +533,7 @@ export function Panel() {
     if (!again || drawn.sig !== sig) setDrawn({ target: id, replies, sig });
     if (next.focus && (next.turn == null || view.turn <= next.turn + 1)) {
       if (view.mode === 'view') {
-        const askBtn = root.querySelector('.ia-p-acts [data-mode="ask"]');
-        if (askBtn && !view.readOnly) askBtn.focus({ preventScroll: true });
+        if (!view.readOnly) askBtn.current.focus({ preventScroll: true });
       } else {
         box.current.focus({ preventScroll: true });
         box.current.setSelectionRange(box.current.value.length, box.current.value.length);
@@ -565,84 +559,79 @@ export function Panel() {
   const ariaLabel = view.open ? `${view.mode === 'ask' ? 'Ask about ' : view.mode === 'comment' ? 'Comment on ' : 'What you said on '}${label}` : undefined;
 
   return (
-    <div
-      className={`ia-panel${drag ? ' ia-dragging' : ''}`}
-      role="dialog"
-      hidden={!view.open}
-      aria-label={ariaLabel}
-      ref={setPanel}
-      style={moved ? { position: 'fixed', left: moved.x, top: moved.y } : floatingStyles}
-      onKeyDown={(e) => {
-        // Tab stays inside the panel; Escape leaves it
-        if (e.key !== 'Tab') return;
-        const f = [...root.querySelectorAll('button, textarea, a[href], .ia-p-head')].filter((x) => !x.closest('[hidden]') && x.offsetParent !== null);
-        if (!f.length) return;
-        const i = f.indexOf(document.activeElement);
-        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
-      }}
-    >
+    // Tab stays in it while it is open, and the page beside it stays in use
+    <FloatingFocusManager context={context} disabled={!view.open} initialFocus={-1} returnFocus={false} getInsideElements={wholeWindow}>
       <div
-        className="ia-p-head"
-        tabIndex={0}
-        title="Drag to move, or use the arrow keys"
-        aria-roledescription="drag handle"
-        aria-label="Move this panel: drag it, or use the arrow keys (Shift for bigger steps)"
-        ref={head}
-        onPointerDown={onHeadDown}
-        onPointerMove={onHeadMove}
-        onPointerUp={onHeadEnd}
-        onPointerCancel={onHeadEnd}
-        onLostPointerCapture={onHeadEnd}
-        onKeyDown={onHeadKey}
+        className={`ia-panel${drag ? ' ia-dragging' : ''}`}
+        role="dialog"
+        hidden={!view.open}
+        aria-label={ariaLabel}
+        ref={setPanel}
+        style={{ ...(moved ? { position: 'fixed', left: moved.x, top: moved.y } : floatingStyles), ...(inView ? { '--ia-vvh': `${inView}px` } : null) }}
+        {...getFloatingProps()}
       >
-        <span className="ia-grip" aria-hidden="true">⠿</span>
-        <p className="ia-p-title">{label}</p>
-        <button type="button" className="ia-close" aria-label="Close" ref={closeBtn} onClick={() => close(true)}>×</button>
+        <div
+          className="ia-p-head"
+          tabIndex={0}
+          title="Drag to move, or use the arrow keys"
+          aria-roledescription="drag handle"
+          aria-label="Move this panel: drag it, or use the arrow keys (Shift for bigger steps)"
+          ref={head}
+          onPointerDown={onHeadDown}
+          onPointerMove={onHeadMove}
+          onPointerUp={onHeadEnd}
+          onPointerCancel={onHeadEnd}
+          onLostPointerCapture={onHeadEnd}
+          onKeyDown={onHeadKey}
+        >
+          <span className="ia-grip" aria-hidden="true">⠿</span>
+          <p className="ia-p-title">{label}</p>
+          <button type="button" className="ia-close" aria-label="Close" ref={closeBtn} onPointerDown={(e) => e.stopPropagation()} onClick={() => close(true)}>×</button>
+        </div>
+        <div className="ia-context" hidden={!view.preview}>
+          {/* what the preview showed, so the reader keeps its context: to read, so without what the review says of it */}
+          {view.preview && <ReviewContext.Provider value={null}><Preview dom={view.preview} /></ReviewContext.Provider>}
+        </div>
+        <div
+          className="ia-thread"
+          ref={th}
+          onScroll={() => {
+            const end = atEnd(th.current);
+            if (end !== atEndBefore) setAtEndBefore(end);
+            if (cue && end) setCue(false);
+          }}
+        >
+          <Thread key={view.target} index={index} target={view.target} open={view.open} mode={view.mode} propStatus={propStatus} off={off} readAll={shared.readAll} onProp={onProp} entryRef={entryRef} />
+        </div>
+        <button
+          type="button"
+          className="ia-cue"
+          hidden={!cue}
+          onClick={() => {
+            reveal(th.current, entriesNow().at(-1)?.el, true);
+            setCue(false);
+          }}
+        >
+          New reply below ↓
+        </button>
+        <Form
+          view={view}
+          label={label}
+          saved={saved}
+          carry={carry}
+          setCarry={setCarry}
+          onAsked={setAsked}
+          onSent={onSent}
+          onClose={() => close(true)}
+          onFocus={() => setTimeout(() => keepInView(), 350)}
+          boxRef={box}
+        />
+        <div className="ia-p-acts" hidden={view.mode !== 'view' || view.readOnly}>
+          <button type="button" className="ia-btn" data-mode="ask" ref={askBtn} onClick={() => setMode('ask', true)}>Ask a question</button>
+          <button type="button" className="ia-btn" data-mode="comment" onClick={() => setMode('comment', true)}>{saved ? 'Edit comment' : 'Add a comment'}</button>
+          <span className="ia-status ia-done" aria-live="polite">{view.done}</span>
+        </div>
       </div>
-      <div className="ia-context" hidden={!view.preview}>
-        {/* what the preview showed, so the reader keeps its context: to read, so without what the review says of it */}
-        {view.preview && <ReviewContext.Provider value={null}><Preview dom={view.preview} /></ReviewContext.Provider>}
-      </div>
-      <div
-        className="ia-thread"
-        ref={th}
-        onScroll={() => {
-          const end = atEnd(th.current);
-          if (end !== atEndBefore) setAtEndBefore(end);
-          if (cue && end) setCue(false);
-        }}
-      >
-        <Thread key={view.target} index={index} target={view.target} open={view.open} mode={view.mode} propStatus={propStatus} off={off} readAll={shared.readAll} onProp={onProp} />
-      </div>
-      <button
-        type="button"
-        className="ia-cue"
-        hidden={!cue}
-        onClick={() => {
-          const all = th.current.querySelectorAll('.th-qa');
-          reveal(th.current, all[all.length - 1], true);
-          setCue(false);
-        }}
-      >
-        New reply below ↓
-      </button>
-      <Form
-        view={view}
-        label={label}
-        saved={saved}
-        carry={carry}
-        setCarry={setCarry}
-        onAsked={setAsked}
-        onSent={onSent}
-        onClose={() => close(true)}
-        onFocus={() => setTimeout(() => keepInView(), 350)}
-        boxRef={box}
-      />
-      <div className="ia-p-acts" hidden={view.mode !== 'view' || view.readOnly}>
-        <button type="button" className="ia-btn" data-mode="ask" onClick={() => setMode('ask', true)}>Ask a question</button>
-        <button type="button" className="ia-btn" data-mode="comment" onClick={() => setMode('comment', true)}>{saved ? 'Edit comment' : 'Add a comment'}</button>
-        <span className="ia-status ia-done" aria-live="polite">{view.done}</span>
-      </div>
-    </div>
+    </FloatingFocusManager>
   );
 }
