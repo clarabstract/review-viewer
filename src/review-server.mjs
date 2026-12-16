@@ -872,17 +872,21 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         // them, so it says which version that is. Left out, the one on file
         // stays; null takes it back.
         const onFindings = isMapping(data) && (data.finding != null || data.at != null);
+        const outOfDate = () => {
+          pushState(); // the pages may not have what changed yet
+          return conflict(OUT_OF_DATE);
+        };
         const withVerdict = ({ verdict: _sent, ...rest }, verdict) => (verdict ? { ...rest, verdict } : rest);
         if (onFindings) normalizeAnswer(targets, withVerdict(data, data.verdict)); // what is wrong with it comes first
         const judged = onFindings && 'verdict' in data && seenVersion != null;
-        if (judged && seenVersion !== versionNow(version, targets, attentionState(targets)?.items)) throw conflict(OUT_OF_DATE);
+        if (judged && seenVersion !== versionNow(version, targets, attentionState(targets)?.items)) throw outOfDate();
         let entry;
         changeAnswers((list) => {
           let sent = data;
           if (onFindings) {
             const stored = list.find((e) => isMapping(e) && targetIdOf(e) === targetIdOf(data))?.verdict ?? null;
             const verdict = 'verdict' in data ? data.verdict || null : stored;
-            if (!judged && verdict !== stored) throw conflict(OUT_OF_DATE);
+            if (!judged && verdict !== stored) throw outOfDate();
             sent = withVerdict(data, verdict);
           }
           entry = stampReviewed(targets, list, carryProposedBy(list, carryOutcome(list, normalizeAnswer(targets, sent))), { fresh });
