@@ -533,14 +533,14 @@ export function Panel({ under = 0 }) {
     if (!again || drawn.sig !== sig) setDrawn({ target: id, replies, sig });
     if (next.focus && (next.turn == null || view.turn <= next.turn + 1)) {
       if (view.mode === 'view') {
-        if (!view.readOnly) askBtn.current.focus({ preventScroll: true });
+        if (!view.readOnly) askBtn.current?.focus({ preventScroll: true });
       } else {
         box.current.focus({ preventScroll: true });
         box.current.setSelectionRange(box.current.value.length, box.current.value.length);
       }
     }
     if (mine.focus || mine.submitted) setNext(NEXT);
-  }, [view, index, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, index, mine]); // eslint-disable-line react-hooks/exhaustive-deps -- for a change of these alone, with the rest as it is then
   // what the panel shows is read: with the server, and at once on every control.
   // Each mark goes once while the panel is open on the target: one the server
   // refuses goes back to unread in the cache, which must not send it again
@@ -553,7 +553,7 @@ export function Panel({ under = 0 }) {
     if (!Object.keys(marks).length) return;
     setSentHere({ seq: view.seq, marks: { ...done, ...marks } });
     shared.markSeen(marks);
-  }, [view.open, view.target, view.seq, index]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view.open, view.target, view.seq, index]); // eslint-disable-line react-hooks/exhaustive-deps -- for a change of these alone, with the rest as it is then
 
   const label = view.target ? index.label(view.target) : '';
   const ariaLabel = view.open ? `${view.mode === 'ask' ? 'Ask about ' : view.mode === 'comment' ? 'Comment on ' : 'What you said on '}${label}` : undefined;
