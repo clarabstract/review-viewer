@@ -85,19 +85,19 @@ function outdatedOf(targets, entry, answers, items) {
   return (targets.findings ?? []).filter((f) => f.listId === `at:${entry.at}` && covers[f.finding] !== agreementSum(f, answers.get(idOf(f)), items[idOf(f)])).map((f) => f.finding);
 }
 
-// The answers with `outdated` on each whose records don't all hold.
+// The answers with `outdated` on each one on a finding or a list: what of it doesn't hold, [] when all does.
 export function markOutdated(targets, list, items = {}) {
   const answers = entriesOf(list);
   return (list ?? []).map((e) => {
     if (!isObject(e)) return e;
     const { outdated: _sent, ...entry } = e;
     const outdated = outdatedOf(targets, entry, answers, items);
-    return outdated.length ? { ...entry, outdated } : entry;
+    return entry.finding != null || entry.at != null ? { ...entry, outdated } : entry;
   });
 }
 
 // What attentionView needs to judge a finding's rating and the decision on
-// record for it: { sum(id), stale(id), alone(name) }. `alone`: the specialists that decide alone (reviewer.mjs).
+// record for it: { sum(id), staleFactors(id), alone(name) }. `alone`: the specialists that decide alone (reviewer.mjs).
 export function findingJudge(targets, answers, alone) {
   const byId = new Map((targets.findings ?? []).map((f) => [idOf(f), f]));
   const now = entriesOf(answers);

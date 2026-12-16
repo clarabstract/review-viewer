@@ -98,7 +98,7 @@ export function ReviewShared({ children }) {
     save,
     // a tick records the cases as the page shows them, so it says which version that is
     // as a verdict on findings does: it is on what the page shows, not on what came since
-    judge: (id, verdict) => save(id, { verdict, outdated: null }, verdict ? { seenVersion: pageVersion } : {}),
+    judge: (id, verdict) => save(id, { verdict, outdated: [] }, verdict ? { seenVersion: pageVersion } : {}),
     tickCases: (id, on) => save(id, { cases: on ? 'reviewed' : '', casesChanged: '' }, on ? { seenVersion: pageVersion } : {}),
     markSeen,
     markAllRead(marks) {

@@ -33,7 +33,7 @@ export async function reviewPage({ state, doc = docOf(state), before, abortAfter
       server.posts.push(['answer', data]);
       const { seen, ...entry } = data;
       const others = server.state.answers.filter((e) => !sameTarget(e, entry));
-      server.state.answers = Object.keys(entry).some((k) => !['note', 'on', 'at', 'finding'].includes(k)) ? others.concat([entry]) : others;
+      server.state.answers = Object.keys(entry).some((k) => !['note', 'on', 'at', 'finding'].includes(k)) ? others.concat([entry.finding != null || entry.at != null ? { outdated: [], ...entry } : entry]) : others;
       pushSoon();
       return entry;
     },

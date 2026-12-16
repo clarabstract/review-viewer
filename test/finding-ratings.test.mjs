@@ -22,7 +22,7 @@ import stub from './stub-adapter.mjs';
 
 const LIST = { walkthrough: [{ at: 'findings', name: 'Findings' }], findings: ['a', 'b', 'c'].map((finding) => ({ finding, listId: 'at:findings', level: 'normal' })) };
 const rated = (pages) => ({ items: Object.fromEntries(Object.entries(pages).map(([f, r]) => [`finding:${f}`, typeof r === 'string' ? { page: r } : r])) });
-const select = (answers, attention, document = LIST) => selectReview(document, { answers, attention });
+const select = (answers, attention, document = LIST) => selectReview(document, { answers: answers.map((a) => ({ outdated: [], ...a })), attention });
 const states = (s) => ['a', 'b', 'c'].map((f) => s.get(`finding:${f}`).state);
 
 test('every finding rated Skip: nothing is open, left or to approve, and each is done', () => {
@@ -76,7 +76,7 @@ test('a specialist\'s decision stands without the reviewer, until they correct i
 // ---- What is new ----------------------------------------------------------
 
 const indexOf = (answer, { page = null, questions = [], approved = false } = {}) => indexReview({
-  answers: [...(approved ? [{ at: 'findings', verdict: 'accept' }] : []), { finding: 'a', outcomeTree: [], outcome: 'x', resolved: 't', ...answer }], questions, findings: [{ finding: 'a', listId: 'at:findings' }], walkthrough: [{ at: 'findings' }],
+  answers: [...(approved ? [{ at: 'findings', verdict: 'accept', outdated: [] }] : []), { finding: 'a', outdated: [], outcomeTree: [], outcome: 'x', resolved: 't', ...answer }], questions, findings: [{ finding: 'a', listId: 'at:findings' }], walkthrough: [{ at: 'findings' }],
   attention: { items: page ? [{ target: 'finding:a', page }] : [] },
 }, { agent: 'a', work: 'w' });
 

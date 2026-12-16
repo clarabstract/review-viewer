@@ -53,7 +53,8 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 //
 // Answers are kept by id, and an id may come back with other words, or after a
 // fix that didn't hold: what the server marked as outdated (`outdated`,
-// finding-records.mjs) doesn't count. When in doubt it waits: a finding goes
+// finding-records.mjs) doesn't count, nor what it hasn't looked at (no
+// `outdated` at all). When in doubt it waits: a finding goes
 // ahead without the reviewer only when it is rated Skip, or a specialist that
 // decides alone decided it, and they said nothing on it that is still unanswered.
 //
@@ -63,7 +64,8 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 //   wording), 'comment', 'question', 'unrated', 'approval' (of a specialist's
 //   decision), 'undecided' (a specialist couldn't), 'doubt' (rating.holds) or 'level'
 function standing(a, rating, { list, finding, asked, broken }) {
-  const old = (what) => Boolean(a.outdated && a.outdated.includes(what));
+  const stale = (e, what) => !Array.isArray(e.outdated) || e.outdated.includes(what);
+  const old = (what) => stale(a, what);
   const at = (state, because) => ({ state, because });
   const finishes = a.status === 'fixed' || a.status === 'moot';
   const ss = rating && rating.specialistState && rating.specialistState.state;
@@ -72,7 +74,7 @@ function standing(a, rating, { list, finding, asked, broken }) {
   if (broken) return at('open', 'broken');
   if (a.verdict === 'accept' && !old('verdict')) return at('decided', 'agreed');
   if (ss === 'waiting') return at('specialist', 'specialist');
-  if (list && list.verdict === 'accept' && !(list.outdated && list.outdated.includes(finding))) return at('decided', 'list');
+  if (list && list.verdict === 'accept' && !stale(list, finding)) return at('decided', 'list');
   if (a.outcome && !finishes) return at('open', 'handed-back');
   if (a.verdict === 'overrule') return at('open', 'before');
   if (a.comment && (!a.outcome || old('outcome'))) return at('open', 'comment');

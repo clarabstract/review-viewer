@@ -8,7 +8,9 @@ import { documentIn, partsOf, withDocument } from '../src/document-data.mjs';
 import { docTargets, renderDoc } from '../src/review-doc.mjs';
 import { reviewedNow, selectReview } from '../src/select-review.mjs';
 
-const select = (document, answers = [], attention = null) => selectReview(document, { answers, attention });
+const select = (document, answers = [], attention = null) => selectReview(document, { answers: current(answers), attention });
+// as the server sends them when everything on record still holds (finding-records.mjs)
+const current = (answers) => answers.map((a) => ({ outdated: [], ...a }));
 const stateOf = (document, id, answers, attention) => select(document, answers, attention).get(id).state;
 const rowsOf = (s) => s.rows.map((r) => r.id);
 
@@ -84,6 +86,10 @@ test('a finding is finished only by an outcome whose status is fixed or moot, ne
   assert.equal(of({ outcome: 'Fixed.', status: 'fixed', verdict: 'overrule' }), 'decided');
   assert.equal(stateOf(LISTS, 'finding:a', [{ finding: 'a', outcome: 'x', status: 'fixed' }]), 'fixed');
   assert.equal(stateOf(LISTS, 'finding:a', [{ finding: 'a', outcome: 'x', status: 'not-fixed' }]), 'open');
+});
+
+test('a record the server hasn\'t judged against the findings doesn\'t count', () => {
+  for (const a of [[{ finding: 'a', verdict: 'overrule' }], [{ finding: 'a', verdict: 'accept' }], [{ finding: 'a', outcome: 'x', status: 'fixed' }], [{ at: 'one', verdict: 'accept' }]]) assert.equal(selectReview(LISTS, { answers: a }).get('finding:a').state, 'open');
 });
 
 test('approving a list settles its own findings alone, and only accept approves it', () => {
