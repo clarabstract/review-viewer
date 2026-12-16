@@ -46,6 +46,7 @@ export function answerInput(id, entry) {
 function answerShape(id, entry) {
   const a = { __typename: 'Answer', target: id, note: null, on: null, at: null, finding: null, ...targetOf(id) };
   for (const k of [...EDITABLE, ...KEPT]) a[k] = entry[k] ?? null;
+  a.outdated ??= []; // none of it, as the server sends it
   return a;
 }
 
