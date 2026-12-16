@@ -54,7 +54,8 @@ test('one rated Skip can still be dismissed, approved with its list, finished, a
   assert.equal(of([{ at: 'findings', verdict: 'accept' }]), 'decided');
   assert.equal(of([{ finding: 'a', outcome: 'x', status: 'fixed' }]), 'fixed');
   assert.equal(of([{ finding: 'a', verdict: 'overrule', outcome: 'x', status: 'fixed' }]), 'decided');
-  assert.equal(of([{ finding: 'a', comment: 'hm' }]), 'open', 'what she wrote waits for an answer');
+  assert.equal(of([{ finding: 'a', comment: 'hm', outdated: ['comment'] }]), 'answer', 'what they wrote needs an answer');
+  assert.equal(of([{ finding: 'a', comment: 'hm', outcome: 'So.', status: 'answered' }]), 'skip', 'and has it');
   assert.equal(of([{ finding: 'a', comment: 'hm', outcome: 'x', status: 'fixed' }]), 'fixed');
   assert.equal(of([{ finding: 'a', outcome: 'You say.', status: 'not-fixed' }]), 'open', 'handed back, it waits');
   assert.equal(of([], rated({ a: 'high' })), 'open');
@@ -183,7 +184,7 @@ test('findings: one routed to a specialist waits for it, and what it decided goe
   const decided = { 'finding:shut': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-15', of: sumOf('shut') } };
   const there = folder({ over, provenance: decided });
   const r = await findingsNow(there, { adapter, ...people(there) });
-  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), comment: null, questions: [] });
+  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), finished: false, ignored: null, unanswered: false, comment: null, questions: [] });
   assert.deepEqual([r.waiting, r.specialists], [2, 1]);
   const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' }, of: sumOf('skip') } };
   assert.equal((await does(folder({ over, provenance: held }))).skip, 'wait');

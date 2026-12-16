@@ -18,7 +18,7 @@ import { ActionsContext, DraftsContext, OffContext } from '../doc/context.mjs';
 import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
-import { reviewedNow } from '../select-review.mjs';
+import { UNRECORDED, reviewedNow } from '../select-review.mjs';
 import { CHOOSE_FIRST, NewerSaved, asKept, onItsWay, useDraft } from './drafts.jsx';
 
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
@@ -34,24 +34,26 @@ const WAITS = {
   broken: 'The findings can’t all be read, so nothing goes ahead. ',
   'handed-back': 'Handed back to you. ',
   before: 'You dismissed this before, in an earlier wording. ',
-  comment: 'Waits for an answer to your comment. ',
-  question: 'Waits for an answer to your question. ',
   unrated: 'Not rated yet. ',
   approval: 'A specialist’s decision needs your approval. ',
   undecided: 'The specialist couldn’t decide. ',
 };
-function findingText(a, { because, state, listId, specialist, rating, rated }) {
+function findingText(a, { because, listId, specialist, unanswered, ignored, holds }) {
   const by = `the ${specialist ? `${specialist} ` : ''}specialist`;
   const says = {
     dismissed: 'Dismissed', agreed: 'Agreed', list: 'Agreed with the list', ...FINISHED,
     specialist: `Waits for ${by}, not for you`,
     decided: `Decided by ${by}: goes ahead unless you dismiss it`,
     skip: 'Rated Skip: goes ahead unless you dismiss it',
+    comment: 'Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do',
+    question: 'Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do',
   }[because];
-  if (says) return says;
-  const again = a.outdated?.includes('outcome') && FINISHED[a.status] && because !== 'comment' ? 'Found again since the outcome below. ' : '';
-  const why = because === 'doubt' ? `Waits for you: ${rating.holds}. ` : WAITS[because] ?? '';
-  return `${again}${why}${listId ? 'Agreed when you approve the list' : 'Not decided'}`;
+  const unused = ignored && !['approval', 'dismissed', 'fixed', 'moot'].includes(because) ? `. A decision on record isn’t used: ${ignored}` : '';
+  if (says) return `${says}${FINISHED[because] && unanswered ? '. What you wrote has no answer yet' : ''}${unused}`;
+  const lost = (what) => a.outdated?.includes(`unrecorded:${what}`);
+  const again = !a.outdated?.includes('outcome') || !FINISHED[a.status] ? '' : lost('outcome') ? `The outcome below was ${UNRECORDED}. ` : 'Found again since the outcome below. ';
+  const why = because === 'before' && lost('verdict') ? `You dismissed this, but that was ${UNRECORDED}. ` : because === 'doubt' ? `Waits for you: ${holds}. ` : WAITS[because] ?? '';
+  return `${again}${why}${listId ? 'Agreed when you approve the list' : 'Not decided'}${unused}`;
 }
 
 // What a box says of its last press. `result`: { text, error } once it is
@@ -239,8 +241,13 @@ export function FindingBox({ view }) {
 }
 
 // Approve list: one verdict on the section of findings.
-const listText = (a, { state }) => {
-  if (state !== 'open') return a.verdict === 'accept' ? 'Approved: every finding not dismissed is agreed' : 'Nothing here waits for you';
+const listText = (a, { state, specialists }) => {
+  if (state !== 'open') {
+    const others = specialists ? `${specialists} finding${specialists === 1 ? ' is' : 's are'} with a specialist.` : '';
+    if (a.verdict !== 'accept') return 'Nothing here waits for you';
+    return others ? `Approved. ${others}` : 'Approved: every finding not dismissed is agreed';
+  }
+  if (a.verdict === 'accept' && a.outdated?.includes('unrecorded:verdict')) return `Approved, but that was ${UNRECORDED}: approve again to agree`;
   return a.verdict === 'accept' ? 'Approved before, but not what came or changed since: approve again to agree with that too' : 'Not approved yet';
 };
 export function ApproveBox({ view }) {

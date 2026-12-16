@@ -68,6 +68,7 @@ export const ICONS = {
   decided: CircleCheck,
   fixed: CheckCheck,
   moot: CircleSlash,
+  answer: MessageSquare,
   // page status
   approved: BadgeCheck,
   draft: PencilLine,

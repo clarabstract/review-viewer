@@ -65,6 +65,7 @@ export function indexReview(review, words, selection = review && selectReview(re
   // a choice is called one (spec-component's provisional choices, the planner's choices); other notes are notes
   for (const n of review.notes || []) names[`note:${n.note}`] = { kind: n.kind === 'choice' || n.kind === 'provisional' ? 'choice' : 'note', name: n.name || n.note };
   for (const f of review.findings || []) names[`finding:${f.finding}`] = { kind: 'finding', name: f.name || f.finding };
+  const ignored = Object.fromEntries((review.findings || []).filter((f) => f.ignored).map((f) => [`finding:${f.finding}`, f.ignored]));
   for (const w of review.walkthrough || []) {
     walkAt[`at:${w.at}`] = true;
     names[`at:${w.at}`] = { kind: w.block ? (w.block === 'order' ? 'build order' : w.block === 'flow' ? 'flow' : 'map') : w.at === 'summary' ? 'the' : 'section', name: w.at === 'summary' ? 'summary' : w.name };
@@ -90,6 +91,7 @@ export function indexReview(review, words, selection = review && selectReview(re
     seen,
     answer: (id) => answers[id],
     questions: (id) => byTarget[id] || [],
+    ignored: (id) => ignored[id] ?? null,
     hasName: (id) => Boolean(names[id]),
     // Whether the review has this target. A part of the walkthrough is acted
     // on in the page itself, never inside a preview (`inPreview`).

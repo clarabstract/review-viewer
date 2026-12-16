@@ -37,7 +37,7 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     notes { note kind level on name dom }
     items { on type dom level casesCount }
     walkthrough
-    findings { finding name dom level listId }
+    findings { finding name dom level listId ignored }
     cards { target holds }
     lists { key targets }
     summaryLive { targets }

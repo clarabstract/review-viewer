@@ -6,31 +6,51 @@
 //   verdict-of  on a finding: the sum of its wording when it was agreed or
 //               dismissed (with what came back to the reviewer by then, when
 //               agreed). On an approved list: { <id>: that sum } of every
-//               finding in it, so one that came or changed since isn't covered
-//   outcome-of  the wording, the review run and the reviewer's comment the
-//               outcome was written for: a finding that a later run lists
-//               again isn't fixed, and a later comment isn't answered
+//               finding in it, so one that came or changed since isn't
+//               covered, nor one that waits for a specialist
+//   outcome-of  the wording and the review run the outcome was written for: a
+//               finding that a later run lists again isn't fixed
+//   comment-of  the reviewer's comment that the outcome answers: a later one
+//               has no answer yet
+//   back-of     the outcome that handed it back to the reviewer, kept while
+//               later ones only answer a comment
 //   factors-of  the wording the reviewer corrected the rating of
 //   of          in the skill's provenance entry: the wording it decided on
 //
 // All are written here (stamp) except `of`, which the thread recording a
 // decision copies from the `findings` command. markOutdated says which don't
-// hold, for select-review.mjs, as the answer's derived field `outdated`.
+// hold, for select-review.mjs, as the answer's derived field `outdated`. A
+// record from before sums were kept can't be told from one that changed, so
+// it doesn't count either, and `outdated` says so ('unrecorded:verdict').
 
-import { contentHash } from './review-files.mjs';
-import { isObject } from './util.mjs';
+import { ANSWERED, contentHash } from './review-files.mjs';
+import { isObject, specialistKey } from './util.mjs';
 
 const idOf = (f) => `finding:${f.finding}`;
-// the sum of what a finding says: its id, kind and text
-export const findingSum = (f) => contentHash(f.wording ?? [f.finding]);
-const outcomeSum = (f, entry) => contentHash([findingSum(f), f.run ?? null, entry.comment ?? null]);
+// the sum of what a finding says: its id, kind and text, however its lines are broken
+export const findingSum = (f) => contentHash((f.wording ?? [f.finding]).map((s) => String(s ?? '').replace(/\s+/g, ' ').trim()));
+const outcomeSum = (f) => contentHash([findingSum(f), f.run ?? null]);
+const commentSum = (entry) => contentHash(entry.comment ?? null);
 const finishes = (status) => status === 'fixed' || status === 'moot';
+// the sum of what an outcome handed back to the reviewer, or null
+const handedBack = (a) => (a?.outcome && !finishes(a.status) && a.status !== ANSWERED ? a['back-of'] ?? contentHash(a.outcome) : null);
 // What agreeing with it agrees with: its wording, and what an outcome or a specialist has put to the reviewer since.
 function agreementSum(f, answer, rating) {
-  const back = answer?.outcome && !finishes(answer.status) ? answer.outcome : null;
   const s = rating?.specialistState;
   const asks = s && (s.state === 'needs-approval' || s.state === 'cant-decide') ? [s.state, s.decision ?? null, s.why ?? null] : null;
-  return contentHash([findingSum(f), back, asks]);
+  return contentHash([findingSum(f), handedBack(answer), asks]);
+}
+
+// waits for a specialist, so it isn't the reviewer's to agree to
+const withSpecialist = (rating) => rating?.specialistState?.state === 'waiting';
+
+// What a verdict on findings must have been given on, besides the page as it
+// was drawn (Review.version): it changes when an outcome or a specialist's
+// decision that came back to the reviewer does. '' for a page without findings.
+export function comeBack(targets, list, items = {}) {
+  const answers = entriesOf(list);
+  const findings = targets?.findings ?? [];
+  return findings.length ? contentHash(findings.map((f) => [f.finding, agreementSum(f, answers.get(idOf(f)), items?.[idOf(f)]), withSpecialist(items?.[idOf(f)])])) : '';
 }
 
 const entriesOf = (list) => new Map((list ?? []).filter((e) => isObject(e) && (e.finding != null || e.at != null)).map((e) => [e.finding != null ? idOf(e) : `at:${e.at}`, e]));
@@ -38,13 +58,14 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // The answers as they are to be stored: `after`, with the sums of what
 // changed since `before`. `fresh`: the target of a verdict given just now, the same or not.
-// `items`: the ratings by target (attentionView).
-export function stamp(targets, before, after, { fresh = null, items = {} } = {}) {
+// `items`: the ratings by target (attentionView). `reply`: the outcome only
+// answers a comment, so what was handed back stays what it was.
+export function stamp(targets, before, after, { fresh = null, items = {}, reply = false } = {}) {
   const old = entriesOf(before);
   const now = entriesOf(after);
   const findings = targets?.findings ?? [];
   const byId = new Map(findings.map((f) => [idOf(f), f]));
-  const agreed = (f) => agreementSum(f, now.get(idOf(f)), items[idOf(f)]);
+  const agreed = (f) => agreementSum(f, now.get(idOf(f)), items?.[idOf(f)]);
   return after.map((e) => {
     if (!isObject(e) || (e.finding == null && e.at == null)) return e;
     const id = e.finding != null ? idOf(e) : `at:${e.at}`;
@@ -59,30 +80,54 @@ export function stamp(targets, before, after, { fresh = null, items = {} } = {})
       if (v != null) out[key] = v;
     };
     if (e.verdict) {
-      set('verdict-of', fresh === id || e.verdict !== was.verdict, () => (f ? (e.verdict === 'accept' ? agreed(f) : findingSum(f)) : Object.fromEntries(listed.map((x) => [x.finding, agreed(x)]))));
+      set('verdict-of', fresh === id || e.verdict !== was.verdict, () => (f ? (e.verdict === 'accept' ? agreed(f) : findingSum(f)) : Object.fromEntries(listed.filter((x) => !withSpecialist(items?.[idOf(x)])).map((x) => [x.finding, agreed(x)]))));
     } else delete out['verdict-of'];
-    if (f && e.outcome) set('outcome-of', e.outcome !== was.outcome || e.status !== was.status || e.resolved !== was.resolved, () => outcomeSum(f, e));
+    if (f && e.outcome) {
+      const written = e.outcome !== was.outcome || e.status !== was.status || e.resolved !== was.resolved;
+      set('outcome-of', written, () => outcomeSum(f));
+      set('comment-of', written, () => commentSum(e));
+      set('back-of', written && !(reply && was['back-of']), () => handedBack(reply ? was : { outcome: e.outcome, status: e.status }));
+    }
     if (f && e.factors) set('factors-of', !same(e.factors, was.factors), () => findingSum(f));
     else delete out['factors-of'];
     return out;
   });
 }
 
+// Whether an outcome written for `entry` without a status only answers what the
+// reviewer wrote there, and the status it then has: the finding stays as it
+// stood, finished, handed back or neither. null when it answers nothing: there
+// is no comment left to answer, or it is dismissed, and the comment says why.
+export function replyStatus(targets, entry) {
+  const f = (targets?.findings ?? []).find((x) => x.finding === entry?.finding);
+  if (!f || !entry.comment || entry['comment-of'] === commentSum(entry)) return null;
+  if (entry.verdict === 'overrule' && entry['verdict-of'] === findingSum(f)) return null;
+  if (!entry.outcome) return ANSWERED;
+  if (finishes(entry.status)) return entry['outcome-of'] === outcomeSum(f) ? entry.status : ANSWERED;
+  return entry.status === ANSWERED ? ANSWERED : 'not-fixed';
+}
+
 // Which of an entry's records don't hold: for a finding, of 'verdict',
-// 'outcome' and 'factors'; for an approved list, the ids of the findings it doesn't cover. [] when all do.
+// 'outcome', 'factors' and 'comment' (it has no answer); for an approved
+// list, the ids of the findings it doesn't cover. [] when all do. Each that has no sum at all is named once more, as 'unrecorded:<which>'.
 function outdatedOf(targets, entry, answers, items) {
   if (entry.finding != null) {
     const f = (targets.findings ?? []).find((x) => x.finding === entry.finding);
     if (!f) return [];
+    const gone = (key, sum) => (entry[`${key}-of`] === sum ? [] : [key, ...(entry[`${key}-of`] == null ? [`unrecorded:${key}`] : [])]);
     return [
-      entry.verdict && entry['verdict-of'] !== (entry.verdict === 'accept' ? agreementSum(f, entry, items[idOf(f)]) : findingSum(f)) && 'verdict',
-      entry.outcome && entry['outcome-of'] !== outcomeSum(f, entry) && 'outcome',
-      entry.factors && entry['factors-of'] !== findingSum(f) && 'factors',
-    ].filter(Boolean);
+      ...(entry.verdict ? gone('verdict', entry.verdict === 'accept' ? agreementSum(f, entry, items?.[idOf(f)]) : findingSum(f)) : []),
+      ...(entry.outcome ? gone('outcome', outcomeSum(f)) : []),
+      ...(entry.factors ? gone('factors', findingSum(f)) : []),
+      ...(entry.comment && entry['comment-of'] !== commentSum(entry) ? ['comment'] : []),
+    ];
   }
   if (entry.at == null || entry.verdict !== 'accept') return [];
   const covers = isObject(entry['verdict-of']) ? entry['verdict-of'] : {};
-  return (targets.findings ?? []).filter((f) => f.listId === `at:${entry.at}` && covers[f.finding] !== agreementSum(f, answers.get(idOf(f)), items[idOf(f)])).map((f) => f.finding);
+  return [
+    ...(targets.findings ?? []).filter((f) => f.listId === `at:${entry.at}` && covers[f.finding] !== agreementSum(f, answers.get(idOf(f)), items?.[idOf(f)])).map((f) => f.finding),
+    ...(isObject(entry['verdict-of']) ? [] : ['unrecorded:verdict']),
+  ];
 }
 
 // The answers with `outdated` on each one on a finding or a list: what of it doesn't hold, [] when all does.
@@ -97,13 +142,18 @@ export function markOutdated(targets, list, items = {}) {
 }
 
 // What attentionView needs to judge a finding's rating and the decision on
-// record for it: { sum(id), staleFactors(id), alone(name) }. `alone`: the specialists that decide alone (reviewer.mjs).
+// record for it: { sum(id), staleFactors(id): null, 'changed' or 'unrecorded', alone(name) }.
+// `alone`: the specialists that decide alone (decidesAlone in reviewer.mjs).
 export function findingJudge(targets, answers, alone) {
   const byId = new Map((targets.findings ?? []).map((f) => [idOf(f), f]));
   const now = entriesOf(answers);
   return {
     sum: (id) => (byId.has(id) ? findingSum(byId.get(id)) : null),
-    staleFactors: (id) => Boolean(now.get(id)?.factors) && byId.has(id) && now.get(id)['factors-of'] !== findingSum(byId.get(id)),
-    alone: (name) => alone.has(String(name).trim().toLowerCase()),
+    staleFactors(id) {
+      const a = now.get(id);
+      if (!a?.factors || !byId.has(id) || a['factors-of'] === findingSum(byId.get(id))) return null;
+      return a['factors-of'] == null ? 'unrecorded' : 'changed';
+    },
+    alone: (name) => alone.has(specialistKey(name)),
   };
 }

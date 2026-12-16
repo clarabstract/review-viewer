@@ -393,6 +393,7 @@ var ICONS = {
   decided: CircleCheck,
   fixed: CheckCheck,
   moot: CircleSlash,
+  answer: MessageSquare,
   // page status
   approved: BadgeCheck,
   draft: PencilLine,
@@ -834,7 +835,8 @@ import { useContext as useContext9 } from "react";
 
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", skip: "Rated Skip", specialist: "With a specialist" };
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
+var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
 var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
 
 // src/ui/ItemState.jsx
@@ -880,7 +882,7 @@ function viewOf(review, target) {
   const { index, selection, ratings, fails } = review;
   const answer = index.answer(target);
   const questions = index.questions(target);
-  const { state, level, needsCases, listId, because = null, specialist = null } = selection.get(target);
+  const { state, level, needsCases, listId, because = null, specialist = null, unanswered = false, specialists = 0 } = selection.get(target);
   const rating = ratings[target];
   const outcomeNew = index.outcomeNew(target);
   return {
@@ -895,10 +897,16 @@ function viewOf(review, target) {
     listId,
     because,
     specialist,
+    unanswered,
+    specialists,
+    ignored: index.ignored(target),
+    // why a decision on record for a finding isn't used
     done: Boolean(selection.targets[target]?.done),
     // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
     rating: rating ? rating.level : null,
+    holds: rating?.holds ?? null,
+    // why a finding's level doesn't let it go ahead
     page: rating ? rating.page : null,
     // the level the rating gives it on the page, over the document's
     comments: answer && answer.comment ? 1 : 0,
@@ -1087,13 +1095,11 @@ var WAITS = {
   broken: "The findings can’t all be read, so nothing goes ahead. ",
   "handed-back": "Handed back to you. ",
   before: "You dismissed this before, in an earlier wording. ",
-  comment: "Waits for an answer to your comment. ",
-  question: "Waits for an answer to your question. ",
   unrated: "Not rated yet. ",
   approval: "A specialist’s decision needs your approval. ",
   undecided: "The specialist couldn’t decide. "
 };
-function findingText(a, { because, state, listId, specialist, rating, rated }) {
+function findingText(a, { because, listId, specialist, unanswered, ignored, holds }) {
   const by = `the ${specialist ? `${specialist} ` : ""}specialist`;
   const says = {
     dismissed: "Dismissed",
@@ -1102,12 +1108,16 @@ function findingText(a, { because, state, listId, specialist, rating, rated }) {
     ...FINISHED,
     specialist: `Waits for ${by}, not for you`,
     decided: `Decided by ${by}: goes ahead unless you dismiss it`,
-    skip: "Rated Skip: goes ahead unless you dismiss it"
+    skip: "Rated Skip: goes ahead unless you dismiss it",
+    comment: "Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do",
+    question: "Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do"
   }[because];
-  if (says) return says;
-  const again = a.outdated?.includes("outcome") && FINISHED[a.status] && because !== "comment" ? "Found again since the outcome below. " : "";
-  const why = because === "doubt" ? `Waits for you: ${rating.holds}. ` : WAITS[because] ?? "";
-  return `${again}${why}${listId ? "Agreed when you approve the list" : "Not decided"}`;
+  const unused = ignored && !["approval", "dismissed", "fixed", "moot"].includes(because) ? `. A decision on record isn’t used: ${ignored}` : "";
+  if (says) return `${says}${FINISHED[because] && unanswered ? ". What you wrote has no answer yet" : ""}${unused}`;
+  const lost = (what) => a.outdated?.includes(`unrecorded:${what}`);
+  const again = !a.outdated?.includes("outcome") || !FINISHED[a.status] ? "" : lost("outcome") ? `The outcome below was ${UNRECORDED}. ` : "Found again since the outcome below. ";
+  const why = because === "before" && lost("verdict") ? `You dismissed this, but that was ${UNRECORDED}. ` : because === "doubt" ? `Waits for you: ${holds}. ` : WAITS[because] ?? "";
+  return `${again}${why}${listId ? "Agreed when you approve the list" : "Not decided"}${unused}`;
 }
 function said({ box, saved, fresh, sending, result, landed, fail }) {
   if (box.draft != null ? box.sending : sending) return "Saving…";
@@ -1256,8 +1266,13 @@ function FindingBox({ view }) {
     /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: findingText(a, view) })
   ] }) });
 }
-var listText = (a, { state }) => {
-  if (state !== "open") return a.verdict === "accept" ? "Approved: every finding not dismissed is agreed" : "Nothing here waits for you";
+var listText = (a, { state, specialists }) => {
+  if (state !== "open") {
+    const others = specialists ? `${specialists} finding${specialists === 1 ? " is" : "s are"} with a specialist.` : "";
+    if (a.verdict !== "accept") return "Nothing here waits for you";
+    return others ? `Approved. ${others}` : "Approved: every finding not dismissed is agreed";
+  }
+  if (a.verdict === "accept" && a.outdated?.includes("unrecorded:verdict")) return `Approved, but that was ${UNRECORDED}: approve again to agree`;
   return a.verdict === "accept" ? "Approved before, but not what came or changed since: approve again to agree with that too" : "Not approved yet";
 };
 function ApproveBox({ view }) {
@@ -3020,7 +3035,7 @@ var REVIEW_FIELDS = (
     notes { note kind level on name dom }
     items { on type dom level casesCount }
     walkthrough
-    findings { finding name dom level listId }
+    findings { finding name dom level listId ignored }
     cards { target holds }
     lists { key targets }
     summaryLive { targets }

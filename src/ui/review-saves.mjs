@@ -36,9 +36,14 @@ const KEPT = ['outcome', 'outcomeTree', 'resolved', 'status', 'proposedBy', 'cas
 const hasContent = (a) => [...EDITABLE, 'outcome', 'factors', 'decision'].some((k) => (Array.isArray(a[k]) ? a[k].length : a[k] != null && a[k] !== ''));
 
 // What AnswerInput carries of an entry: the target and the fields the reviewer edits.
-export function answerInput(id, entry) {
+// A verdict on findings goes only when it is what changes: the server keeps the one it has.
+export function answerInput(id, entry, change = entry) {
   const input = { target: id };
   for (const k of EDITABLE) if (entry[k] != null) input[k] = entry[k];
+  if (/^(finding|at):/.test(id)) {
+    if ('verdict' in change) input.verdict = entry.verdict || null;
+    else delete input.verdict;
+  }
   return input;
 }
 
@@ -90,9 +95,10 @@ export function useSaveAnswer() {
   const [mutate] = useMutation(doc(ANSWER));
   return useCallback((id, change, { seenVersion } = {}) => {
     const saved = reviewIn(client)?.answers.find((a) => a.target === id);
-    const entry = entryWith(saved || targetOf(id), typeof change === 'function' ? change(saved || {}) : change);
+    const changed = typeof change === 'function' ? change(saved || {}) : change;
+    const entry = entryWith(saved || targetOf(id), changed);
     return mutate({
-      variables: { input: answerInput(id, entry), ...(seenVersion != null ? { seenVersion } : {}) },
+      variables: { input: answerInput(id, entry, changed), ...(seenVersion != null ? { seenVersion } : {}) },
       optimisticResponse: { answer: answerShape(id, entry) },
       update: (cache, { data }) => putAnswer(cache, data && data.answer),
     }).then((r) => r.data.answer);

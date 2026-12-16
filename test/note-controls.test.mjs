@@ -207,6 +207,57 @@ test('findings are agreed unless dismissed: Dismiss, and Approve list for the re
   assert.equal(p.q('.pw-pill-text').textContent, '3 left to decide', 'the list is no longer left');
 });
 
+test('what a finding says of itself: a comment is the agent’s to answer, a record from before its wording was kept, an unused decision', async () => {
+  const doubt = { target: 'finding:F2', level: 'skip', page: 'low', factors: {}, holds: 'its rating is in doubt' };
+  const p = await page({ state: { ...STATE,
+    findings: [{ ...STATE.findings[0], ignored: 'it doesn’t say which wording it is about (no `of`)' }, STATE.findings[1]],
+    attention: { canCorrect: false, correctable: [], items: { 'finding:F2': doubt } },
+    answers: [{ finding: 'F1', comment: 'hm', outdated: ['comment'] }] } });
+  const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
+  assert.match(text('finding:F1'), /^Your comment has no answer yet\. Nothing is done here until it has, and there’s nothing for you to do\. A decision on record isn’t used: it doesn’t say which wording/);
+  assert.equal(text('finding:F2'), 'Waits for you: its rating is in doubt. Agreed when you approve the list');
+  const now = async (answers, id, want) => {
+    p.server.state.answers = answers;
+    p.push();
+    await p.waitFor(() => want.test(text(id)), `${id} never said ${want}`);
+  };
+  const OLD = /recorded before findings’ wording was kept, so it can’t be matched/;
+  await now([{ finding: 'F2', outcome: 'x', status: 'fixed', outdated: ['outcome', 'unrecorded:outcome'] }], 'finding:F2', OLD);
+  assert.doesNotMatch(text('finding:F2'), /Found again/);
+  await now([{ finding: 'F2', outcome: 'x', status: 'fixed', outdated: ['outcome'] }], 'finding:F2', /^Found again since the outcome below/);
+  await now([{ finding: 'F2', verdict: 'overrule', outdated: ['verdict', 'unrecorded:verdict'] }], 'finding:F2', OLD);
+  await now([{ at: 'findings', verdict: 'accept', outdated: ['F1', 'F2', 'unrecorded:verdict'] }], 'at:findings', OLD);
+  await now([{ finding: 'F2', outcome: 'x', status: 'fixed', comment: 'Thanks', outdated: ['comment'] }], 'finding:F2', /^Fixed: nothing to decide\. What you wrote has no answer yet$/);
+  p.server.state.attention.items['finding:F2'] = { ...doubt, holds: null, specialistState: { state: 'waiting', specialist: 'security' } };
+  await now([{ at: 'findings', verdict: 'accept', outdated: [] }], 'at:findings', /^Approved\. 1 finding is with a specialist\.$/);
+});
+
+test('a verdict names the version it was given on, with what has come back since; a comment sends no verdict', async () => {
+  const p = await page({ state: { ...STATE, version: 'v1.r1' } });
+  const dismiss = () => wrap(p, 'finding:F1').querySelector('[data-verdict="overrule"]');
+  p.server.state.version = 'v1.r2'; // something came back to the reviewer: the page shows it, and has nothing to reload
+  p.server.state.answers = [{ finding: 'F2', outcome: 'No', status: 'not-fixed', outdated: [] }];
+  p.push();
+  await p.waitFor(() => /^Handed back/.test(wrap(p, 'finding:F2').querySelector('[data-rv-state]').textContent), 'never handed back');
+  assert.equal(p.q('.rv-notice, .ia-notice'), null);
+  dismiss().click();
+  await p.waitFor(() => dismiss().getAttribute('aria-pressed') === 'true', 'never dismissed');
+  assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: 'overrule', seen: 'v1.r2' });
+  p.openOn('finding:F1', 'comment');
+  const box = p.q('.ia-panel textarea');
+  Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(box, 'why');
+  box.dispatchEvent(new p.w.Event('input', { bubbles: true }));
+  box.closest('form').requestSubmit();
+  await p.waitFor(() => posts(p).at(-1).comment === 'why', 'the comment was never sent');
+  assert.deepEqual(posts(p).at(-1), { finding: 'F1', comment: 'why' });
+  p.server.state.answers = [{ finding: 'F1', verdict: 'overrule', comment: 'why', outdated: [] }];
+  p.push();
+  await p.waitFor(() => dismiss().getAttribute('aria-pressed') === 'true', 'the dismissal never came back');
+  dismiss().click();
+  await p.waitFor(() => posts(p).length === 3, 'never taken back');
+  assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: null, comment: 'why', seen: 'v1.r2' });
+});
+
 test('Approve list is also at the end of the findings: one box drawn twice, so pressing either shows in both', async () => {
   const p = await page();
   const both = () => [...p.d.querySelectorAll('[data-rv="at:findings"]')];

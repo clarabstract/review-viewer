@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node
 import path from 'node:path';
 import envPaths from 'env-paths';
 import { updateFile, writeFileAtomically as atomicWrite } from './file-update.mjs';
-import { isObject } from './util.mjs';
+import { isObject, specialistKey } from './util.mjs';
 
 export class ReviewerError extends Error {}
 
@@ -117,8 +117,8 @@ export function writeProfile(root, name, text, hash) {
 }
 
 // The specialists a profile says decide alone, by name in lower case: the rows
-// of its Specialists table whose "Decides alone" begins with yes. "Specialist
-// agent: security" is named security.
+// of its Specialists table whose "Decides alone" says exactly yes. "Specialist
+// agent: security" is named security (specialistKey).
 export function decidesAlone(text) {
   const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
   const out = new Set();
@@ -129,8 +129,8 @@ export function decidesAlone(text) {
     if (!at) {
       const [who, alone] = [/^specialist$/i, /^decides alone$/i].map((re) => row.findIndex((c) => re.test(c)));
       at = { who, alone };
-    } else if (at.who >= 0 && at.alone >= 0 && /^yes\b/i.test(row[at.alone] ?? '')) {
-      const name = (row[at.who] ?? '').replace(/^specialist agent:\s*/i, '').split(',')[0].trim().toLowerCase();
+    } else if (at.who >= 0 && at.alone >= 0 && /^yes$/i.test(row[at.alone] ?? '')) {
+      const name = specialistKey(row[at.who]);
       if (name) out.add(name);
     }
   }

@@ -13,10 +13,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { folderReader } from './readers.mjs';
 import { updateFile } from './file-update.mjs';
-import { isObject } from './util.mjs';
+import { UNRECORDED } from './select-review.mjs';
+import { isObject, specialistKey, specialistName } from './util.mjs';
 
 export const RATINGS_FILE = 'review/attention.json';
 export const PROVENANCE_FILE = 'review/provenance.yaml';
+export const FINDING_DECISIONS_FILE = 'review/findings-provenance.yaml';
 // The rater's levels, and how today's pages draw them (data-attention).
 export const PAGE_LEVEL = { review: 'high', maybe: 'normal', skip: 'low' };
 export const LEVEL_LABEL = { review: 'Look', maybe: 'Maybe', skip: 'Skip' };
@@ -54,6 +56,8 @@ export function attentionConfig(adapter) {
     // the skill's provenance record, where a decision confirmed on the page
     // is written as a `told` entry (attention-rater's provenance-format.md)
     provenance: a.provenance ?? PROVENANCE_FILE,
+    // the decisions on findings that are still open: git never gets this one, since a decision can describe a weakness that is still there
+    findingDecisions: a.findingDecisions ?? FINDING_DECISIONS_FILE,
     targetOf: a.targetOf ?? ((ref) => `on:${ref}`),
     // asked once per process; a failure counts as no rater
     rater: () => (rater ??= Promise.resolve(a.rater ? a.rater() : null).catch(() => null)),
@@ -230,6 +234,40 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
   return out;
 }
 
+// What the entry on record for finding `id` is worth: { by: the specialist it
+// names, counts: whether it is a specialist's word on the finding as it reads
+// now, alone: whether that specialist decides alone, why: why it isn't used,
+// or null }. `routed`: the specialist the finding's rating sends it to.
+export function decisionOn(id, entry, judge, routed = null) {
+  if (!isObject(entry)) return { by: '', counts: false, alone: false, why: null };
+  const sr = entry.origin === 'specialist' ? entry : entry['specialist-review'];
+  // what the reviewer decided themselves is no specialist's
+  if (!isObject(sr)) return { by: '', counts: false, alone: false, why: entry.origin === 'told' ? null : 'it isn\u2019t marked as a specialist\u2019s (origin: specialist)' };
+  const by = typeof sr.specialist === 'string' ? specialistName(sr.specialist) : '';
+  const of = entry.of ?? sr.of;
+  const wrong = !by ? 'it doesn\u2019t name the specialist'
+    : of == null ? 'it doesn\u2019t say which wording it is about (no `of`)'
+      : of !== judge.sum(id) ? 'it is about an earlier wording (another `of`)'
+        : routed && specialistKey(by) !== specialistKey(routed) ? `it is by the ${by} specialist, and the finding is with the ${routed} specialist` : null;
+  const alone = Boolean(by) && judge.alone(by);
+  const decides = entry.origin === 'specialist' || sr.outcome === 'decided';
+  return { by, counts: !wrong, alone, why: wrong ?? (decides && !alone ? `the reviewer\u2019s profile doesn\u2019t say that the ${by} specialist decides alone, so it needs approval` : null) };
+}
+
+// The entries on record for findings, by their key: an open one's in its own
+// file, a finished one's in the provenance record. With both, the one that is about the finding as it reads now.
+export function findingDecisions(dir, att, judge) {
+  const open = readProvenance(dir, att.findingDecisions);
+  const out = { ...readProvenance(dir, att.provenance) };
+  const ofOf = (e) => e?.of ?? e?.['specialist-review']?.of;
+  for (const [key, entry] of Object.entries(open)) {
+    const sum = judge.sum(key);
+    if (!key.startsWith('finding:') || (isObject(out[key]) && ofOf(out[key]) === sum && ofOf(entry) !== sum)) continue;
+    out[key] = entry;
+  }
+  return out;
+}
+
 // A finding's rating may let it go ahead without the reviewer, so nothing in
 // it is taken on its word. Its level comes from its factors, never the one
 // stored: without the rule, or with factors the rule can't take, it is
@@ -240,19 +278,18 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
 function findingView(id, ref, item, { rate, judge, entry, corrections, decision }) {
   const stale = judge.staleFactors(id);
   if (stale) corrections = null;
-  const specialist = typeof item.specialist === 'string' && item.specialist ? item.specialist : null;
-  const sr = isObject(entry) && (entry.origin === 'specialist' ? entry : entry['specialist-review']);
-  const by = isObject(sr) && typeof sr.specialist === 'string' ? sr.specialist.trim() : '';
-  const counts = by && entry.of === judge.sum(id) && (!specialist || by.toLowerCase() === specialist.toLowerCase());
+  const specialist = typeof item.specialist === 'string' && specialistName(item.specialist) ? specialistName(item.specialist) : null;
+  const { by, counts, alone } = decisionOn(id, entry, judge, specialist);
   let specialistNow = specialistState({ specialist }, counts ? entry : null);
-  if (specialistNow?.state === 'decided' && !judge.alone(by)) specialistNow = { ...specialistNow, state: 'needs-approval' };
+  if (specialistNow && counts) specialistNow.specialist = by;
+  if (specialistNow?.state === 'decided' && !alone) specialistNow = { ...specialistNow, state: 'needs-approval' };
   let now;
   try {
     now = rate(correctedFactors(item, corrections), { specialist, specialistCantDecide: Boolean(specialist) && specialistNow?.state === 'cant-decide' });
   } catch {
     return null;
   }
-  const holds = stale ? 'the reviewer corrected the rating of an earlier wording'
+  const holds = stale ? (stale === 'unrecorded' ? `the rating was corrected, but that was ${UNRECORDED}` : 'the rating was corrected for an earlier wording')
     : item.factors?.decided?.origin === 'specialist' && specialistNow?.state !== 'decided' ? 'its rating rests on a specialist\u2019s decision that isn\u2019t on record' : null;
   return {
     ref, level: now.level, page: PAGE_LEVEL[now.level] ?? null, route: now.route ?? 'reviewer', step: now.step ?? null,
@@ -380,8 +417,9 @@ const parsedOr = (text, fallback) => {
 // that entry's text changes; the rest of the file, comments included, stays
 // byte for byte, and the write is checked to have left every other entry as
 // it was before it replaces the file, all under the file's lock
-// (file-update.mjs). Returns the entry as it now stands.
-export function writeTold(dir, file, ref, { quote, date }) {
+// (file-update.mjs). `was`: the entry it has in another file, when this one
+// has none. Returns the entry as it now stands.
+export function writeTold(dir, file, ref, { quote, date }, was = undefined) {
   if (typeof ref !== 'string' || !ref) throw new AttentionError('the item has no reference');
   const full = path.resolve(dir, file);
   const rel = path.relative(path.resolve(dir), full);
@@ -393,7 +431,7 @@ export function writeTold(dir, file, ref, { quote, date }) {
     if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
     if (doc.contents !== null && !isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
     const before = doc.toJSON() ?? {};
-    const { entry, changed } = toldEntry(before[ref], { quote, date }, ref);
+    const { entry, changed } = toldEntry(before[ref] ?? was, { quote, date }, ref);
     result = entry;
     if (!changed) return undefined;
     const want = { ...before, [ref]: entry };

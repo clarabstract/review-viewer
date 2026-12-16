@@ -180,12 +180,15 @@ const cleanText = (v, field) => {
 export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeTree', 'status'];
 // What an outcome on a finding says became of it (--status): fixed or moot
 // finish the finding; not-fixed, or no status, leaves it to the reviewer.
+// `answered` isn't given: it is stored for an outcome that only replies to what
+// the reviewer wrote there (see the outcome command), and leaves the finding as it stood.
 export const OUTCOME_STATUSES = ['fixed', 'moot', 'not-fixed'];
+export const ANSWERED = 'answered';
 // Written only by the server, when the reviewer records a proposed answer
 // (see recordProposal), or as what a record on a finding was made of (see
 // finding-records.mjs); a page that sends it back is not refused, and not
 // believed either.
-export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'outcome-of', 'factors-of'];
+export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'outcome-of', 'factors-of', 'comment-of', 'back-of'];
 // Worked out by the server for the page (see casesState and markOutdated), never stored; a
 // page that sends an entry back with it is not refused.
 export const DERIVED_FIELDS = ['casesChanged', 'outdated'];
@@ -338,7 +341,9 @@ export function casesState(targets, entry) {
 // `targets` may be null when the plan can't be read; then only an address
 // already in the file works. `status` (OUTCOME_STATUSES, findings only) says
 // what became of a finding; a new outcome without one drops an earlier one.
-export function setOutcome(entries, address, text, { targets = null, now = new Date(), status } = {}) {
+// `reply(entry)`: for one without, the status it has as an answer to the
+// reviewer's comment, or null (replyStatus in finding-records.mjs).
+export function setOutcome(entries, address, text, { targets = null, now = new Date(), status, reply = null } = {}) {
   const named = ADDRESS_FIELDS.filter((f) => address[f] !== undefined && address[f] !== null);
   if (named.length !== 1) throw new FileError('name exactly one of --note, --on, --at and --finding');
   const outcome = cleanText(text, 'the outcome');
@@ -358,7 +363,8 @@ export function setOutcome(entries, address, text, { targets = null, now = new D
   }
   const next = entries.slice();
   const { status: _old, ...base } = i >= 0 ? entries[i] : key;
-  const entry = { ...base, outcome, resolved: now.toISOString(), ...(status ? { status } : {}) };
+  const becomes = status || (reply?.(i >= 0 ? entries[i] : key) ?? null);
+  const entry = { ...base, outcome, resolved: now.toISOString(), ...(becomes ? { status: becomes } : {}) };
   if (i >= 0) next[i] = entry;
   else next.push(entry);
   return { entries: next, entry };

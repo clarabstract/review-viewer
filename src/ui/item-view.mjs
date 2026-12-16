@@ -11,7 +11,7 @@ export function viewOf(review, target) {
   const { index, selection, ratings, fails } = review;
   const answer = index.answer(target);
   const questions = index.questions(target);
-  const { state, level, needsCases, listId, because = null, specialist = null } = selection.get(target);
+  const { state, level, needsCases, listId, because = null, specialist = null, unanswered = false, specialists = 0 } = selection.get(target);
   const rating = ratings[target];
   const outcomeNew = index.outcomeNew(target);
   return {
@@ -21,10 +21,12 @@ export function viewOf(review, target) {
     asks: Boolean(selection.targets[target]) && (isDecision(target) || needsCases),
     name: index.label(target),
     answer,
-    state, level, listId, because, specialist,
+    state, level, listId, because, specialist, unanswered, specialists,
+    ignored: index.ignored(target), // why a decision on record for a finding isn't used
     done: Boolean(selection.targets[target]?.done), // nothing in it is open, so Hide approved leaves it out
     rated: Boolean(rating),
     rating: rating ? rating.level : null,
+    holds: rating?.holds ?? null, // why a finding's level doesn't let it go ahead
     page: rating ? rating.page : null, // the level the rating gives it on the page, over the document's
     comments: answer && answer.comment ? 1 : 0,
     outcome: Boolean(answer && answer.outcomeTree),

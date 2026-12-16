@@ -58,6 +58,9 @@ export function useReview() {
 
 const connectionReduce = (s, ev) => reduce(s, ev, ev.now);
 
+// the document's part of Review.version: what comes back to the reviewer on a finding shows without a reload
+const drawnVersion = (v) => v.split('.')[0];
+
 export function LiveRoot({ status, config, text, contentDetail = () => null, children }) {
   const client = useApolloClient();
   const cfg = () => config() || {};
@@ -71,7 +74,8 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
   const review = useReview();
   const [pageVersion, setPageVersion] = useState(null);
   const [redrawing, setRedrawing] = useState(false);
-  if (review && pageVersion === null) setPageVersion(review.version);
+  const reviewVersion = review ? drawnVersion(review.version) : null;
+  if (review && pageVersion === null) setPageVersion(reviewVersion);
   const expired = connection.status === 'expired';
 
   function reload(params) {
@@ -82,14 +86,14 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
   }
   // before the change is sent: the version it makes is the page's own
   function ownChange() {
-    if (!review || review.version !== pageVersion) return { redraw: () => Promise.resolve(null), none: () => {} };
+    if (!review || reviewVersion !== pageVersion) return { redraw: () => Promise.resolve(null), none: () => {} };
     setRedrawing(true);
     const none = () => setRedrawing(false);
     return {
       none,
       redraw: () => client.query({ query: doc(REDRAW), fetchPolicy: 'network-only' }).then(({ data }) => {
         flushSync(() => {
-          setPageVersion(data.review.version);
+          setPageVersion(drawnVersion(data.review.version));
           none();
         });
         return data.review;
@@ -208,7 +212,7 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
 
   // the notice: a version other than the first, code other than the page's, a version that can't be read
   useEffect(() => {
-    if (review && pageVersion !== null && !redrawing && review.version !== pageVersion) dispatchNotice({ type: 'content', target: review.version, detail: contentDetail(review) });
+    if (review && pageVersion !== null && !redrawing && reviewVersion !== pageVersion) dispatchNotice({ type: 'content', target: reviewVersion, detail: contentDetail(review) });
   }, [review, pageVersion, redrawing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const build = cfg().build;

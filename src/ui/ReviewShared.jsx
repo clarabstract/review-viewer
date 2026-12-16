@@ -66,6 +66,7 @@ export function ReviewShared({ children }) {
   const index = useMemo(() => indexReview(review, wordsOf(window.REVIEW_SERVER), selection), [review, selection]);
   const ratings = useMemo(() => Object.fromEntries(((review && review.attention && review.attention.items) || []).map((r) => [r.target, r])), [review]);
 
+  const cameBack = review?.version.split('.')[1];
   const [fails, setFails] = useState({});
   const [readAll, setReadAll] = useState({ n: 0, marks: {} });
   const [pill, setPill] = useState(null); // the pill whose popup is open
@@ -97,8 +98,8 @@ export function ReviewShared({ children }) {
   const actions = useMemo(() => ({
     save,
     // a tick records the cases as the page shows them, so it says which version that is
-    // as a verdict on findings does: it is on what the page shows, not on what came since
-    judge: (id, verdict) => save(id, { verdict, outdated: [] }, verdict ? { seenVersion: pageVersion } : {}),
+    // as a verdict on findings does, and what has come back to the reviewer on them by now: it is on what the page shows, not on what came since
+    judge: (id, verdict) => save(id, { verdict, outdated: [] }, { seenVersion: cameBack ? `${pageVersion}.${cameBack}` : pageVersion }),
     tickCases: (id, on) => save(id, { cases: on ? 'reviewed' : '', casesChanged: '' }, on ? { seenVersion: pageVersion } : {}),
     markSeen,
     markAllRead(marks) {
@@ -117,7 +118,7 @@ export function ReviewShared({ children }) {
     openPanel: (target, el, preview) => panel.current?.openFrom(target, el, preview),
     openThread: (target, mode, from) => panel.current?.openThread(target, mode, from) ?? false,
     panel,
-  }), [save, drafts, markSeen, pageVersion]);
+  }), [save, drafts, markSeen, pageVersion, cameBack]);
 
   // the one-time handover of what this browser kept before the server did
   useEffect(() => {

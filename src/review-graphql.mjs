@@ -10,7 +10,7 @@
 
 import { GraphQLError, GraphQLScalarType } from 'graphql';
 import { createSchema, createYoga, maskError } from 'graphql-yoga';
-import { CommandError } from './command-error.mjs';
+import { CommandError, refusalOf } from './command-error.mjs';
 import { targetId } from './review-address.mjs';
 
 export const GRAPHQL_PATH = '/graphql';
@@ -66,7 +66,7 @@ export const typeDefs = /* GraphQL */ `
   type Heartbeat { at: String! }
 
   type Review {
-    "Changes whenever the page would."
+    "Changes whenever the page would, and, after a dot, whenever something on a finding comes back to the reviewer. A verdict on a finding or a list names it as it was seen."
     version: String!
     "The running code: a page served by other code is out of date."
     build: String!
@@ -111,7 +111,7 @@ export const typeDefs = /* GraphQL */ `
   "level: high, normal or low, null when unrated. casesCount: how many cases it has to tick, null when it takes no tick."
   type Item { on: ID!, type: String, dom: String, level: String, casesCount: Int }
   "listId: the target whose approval agrees with it (the list it is in), null when it is in none."
-  type Finding { finding: ID!, name: String, dom: String, level: String, listId: ID }
+  type Finding { finding: ID!, name: String, dom: String, level: String, listId: ID, "Why a decision on record for it isn't used, or null." ignored: String }
   "target: the item's, or #<element id> for one with no address. holds: every target inside it, at any depth."
   type Card { target: ID!, holds: [ID!]! }
   type TargetList { key: ID!, targets: [ID!]! }
@@ -141,13 +141,13 @@ export const typeDefs = /* GraphQL */ `
     outcome: String
     outcomeTree: JSON
     resolved: String
-    "fixed, moot or not-fixed: what an outcome on a finding says became of it."
+    "fixed, moot, not-fixed, or answered (it only answers a comment): what an outcome on a finding says became of it."
     status: String
     "The question whose proposed answer this is, while unchanged."
     proposedBy: ID
     "changed or unrecorded: a cases tick that no longer counts."
     casesChanged: String
-    "What of it no longer counts, since what it was about changed: verdict, outcome or factors on a finding; on an approved list, the findings it doesn't cover."
+    "What of it no longer counts, since what it was about changed: verdict, outcome, factors or comment (it has no answer yet) on a finding; on an approved list, the findings it doesn't cover. unrecorded:<which> with it: from before its wording was kept."
     outdated: [String!]
     factors: JSON
     decision: Decision
@@ -257,10 +257,10 @@ const JSONScalar = new GraphQLScalarType({
   name: 'JSON',
   serialize: (v) => v,
   parseValue: () => {
-    throw new GraphQLError('JSON is output only');
+    throw new CommandError('BAD_INPUT', 'JSON is output only');
   },
   parseLiteral: () => {
-    throw new GraphQLError('JSON is output only');
+    throw new CommandError('BAD_INPUT', 'JSON is output only');
   },
 });
 
@@ -268,21 +268,14 @@ const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 const TARGET = /^(note|on|at|finding):(.+)$/s;
 const addressOfTarget = (id) => {
   const m = TARGET.exec(id);
-  if (!m) throw new GraphQLError(`${String(id).slice(0, 60)} is not a target: it should be note:, on:, at: or finding: and a name`, { extensions: { code: 'BAD_INPUT' } });
+  if (!m) throw new CommandError('BAD_INPUT', `${String(id).slice(0, 60)} is not a target: it should be note:, on:, at: or finding: and a name`);
   return { [m[1]]: m[2] };
 };
 const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
 
-// The review's own refusals reach the page with their message and code;
-// anything else is masked by Yoga.
-const run = async (fn) => {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof CommandError) throw new GraphQLError(e.message, { extensions: { code: e.code } });
-    throw e;
-  }
-};
+// The review's own refusals (CommandError) reach the page with their message
+// and code; anything else is masked (maskError below).
+const run = async (fn) => fn();
 
 // The rating the attention popup shows for `id` now, or null.
 const ratingOf = (review, id) => {
@@ -304,7 +297,8 @@ const resolvers = {
   Mutation: {
     answer: (_, { input, seenVersion }, { review }) => run(() => {
       const { target, ...fields } = input;
-      const data = { ...addressOfTarget(target), ...defined(fields), ...(seenVersion != null ? { seen: seenVersion } : {}) };
+      // a verdict of null takes one back; left out, the one on file stays (commands.answer)
+      const data = { ...addressOfTarget(target), ...defined(fields), ...(fields.verdict === null ? { verdict: null } : {}), ...(seenVersion != null ? { seen: seenVersion } : {}) };
       return review.views.answer(review.commands.answer(data));
     }),
     ask: (_, { target, text, key }, { review }) => run(() => review.views.question(review.commands.ask({ ...addressOfTarget(target), text }, key))),
@@ -391,6 +385,9 @@ export function createGraphql({ log, maxBodySize }) {
     maskedErrors: {
       isDev: false,
       maskError: (error, message) => {
+        // told by our own mark: yoga may check against another copy of graphql than the one the error is from
+        const refusal = refusalOf(error);
+        if (refusal) return typeof error.toJSON === 'function' ? error : new GraphQLError(refusal.message, { extensions: { code: refusal.code } });
         const masked = maskError(error, message, false);
         if (masked !== error) log(`GraphQL request failed: ${error?.originalError?.stack ?? error?.stack ?? error}`);
         return masked;
