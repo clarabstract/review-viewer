@@ -147,6 +147,7 @@ export function PreviewPopover() {
       data-preview=""
       role="region"
       aria-label="Preview"
+      tabIndex={-1} // a press on its text takes focus, so leaving what opened it doesn't put it away
       hidden={!shown}
       ref={refs.setFloating}
       style={floatingStyles}

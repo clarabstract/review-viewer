@@ -1,7 +1,7 @@
 // Links to things on the page in a real browser: in the list of changes, in
 // what a reply says, and the commits named there.
 import { expect, test } from './page.mjs';
-import { serveChanged } from './serve.mjs';
+import { serveChanged, serveKind } from './serve.mjs';
 
 const SLUG = 'expiry-judged-before-key-fetch';
 const item = (kind, id, over = {}) => ({ kind, id, title: id, code: true, body: `About ${id}.`, target: { on: id }, ...over });
@@ -133,4 +133,55 @@ test('a tag that says what it means: on hover, focus or a press, and in words al
     await expect(preview(page).locator('span.doc-tag')).toHaveText('medium');
     await expect(preview(page).locator('button.doc-tag')).toHaveCount(0);
   }
+});
+
+test('a press on the text of a preview leaves it open, and what is selected there stays selected', async ({ page, isMobile }) => {
+  await open(page);
+  const link = page.locator(`.chg-strip a[href="#finding-finding-${SLUG}"]`);
+  const text = preview(page).locator('.doc-body p, p').filter({ hasText: 'It should be judged after' }).first();
+  if (isMobile) {
+    await link.tap();
+    await text.tap();
+  } else {
+    await page.keyboard.press('Tab');
+    await link.focus();
+    await expect(text).toBeVisible();
+    const box = await text.boundingBox();
+    await page.mouse.move(box.x + 5, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 120, box.y + 8, { steps: 5 });
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+    expect(await page.evaluate(() => String(getSelection()).length)).toBeGreaterThan(3);
+  }
+  await page.waitForTimeout(700);
+  await expect(text).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(preview(page)).toBeHidden();
+});
+
+test('icons: one to a row that has its own, none over the words in the contents, and none left at the end of a line', async ({ page }) => {
+  const s = await serveKind('plan');
+  await page.goto(s.url);
+  await expect(page.locator('.pw-pill')).toBeVisible();
+  const twice = await page.locator('.doc-callout li').evaluateAll((rows) => rows.filter((r) => r.querySelector(':scope > .doc-kind svg') && r.querySelector(':scope > .doc-kind + a.ref .kind-icon')).length);
+  expect(twice).toBe(0);
+  const apart = (links) => links.filter((a) => {
+    const icon = a.querySelector('.kind-icon svg')?.getBoundingClientRect();
+    if (!icon?.width) return false;
+    const walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest('.kind-icon') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+    const range = document.createRange();
+    const first = walk.nextNode();
+    range.setStart(first, 0);
+    range.setEnd(first, 1);
+    const letter = range.getBoundingClientRect();
+    return letter.left < icon.right - 0.5 || letter.top > icon.bottom;
+  }).map((a) => a.textContent);
+  expect(await page.locator('main a.ref').evaluateAll(apart)).toEqual([]);
+  const menu = page.locator('.menu-btn');
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.toc-nav .toc-sec').evaluateAll((all) => all.forEach((d) => { d.open = true; }));
+  const links = page.locator('.toc-nav .toc-sec ul a');
+  expect(await links.count()).toBeGreaterThan(5);
+  expect(await links.evaluateAll(apart)).toEqual([]);
 });

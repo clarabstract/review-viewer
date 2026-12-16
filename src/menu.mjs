@@ -26,7 +26,7 @@ html.menu-open { overflow: hidden; scrollbar-gutter: stable; }
   .menu-body .toc { border: 0; background: transparent; padding: 0; margin: 0; }
   .menu-body .toc > summary { display: none; }
   .menu-body .toc-index a { min-height: 44px; display: inline-flex; align-items: center; box-sizing: border-box; }
-  .menu-body .toc a { min-height: 44px; display: flex; align-items: center; box-sizing: border-box; }
+  .menu-body .toc a { min-height: 44px; align-content: center; box-sizing: border-box; } /* a block: in a flex box the icon and the words would be indented each on its own */
   .menu-body .view-ctl button, .menu-body .chg-ctl [type=text], .menu-body .chg-ctl button { min-height: 44px; }
   .menu-body .chg-ctl [type=text] { font-size: 16px; }
   .menu-btn:focus-visible, .menu-close:focus-visible { outline-offset: -3px; }

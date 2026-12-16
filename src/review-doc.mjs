@@ -370,8 +370,9 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(-
 code, pre { font-family: var(--mono); font-size: 0.9em; }
 a { color: var(--accent); text-underline-offset: 2px; }
 a.ref { text-decoration: none; } a.ref:hover { text-decoration: underline; } a.ref code { color: inherit; }
-/* the icon of the kind of thing a link goes to; the word joiner after it keeps it on the line of the first word. In the flow, not positioned: a page has thousands */
+/* the icon of the kind of thing a link goes to; it keeps to the line of the first word, by the word joiner after it. In the flow, not positioned: a page has thousands */
 .kind-icon svg { width: 1em; height: 1em; margin-right: 0.2em; vertical-align: -0.125em; }
+.kind-icon { white-space: nowrap; }
 .kind-icon::after { content: "\\2060"; }
 .kind-icons { position: absolute; }
 .ref-gone { color: var(--muted); cursor: help; }

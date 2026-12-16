@@ -15,10 +15,11 @@ const PARTS = /(`[^`]*`|\{[^{}]+\})/;
 
 // `control`: the text is in a link, a button or a summary, which is what takes focus and taps.
 // `links`: false in a link, which can hold no other: what it names is code there.
-function Inline({ text, control = false, links = true }) {
+// `afterIcon`: an icon of the kind stands before the text, so a link it starts with has none.
+function Inline({ text, control = false, links = true, afterIcon = false }) {
   const document = useDocument();
-  const named = (name, to, label) => (to && !links ? <code>{label}</code> : to ? (
-    <ItemLink to={to.dom}>
+  const named = (name, to, label, first) => (to && !links ? <code>{label}</code> : to ? (
+    <ItemLink to={to.dom} icon={!(first && afterIcon)}>
       <code><Refs text={label} control /></code>
     </ItemLink>
   ) : (
@@ -27,16 +28,16 @@ function Inline({ text, control = false, links = true }) {
   return String(text ?? '')
     .replace(/\s*\n\s*/g, ' ')
     .split(PARTS)
+    .filter(Boolean)
     .map((part, i) => {
-      if (!part) return null;
       if (/^`[^`]*`$/.test(part)) {
         const name = part.slice(1, -1);
-        return <Fragment key={i}>{named(name, linkOf(document, name), name)}</Fragment>;
+        return <Fragment key={i}>{named(name, linkOf(document, name), name, i === 0)}</Fragment>;
       }
       const ref = /^\{([^{}]+)\}$/.exec(part);
       const to = ref && linkOf(document, ref[1]);
       // braces around words that name nothing are just braces
-      if (to || (ref && !/\s/.test(ref[1]))) return <Fragment key={i}>{named(ref[1], to, to?.label ?? ref[1])}</Fragment>;
+      if (to || (ref && !/\s/.test(ref[1]))) return <Fragment key={i}>{named(ref[1], to, to?.label ?? ref[1], i === 0)}</Fragment>;
       return <Refs key={i} text={part} control={control} />;
     });
 }
@@ -56,6 +57,6 @@ export const Prose = memo(function Prose({ text }) {
 });
 
 // Prose as one run of text, its paragraphs joined by a space (fields, tags).
-export const InlineProse = memo(function InlineProse({ text, control, links }) {
-  return <Inline text={paragraphsOf(text).join(' ')} control={control} links={links} />;
+export const InlineProse = memo(function InlineProse({ text, control, links, afterIcon }) {
+  return <Inline text={paragraphsOf(text).join(' ')} control={control} links={links} afterIcon={afterIcon} />;
 });

@@ -645,7 +645,7 @@ function ListRow({ row }) {
           <Tag tag={{ text: row.tag, tone: row.tone, icon: row.icon }} />{' '}
         </>
       )}
-      <InlineProse text={row.text} />
+      <InlineProse text={row.text} afterIcon={Boolean(row.tag != null && row.icon)} />
       {row.why && (
         <>
           {' '}

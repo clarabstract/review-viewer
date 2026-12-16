@@ -9,7 +9,7 @@ const WORDS = {
   variable: 'environment variable',
   'page-part': 'part of the page',
 };
-const wordsOf = (kind) => WORDS[kind] ?? kind.replace(/-/g, ' ');
+const wordsOf = (kind) => (Object.hasOwn(WORDS, kind) ? WORDS[kind] : kind.replace(/-/g, ' '));
 
 // An item, by `kindSlug` and `tags` (document-data.mjs). A component is the
 // sort its icon says it is (a service, a script), and a note's tag says what sort of note.

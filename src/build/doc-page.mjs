@@ -419,7 +419,7 @@ var WORDS = {
   variable: "environment variable",
   "page-part": "part of the page"
 };
-var wordsOf = (kind) => WORDS[kind] ?? kind.replace(/-/g, " ");
+var wordsOf = (kind) => Object.hasOwn(WORDS, kind) ? WORDS[kind] : kind.replace(/-/g, " ");
 function kindOfItem({ kindSlug, tags }) {
   const tag = (tags ?? []).find((t) => t.icon);
   if (kindSlug === "component") return tag ? { icon: tag.icon, words: `${wordsOf(tag.icon)} component` } : { icon: "component", words: "component" };
@@ -1969,18 +1969,17 @@ var Legend = ({ entries }) => /* @__PURE__ */ jsx20("ul", { className: "legend",
 import { Fragment as Fragment12, memo as memo5 } from "react";
 import { jsx as jsx21 } from "react/jsx-runtime";
 var PARTS = /(`[^`]*`|\{[^{}]+\})/;
-function Inline({ text, control = false, links = true }) {
+function Inline({ text, control = false, links = true, afterIcon = false }) {
   const document2 = useDocument();
-  const named = (name, to, label) => to && !links ? /* @__PURE__ */ jsx21("code", { children: label }) : to ? /* @__PURE__ */ jsx21(ItemLink, { to: to.dom, children: /* @__PURE__ */ jsx21("code", { children: /* @__PURE__ */ jsx21(Refs, { text: label, control: true }) }) }) : /* @__PURE__ */ jsx21("code", { children: /* @__PURE__ */ jsx21(Refs, { text: name, control }) });
-  return String(text ?? "").replace(/\s*\n\s*/g, " ").split(PARTS).map((part, i) => {
-    if (!part) return null;
+  const named = (name, to, label, first) => to && !links ? /* @__PURE__ */ jsx21("code", { children: label }) : to ? /* @__PURE__ */ jsx21(ItemLink, { to: to.dom, icon: !(first && afterIcon), children: /* @__PURE__ */ jsx21("code", { children: /* @__PURE__ */ jsx21(Refs, { text: label, control: true }) }) }) : /* @__PURE__ */ jsx21("code", { children: /* @__PURE__ */ jsx21(Refs, { text: name, control }) });
+  return String(text ?? "").replace(/\s*\n\s*/g, " ").split(PARTS).filter(Boolean).map((part, i) => {
     if (/^`[^`]*`$/.test(part)) {
       const name = part.slice(1, -1);
-      return /* @__PURE__ */ jsx21(Fragment12, { children: named(name, linkOf(document2, name), name) }, i);
+      return /* @__PURE__ */ jsx21(Fragment12, { children: named(name, linkOf(document2, name), name, i === 0) }, i);
     }
     const ref = /^\{([^{}]+)\}$/.exec(part);
     const to = ref && linkOf(document2, ref[1]);
-    if (to || ref && !/\s/.test(ref[1])) return /* @__PURE__ */ jsx21(Fragment12, { children: named(ref[1], to, to?.label ?? ref[1]) }, i);
+    if (to || ref && !/\s/.test(ref[1])) return /* @__PURE__ */ jsx21(Fragment12, { children: named(ref[1], to, to?.label ?? ref[1], i === 0) }, i);
     return /* @__PURE__ */ jsx21(Refs, { text: part, control }, i);
   });
 }
@@ -1988,8 +1987,8 @@ var paragraphsOf = (text) => String(text ?? "").split(/\n\s*\n/).map((p) => p.tr
 var Prose = memo5(function Prose2({ text }) {
   return paragraphsOf(text).map((p, i) => /* @__PURE__ */ jsx21("p", { children: /* @__PURE__ */ jsx21(Inline, { text: p }) }, i));
 });
-var InlineProse = memo5(function InlineProse2({ text, control, links }) {
-  return /* @__PURE__ */ jsx21(Inline, { text: paragraphsOf(text).join(" "), control, links });
+var InlineProse = memo5(function InlineProse2({ text, control, links, afterIcon }) {
+  return /* @__PURE__ */ jsx21(Inline, { text: paragraphsOf(text).join(" "), control, links, afterIcon });
 });
 
 // src/doc/Diagram.jsx
@@ -2586,7 +2585,7 @@ function ListRow({ row }) {
       /* @__PURE__ */ jsx25(Tag2, { tag: { text: row.tag, tone: row.tone, icon: row.icon } }),
       " "
     ] }),
-    /* @__PURE__ */ jsx25(InlineProse, { text: row.text }),
+    /* @__PURE__ */ jsx25(InlineProse, { text: row.text, afterIcon: Boolean(row.tag != null && row.icon) }),
     row.why && /* @__PURE__ */ jsxs18(Fragment16, { children: [
       " ",
       /* @__PURE__ */ jsx25("span", { className: "doc-why", children: /* @__PURE__ */ jsx25(InlineProse, { text: row.why }) })
