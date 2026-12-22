@@ -335,17 +335,19 @@ function findingView(id, ref, item, { rate, judge, entry, corrections, decision 
   if (stale) corrections = null;
   const specialist = typeof item.specialist === 'string' && specialistName(item.specialist) ? specialistName(item.specialist) : null;
   const { by, counts, alone } = decisionOn(id, entry, judge, specialist, item.factors?.decided?.origin === 'specialist');
+  const own = decidedOn(decision, entry, judge.sum(id));
+  const corrected = corrections?.decided === 'yes';
+  // the reviewer decided it themselves after the specialist did, so there is nothing left to approve
+  const settled = corrected && own?.earlier === false && entry?.origin === 'told';
   let specialistNow = specialistState({ specialist }, counts ? entry : null);
   if (specialistNow && counts) specialistNow.specialist = by;
-  if (specialistNow?.state === 'decided' && !alone) specialistNow = { ...specialistNow, state: 'needs-approval' };
+  if (specialistNow?.state === 'decided' && !alone && !settled) specialistNow = { ...specialistNow, state: 'needs-approval' };
   let now;
   try {
     now = rate(correctedFactors(item, corrections), { specialist, specialistCantDecide: Boolean(specialist) && specialistNow?.state === 'cant-decide' });
   } catch {
     return null;
   }
-  const own = decidedOn(decision, entry, judge.sum(id));
-  const corrected = corrections?.decided === 'yes';
   const backed = own?.earlier === false || specialistNow?.state === 'decided';
   // Skip only for being decided, on the rater's word
   const claimed = !corrected && !backed && PAGE_LEVEL[now.level] === 'low' && PAGE_LEVEL[rate({ ...correctedFactors(item, corrections), decided: 'no' }).level] !== 'low';
@@ -422,7 +424,8 @@ const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ?
 //     quote is refused, so the reviewer's earlier words aren't replaced. On a
 //     finding, one on another wording (`of`) is replaced: it is no decision on this one
 //   - a `specialist-review` block is kept, except a cant-decide one, which
-//     holds no decision and which the reviewer's decision settles
+//     holds no decision and which the reviewer's decision settles. On a finding a
+//     needs-approval one is settled too: it becomes `decided`, as above
 //   - `own`, `built-on` and `from-solution` are the writing agent's account
 //     of where the item came from; told replaces it (their on, added and
 //     requirements go), and any other field is kept
@@ -436,14 +439,14 @@ export function toldEntry(old, { quote, date, of = null }, ref = 'the item') {
   if (old === undefined || old === null) return { entry: told, changed: true };
   if (!isObject(old)) throw new AttentionError(`the provenance entry for ${ref} isn't a mapping, so it was left as it is`);
   const { origin, quote: _q, date: _d, 'specialist-review': block, ...rest } = old;
-  const sr = of != null && isObject(block) && block.of == null && old.of != null ? { ...block, of: old.of } : block;
+  const sr = of != null && isObject(block) ? { ...block, ...(block.outcome === 'needs-approval' ? { outcome: 'decided' } : {}), ...(block.of == null && old.of != null ? { of: old.of } : {}) } : block;
   if (sr !== undefined && !isObject(sr)) throw new AttentionError(`the specialist-review block of ${ref} isn't a mapping, so it was left as it is`);
   if (origin === 'told') {
     if (of != null && old.of !== of) {
       delete rest.of;
       return { entry: { ...told, ...rest, ...(sr && sr.outcome !== 'cant-decide' ? { 'specialist-review': sr } : {}) }, changed: true };
     }
-    if (String(old.quote ?? '').trim() === quote.trim()) return { entry: old, changed: false };
+    if (String(old.quote ?? '').trim() === quote.trim()) return of != null && block?.outcome === 'needs-approval' ? { entry: { ...old, 'specialist-review': sr }, changed: true } : { entry: old, changed: false };
     throw new AttentionError(`${ref} already records your decision ("${old.quote}"${old.date ? `, ${old.date}` : ''}). It was not replaced: change it in the provenance record itself`);
   }
   if (origin === 'specialist') {

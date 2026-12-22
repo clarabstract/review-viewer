@@ -201,7 +201,7 @@ export function keptDismissals(kept, before, after) {
 // and, as `maybe`, every other finding the reviewer has given no verdict on,
 // since one of it may be what was lost. Those wait until they are settled on the page.
 export function salvagedDismissals(text, targets, answers) {
-  const found = [...text.matchAll(/\bfinding["']?:\s*["']?([^\s"',}]+)["']?,?\s*["']?verdict-of["']?:\s*["']?([\w-]+)/g)];
+  const found = [...text.matchAll(/\bfinding["']?:\s*["']?([^\s"',}]+)["']?,?\s*["']?verdict-of["']?:\s*["']?([\w-]{16})(?![\w-])/g)];
   const out = new Map(found.map(([, finding, of]) => [finding, { finding, 'verdict-of': of }]));
   const now = entriesOf(answers);
   for (const f of targets.findings ?? []) if (!out.has(f.finding) && !now.get(idOf(f))?.verdict) out.set(f.finding, { finding: f.finding, 'verdict-of': findingSum(f), maybe: true });

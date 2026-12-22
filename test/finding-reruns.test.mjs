@@ -511,6 +511,28 @@ test('a specialist\u2019s block holds a finding whoever its rating names, also o
   assert.equal((await both(folder({ now: ONE, rated: look, open: block('decided', { specialist: 'security' }) }), 'decided')).does.a, 'wait');
 });
 
+test('a decision the reviewer types settles a specialist\u2019s that needed their approval', async () => {
+  for (const rated of [{ a: 'look', b: 'skip' }, { a: item('look', { specialist: 'test adequacy' }), b: 'skip' }]) {
+    const byIt = { 'finding:a': { origin: 'specialist', specialist: 'test adequacy', decision: 'd', why: 'w', checked: ['x'], date: '2026-12-15', of: sum(ONE, 'a') } };
+    for (const open of [block('needs-approval'), byIt]) {
+      const dir = folder({ now: ONE, rated, open });
+      assert.equal((await both(dir, 'before')).does.a, 'wait');
+      await serving(dir, async (s) => {
+        const r = await say(s, 'a', 'Do the second one.', await versionOf(s));
+        assert.equal(r.errors ?? null, null);
+      });
+      const after_ = await both(dir, 'after');
+      assert.equal(after_.does.a, 'go');
+      assert.equal(after_.cmd.findings[0].decision.quote, 'Do the second one.');
+      const kept = recorded(dir)['finding:a'];
+      assert.deepEqual([kept.origin, kept['specialist-review'].outcome, kept['specialist-review'].decision], ['told', 'decided', 'd']);
+      // it was said on this wording only
+      change(dir, CHANGED, rated);
+      assert.equal((await both(dir, 'reworded')).does.a === 'go', false);
+    }
+  }
+});
+
 test('test-adequacy, as the rater writes it, is the specialist test adequacy', async () => {
   const r = await both(folder({ now: ONE, rated: { a: item('skip', { specialist: 'test-adequacy' }), b: 'look' }, open: block('needs-approval') }), 'kebab');
   assert.equal(r.does.a, 'wait');
@@ -826,7 +848,7 @@ test('an emptied or damaged dismissals.yaml holds everything, says so, and is pu
     return dir;
   };
   const lose = (dir) => writeFileSync(path.join(dir, 'review/answers.yaml'), 'answers: []\n');
-  const texts = ['', ' \n', '# nothing\n', '{}\n', 'dismissals:\n', 'dismissals: {a: 1}\n', '- finding: a\n', 'dismissals: [a]\n', 'dismissals:\n  - finding: a\n', '{oops'];
+  const texts = ['', ' \n', '# nothing\n', '{}\n', 'dismissals:\n', 'dismissals: {a: 1}\n', '- finding: a\n', 'dismissals: [a]\n', 'dismissals:\n  - finding: a\n', `dismissals:\n  - finding: a\n    verdict-of: ${sum(ONE, 'a').slice(0, 10)}`, '{oops'];
   for (const text of texts) {
     // while the server runs: it knows what was in it
     await start(async (dir, s, save) => {

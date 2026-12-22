@@ -449,13 +449,14 @@ export const DISMISSALS = 'dismissals.yaml';
 HEADER[DISMISSALS] = ' The findings the reviewer dismissed, kept by the review server so that a\n dismissal lost from answers.yaml is noticed. Never edit it or check it in.';
 // The server writes the list even when there is none in it, so a file without
 // one, or with an entry that isn't one, was emptied or damaged: a FileError.
+const SUM = /^[\w-]{16}$/; // a sum cut short was damaged too (contentHash)
 function parseDismissals(text) {
   let list = [];
   let wrong = null;
   try {
     if (text !== null) list = parse(text)?.dismissals;
     if (!Array.isArray(list)) wrong = 'it has no list of dismissals';
-    else if (!list.every((d) => isObject(d) && d.finding != null && typeof d['verdict-of'] === 'string')) wrong = 'an entry in it isn\u2019t a dismissal';
+    else if (!list.every((d) => isObject(d) && d.finding != null && SUM.test(d['verdict-of']))) wrong = 'an entry in it isn\u2019t a dismissal';
   } catch (e) {
     wrong = String(e.message).split('\n')[0];
   }
