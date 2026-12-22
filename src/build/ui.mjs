@@ -3500,7 +3500,7 @@ function useNow(on, ms = 1e3) {
   return on ? now : Date.now();
 }
 function useChangesSource(notice) {
-  const { data } = useQuery2(doc(CHANGE_SOURCES), { skip: !notice.content || notice.dismissed, fetchPolicy: "network-only" });
+  const { data } = useQuery2(doc(CHANGE_SOURCES), { skip: !notice.content || notice.dismissed, fetchPolicy: "network-only", context: { queryDeduplication: false } });
   const first = data && data.changeSources.sources[0];
   return first ? first.id : null;
 }

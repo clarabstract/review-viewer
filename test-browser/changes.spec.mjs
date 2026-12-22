@@ -92,3 +92,28 @@ test('after a revision, "Reload and show changes" shows what it changed, as the 
   await expect(marked(page)).toHaveCount(1);
   await expect(page.locator('.chg-opt', { hasText: 'Last update' }).locator('input')).toBeChecked();
 });
+
+test('a revision while the page still waits for what it can compare with: the notice asks for itself, and offers the changes', async ({ page }) => {
+  const s = await serveNotes(LINES);
+  let asked = 0;
+  let letGo;
+  const held = new Promise((r) => { letGo = r; });
+  await page.route('**/graphql', async (route) => {
+    if (!(route.request().postData() ?? '').includes('ChangeSources')) return route.fallback();
+    asked += 1;
+    if (asked > 1) return route.fallback();
+    const response = await route.fetch(); // answered as things were
+    await held;
+    return route.fulfill({ response });
+  });
+  await page.goto(s.url);
+  await expect(page.locator('.pw-pill')).toBeVisible();
+  await expect.poll(() => asked).toBe(1);
+  startRevision(s.dir, notesAdapter);
+  await expect(page.locator('.rv-conn')).toContainText('revising');
+  s.write(edited(5, 'The revision reworded this.'));
+  endRevision(s.dir);
+  await expect(page.locator('.rv-update')).toBeVisible();
+  letGo();
+  await expect(page.locator('.rv-update-changes')).toBeVisible();
+});

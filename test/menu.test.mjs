@@ -78,6 +78,7 @@ test('narrow: the button opens the contents as a panel and close puts it away; a
 
 test('in the panel the contents stay live: the detail control answers and What changed has its slot', async () => {
   const p = await open(renderDoc(doc));
+  await waitFor(() => p.d.querySelector('.menu-bar').classList.contains('menu-on'), { message: 'the contents never moved to the menu' });
   p.btn().click();
   await waitFor(() => p.dialog().open, { message: 'the panel never opened' });
   const ctl = p.dialog().querySelector('.view-ctl');

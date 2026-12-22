@@ -35,7 +35,8 @@ function useNow(on, ms = 1000) {
 // Asked of the server, never the cache: the "what changed" control asked at load, before
 // the change, when there may have been nothing to compare with.
 function useChangesSource(notice) {
-  const { data } = useQuery(doc(CHANGE_SOURCES), { skip: !notice.content || notice.dismissed, fetchPolicy: 'network-only' });
+  // a request of its own: one still on its way from before the change (the Changes control's, at load) would answer without it
+  const { data } = useQuery(doc(CHANGE_SOURCES), { skip: !notice.content || notice.dismissed, fetchPolicy: 'network-only', context: { queryDeduplication: false } });
   const first = data && data.changeSources.sources[0];
   return first ? first.id : null;
 }
