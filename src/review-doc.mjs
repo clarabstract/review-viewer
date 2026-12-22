@@ -18,6 +18,9 @@ import { CSS as UI_CSS } from './ui/css.mjs';
 import { esc } from './util.mjs';
 import { compareDocSources } from './doc-diff.mjs';
 import { casesCount, documentTag, listBlocks } from './document-data.mjs';
+import { citeDoc } from './cite-context.mjs';
+import { folderReader } from './readers.mjs';
+import { readSettings, settingsFile } from './reviewer.mjs';
 
 // ---- Links ---------------------------------------------------------------
 
@@ -251,7 +254,7 @@ export function documentOf(doc) {
       ...(kind ? { target: `${kind}:${t[kind]}`, accepts: item.accepts ?? ACCEPTS_DEFAULT[kind] } : {}),
       ...(kind === 'finding' && listId ? { listId } : {}),
       ...(item.about != null ? { about: `on:${item.about}` } : {}),
-      ...(item.codeText ? { codeLines: highlightLines(item.codeText, item.codeLanguage) } : {}),
+      ...(item.codeCites ? { codeCites: item.codeCites.map(({ text, language, ...c }) => ({ ...c, lines: text == null ? null : highlightLines(text, language) })) } : item.codeText ? { codeLines: highlightLines(item.codeText, item.codeLanguage) } : {}),
       blocks: (item.blocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${dom}-d${i + 1}`)),
     });
     return dom;
@@ -318,9 +321,12 @@ export function docAdapter(base) {
   // a rated item gets its level from the ratings file (attention.mjs), over item.level
   const ratingsOf = new WeakMap();
   base = withRatings(base, ratingsOf);
+  // the code an item cites, shown in context (cite-context.mjs), read as the load read the folder
+  const loadsOf = new WeakMap();
+  base = withLoads(base, loadsOf);
   const docs = new WeakMap();
   const docOf = (model) => {
-    if (!docs.has(model)) docs.set(model, rateDoc(base.doc(model), ratingsOf.get(model)));
+    if (!docs.has(model)) docs.set(model, rateDoc(citeDoc(base.doc(model), loadsOf.get(model), { settings: settingsNow() }), ratingsOf.get(model)));
     return docs.get(model);
   };
   return {
@@ -338,6 +344,27 @@ export function docAdapter(base) {
 }
 
 export class NoCompareError extends Error {}
+
+// what each model was loaded from: { dir, reader }
+function withLoads(base, loadsOf) {
+  if (!base.load) return base;
+  return {
+    ...base,
+    load(dir, reader, ...rest) {
+      const r = base.load(dir, reader, ...rest);
+      if (r && r.model && typeof r.model === 'object') loadsOf.set(r.model, { dir, reader: reader ?? folderReader(dir) });
+      return r;
+    },
+  };
+}
+// the reviewer settings file (reviewer.mjs) as it is now; {} when it can't be read
+function settingsNow() {
+  try {
+    return readSettings(settingsFile());
+  } catch {
+    return {};
+  }
+}
 
 // JSON inside a <script> element: nothing in it can close the element.
 const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
@@ -487,6 +514,18 @@ button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid
 .doc-fold { margin-top: 0.6rem; }
 .doc-fold > .doc-items { margin-top: 0.6rem; }
 pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); padding: 0.5rem; margin: 0.4rem 0 0; font-size: 0.82rem; line-height: 1.45; }
+.doc-cites { display: grid; gap: 0.6rem; margin-top: 0.3rem; }
+.doc-open-in { display: inline-flex; align-items: center; gap: 0.15rem; justify-self: end; font-size: 0.78rem; color: var(--muted); }
+.doc-open-in > span { margin-right: 0.2rem; }
+.doc-open-in button { font: inherit; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 4px; padding: 0.05rem 0.4rem; cursor: pointer; min-height: 1.6rem; }
+.doc-open-in button[aria-checked="true"] { color: var(--fg); border-color: var(--rule); }
+.doc-open-in button:disabled { opacity: 0.45; cursor: default; }
+.doc-cite-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; font-size: 0.82rem; }
+.doc-cite-head a { color: var(--accent); }
+.doc-cite-range { color: var(--muted); font-size: 0.78rem; }
+.doc-cite pre { margin-top: 0.2rem; }
+pre.wrap .cl-mark { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.doc-cite-gone { color: var(--muted); font-size: 0.85rem; margin: 0.2rem 0 0; }
 .doc-diagram { margin: 0.6rem 0 1rem; }
 .doc-diagram figcaption { color: var(--muted); font-size: 0.9rem; }
 .legend { list-style: none; padding: 0; margin: 0 0 0.3rem; display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-size: 0.85rem; color: var(--muted); }

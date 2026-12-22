@@ -40,8 +40,8 @@ const drawTokens = (tokens, draw) => tokens.map((token, i) => {
 const asText = (text) => text;
 const CodeLines = ({ lines, draw = asText }) => (
   <code>
-    {lines.map(({ tokens, indent }, i) => (
-      <span key={i} className="cl" style={indent ? { '--i': indent } : undefined}>{drawTokens(tokens, draw)}</span>
+    {lines.map(({ tokens, indent, mark }, i) => (
+      <span key={i} className={mark ? 'cl cl-mark' : 'cl'} style={indent ? { '--i': indent } : undefined}>{drawTokens(tokens, draw)}</span>
     ))}
   </code>
 );

@@ -25,6 +25,7 @@ import { useMark } from '../ui/Marks.jsx';
 import { OutcomeBlock } from '../ui/OutcomeBlock.jsx';
 import { Code, Refs } from '../ui/Refs.jsx';
 import { AroundContext, ChangesContext, ComparisonContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, LandedContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
+import { CitedCode } from './CitedCode.jsx';
 import { Diagram } from './Diagram.jsx';
 import { Details, Fold, useFold } from './Fold.jsx';
 import { foldId, hiddenInView, within } from './folds.mjs';
@@ -264,13 +265,17 @@ const Brief = memo(function Brief({ brief }) {
 // An item's declaration, or the code it cites. Drawn open, it is folded on a narrow screen.
 function CodeFold({ item }) {
   const narrow = useNarrow();
-  if (!item.codeLines) return null;
+  if (!item.codeLines && !item.codeCites) return null;
   return (
     <Fold kind="code" className="doc-code" drawn={Boolean(item.codeOpen) && !narrow}>
       <summary>{item.codeLabel ?? 'Declaration'}</summary>
-      <pre className="wrap">
-        <Code lines={item.codeLines} />
-      </pre>
+      {item.codeCites ? (
+        <CitedCode cites={item.codeCites} />
+      ) : (
+        <pre className="wrap">
+          <Code lines={item.codeLines} />
+        </pre>
+      )}
     </Fold>
   );
 }

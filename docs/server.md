@@ -64,6 +64,14 @@ Chrome keeps no page served with `Cache-Control: no-store` (every page here) in 
 
 **Draft, with the agent.** The status is the document's: Draft until the agent renames the draft files, then Approved. "Left to decide" follows the reviewer's clicks. So a review the reviewer has finished stays Draft until the agent has acted on the answers; the data has no earlier sign of approval, because approving is the agent's act (an overruled choice sends it back for a revision first). Instead of a plain Draft beside "All decided", which looks stuck, the chip then says **Draft, with the agent**, and turns to Approved as soon as the rename lands.
 
+## Cited code
+
+An item's citations (`codeCites`, or a `codeText` made only of citations: README) are read from the folder as the page reads it (`src/cite-context.mjs`). Each is grown to what it is in: inside a function or a type, the whole declaration and the comment just above it; a comment, the comment block and the line after it; prose, its paragraph. Past 60 lines it shows the cited lines with 3 either side. Citations of one file whose shown lines overlap are one block, every cited range marked.
+
+**Editor link.** A template with `{path}` (the file's absolute path on this machine, forward slashes), `{line}` and `{end}`: `REVIEW_VIEWER_EDITOR_URL`, else `editorUrl` in the reviewer settings file, else `vscode://file/{path}:{line}`. An empty one turns the link off. A citation `<package>/<path>` naming a package the folder's `spec-locations.yaml` has, that isn't a file of the folder, is that package's file: in its folder, or in its git checkout as `spec-locations.local.yaml` names it (`checkouts`, `checkouts-root`, as spec-links reads them).
+
+**GitHub link.** `https://github.com/<owner>/<repo>/blob/<ref>/<path>#L<a>-L<b>`. The repository: the document's `source.repo`, else the package's own entry in `spec-locations.yaml`, else the checkout's `origin` remote, else `package.json`'s `repository`. The ref: `source.ref`, else that entry's `ref`, else `reviewed.commit` in `review/findings.yaml` (the commit the findings were made at), else the checkout's HEAD. The commit has to be pushed for the link to open. The git details are read from the checkout's files; no git process runs.
+
 ## Commits named on the page
 
 A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/Refs.jsx`, `src/client/commits.mjs`) asks the `commits(refs:)` query for those it finds, at most 50 at a time and each once, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. In a reply or an outcome the server marks them itself, as it finds them (the page is sent the text again once they are found). `HEAD` alone counts only in the changes view.
