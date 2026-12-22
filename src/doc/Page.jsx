@@ -12,6 +12,7 @@
 // What depends on the document alone (prose, fields, code, blocks) is memoized:
 // a fold, a verdict or a view draws what it changes, not the text around it.
 
+import { EyeOff } from 'lucide-react';
 import { Fragment, memo, useContext, useMemo, useState } from 'react';
 import { casesCount, entryDom, isOwn } from '../document-data.mjs';
 import { ReturnOffer } from '../client/ReturnOffer.jsx';
@@ -28,11 +29,11 @@ import { Diagram } from './Diagram.jsx';
 import { Details, Fold, useFold } from './Fold.jsx';
 import { foldId, hiddenInView, within } from './folds.mjs';
 import { HideApproved, KeepPlace } from './HideApproved.jsx';
-import { listed, useHidden, useLeaves } from './hidden.mjs';
+import { listed, useAcceptedHidden, useHidden, useLeaves } from './hidden.mjs';
 import { Gherkin } from './Gherkin.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
 import { usePreview } from './previews.mjs';
-import { useLanding } from './spots.mjs';
+import { useLanding, useSpot } from './spots.mjs';
 import { Icon } from './icons.jsx';
 import { ItemLink } from './ItemLink.jsx';
 import { InlineProse, Prose, paragraphsOf } from './Prose.jsx';
@@ -861,6 +862,25 @@ function BlockBody({ block }) {
   return null;
 }
 
+// Where Must look and Normal leave out choices the reviewer accepted: how
+// many, and a button that shows them (the All view).
+function AcceptedHidden({ section }) {
+  const { document, holders } = useContext(DocumentContext);
+  const { chooseView } = useContext(FiltersContext);
+  const inSection = useMemo(() => Object.keys(document.items).filter((dom) => holders.get(dom)?.section === section), [document, holders, section]);
+  const n = useAcceptedHidden(inSection).length;
+  // where focus goes when what was pressed has just gone (KeepPlace)
+  const spot = useSpot([`hide:${section}`]);
+  if (!n) return null;
+  return (
+    <p className="doc-accepted-hidden" role="status">
+      <EyeOff aria-hidden="true" focusable="false" />
+      {`${n} accepted choice${n === 1 ? '' : 's'} hidden: they show under All. `}
+      <button type="button" className="rv-btn rv-small" ref={spot} onClick={() => chooseView('all')}>Show all</button>
+    </p>
+  );
+}
+
 export function Section({ section: s }) {
   const place = usePlace();
   const inPage = place === 'page';
@@ -871,6 +891,7 @@ export function Section({ section: s }) {
   const body = (
     <>
       {s.text && <Prose text={s.text} />}
+      {inPage && <AcceptedHidden section={s.dom} />}
       <Blocks blocks={s.blocks} />
     </>
   );

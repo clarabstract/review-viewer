@@ -235,14 +235,22 @@ var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) 
 
 // src/doc/hidden.mjs
 var useHidden = () => useContext2(HiddenContext);
+var leavesAccepted = (view) => view === "high" || view === "default";
+var accepted = (review, target) => Boolean(target?.startsWith("note:")) && review?.index.answer(target)?.verdict === "accept";
 function useLeaves() {
   const { openOnly, hideApproved } = useContext2(FiltersContext);
-  return useCallback2((target) => openOnly || hideApproved && Boolean(target?.startsWith("finding:")), [openOnly, hideApproved]);
+  const view = useContext2(ViewContext);
+  const review = useContext2(ReviewContext);
+  return useCallback2(
+    (target) => openOnly || hideApproved && Boolean(target?.startsWith("finding:")) || leavesAccepted(view) && accepted(review, target),
+    [openOnly, hideApproved, view, review]
+  );
 }
 function useHiding() {
   const { document: document2, holders } = useContext2(DocumentContext);
   const review = useContext2(ReviewContext);
   const { openOnly, hideApproved } = useContext2(FiltersContext);
+  const view = useContext2(ViewContext);
   const leaves = useLeaves();
   const target = useContext2(TargetContext);
   const landed = useContext2(LandedContext);
@@ -252,7 +260,16 @@ function useHiding() {
     if (!leaves(item.target) || !selection.get(item.target ?? `#${dom}`).done) return false;
     return ![target, landed && domOf(landed)].some((to) => to && (to === dom || holders.get(to)?.items.includes(dom)));
   }, [selection, document2, holders, target, landed, leaves]);
-  return (openOnly || hideApproved) && selection ? hidden : nothingHidden;
+  const anyAccepted = leavesAccepted(view) && Boolean(review) && Object.keys(review.index.answers).some((t) => accepted(review, t));
+  return (openOnly || hideApproved || anyAccepted) && selection ? hidden : nothingHidden;
+}
+function useAcceptedHidden(doms) {
+  const review = useContext2(ReviewContext);
+  const view = useContext2(ViewContext);
+  const isHidden = useHidden();
+  const { document: document2 } = useContext2(DocumentContext);
+  if (!leavesAccepted(view) || !review) return [];
+  return doms.filter((dom) => accepted(review, document2.items[dom].target) && isHidden(dom));
 }
 function listed(blocks) {
   const items = [];
@@ -480,9 +497,9 @@ var VIEWS = [
   ["all", "All"]
 ];
 var HIDES = {
-  high: "Hides the detail of items rated Maybe or Skip: folded away, or cut down to a heading with a Show button.",
-  default: "Hides the detail of items rated Skip: folded away, or cut down to a heading with a Show button.",
-  all: "Hides nothing: every fold of items and notes is open."
+  high: "Hides the detail of items rated Maybe or Skip (folded away, or cut down to a heading with a Show button), and choices you accepted.",
+  default: "Hides the detail of items rated Skip (folded away, or cut down to a heading with a Show button), and choices you accepted.",
+  all: "Hides nothing: every fold of items and notes is open, and choices you accepted show."
 };
 function ViewControl({ live, view }) {
   const { chooseView: choose } = useContext5(FiltersContext);
@@ -651,6 +668,7 @@ function Folds({ view, children }) {
 }
 
 // src/doc/Page.jsx
+import { EyeOff as EyeOff4 } from "lucide-react";
 import { Fragment as Fragment15, memo as memo7, useContext as useContext19, useMemo as useMemo9, useState as useState9 } from "react";
 
 // src/client/ReturnOffer.jsx
@@ -1308,14 +1326,14 @@ var when = (iso) => {
 };
 var findings = (n) => `${n} finding${n === 1 ? "" : "s"}`;
 function approval(a, { state, specialists }) {
-  const accepted = a.verdict === "accept";
+  const accepted2 = a.verdict === "accept";
   const missed = (a.outdated ?? []).filter((x) => !x.startsWith("unrecorded:")).length;
   const others = specialists ? ` ${findings(specialists)} ${specialists === 1 ? "is" : "are"} with a specialist, so not yours to approve.` : "";
-  if (accepted && state !== "open") {
+  if (accepted2 && state !== "open") {
     return { box: "true", said: `Approved${when(a.verdictAt)}, covering the findings listed then. A finding added or changed later needs a new approval.${others}` };
   }
-  if (accepted && a.outdated?.includes("unrecorded:verdict")) return { box: "mixed", said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now.` };
-  if (accepted) return { box: "mixed", said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? "isn’t" : "aren’t"}` : "what came or changed since isn’t"} covered: tick it to approve the list as it is now.` };
+  if (accepted2 && a.outdated?.includes("unrecorded:verdict")) return { box: "mixed", said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now.` };
+  if (accepted2) return { box: "mixed", said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? "isn’t" : "aren’t"}` : "what came or changed since isn’t"} covered: tick it to approve the list as it is now.` };
   if (state !== "open") return { box: "false", said: `Not approved. Nothing here waits for you.${others}` };
   return { box: "false", said: "Not approved yet. Ticking it agrees with every finding here you haven’t dismissed." };
 }
@@ -2289,7 +2307,8 @@ var stay = (moved) => {
 function KeepPlace() {
   useContext18(ReviewContext);
   const { openOnly, hideApproved } = useContext18(FiltersContext);
-  return /* @__PURE__ */ jsx23(Keep, { on: openOnly || hideApproved, spots: useContext18(SpotsContext), places: useContext18(DocumentContext).places });
+  const view = useContext18(ViewContext);
+  return /* @__PURE__ */ jsx23(Keep, { on: openOnly || hideApproved || view === "high" || view === "default", spots: useContext18(SpotsContext), places: useContext18(DocumentContext).places });
 }
 
 // src/doc/Gherkin.jsx
@@ -2891,6 +2910,19 @@ function BlockBody({ block }) {
   if (block.block === "steps") return /* @__PURE__ */ jsx25(StepsBlock, { block });
   return null;
 }
+function AcceptedHidden({ section }) {
+  const { document: document2, holders } = useContext19(DocumentContext);
+  const { chooseView } = useContext19(FiltersContext);
+  const inSection = useMemo9(() => Object.keys(document2.items).filter((dom) => holders.get(dom)?.section === section), [document2, holders, section]);
+  const n = useAcceptedHidden(inSection).length;
+  const spot = useSpot([`hide:${section}`]);
+  if (!n) return null;
+  return /* @__PURE__ */ jsxs18("p", { className: "doc-accepted-hidden", role: "status", children: [
+    /* @__PURE__ */ jsx25(EyeOff4, { "aria-hidden": "true", focusable: "false" }),
+    `${n} accepted choice${n === 1 ? "" : "s"} hidden: they show under All. `,
+    /* @__PURE__ */ jsx25("button", { type: "button", className: "rv-btn rv-small", ref: spot, onClick: () => chooseView("all"), children: "Show all" })
+  ] });
+}
 function Section3({ section: s }) {
   const place = usePlace();
   const inPage = place === "page";
@@ -2900,6 +2932,7 @@ function Section3({ section: s }) {
   const landing = useLanding([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
   const body = /* @__PURE__ */ jsxs18(Fragment16, { children: [
     s.text && /* @__PURE__ */ jsx25(Prose, { text: s.text }),
+    inPage && /* @__PURE__ */ jsx25(AcceptedHidden, { section: s.dom }),
     /* @__PURE__ */ jsx25(Blocks2, { blocks: s.blocks })
   ] });
   const { document: document2, holders } = useContext19(DocumentContext);
@@ -3703,6 +3736,7 @@ var CONTROLS_CSS = [
   '.rv-approve-box[aria-checked="mixed"] { border-color: var(--warn); } .rv-approve-box[aria-checked="mixed"] .rv-approve-icon { color: var(--warn); }',
   ".rv-approve-what { font-weight: 400; }",
   ".rv-approve-said { font-size: 0.88rem; max-width: 46rem; }",
+  ".doc-accepted-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; color: var(--muted); font-size: 0.88rem; } .doc-accepted-hidden svg { width: 1em; height: 1em; flex: none; }",
   ".rv-btn:hover { border-color: var(--accent); }",
   ".rv-small { padding: 0 0.4rem; font-size: 0.8rem; }",
   ".rv-state { display: inline-block; min-width: 7em; color: var(--muted); }",

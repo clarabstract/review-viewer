@@ -337,6 +337,7 @@ export const CONTROLS_CSS = [
   '.rv-approve-box[aria-checked="mixed"] { border-color: var(--warn); } .rv-approve-box[aria-checked="mixed"] .rv-approve-icon { color: var(--warn); }',
   '.rv-approve-what { font-weight: 400; }',
   '.rv-approve-said { font-size: 0.88rem; max-width: 46rem; }',
+  '.doc-accepted-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; color: var(--muted); font-size: 0.88rem; } .doc-accepted-hidden svg { width: 1em; height: 1em; flex: none; }',
   '.rv-btn:hover { border-color: var(--accent); }',
   '.rv-small { padding: 0 0.4rem; font-size: 0.8rem; }',
   '.rv-state { display: inline-block; min-width: 7em; color: var(--muted); }',

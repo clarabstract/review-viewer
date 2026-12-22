@@ -2,7 +2,7 @@
 // when something is hidden.
 
 import { Component, useContext } from 'react';
-import { DocumentContext, FiltersContext, ReviewContext, ScopeContext, SpotsContext } from './context.mjs';
+import { DocumentContext, FiltersContext, ReviewContext, ScopeContext, SpotsContext, ViewContext } from './context.mjs';
 import { domOf } from './folds.mjs';
 import { focusOn, useSpot } from './spots.mjs';
 
@@ -86,5 +86,6 @@ const stay = (moved) => {
 export function KeepPlace() {
   useContext(ReviewContext); // drawn again with every answer
   const { openOnly, hideApproved } = useContext(FiltersContext);
-  return <Keep on={openOnly || hideApproved} spots={useContext(SpotsContext)} places={useContext(DocumentContext).places} />;
+  const view = useContext(ViewContext); // Must look and Normal leave an accepted choice out (hidden.mjs)
+  return <Keep on={openOnly || hideApproved || view === 'high' || view === 'default'} spots={useContext(SpotsContext)} places={useContext(DocumentContext).places} />;
 }

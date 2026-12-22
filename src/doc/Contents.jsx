@@ -23,9 +23,9 @@ const VIEWS = [
 
 // what each choice hides, said under the control (the rules: folds.mjs)
 const HIDES = {
-  high: 'Hides the detail of items rated Maybe or Skip: folded away, or cut down to a heading with a Show button.',
-  default: 'Hides the detail of items rated Skip: folded away, or cut down to a heading with a Show button.',
-  all: 'Hides nothing: every fold of items and notes is open.',
+  high: 'Hides the detail of items rated Maybe or Skip (folded away, or cut down to a heading with a Show button), and choices you accepted.',
+  default: 'Hides the detail of items rated Skip (folded away, or cut down to a heading with a Show button), and choices you accepted.',
+  all: 'Hides nothing: every fold of items and notes is open, and choices you accepted show.',
 };
 
 function ViewControl({ live, view }) {
