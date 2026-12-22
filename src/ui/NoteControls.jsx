@@ -18,6 +18,7 @@ import { ActionsContext, DraftsContext, OffContext, ReviewContext } from '../doc
 import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
+import { useLive } from '../live/live-context.mjs';
 import { UNRECORDED, reviewedNow } from '../select-review.mjs';
 import { Square, SquareCheckBig, SquareMinus } from 'lucide-react';
 import { CHOOSE_FIRST, NewerSaved, asKept, onItsWay, useDraft } from './drafts.jsx';
@@ -63,7 +64,7 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
 // `landed`: the text that was saved last, by the box or by Retry.
 function said({ box, saved, fresh, sending, result, landed, fail }) {
   if (box.draft != null ? box.sending : sending) return 'Saving…';
-  if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}` : '';
+  if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}.` : '';
   return landed != null && box.draft == null && (fresh || asKept(saved) === asKept(landed)) ? 'Saved' : '';
 }
 
@@ -144,10 +145,12 @@ function TextBox({ view, label, button, change, check = () => '', onSaved, saved
   );
 }
 
-// The controls for one target, and a failed save on it, with Retry.
+// The controls for one target, and a failed save on it, with Retry, or
+// Reload when the page is out of date and sending it again can't help.
 function Wrap({ view, cls, children }) {
   const { target: id, fail } = view;
   const { retry } = useContext(ActionsContext);
+  const { reload } = useLive();
   const box = fail?.opts.box;
   const typed = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? '' : null);
   // what is in the box may not be what failed, so it is checked as its own button would
@@ -158,7 +161,9 @@ function Wrap({ view, cls, children }) {
       {fail ? (
         <p className="rv-fail" role="alert">
           <span>{`Not saved: ${fail.message}. What you entered is kept. `}</span>
-          <button type="button" className="rv-btn rv-small" disabled={Boolean(refused)} title={refused || undefined} onClick={() => retry(id, fail)}>Retry</button>
+          {fail.reload
+            ? <button type="button" className="rv-btn rv-small" onClick={() => reload()}>Reload</button>
+            : <button type="button" className="rv-btn rv-small" disabled={Boolean(refused)} title={refused || undefined} onClick={() => retry(id, fail)}>Retry</button>}
         </p>
       ) : null}
     </div>

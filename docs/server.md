@@ -41,7 +41,7 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 | `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
 | `Subscription.events` | Over server-sent events (`graphql-sse`, one POST with `Accept: text/event-stream`). The first event is the review as it is (`StateChanged`) or `FilesChanged` with `unreadable` when the files can't be read; then each change, and a `Heartbeat` every 15 seconds so a silent connection shows |
 
-`answer` on a finding or a list takes a verdict only with `seenVersion`, the `version` it was given on, and refuses one from before something changed; without it the verdict has to be the one on file. A `verdict` left out stays as it is, and `null` takes it back.
+`answer` on a finding or a list takes a verdict only with `seenVersion`, the `version` it was given on, and refuses one from before something changed; without it the verdict has to be the one on file. A `verdict` left out stays as it is, and `null` takes it back: taking back an agreement (`accept`, on a finding or the list) agrees with nothing, so it is taken whatever version it was sent from. A refusal because the page is out of date carries `extensions.reload: true`, and the page then offers Reload, not Retry.
 
 `ask` and `findDecision` take an optional `key`, which the page makes when it first sends a question and sends again with it when it retries the same words after giving up waiting (20 seconds). The server keeps the keys of its last 1000 questions in memory; a repeated key gets back the question already filed, which is not written or announced again.
 
@@ -179,7 +179,7 @@ With several ratings files, each line has the scope and skill of the file its it
 node review-server.mjs findings <folder>
 ```
 
-Says where each finding stands, from the page's own selection, for whoever works on them. It reads the files as they are now, also while a revision is in progress. One line each on stdout, `<WORD> <id> (<what>): <why> [of <sum>]` (the sum goes in a decision's provenance entry, as `of`), with a decision on record that isn't used, and why (`  DECISION ON RECORD, NOT USED: ...`), and what the reviewer wrote there under it (`  COMMENT [answers <sum>]: ...`, `  QUESTION <id>, not answered: ...`). The last line is `WAITING FOR THE REVIEWER: <how many, or none>`, then `. WAITING FOR A SPECIALIST: <how many>` and `. NEEDS AN ANSWER: <how many>` when there are any, and with either `, so this isn't finished`:
+Says where each finding stands, from the page's own selection, for whoever works on them. It reads the files as they are now, also while a revision is in progress. One line each on stdout, `<WORD> <id> (<what>): <why> [of <sum>]` (the sum goes in a decision's provenance entry, as `of`), with the reviewer's own decision on it, typed in the rating popup or confirmed there (`  REVIEWER DECIDED (<date>): ...`, which the thread does in place of what the finding suggests; `ON AN EARLIER WORDING` when it was made on another), a decision on record that isn't used, and why (`  DECISION ON RECORD, NOT USED: ...`), and what the reviewer wrote there under it (`  COMMENT [answers <sum>]: ...`, `  QUESTION <id>, not answered: ...`). The last line is `WAITING FOR THE REVIEWER: <how many, or none>`, then `. WAITING FOR A SPECIALIST: <how many>` and `. NEEDS AN ANSWER: <how many>` when there are any, and with either `, so this isn't finished`:
 
 | Word | Means |
 | --- | --- |
@@ -193,9 +193,11 @@ Says where each finding stands, from the page's own selection, for whoever works
 
 When the findings can't all be read, or `review/provenance.yaml` or the file of open decisions (`attention.findingDecisions`) can't, the command says why on stderr, its last line says it can't tell, and it exits 1: nothing goes ahead on its rating.
 
-What is wrong with a ratings file goes to stderr, and its findings count as unrated. Without the attention-rater skill the reviewer's corrections can't be applied, so every finding does.
+What is wrong with a ratings file goes to stderr, and its findings count as unrated. A finding's rating counts only from a ratings file that names what it was made from (`of`), checked against that file as it is now, and made for the reviewer: one in any other file, such as `review/attention.json`, is left out, and stderr and the page say so. Without the attention-rater skill the reviewer's corrections can't be applied, so every finding does.
 
-When the list of findings can't be read whole (the document's `broken`), the reasons go to stderr and onto the page, no finding goes ahead on its rating, the last line says it can't tell, and the command exits 1. It also exits 1 when the findings file isn't there. `--reviewers-root` and `--reviewer` say whose ratings and specialists count, as for `serve`.
+When the list of findings can't be read whole (the document's `broken`), the reasons go to stderr and onto the page, no finding goes ahead on its rating, the last line says it can't tell, and the command exits 1. It also exits 1 when the findings file isn't there, and when `review/answers.yaml` is there but empty: the server never writes an empty file, so it was cut short, and a dismissal in it would be lost without a word (with no answers to keep, delete it, or leave `answers: []`).
+
+What a record on a finding counts for (its sum, `[of ...]`) is everything its card shows of it: the adapter's `wording` for the item when it gives one, else its kind, text and fields. So a later run that changes only a finding's suggested fix puts it to the reviewer again. Records made before v0.28.0 summed only its id, kind and text: an outcome and a dismissal with that sum still hold on the same id, kind and text (an outcome is of one run, and the same run is the same findings), an agreement, an approval or a decision doesn't. `--reviewers-root` and `--reviewer` say whose ratings and specialists count, as for `serve`.
 
 ## "Already decided": find where I said it
 

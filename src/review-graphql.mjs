@@ -390,7 +390,7 @@ export function createGraphql({ log, maxBodySize }) {
       maskError: (error, message) => {
         // told by our own mark: yoga may check against another copy of graphql than the one the error is from
         const refusal = refusalOf(error);
-        if (refusal) return typeof error.toJSON === 'function' ? error : new GraphQLError(refusal.message, { extensions: { code: refusal.code } });
+        if (refusal) return typeof error.toJSON === 'function' ? error : new GraphQLError(refusal.message, { extensions: refusal.extensions ?? { code: refusal.code } });
         const masked = maskError(error, message, false);
         if (masked !== error) log(`GraphQL request failed: ${error?.originalError?.stack ?? error?.stack ?? error}`);
         return masked;

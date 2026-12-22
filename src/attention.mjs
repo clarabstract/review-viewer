@@ -85,16 +85,30 @@ export function readRatings(dir, reader = folderReader(dir), file = RATINGS_FILE
   return r;
 }
 
+// Whether a rated ref is a finding's (one of its targets is `finding:<id>`).
+const isFindingRef = (ref, targetOf) => [].concat(targetOf ? targetOf(ref) : ref).some((id) => String(id ?? '').startsWith('finding:'));
+
 // The ratings of every file of an attentionConfig as one: { ratings, problems }.
 // `ratings` is null when there are none; `problems`: what is wrong with a file that was left out.
 // `reviewer`: who the review is for: a finding's ratings made for someone else are left out too.
-export function readAllRatings(dir, reader, files, reviewer = null) {
+// A finding's rating may let it go ahead without the reviewer, so it counts
+// only from a file checked against what it was made from (one with an `of`)
+// and, when `reviewer` is given, made for them: one in any other file is left
+// out, and `problems` says so. `targetOf`: the adapter's, to tell a finding's ref.
+export function readAllRatings(dir, reader, files, reviewer = null, targetOf = null) {
   const read = [];
   const problems = [];
   for (const { file, of } of files) {
     try {
-      const r = readRatings(dir, reader, file, of);
+      let r = readRatings(dir, reader, file, of);
       if (r && of && reviewer && String(r.reviewer).toLowerCase() !== reviewer.toLowerCase()) throw new AttentionError(`${file} was rated for ${r.reviewer ?? 'nobody'}, and the reviewer is ${reviewer}, so what is in it counts as unrated`);
+      if (r && !of) {
+        const stray = Object.keys(r.items).filter((ref) => isFindingRef(ref, targetOf));
+        if (stray.length) {
+          problems.push(`${file} rates ${stray.length === 1 ? 'a finding' : `${stray.length} findings`} (${stray.join(', ')}), which count only from the findings' own ratings file, checked against the findings as they are now, so ${stray.length === 1 ? 'that rating was' : 'those ratings were'} left out`);
+          r = { ...r, items: Object.fromEntries(Object.entries(r.items).filter(([ref]) => !stray.includes(ref))) };
+        }
+      }
       if (r) read.push(r);
     } catch (e) {
       if (!(e instanceof AttentionError)) throw e;
@@ -255,7 +269,12 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
 // names, counts: whether it is a specialist's word on the finding as it reads
 // now, alone: whether that specialist decides alone, why: why it isn't used,
 // or null }. `routed`: the specialist the finding's rating sends it to.
-export function decisionOn(id, entry, judge, routed = null) {
+// `ratedDecided`: the rating says a specialist decided it (its `decided`
+// factor has origin specialist), which is how a rating made after the
+// decision has it: it no longer routes the finding to anyone. A finding its
+// rating neither routes to a specialist nor rates as a specialist's decision
+// is the reviewer's: a specialist's entry on it doesn't count.
+export function decisionOn(id, entry, judge, routed = null, ratedDecided = false) {
   if (!isObject(entry)) return { by: '', counts: false, alone: false, why: null };
   const sr = entry.origin === 'specialist' ? entry : entry['specialist-review'];
   // what the reviewer decided themselves is no specialist's
@@ -265,7 +284,10 @@ export function decisionOn(id, entry, judge, routed = null) {
   const wrong = !by ? 'it doesn\u2019t name the specialist'
     : of == null ? 'it doesn\u2019t say which wording it is about (no `of`)'
       : of !== judge.sum(id) ? 'it is about an earlier wording (another `of`)'
-        : routed && specialistKey(by) !== specialistKey(routed) ? `it is by the ${by} specialist, and the finding is with the ${routed} specialist` : null;
+        : routed && specialistKey(by) !== specialistKey(routed) ? `it is by the ${by} specialist, and the finding is with the ${routed} specialist`
+          : !routed && !ratedDecided ? 'the finding\u2019s rating sends it to no specialist, nor rates it as a specialist\u2019s decision: it is the reviewer\u2019s' : null;
+  // the reviewer's own decision stands; a specialist's block beside it that doesn't count isn't worth a word
+  if (wrong && entry.origin === 'told') return { by, counts: false, alone: false, why: null };
   const alone = Boolean(by) && judge.alone(by);
   const decides = entry.origin === 'specialist' || sr.outcome === 'decided';
   return { by, counts: !wrong, alone, why: wrong ?? (decides && !alone ? `the reviewer\u2019s profile doesn\u2019t say that the ${by} specialist decides alone, so it needs approval` : null) };
@@ -296,7 +318,7 @@ function findingView(id, ref, item, { rate, judge, entry, corrections, decision 
   const stale = judge.staleFactors(id);
   if (stale) corrections = null;
   const specialist = typeof item.specialist === 'string' && specialistName(item.specialist) ? specialistName(item.specialist) : null;
-  const { by, counts, alone } = decisionOn(id, entry, judge, specialist);
+  const { by, counts, alone } = decisionOn(id, entry, judge, specialist, item.factors?.decided?.origin === 'specialist');
   let specialistNow = specialistState({ specialist }, counts ? entry : null);
   if (specialistNow && counts) specialistNow.specialist = by;
   if (specialistNow?.state === 'decided' && !alone) specialistNow = { ...specialistNow, state: 'needs-approval' };
@@ -501,7 +523,7 @@ export function withRatings(base, ratingsOf) {
     load(dir, reader) {
       const r = base.load(dir, reader);
       if (r && isObject(r.model)) {
-        const { ratings } = readAllRatings(dir, reader ?? folderReader(dir), cfg.files); // a bad ratings file: the server says so; the page is drawn without
+        const { ratings } = readAllRatings(dir, reader ?? folderReader(dir), cfg.files, null, cfg.targetOf); // a bad ratings file: the server says so; the page is drawn without
         if (ratings) ratingsOf.set(r.model, { ratings, targetOf: cfg.targetOf });
       }
       return r;

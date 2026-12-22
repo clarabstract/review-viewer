@@ -532,6 +532,13 @@
    "wording": [
     "confirm-cancelled",
     "a finding",
+    "{schema.Mutation.confirmBooking} says nothing about a cancelled booking.",
+    "Affects: `entities.booking.lifecycles.status.transitions.confirm`, in {entities.booking.lifecycles.status}",
+    "Evidence: `spec/schema.graphql:155`"
+   ],
+   "oldWording": [
+    "confirm-cancelled",
+    "a finding",
     "{schema.Mutation.confirmBooking} says nothing about a cancelled booking."
    ],
    "run": null

@@ -127,7 +127,10 @@ const CASES = [
   ['corrected to Skip, then other words', { now: CHANGED, was: ONE, rated: skip, answers: [{ finding: 'a', factors: { decided: 'yes' } }] }, { a: 'wait', b: 'go' }],
   ['corrected to Skip', { now: ONE, rated: look, answers: [{ finding: 'a', factors: { decided: 'yes' } }] }, { a: 'go', b: 'wait' }],
   // a specialist's decision: on record, on these words, by one that decides alone
-  ['decided by a specialist', { now: ONE, rated: look, provenance: decided(sum(ONE, 'a')) }, { a: 'go', b: 'wait' }],
+  ['decided by a specialist', { now: ONE, rated: { a: item('look', security), b: 'look' }, provenance: decided(sum(ONE, 'a')) }, { a: 'go', b: 'wait' }],
+  ['decided by a specialist, rated again after', { now: ONE, rated: { a: { ...item('look'), factors: { ...item('look').factors, decided: { value: 'partly', origin: 'specialist', why: 'w' } } }, b: 'look' }, provenance: decided(sum(ONE, 'a')) }, { a: 'go', b: 'wait' }],
+  // v0.28.0: a rating that neither routes it nor rates it as the specialist's leaves it the reviewer's
+  ['decided by a specialist the rating never sent it to', { now: ONE, rated: look, provenance: decided(sum(ONE, 'a')) }, { a: 'wait', b: 'wait' }],
   ['decided on other words', { now: CHANGED, rated: look, provenance: decided(sum(ONE, 'a')) }, { a: 'wait', b: 'wait' }],
   ['decided, without saying on what', { now: ONE, rated: look, provenance: decided(undefined) }, { a: 'wait', b: 'wait' }],
   ['decided on other words, and routed', { now: CHANGED, rated: { a: item('skip', security), b: 'look' }, provenance: decided(sum(ONE, 'a')) }, { a: 'specialist', b: 'wait' }],
@@ -139,7 +142,7 @@ const CASES = [
   ['routed, the list approved, then decided', { now: ONE, rated: { a: item('look', security), b: 'look' }, answers: APPROVED, files: { 'findings-provenance.yaml': decided(sum(ONE, 'a')) } }, { a: 'go', b: 'go' }],
   ['a specialist named in full, as the profile has it', { now: ONE, rated: { a: item('look', { specialist: 'Specialist agent: security' }), b: 'look' }, open: decided(sum(ONE, 'a'), { specialist: 'Specialist Agent: Security' }) }, { a: 'go', b: 'wait' }],
   ['routed in full, decided by the short name', { now: ONE, rated: { a: item('look', { specialist: 'Specialist agent: security' }), b: 'look' }, open: decided(sum(ONE, 'a')) }, { a: 'go', b: 'wait' }],
-  ['decided in an open file, with an old entry in the record', { now: ONE, rated: look, provenance: decided('old'), open: decided(sum(ONE, 'a')) }, { a: 'go', b: 'wait' }],
+  ['decided in an open file, with an old entry in the record', { now: ONE, rated: { a: item('look', security), b: 'look' }, provenance: decided('old'), open: decided(sum(ONE, 'a')) }, { a: 'go', b: 'wait' }],
   // what comes back to the reviewer waits, approved or not, until they agree again
   ['not fixed, and no status, with the list approved before', { now: ONE, rated: look, files: { 'answers.yaml': { answers: stamp(targetsOf(ONE), [], APPROVED).concat([{ finding: 'a', outcome: 'I disagree', status: 'not-fixed' }, { finding: 'b', outcome: 'Hm' }]) } } }, { a: 'wait', b: 'wait' }],
   ['not fixed, and then the list approved', { now: ONE, rated: look, answers: [...APPROVED, { finding: 'a', outcome: 'I disagree', status: 'not-fixed' }] }, { a: 'go', b: 'go' }],
@@ -238,21 +241,25 @@ test('a specialist\u2019s decision shows through an approved list, and the list 
   const r = await both(dir, 'decided');
   assert.match(r.cmd.findings[0].why, /decided by the security specialist/);
   assert.equal(r.states.a.because, 'decided');
-  // also one the list did cover, when a specialist decides on it without being asked
+  // one the list did cover, when a specialist decides on it without being asked, is the list's (v0.28.0): its rating never sent it to one
   const covered = await both(folder({ now: ONE, rated: look, answers: APPROVED, open: decided(sum(ONE, 'a')) }), 'covered');
-  assert.deepEqual([covered.states.a.because, covered.states.b.because], ['decided', 'list']);
+  assert.deepEqual([covered.states.a.because, covered.states.b.because], ['list', 'list']);
+  assert.match(covered.cmd.findings[0].ignored, /sends it to no specialist/);
   // one the list never covered waits, when the specialist hands it back
   writeFileSync(path.join(dir, 'review/findings-provenance.yaml'), JSON.stringify({ 'finding:a': { origin: 'own', of: sum(ONE, 'a'), 'specialist-review': { outcome: 'cant-decide', specialist: 'security' } } }));
   assert.equal((await both(dir, 'handed back')).does.a, 'wait');
 });
 
 test('a decision on record that isn\u2019t used is named, with why, also on an unrated finding', async () => {
-  const cases = [
-    [decided(undefined), /no `of`/], [decided('x'), /earlier wording/], [decided(sum(ONE, 'a'), { specialist: 'test adequacy' }), /doesn\u2019t say that the test adequacy specialist decides alone/],
-    [decided(sum(ONE, 'a'), { specialist: undefined }), /doesn\u2019t name the specialist/], [decided(sum(ONE, 'a'), { origin: 'own' }), /isn\u2019t marked as a specialist/], [decided(sum(ONE, 'a')), null],
+  const unrouted = /sends it to no specialist/;
+  const cases = (routed) => [
+    [decided(undefined), /no `of`/], [decided('x'), /earlier wording/], [decided(sum(ONE, 'a'), { specialist: 'test adequacy' }), routed ? /doesn\u2019t say that the test adequacy specialist decides alone/ : unrouted],
+    [decided(sum(ONE, 'a'), { specialist: undefined }), /doesn\u2019t name the specialist/], [decided(sum(ONE, 'a'), { origin: 'own' }), /isn\u2019t marked as a specialist/], [decided(sum(ONE, 'a')), routed ? null : unrouted],
   ];
-  for (const rated of [look, {}]) {
-    for (const [open, why] of cases) {
+  for (const [rated, routed] of [[look, false], [{}, false], [{ a: item('look', { specialist: 'test adequacy' }), b: 'look' }, 'test adequacy'], [{ a: item('look', security), b: 'look' }, 'security']]) {
+    for (const [open, why0] of cases(routed)) {
+      // routed to one specialist, an entry by the other is named as such
+      const why = routed && why0 === null && routed !== 'security' ? /by the security specialist/ : routed === 'security' && String(why0).includes('test adequacy') ? /by the test adequacy specialist, and the finding is with the security specialist/ : why0;
       const r = await both(folder({ now: ONE, rated, open }), String(why));
       if (why) assert.match(r.cmd.findings[0].ignored, why);
       else assert.equal(r.cmd.findings[0].ignored, null);

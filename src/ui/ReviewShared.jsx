@@ -9,7 +9,7 @@
 //   selection    where everything stands and what is left to decide
 //                (select-review.mjs), worked out once for all of them
 //   ratings      the attention ratings, by target
-//   fails        { [target]: { message, change, opts } } after a save that failed
+//   fails        { [target]: { message, change, opts, reload } } after a save that failed (reload: only reloading the page helps)
 //   readAll      { n, marks }: how many times "Mark all as read" was used, and
 //                every mark it sent ({ <id>: <what was read> }). An open thread
 //                panel lets go of the "new" it holds on to when n changes, and
@@ -21,6 +21,7 @@
 //                and keeps a failure, for retry. `box`: { draft, text, change(text), savedIn(answer) } for what
 //                was typed: the draft (drafts.jsx) goes once it is saved, and a retry sends what is in it by then
 //   retry(target, fail)   sends again what failed
+//   verdictVersion  the version a verdict on findings is given on (Review.version as this page shows it)
 //   tickCases(target, on)    ticks the cases as this page shows them
 //   markSeen(marks), markAllRead(marks)
 //   openPanel(target, el, preview)   opens the thread panel (Panel.jsx) by the bubble pressed, with
@@ -41,7 +42,7 @@ import { useLive } from '../live/live-context.mjs';
 import { selectReview } from '../select-review.mjs';
 import { createDrafts } from '../client/drafts.mjs';
 import { notSaved, nowSaved, onItsWay } from './drafts.jsx';
-import { errorText } from './error-text.mjs';
+import { needsReload, reasonText } from './error-text.mjs';
 import { useReview } from './LiveRoot.jsx';
 import { indexReview } from './review-index.mjs';
 import { useMarkSeen, useSaveAnswer } from './review-saves.mjs';
@@ -88,18 +89,21 @@ export function ReviewShared({ children }) {
       }
       return '';
     }, (err) => {
-      const message = errorText(err);
+      const message = reasonText(err); // the reason alone: the control says "Not saved" itself
       if (box) notSaved(drafts, box.draft, box.text);
-      setFails((f) => ({ ...f, [id]: { message, change, opts } }));
+      setFails((f) => ({ ...f, [id]: { message, change, opts, reload: needsReload(err) } }));
       return message;
     });
   }, [saveAnswer, drafts]);
 
+  // what a verdict on findings is given on: the page as drawn, and what had come back to the reviewer by then
+  const verdictVersion = cameBack ? `${pageVersion}.${cameBack}` : pageVersion;
   const actions = useMemo(() => ({
     save,
     // a tick records the cases as the page shows them, so it says which version that is
     // as a verdict on findings does, and what has come back to the reviewer on them by now: it is on what the page shows, not on what came since
-    judge: (id, verdict) => save(id, { verdict, outdated: [] }, { seenVersion: cameBack ? `${pageVersion}.${cameBack}` : pageVersion }),
+    judge: (id, verdict) => save(id, { verdict, outdated: [] }, { seenVersion: verdictVersion }),
+    verdictVersion,
     tickCases: (id, on) => save(id, { cases: on ? 'reviewed' : '', casesChanged: '' }, on ? { seenVersion: pageVersion } : {}),
     markSeen,
     markAllRead(marks) {
@@ -118,7 +122,7 @@ export function ReviewShared({ children }) {
     openPanel: (target, el, preview) => panel.current?.openFrom(target, el, preview),
     openThread: (target, mode, from) => panel.current?.openThread(target, mode, from) ?? false,
     panel,
-  }), [save, drafts, markSeen, pageVersion, cameBack]);
+  }), [save, drafts, markSeen, pageVersion, verdictVersion]);
 
   // the one-time handover of what this browser kept before the server did
   useEffect(() => {

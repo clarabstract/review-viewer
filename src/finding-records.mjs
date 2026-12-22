@@ -29,9 +29,21 @@ import { ANSWERED, contentHash } from './review-files.mjs';
 import { isObject, specialistKey } from './util.mjs';
 
 const idOf = (f) => `finding:${f.finding}`;
-// the sum of what a finding says: its id, kind and text, however its lines are broken
-export const findingSum = (f) => contentHash((f.wording ?? [f.finding]).map((s) => String(s ?? '').replace(/\s+/g, ' ').trim()));
+const sumOf = (texts) => contentHash(texts.map((s) => String(s ?? '').replace(/\s+/g, ' ').trim()));
+// the sum of what a finding says: everything the reviewer is shown of it (its
+// `wording`, review-doc.mjs), however its lines are broken
+export const findingSum = (f) => sumOf(f.wording ?? [f.finding]);
+// the sum records made before v0.28.0 have: of its id, kind and text only
+export const oldFindingSum = (f) => sumOf(f.oldWording ?? f.wording ?? [f.finding]);
 const outcomeSum = (f) => contentHash([findingSum(f), f.run ?? null]);
+// An outcome is of the wording and the review run it was written for. One
+// written before v0.28.0 has the old sum, which is as good: a later run is
+// another run, so the same run is the same findings file, the same fix included.
+// A dismissal made before v0.28.0 has the old sum too, and holds on the same
+// id, kind and text: what it dismissed is the problem the text states, and
+// keeping it dismissed does nothing without the reviewer.
+const dismissalHolds = (entry, f) => entry['verdict-of'] === findingSum(f) || entry['verdict-of'] === oldFindingSum(f);
+const outcomeHolds = (entry, f) => entry['outcome-of'] === outcomeSum(f) || entry['outcome-of'] === contentHash([oldFindingSum(f), f.run ?? null]);
 // the sum of the reviewer's comment on an entry, which the thread that answers it gives back
 export const commentSum = (entry) => contentHash(entry.comment ?? null);
 const finishes = (status) => status === 'fixed' || status === 'moot';
@@ -111,9 +123,9 @@ export function stamp(targets, before, after, { fresh = null, items = {}, reply 
 export function replyStatus(targets, entry) {
   const f = (targets?.findings ?? []).find((x) => x.finding === entry?.finding);
   if (!f || !entry.comment || entry['comment-of'] === commentSum(entry)) return null;
-  if (entry.verdict === 'overrule' && entry['verdict-of'] === findingSum(f)) return null;
+  if (entry.verdict === 'overrule' && dismissalHolds(entry, f)) return null;
   if (!entry.outcome) return ANSWERED;
-  if (finishes(entry.status)) return entry['outcome-of'] === outcomeSum(f) ? entry.status : ANSWERED;
+  if (finishes(entry.status)) return outcomeHolds(entry, f) ? entry.status : ANSWERED;
   return entry.status === ANSWERED ? ANSWERED : 'not-fixed';
 }
 
@@ -126,8 +138,8 @@ function outdatedOf(targets, entry, answers, items) {
     if (!f) return [];
     const gone = (key, sum) => (entry[`${key}-of`] === sum ? [] : [key, ...(entry[`${key}-of`] == null ? [`unrecorded:${key}`] : [])]);
     return [
-      ...(entry.verdict ? gone('verdict', entry.verdict === 'accept' ? agreementSum(f, entry, items?.[idOf(f)]) : findingSum(f)) : []),
-      ...(entry.outcome ? gone('outcome', outcomeSum(f)) : []),
+      ...(entry.verdict ? gone('verdict', entry.verdict === 'accept' ? agreementSum(f, entry, items?.[idOf(f)]) : dismissalHolds(entry, f) ? entry['verdict-of'] : findingSum(f)) : []),
+      ...(entry.outcome ? gone('outcome', outcomeHolds(entry, f) ? entry['outcome-of'] : outcomeSum(f)) : []),
       ...(entry.factors ? gone('factors', findingSum(f)) : []),
       ...(entry.comment && entry['comment-of'] !== commentSum(entry) ? ['comment'] : []),
     ];

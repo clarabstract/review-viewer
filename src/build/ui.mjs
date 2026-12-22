@@ -1,7 +1,7 @@
 // Built by scripts/build.mjs (npm run build). Do not edit.
 
 // src/doc/App.jsx
-import { useCallback as useCallback7, useContext as useContext20, useMemo as useMemo11, useRef as useRef7, useState as useState10 } from "react";
+import { useCallback as useCallback7, useContext as useContext21, useMemo as useMemo11, useRef as useRef7, useState as useState10 } from "react";
 import useLocalStorageState3 from "use-local-storage-state";
 
 // src/ui/Menu.jsx
@@ -703,7 +703,7 @@ function Folds({ view, children }) {
 
 // src/doc/Page.jsx
 import { EyeOff as EyeOff4 } from "lucide-react";
-import { Fragment as Fragment15, memo as memo7, useContext as useContext19, useMemo as useMemo10, useState as useState9 } from "react";
+import { Fragment as Fragment15, memo as memo7, useContext as useContext20, useMemo as useMemo10, useState as useState9 } from "react";
 
 // src/client/ReturnOffer.jsx
 import { useContext as useContext6, useEffect as useEffect3, useEffectEvent, useState as useState4 } from "react";
@@ -1056,7 +1056,7 @@ function LevelMark({ mark, view, about }) {
 }
 
 // src/ui/NoteControls.jsx
-import { useActionState, useCallback as useCallback6, useContext as useContext13, useEffect as useEffect4, useId as useId2, useState as useState6 } from "react";
+import { useActionState, useCallback as useCallback6, useContext as useContext14, useEffect as useEffect4, useId as useId2, useState as useState6 } from "react";
 
 // src/doc/Fold.jsx
 import { useCallback as useCallback5, useContext as useContext11, useEffectEvent as useEffectEvent2, useLayoutEffect as useLayoutEffect2, useMemo as useMemo4, useRef as useRef3 } from "react";
@@ -1110,11 +1110,46 @@ function keyHint(single, verb, platform = typeof navigator !== "undefined" && na
   return `${single ? "Enter" : `${mod}+Enter`} to ${verb}`;
 }
 
+// src/live/live-context.mjs
+import { createContext as createContext2, useContext as useContext12 } from "react";
+
+// src/live/connection.mjs
+var initial = { status: "connected", since: null, recovered: false };
+function ago(ms) {
+  const sec = Math.max(0, Math.round(ms / 1e3));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+function bannerText(s, now, text) {
+  if (!s) return null;
+  if (s.status === "connected") return s.recovered ? { role: "status", text: text.reconnected, tone: "ok" } : null;
+  if (s.status === "expired") return { role: "alert", text: text.expired, tone: "bad" };
+  const since = s.since != null && now != null ? text.since(ago(now - s.since)) : "";
+  if (s.status === "error") return { role: "status", text: text.error + since, tone: "bad" };
+  return { role: "status", text: text.lost + since, tone: "bad" };
+}
+var noticeInitial = { content: null, build: null, dismissed: false };
+var noticeShows = (n) => Boolean(n && !n.dismissed && (n.content || n.build));
+
+// src/live/live-context.mjs
+var LiveContext = createContext2({
+  connection: initial,
+  notice: noticeInitial,
+  unreadable: false,
+  pageVersion: null,
+  dismiss() {
+  },
+  reload() {
+  }
+});
+var useLive = () => useContext12(LiveContext);
+
 // src/ui/NoteControls.jsx
 import { Square, SquareCheckBig, SquareMinus } from "lucide-react";
 
 // src/ui/drafts.jsx
-import { useContext as useContext12 } from "react";
+import { useContext as useContext13 } from "react";
 import { jsx as jsx11, jsxs as jsxs8 } from "react/jsx-runtime";
 var asKept = (s) => (s || "").replace(/\r\n?/g, "\n").trim();
 var typed = (text, base = null, about = null) => (was) => ({ text, base: was ? was.base : base, sent: was?.sent ?? [], about: was ? was.about : about });
@@ -1140,7 +1175,7 @@ var nowSaved = each((d, text, own) => {
 });
 var isNewer = (d, saved) => Boolean(d) && d.base != null && ![d.base, d.text, ...d.sent].some((x) => asKept(x) === asKept(saved));
 function useDraft(key, saved = null, { fresh = saved == null, about } = {}) {
-  const drafts = useContext12(DraftsContext);
+  const drafts = useContext13(DraftsContext);
   const d = drafts.useDraftOf(key);
   const now = saved ?? "";
   return {
@@ -1208,13 +1243,13 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
 }
 function said({ box, saved, fresh, sending, result, landed, fail }) {
   if (box.draft != null ? box.sending : sending) return "Saving…";
-  if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}` : "";
+  if (result?.error && fail) return box.text === result.text ? `Not saved: ${result.error}.` : "";
   return landed != null && box.draft == null && (fresh || asKept(saved) === asKept(landed)) ? "Saved" : "";
 }
 function TextBox({ view, label, button, change, check = () => "", onSaved, savedIn = null, about, single = false, fresh = false, draft, className = "", answer = false, spot = null }) {
-  const off = useContext13(OffContext);
-  const { save } = useContext13(ActionsContext);
-  const drafts = useContext13(DraftsContext);
+  const off = useContext14(OffContext);
+  const { save } = useContext14(ActionsContext);
+  const drafts = useContext14(DraftsContext);
   const id = `rv-${useId2()}`;
   const saved = savedIn ? savedIn(view.answer ?? {}) ?? "" : null;
   const box = useDraft(draft, saved, { fresh, about: () => `${about} ${view.name}` });
@@ -1282,7 +1317,8 @@ function TextBox({ view, label, button, change, check = () => "", onSaved, saved
 }
 function Wrap({ view, cls: cls2, children }) {
   const { target: id, fail } = view;
-  const { retry } = useContext13(ActionsContext);
+  const { retry } = useContext14(ActionsContext);
+  const { reload } = useLive();
   const box = fail?.opts.box;
   const typed2 = useDraft(box?.draft ?? null, box?.savedIn ? box.savedIn(view.answer ?? {}) ?? "" : null);
   const refused = typed2.newer != null ? CHOOSE_FIRST : typed2.draft != null && box?.check?.(typed2.text) || "";
@@ -1290,16 +1326,16 @@ function Wrap({ view, cls: cls2, children }) {
     children,
     fail ? /* @__PURE__ */ jsxs9("p", { className: "rv-fail", role: "alert", children: [
       /* @__PURE__ */ jsx12("span", { children: `Not saved: ${fail.message}. What you entered is kept. ` }),
-      /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn rv-small", disabled: Boolean(refused), title: refused || void 0, onClick: () => retry(id, fail), children: "Retry" })
+      fail.reload ? /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn rv-small", onClick: () => reload(), children: "Reload" }) : /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn rv-small", disabled: Boolean(refused), title: refused || void 0, onClick: () => retry(id, fail), children: "Retry" })
     ] }) : null
   ] });
 }
 function Sender({ why = "", title, ...props }) {
-  const off = useContext13(OffContext) || why;
+  const off = useContext14(OffContext) || why;
   return /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn", disabled: off ? true : void 0, title: off || title, ...props });
 }
 function NoteBox({ view, answerable }) {
-  const { save } = useContext13(ActionsContext);
+  const { save } = useContext14(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   const [asking, setAsking] = useState6(false);
@@ -1344,7 +1380,7 @@ function NoteBox({ view, answerable }) {
   ] });
 }
 function FindingBox({ view }) {
-  const { judge } = useContext13(ActionsContext);
+  const { judge } = useContext14(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   const dismissed = view.because === "dismissed";
@@ -1373,9 +1409,9 @@ function approval(a, { state, specialists }, withSpecialist) {
 }
 var BOX = { true: SquareCheckBig, mixed: SquareMinus, false: Square };
 function ApproveBox({ view }) {
-  const { judge } = useContext13(ActionsContext);
-  const off = useContext13(OffContext);
-  const review = useContext13(ReviewContext);
+  const { judge } = useContext14(ActionsContext);
+  const off = useContext14(OffContext);
+  const review = useContext14(ReviewContext);
   const { target: id } = view;
   const a = view.answer || {};
   const { box, said: said2 } = approval(a, view, (finding) => review?.selection.get(`finding:${finding}`).state === "specialist");
@@ -1408,11 +1444,11 @@ function ApproveBox({ view }) {
   ] }) });
 }
 function ReqBox({ view }) {
-  const { save, tickCases } = useContext13(ActionsContext);
+  const { save, tickCases } = useContext14(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
   const high = view.level === "high";
-  const off = useContext13(OffContext);
+  const off = useContext14(OffContext);
   const add = (text) => ({ missing: missing2 }) => ({ missing: missing2?.includes(text) ? missing2 : [...missing2 ?? [], text] });
   const remove = (i, text) => save(id, ({ missing: missing2 }) => {
     const list = (missing2 ?? []).slice();
@@ -1475,7 +1511,7 @@ function ReqBox({ view }) {
 import { Fragment as Fragment6, useEffect as useEffect5, useEffectEvent as useEffectEvent3, useRef as useRef4, useState as useState7 } from "react";
 
 // src/ui/Refs.jsx
-import { createContext as createContext2, Fragment as Fragment5, memo as memo3, useContext as useContext14, useMemo as useMemo5 } from "react";
+import { createContext as createContext3, Fragment as Fragment5, memo as memo3, useContext as useContext15, useMemo as useMemo5 } from "react";
 
 // src/ui/git-refs.mjs
 var BEFORE = "(?<![\\w/@#-]|(?<!\\.)\\.)";
@@ -1502,14 +1538,14 @@ function segments(text, compared, commitOf) {
 
 // src/ui/Refs.jsx
 import { jsx as jsx13 } from "react/jsx-runtime";
-var CommitsContext = createContext2(null);
+var CommitsContext = createContext3(null);
 var marked = (text, { commitOf, CommitRef, compared = false, control = false }) => segments(text, compared, commitOf).map((p, i) => typeof p === "string" ? p : /* @__PURE__ */ jsx13(CommitRef, { name: p.ref, commit: commitOf(p.ref), control }, i));
 function Marked({ text, refs, compared, control }) {
-  const { useCommits, CommitRef } = useContext14(CommitsContext);
+  const { useCommits, CommitRef } = useContext15(CommitsContext);
   return marked(text, { commitOf: useCommits(refs), CommitRef, compared, control });
 }
 var Refs = memo3(function Refs2({ text, compared = false, control = false }) {
-  const served = useContext14(CommitsContext);
+  const served = useContext15(CommitsContext);
   const s = text == null ? "" : String(text);
   if (!served) return s;
   const refs = refsIn(s, compared).join(",");
@@ -1524,12 +1560,12 @@ var asText = (text) => text;
 var CodeLines = ({ lines, draw = asText }) => /* @__PURE__ */ jsx13("code", { children: lines.map(({ tokens, indent, mark }, i) => /* @__PURE__ */ jsx13("span", { className: mark ? "cl cl-mark" : "cl", style: indent ? { "--i": indent } : void 0, children: drawTokens(tokens, draw) }, i)) });
 var refsInTokens = (tokens) => tokens.flatMap((t) => typeof t === "string" ? refsIn(t) : refsInTokens(t.slice(1)));
 function MarkedCode({ lines, refs }) {
-  const { useCommits, CommitRef } = useContext14(CommitsContext);
+  const { useCommits, CommitRef } = useContext15(CommitsContext);
   const commitOf = useCommits(refs);
   return /* @__PURE__ */ jsx13(CodeLines, { lines, draw: (text) => marked(text, { commitOf, CommitRef }) });
 }
 var Code = memo3(function Code2({ lines }) {
-  const served = useContext14(CommitsContext);
+  const served = useContext15(CommitsContext);
   const refs = useMemo5(() => served ? lines.flatMap((l) => refsInTokens(l.tokens)).join(",") : "", [served, lines]);
   return refs ? /* @__PURE__ */ jsx13(MarkedCode, { lines, refs }) : /* @__PURE__ */ jsx13(CodeLines, { lines });
 });
@@ -1630,10 +1666,10 @@ function useMark(row, as = "item") {
 }
 
 // src/ui/OutcomeBlock.jsx
-import { useContext as useContext16, useEffect as useEffect6, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
+import { useContext as useContext17, useEffect as useEffect6, useEffectEvent as useEffectEvent4, useRef as useRef5 } from "react";
 
 // src/ui/ThreadView.jsx
-import { createContext as createContext3, useContext as useContext15, useMemo as useMemo6 } from "react";
+import { createContext as createContext4, useContext as useContext16, useMemo as useMemo6 } from "react";
 
 // src/ui/Markdown.jsx
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
@@ -1660,25 +1696,6 @@ function when2(iso, now) {
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
   return new Date(t).toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" });
 }
-
-// src/live/connection.mjs
-var initial = { status: "connected", since: null, recovered: false };
-function ago(ms) {
-  const sec = Math.max(0, Math.round(ms / 1e3));
-  if (sec < 60) return `${sec} s`;
-  const min = Math.floor(sec / 60);
-  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
-}
-function bannerText(s, now, text) {
-  if (!s) return null;
-  if (s.status === "connected") return s.recovered ? { role: "status", text: text.reconnected, tone: "ok" } : null;
-  if (s.status === "expired") return { role: "alert", text: text.expired, tone: "bad" };
-  const since = s.since != null && now != null ? text.since(ago(now - s.since)) : "";
-  if (s.status === "error") return { role: "status", text: text.error + since, tone: "bad" };
-  return { role: "status", text: text.lost + since, tone: "bad" };
-}
-var noticeInitial = { content: null, build: null, dismissed: false };
-var noticeShows = (n) => Boolean(n && !n.dismissed && (n.content || n.build));
 
 // src/ui/words.mjs
 var wordsOf2 = (cfg) => {
@@ -1743,9 +1760,9 @@ function Fields({ f }) {
     /* @__PURE__ */ jsx17("dd", { className: "th-text", children: k === "verdict" ? VERDICT2[f[k]] || f[k] : f[k] }, `${k}d`)
   ]) });
 }
-var PropContext = createContext3(null);
+var PropContext = createContext4(null);
 function PropBtn({ action, q, p, text, primary, off }) {
-  const onProp = useContext15(PropContext);
+  const onProp = useContext16(PropContext);
   const records = action !== "edit" && off;
   return /* @__PURE__ */ jsx17("button", { type: "button", className: `th-prop-btn${primary ? " th-prop-main" : ""}`, "data-prop": action, "data-q": q.id, "data-fp": p.fp, disabled: records ? true : void 0, title: records ? off : void 0, onClick: onProp ? () => onProp(q.id, action, p.fp) : void 0, children: text });
 }
@@ -1855,7 +1872,7 @@ function ThreadView({ comment, outcomeTree, resolved, outcomeFresh, questions = 
 // src/ui/OutcomeBlock.jsx
 import { jsx as jsx18 } from "react/jsx-runtime";
 function OutcomeBlock({ view }) {
-  const { markSeen } = useContext16(ActionsContext);
+  const { markSeen } = useContext17(ActionsContext);
   const a = view.answer;
   const ref = useRef5(null);
   const key = `${a.outcome}|${a.resolved || ""}`;
@@ -1927,7 +1944,7 @@ function CitedCode({ cites }) {
 }
 
 // src/doc/Diagram.jsx
-import { useContext as useContext17, useEffect as useEffect7, useMemo as useMemo9, useRef as useRef6, useState as useState8 } from "react";
+import { useContext as useContext18, useEffect as useEffect7, useMemo as useMemo9, useRef as useRef6, useState as useState8 } from "react";
 
 // src/doc/Diagrams.jsx
 import { EyeOff as EyeOff2 } from "lucide-react";
@@ -2266,7 +2283,7 @@ import { jsx as jsx23, jsxs as jsxs16 } from "react/jsx-runtime";
 var NONE2 = {};
 function useCells({ cells = NONE2 }) {
   const { items } = useDocument();
-  const ratings = useContext17(ReviewContext)?.ratings;
+  const ratings = useContext18(ReviewContext)?.ratings;
   return useMemo9(() => {
     if (!ratings) return cells;
     const levelOf2 = ({ href, level }) => ratings[items[href.slice(1)]?.target]?.page ?? level;
@@ -2310,8 +2327,8 @@ function Diagram({ drawn }) {
   const own = usePlace() === "page";
   const hydrated = useHydrated();
   const narrow = useNarrow();
-  const openDiagram = useContext17(DiagramContext);
-  const redrawn = useContext17(ComparisonContext)?.maps.get(drawn);
+  const openDiagram = useContext18(DiagramContext);
+  const redrawn = useContext18(ComparisonContext)?.maps.get(drawn);
   const diagram = own && redrawn ? redrawn : drawn;
   const opens = narrow && openDiagram;
   const onTap = (e) => {
@@ -2328,12 +2345,12 @@ function Diagram({ drawn }) {
 }
 
 // src/doc/HideApproved.jsx
-import { Component as Component2, useContext as useContext18 } from "react";
+import { Component as Component2, useContext as useContext19 } from "react";
 import { jsx as jsx24, jsxs as jsxs17 } from "react/jsx-runtime";
 function HideApproved({ hidden, all, approved }) {
-  const { openOnly, setOpenOnly, hideApproved, setHideApproved } = useContext18(FiltersContext);
+  const { openOnly, setOpenOnly, hideApproved, setHideApproved } = useContext19(FiltersContext);
   const on = openOnly || hideApproved;
-  const spot = useSpot([`hide:${domOf(useContext18(ScopeContext))}`]);
+  const spot = useSpot([`hide:${domOf(useContext19(ScopeContext))}`]);
   const press = () => {
     setHideApproved(!on);
     if (on) setOpenOnly(false);
@@ -2389,10 +2406,10 @@ var stay = (moved) => {
   if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
 };
 function KeepPlace() {
-  useContext18(ReviewContext);
-  const { openOnly, hideApproved } = useContext18(FiltersContext);
-  const view = useContext18(ViewContext);
-  return /* @__PURE__ */ jsx24(Keep, { on: openOnly || hideApproved || view === "high" || view === "default", spots: useContext18(SpotsContext), places: useContext18(DocumentContext).places });
+  useContext19(ReviewContext);
+  const { openOnly, hideApproved } = useContext19(FiltersContext);
+  const view = useContext19(ViewContext);
+  return /* @__PURE__ */ jsx24(Keep, { on: openOnly || hideApproved || view === "high" || view === "default", spots: useContext19(SpotsContext), places: useContext19(DocumentContext).places });
 }
 
 // src/doc/Gherkin.jsx
@@ -2670,7 +2687,7 @@ function ItemHead({ item, view, copy = false, onShow = null, collapsible = false
   );
 }
 function AlsoIn({ item, copy }) {
-  const { document: document2, holders, copies } = useContext19(DocumentContext);
+  const { document: document2, holders, copies } = useContext20(DocumentContext);
   const place = usePlace();
   const where = copies.get(item.dom);
   if (place !== "page" || !where?.length) return null;
@@ -2730,8 +2747,8 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
 var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, tags, view, scope, folded, hidden, isTarget, row }) {
   const { hasLevels, collapse } = useDocument();
   const inPreview = usePlace() === "preview";
-  const { setFold } = useContext19(FoldActionsContext);
-  const outside = useContext19(AroundContext);
+  const { setFold } = useContext20(FoldActionsContext);
+  const outside = useContext20(AroundContext);
   const shown2 = foldId(scope, "shown");
   const around = useMemo10(() => [...outside, { id: shown2, open: !folded }], [outside, shown2, folded]);
   const mark = useMark(row);
@@ -2758,26 +2775,26 @@ var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, tags, vi
   ] }) }) });
 }, (a, b) => Object.keys(a).every((k) => k === "view" ? sameView(a.view, b.view) : a[k] === b[k]));
 function useItemView(item) {
-  const review = useContext19(ReviewContext);
+  const review = useContext20(ReviewContext);
   if (!review) return null;
   return item.target ? viewOf(review, item.target) : { done: review.selection.get(`#${item.dom}`).done };
 }
 var Item = memo7(function Item2({ entry, grouped, headed = false, nth = 0 }) {
-  const { document: document2 } = useContext19(DocumentContext);
+  const { document: document2 } = useContext20(DocumentContext);
   const { hasLevels, collapse } = document2;
   const item = document2.items[entryDom(entry)];
   const place = usePlace();
   const view = useItemView(item);
-  const detail = useContext19(ViewContext);
-  const folds = useContext19(FoldsContext);
+  const detail = useContext20(ViewContext);
+  const folds = useContext20(FoldsContext);
   const leaves = useLeaves();
   const isHidden = useHidden();
-  const target = useContext19(TargetContext);
-  const comparison = useContext19(ComparisonContext);
-  const outside = useContext19(ScopeContext);
+  const target = useContext20(TargetContext);
+  const comparison = useContext20(ComparisonContext);
+  const outside = useContext20(ScopeContext);
   const own = isOwn(entry) && place === "page";
   const scope = own ? item.dom : within(outside, `${item.dom}${nth ? ` ${nth + 1}` : ""}`);
-  const landed = useContext19(LandedContext) === scope && place !== "preview";
+  const landed = useContext20(LandedContext) === scope && place !== "preview";
   const isTarget = own && target === item.dom;
   const row = own ? comparison?.rows.get(item.dom) ?? null : null;
   const inPage = place !== "preview";
@@ -2798,10 +2815,10 @@ var nounOf = (noun) => {
 };
 function LevelGroups({ block, list }) {
   const { items } = useDocument();
-  const review = useContext19(ReviewContext);
+  const review = useContext20(ReviewContext);
   const ratings = review?.ratings;
   const isHidden = useHidden();
-  const quiet = useContext19(ViewContext) !== "high";
+  const quiet = useContext20(ViewContext) !== "high";
   const rows = block.items.map((entry) => {
     const item = items[entryDom(entry)];
     const finding = Boolean(item.target?.startsWith("finding:"));
@@ -2869,7 +2886,7 @@ function Items2({ block }) {
 function ItemGroup({ block }) {
   const inPage = usePlace() === "page";
   const isHidden = useHidden();
-  const comparison = useContext19(ComparisonContext);
+  const comparison = useContext20(ComparisonContext);
   const gone = inPage && block.items.every((e) => isOwn(e) && (isHidden(e) || Boolean(comparison?.only) && !comparison.rows.has(e)));
   return /* @__PURE__ */ jsxs19("div", { className: "doc-item-group", hidden: gone, children: [
     /* @__PURE__ */ jsx26("h3", { className: "doc-item-group-title", children: /* @__PURE__ */ jsx26(Refs, { text: block.title }) }),
@@ -2947,7 +2964,7 @@ function StepsBlock({ block }) {
 }
 var Caption = ({ block }) => block.caption ? /* @__PURE__ */ jsx26("p", { className: "doc-caption", children: /* @__PURE__ */ jsx26(InlineProse, { text: block.caption }) }) : null;
 function PartHead({ at, how }) {
-  const review = useContext19(ReviewContext);
+  const review = useContext20(ReviewContext);
   const view = review && at != null ? viewOf(review, `at:${at}`) : null;
   return view ? /* @__PURE__ */ jsx26(PartActs, { view, how }) : null;
 }
@@ -2958,7 +2975,7 @@ var PartActs = memo7(function PartActs2({ view, how }) {
   ] });
 }, (a, b) => sameView(a.view, b.view));
 function Approve({ at, accepts }) {
-  const review = useContext19(ReviewContext);
+  const review = useContext20(ReviewContext);
   const inPreview = usePlace() === "preview";
   if (!review || inPreview || at == null || !accepts.includes("verdict")) return null;
   const view = viewOf(review, `at:${at}`);
@@ -2968,7 +2985,7 @@ var address = (at, accepts) => at != null ? { "data-target": `at:${at}`, "data-a
 var COMMENT = ["comment"];
 var Block = memo7(function Block2({ block, at: place = "b" }) {
   const inPage = usePlace() === "page";
-  const outside = useContext19(ScopeContext);
+  const outside = useContext20(ScopeContext);
   const scope = inPage && block.own ? block.own.dom : within(outside, block.own?.dom ?? place);
   let inner = /* @__PURE__ */ jsxs19(Fragment16, { children: [
     /* @__PURE__ */ jsx26(BlockBody, { block }),
@@ -2995,7 +3012,7 @@ function OwnBlock({ block, children }) {
   const inPage = usePlace() === "page";
   const { dom, at } = block.own;
   const accepts = block.accepts ?? COMMENT;
-  const row = useContext19(ComparisonContext)?.rows.get(dom);
+  const row = useContext20(ComparisonContext)?.rows.get(dom);
   const mark = useMark(inPage && row ? row : null, "block");
   const landing = useLanding([`dom:${dom}`, at != null && `card:at:${at}`]);
   return /* @__PURE__ */ jsxs19("div", { className: `doc-block doc-block-${block.block}${mark.className}`, id: inPage ? dom : void 0, ...landing, ...address(at, accepts), "data-target-head": at != null ? "row" : void 0, children: [
@@ -3018,8 +3035,8 @@ function BlockBody({ block }) {
   return null;
 }
 function AcceptedHidden({ section }) {
-  const { document: document2, holders } = useContext19(DocumentContext);
-  const { chooseView } = useContext19(FiltersContext);
+  const { document: document2, holders } = useContext20(DocumentContext);
+  const { chooseView } = useContext20(FiltersContext);
   const inSection = useMemo10(() => Object.keys(document2.items).filter((dom) => holders.get(dom)?.section === section), [document2, holders, section]);
   const n = useAcceptedHidden(inSection).length;
   const spot = useSpot([`hide:${section}`]);
@@ -3033,7 +3050,7 @@ function AcceptedHidden({ section }) {
 function Section3({ section: s }) {
   const place = usePlace();
   const inPage = place === "page";
-  const comparison = useContext19(ComparisonContext);
+  const comparison = useContext20(ComparisonContext);
   const has = inPage && Boolean(comparison?.has.has(s.dom));
   const mark = useMark(inPage && comparison?.rows.get(s.dom) || null);
   const landing = useLanding([`dom:${s.dom}`, s.at != null && `card:at:${s.at}`], { at: s.dom });
@@ -3042,10 +3059,10 @@ function Section3({ section: s }) {
     inPage && /* @__PURE__ */ jsx26(AcceptedHidden, { section: s.dom }),
     /* @__PURE__ */ jsx26(Blocks2, { blocks: s.blocks })
   ] });
-  const { document: document2, holders } = useContext19(DocumentContext);
-  const review = useContext19(ReviewContext);
+  const { document: document2, holders } = useContext20(DocumentContext);
+  const review = useContext20(ReviewContext);
   const isHidden = useHidden();
-  const target = useContext19(TargetContext);
+  const target = useContext20(TargetContext);
   const { items, other } = useMemo10(() => listed(s.blocks), [s]);
   const findings2 = items.filter((dom) => document2.items[dom].target?.startsWith("finding:"));
   const list = inPage && Boolean(review) && findings2.length > 0;
@@ -3086,9 +3103,9 @@ var Header = memo7(function Header2({ tools = null }) {
   const doc2 = useDocument();
   const { summaryTarget: at } = doc2;
   const hydrated = useHydrated();
-  const { nav } = useContext19(DocumentContext);
-  const changes = useContext19(ChangesContext);
-  const comparison = useContext19(ComparisonContext);
+  const { nav } = useContext20(DocumentContext);
+  const changes = useContext20(ChangesContext);
+  const comparison = useContext20(ComparisonContext);
   const mark = useMark(comparison?.rows.get("top") ?? null, "block");
   const here2 = useMemo10(() => comparison && { ...comparison, only: false }, [comparison]);
   const landing = useLanding([at != null && `card:at:${at}`], { at: "top" });
@@ -3131,7 +3148,7 @@ var Header = memo7(function Header2({ tools = null }) {
   ] });
 });
 var Main = memo7(function Main2() {
-  const changes = useContext19(ChangesContext);
+  const changes = useContext20(ChangesContext);
   return /* @__PURE__ */ jsxs19("main", { children: [
     /* @__PURE__ */ jsx26(KeepPlace, {}),
     changes?.strip,
@@ -3172,7 +3189,7 @@ function PageState({ document: document2, children }) {
   const hideApproved = approved === "hide";
   const setHideApproved = useCallback7((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
   const [openOnly, setOpenOnly] = useState10(false);
-  const review = useContext20(ReviewContext);
+  const review = useContext21(ReviewContext);
   const [held, setHeld] = useState10(NONE3);
   const more = review ? pendingTargets(review).filter((t) => !held.has(t)) : [];
   if (more.length) setHeld(/* @__PURE__ */ new Set([...held, ...more]));
@@ -3181,13 +3198,13 @@ function PageState({ document: document2, children }) {
   return /* @__PURE__ */ jsx27(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx27(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx27(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx27(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx27(Folds, { view, children }) }) }) }) });
 }
 function PageTree({ indexHref = null, tools, served = false, first = null }) {
-  const { nav } = useContext20(DocumentContext);
+  const { nav } = useContext21(DocumentContext);
   const contents = useContents(nav);
   const inMenu = useInMenu();
   const hydrated = useHydrated();
-  const view = useContext20(ViewContext);
-  const review = useContext20(ReviewContext);
-  const changes = useContext20(ChangesContext);
+  const view = useContext21(ViewContext);
+  const review = useContext21(ReviewContext);
+  const changes = useContext21(ChangesContext);
   const reading = useRef7(null);
   const list = (onGo) => /* @__PURE__ */ jsx27(Contents, { nav, contents, indexHref: hydrated ? indexHref : null, inMenu, onGo, reading });
   const hidden = useHiding();
@@ -3422,20 +3439,6 @@ var ASK = (
   ${ASKED_QUESTION}
 `
 );
-
-// src/live/live-context.mjs
-import { createContext as createContext4, useContext as useContext21 } from "react";
-var LiveContext = createContext4({
-  connection: initial,
-  notice: noticeInitial,
-  unreadable: false,
-  pageVersion: null,
-  dismiss() {
-  },
-  reload() {
-  }
-});
-var useLive = () => useContext21(LiveContext);
 
 // src/live/TopBars.jsx
 import { useLayoutEffect as useLayoutEffect3, useRef as useRef8, useState as useState11 } from "react";
@@ -3903,6 +3906,10 @@ function errorText(error) {
   }
   return UNREACHABLE;
 }
+var reasonText = (error) => String(typeof error === "string" ? error : errorText(error)).replace(/^\s*Not (saved|sent|asked|recorded)\s*:\s*/i, "").replace(/[.\s]+$/, "");
+function failText(lead, error, after = "") {
+  return `${lead}: ${reasonText(error)}.${after ? ` ${after}` : ""}`;
+}
 
 // src/ui/review-saves.mjs
 import { useCallback as useCallback8, useMemo as useMemo12, useState as useState14 } from "react";
@@ -4185,12 +4192,15 @@ function Attention() {
       const own = ownChange();
       return setFactor({ variables: { target: id, factor, value } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
-        if (!rating || rating.page === before) return own.none();
+        if (!rating || rating.page === before) {
+          setStatus(" Saved.");
+          return own.none();
+        }
         setStatus(" Saved. Regrouping the page…");
         return regroup(id, own);
       }, (err) => {
         own.none();
-        setStatus(` Not saved: ${errorText(err)}`);
+        setStatus(` ${failText("Not saved", err)}`);
       });
     },
     find(id, hint, setStatus) {
@@ -4200,7 +4210,7 @@ function Attention() {
         sendKeys.done(what);
         if (setStatus) setStatus("");
       }, (err) => {
-        if (setStatus) setStatus(` Not asked: ${errorText(err)}`);
+        if (setStatus) setStatus(` ${failText("Not asked", err)}`);
       });
     },
     startFinding(id, setStatus) {
@@ -4220,7 +4230,7 @@ function Attention() {
       }, (err) => {
         own.none();
         notSaved(drafts, decisionKey(id), text);
-        setStatus(` Not saved: ${errorText(err)}`);
+        setStatus(` ${failText("Not saved", err)}`);
       });
     },
     useQuote(id, q, action, setStatus) {
@@ -4232,7 +4242,7 @@ function Attention() {
         return own && regroup(id, own);
       }, (err) => {
         own?.none();
-        setStatus(` Not saved: ${errorText(err)}`);
+        setStatus(` ${failText("Not saved", err)}`);
       });
     },
     neverMind(id, q) {

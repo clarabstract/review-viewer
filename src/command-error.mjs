@@ -6,10 +6,11 @@
 // by its class: a skill and the viewer can each have a copy of a package loaded.
 const REFUSAL = Symbol.for('review-viewer.refusal');
 export class CommandError extends Error {
-  constructor(code, message) {
+  // `reload`: only reloading the page can help (what it shows has changed since it was drawn), so the page offers that and not a retry
+  constructor(code, message, { reload = false } = {}) {
     super(message);
     this.code = code;
-    this.extensions = { code }; // a GraphQL error made from this one takes them over
+    this.extensions = reload ? { code, reload: true } : { code }; // a GraphQL error made from this one takes them over
     this[REFUSAL] = true;
   }
 }

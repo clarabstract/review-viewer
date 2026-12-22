@@ -20,6 +20,8 @@ const { startServer } = await import('../src/review-server.mjs');
 const { folderReader } = await import('../src/readers.mjs');
 const { docAdapter, docTargets } = await import('../src/review-doc.mjs');
 const { stamp } = await import('../src/finding-records.mjs');
+const { textSum } = await import('../src/attention.mjs');
+const FINDINGS_FILE = 'findings: []\n';
 const { RATINGS } = await import('../test/fake-rater.mjs');
 const { default: stub } = await import('../test/stub-adapter.mjs');
 
@@ -135,15 +137,21 @@ const dirs = [];
 
 // A server for `doc`; `answers`: entries written to review/answers.yaml first.
 // `profile`: the text of a reviewer's, who the page is then for.
-export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = stub.attention.targetOf, profile = null } = {}) {
+// `watch`: the server watches the folder, so a change to doc/notes.txt makes the page out of date.
+export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = stub.attention.targetOf, profile = null, watch = false } = {}) {
   const dir = mkdtempSync(path.join(tmp, 'folder-'));
   dirs.push(dir);
   cpSync(path.join(HERE, '..', 'test', 'fixture'), dir, { recursive: true });
   mkdirSync(path.join(dir, 'review'), { recursive: true });
-  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify(ratings));
+  // a finding's ratings count only from a file of their own, made from the findings as they are (v0.28.0): the page here has none to read, so it is made from an empty list
+  const isFinding = (ref) => (targetOf ? [].concat(targetOf(ref)) : [ref]).some((id) => String(id).startsWith('finding:'));
+  const items = Object.entries(ratings.items ?? {});
+  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify({ ...ratings, items: Object.fromEntries(items.filter(([ref]) => !isFinding(ref))) }));
+  writeFileSync(path.join(dir, 'review', 'findings.yaml'), FINDINGS_FILE);
+  writeFileSync(path.join(dir, 'review', 'findings-attention.json'), JSON.stringify({ ...ratings, of: textSum(FINDINGS_FILE), items: Object.fromEntries(items.filter(([ref]) => isFinding(ref))) }));
   // as the server stores them when they are given on this document
   if (answers.length) writeFileSync(path.join(dir, 'review', 'answers.yaml'), `answers:\n${stamp(docTargets(doc), [], answers).map((a) => `  - ${JSON.stringify(a)}\n`).join('')}`);
-  const adapter = docAdapter({ ...stub, attention: { ...stub.attention, targetOf }, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
+  const adapter = docAdapter({ ...stub, attention: { ...stub.attention, file: ['review/attention.json', { file: 'review/findings-attention.json', of: 'review/findings.yaml' }], targetOf }, doc: () => doc, load: () => ({ model: {}, lines: [] }), targets: undefined, render: undefined });
   let reviewer = {};
   if (profile !== null) {
     const reviewersRoot = path.join(dir, 'reviewers');
@@ -151,8 +159,10 @@ export async function serve(doc, { answers = [], ratings = RATINGS, targetOf = s
     writeFileSync(path.join(reviewersRoot, 'ann', 'profile.md'), profile);
     reviewer = { reviewersRoot, reviewer: 'ann' };
   }
-  const start = (port) => startServer(dir, { ...reviewer, adapter, port, out: () => {}, log: () => {}, watchFiles: false });
+  const start = (port) => startServer(dir, { ...reviewer, adapter, port, out: () => {}, log: () => {}, watchFiles: watch });
   const s = await start(0);
+  s.dir = dir;
+  s.adapter = adapter;
   s.stop = s.close;
   // the same folder again at the same address, for a page that lost its server
   s.start = async () => {

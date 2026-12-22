@@ -15,7 +15,7 @@ import { here, scrollToPlace, shown } from '../client/place.mjs';
 import { ActionsContext, DraftsContext, OpenPillContext, ReviewContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { dropped, nowSaved, onItsWay, notSaved, useDraft } from './drafts.jsx';
-import { errorText } from './error-text.mjs';
+import { failText } from './error-text.mjs';
 import { levelText } from './LevelPill.jsx';
 import { useReview } from './LiveRoot.jsx';
 import { Markdown } from './Markdown.jsx';
@@ -285,12 +285,15 @@ export function Attention() {
       const own = ownChange();
       return setFactor({ variables: { target: id, factor, value } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
-        if (!rating || rating.page === before) return own.none();
+        if (!rating || rating.page === before) {
+          setStatus(' Saved.'); // the level stays, so the page isn't regrouped
+          return own.none();
+        }
         setStatus(' Saved. Regrouping the page…');
         return regroup(id, own);
       }, (err) => {
         own.none();
-        setStatus(` Not saved: ${errorText(err)}`);
+        setStatus(` ${failText('Not saved', err)}`);
       });
     },
     find(id, hint, setStatus) {
@@ -300,7 +303,7 @@ export function Attention() {
         sendKeys.done(what);
         if (setStatus) setStatus('');
       }, (err) => {
-        if (setStatus) setStatus(` Not asked: ${errorText(err)}`);
+        if (setStatus) setStatus(` ${failText('Not asked', err)}`);
       });
     },
     startFinding(id, setStatus) {
@@ -320,7 +323,7 @@ export function Attention() {
       }, (err) => {
         own.none();
         notSaved(drafts, decisionKey(id), text);
-        setStatus(` Not saved: ${errorText(err)}`);
+        setStatus(` ${failText('Not saved', err)}`);
       });
     },
     useQuote(id, q, action, setStatus) {
@@ -332,7 +335,7 @@ export function Attention() {
         return own && regroup(id, own);
       }, (err) => {
         own?.none();
-        setStatus(` Not saved: ${errorText(err)}`);
+        setStatus(` ${failText('Not saved', err)}`);
       });
     },
     neverMind(id, q) {

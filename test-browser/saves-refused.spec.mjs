@@ -1,0 +1,93 @@
+// v0.28.0, from the second-model review of v0.18.0-v0.20.0: a proposed
+// verdict on a finding saved through "Edit first", a refusal said once with
+// Reload where sending it again can't help, taking back the list's approval
+// on a page that is out of date, and the rating popup after a correction that
+// leaves the level as it was.
+
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { reply } from '../src/review-server.mjs';
+import { expect, test } from './page.mjs';
+import { CONTRACT, GROUPS, GROUP_RATINGS, gql, serve } from './serve.mjs';
+
+const ready = (page) => expect(page.locator('.pw-pill')).toBeVisible();
+const item = (page, target) => page.locator(`main .doc-item[data-target="${target}"]:not(.doc-occurrence)`);
+const said = async (s, target) => (await gql(s, '{ review { answers { target verdict comment } } }')).data.review.answers.find((a) => a.target === target) ?? {};
+const open = async (page, s) => {
+  await page.goto(s.url);
+  await ready(page);
+};
+// the page is drawn; then what it is drawn from changes under it (an export's
+// text, here), and the server says so
+const stale = async (page, s, doc) => {
+  const before = (await gql(s, '{ review { version } }')).data.review.version;
+  doc.sections[1].blocks[0].items[0].body = 'The main export, said otherwise.';
+  writeFileSync(path.join(s.dir, 'doc', 'notes.txt'), 'changed: since the page was drawn\n');
+  await expect.poll(async () => (await gql(s, '{ review { version } }')).data.review.version, { timeout: 15000 }).not.toBe(before);
+};
+const contract = () => structuredClone(CONTRACT);
+
+test('Edit first on a proposed verdict for a finding saves the comment with the verdict', async ({ page }) => {
+  const s = await serve(CONTRACT, { watch: true }); // the reply is written to the file, as the reply command does
+  const q = (await gql(s, 'mutation { ask(target: "finding:open-one", text: "Is this real?") { id } }')).data.ask;
+  reply(s.dir, q.id, 'It isn\u2019t: the caller checks it first.', { adapter: s.adapter, proposal: { verdict: 'overrule', comment: 'The caller checks it first.' } });
+  await open(page, s);
+  await item(page, 'finding:open-one').locator('.ia-bubble').first().click();
+  const panel = page.locator('.ia-panel');
+  await panel.getByRole('button', { name: 'Edit first' }).click();
+  const box = panel.locator('textarea.ia-text');
+  await expect(box).toHaveValue('The caller checks it first.');
+  await box.fill('The caller checks it first, in confirm().');
+  await panel.getByRole('button', { name: 'Save comment' }).click();
+  await expect(panel).toContainText('Comment saved, with the verdict Overrule');
+  await expect.poll(() => said(s, 'finding:open-one')).toMatchObject({ verdict: 'overrule', comment: 'The caller checks it first, in confirm().' });
+});
+
+test('a verdict refused on a page that is out of date says "Not saved" once and offers Reload, not Retry', async ({ page }) => {
+  const doc = contract();
+  const s = await serve(doc, { watch: true });
+  await open(page, s);
+  await stale(page, s, doc);
+  await item(page, 'finding:open-one').getByRole('button', { name: 'Dismiss' }).click();
+  const fail = page.locator('.rv[data-rv="finding:open-one"] .rv-fail');
+  await expect(fail).toContainText('Not saved: the findings have changed since this page was drawn. Reload to read them as they are now. What you entered is kept.');
+  await expect(fail).not.toContainText('Not saved: Not saved');
+  await expect(fail).not.toContainText('..');
+  await expect(fail.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect(fail.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  expect((await said(s, 'finding:open-one')).verdict ?? null).toBeNull();
+  await fail.getByRole('button', { name: 'Reload' }).click();
+  await ready(page);
+  await item(page, 'finding:open-one').getByRole('button', { name: 'Dismiss' }).click();
+  await expect.poll(async () => (await said(s, 'finding:open-one')).verdict).toBe('overrule');
+});
+
+test('the list\u2019s approval can be taken back on a page that is out of date, and not given', async ({ page }) => {
+  const doc = contract();
+  const s = await serve(doc, { watch: true, answers: [{ at: 'findings', verdict: 'accept' }] });
+  await open(page, s);
+  const box = page.locator('#section-findings').getByRole('checkbox', { name: /^List approved/ }).first();
+  await expect(box).toHaveAttribute('aria-checked', 'true');
+  await stale(page, s, doc);
+  await box.click();
+  await expect(box).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(async () => (await said(s, 'at:findings')).verdict ?? null).toBeNull();
+  await expect(page.locator('#section-findings .rv-fail')).toHaveCount(0);
+  // approving again on that page is refused: it would agree with what the page doesn't show
+  await box.click();
+  await expect(page.locator('#section-findings .rv-fail').first()).toContainText('Not saved: the findings have changed');
+  expect((await said(s, 'at:findings')).verdict ?? null).toBeNull();
+});
+
+test('a correction in the rating popup that leaves the level as it was says Saved, not Saving\u2026 for ever', async ({ page }) => {
+  const s = await serve(GROUPS, GROUP_RATINGS);
+  await open(page, s);
+  // look-one is rated Look (decided no, uncertainty low, impact and leverage high); decided partly leaves it Look
+  await item(page, 'finding:look-one').locator('.rv-att-pill').click();
+  const pop = page.locator('.rv-att-pop');
+  await expect(pop).toBeVisible();
+  await pop.locator('select').first().selectOption('partly');
+  await expect(item(page, 'finding:look-one').locator('.rv-att-pill')).toHaveText(/Look/);
+  await expect(pop).toContainText('Saved.');
+  await expect(pop).not.toContainText('Saving…', { timeout: 3000 });
+});

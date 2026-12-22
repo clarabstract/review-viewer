@@ -80,6 +80,18 @@ export const blockDom = (s, i) => s.blocks[i].dom ?? `${sectionDom(s)}-b${i + 1}
 // Whether a block is drawn in an element of its own (it has an id or an address).
 export const ownsElement = (b) => b.dom != null || b.target != null;
 
+// What a finding's records are made on (finding-records.mjs): everything the
+// reviewer is shown of it, so that a verdict on it doesn't hold once a later
+// run says something else there, its suggested fix included. The adapter says
+// what that is as item.wording (a list of texts); without it, its kind, text
+// and fields. Its id always comes first. `oldWording` is what records made
+// before v0.28.0 covered: its id, kind and text only.
+const fieldText = (v) => (Array.isArray(v) ? v.map(fieldText).join('\n') : typeof v === 'string' ? v : JSON.stringify(v ?? ''));
+function findingWording(id, item) {
+  const said = Array.isArray(item.wording) ? item.wording : [item.what ?? '', item.body ?? '', ...(item.fields ?? []).filter(Boolean).map((f) => `${f.label ?? ''}: ${fieldText(f.value)}`)];
+  return [id, ...said.map((s) => String(s ?? ''))];
+}
+
 // What on the page can be answered, in the shape the server takes (see
 // review-address.mjs): items addressed by note are notes (they take a
 // verdict), items addressed by finding are findings (agreed unless dismissed),
@@ -100,7 +112,7 @@ export function docTargets(doc) {
         wording: [item.title, item.body ?? ''],
       });
     } else if (t.finding != null) {
-      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' }, wording: [t.finding, item.what ?? '', item.body ?? ''], run: item.run ?? null });
+      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' }, wording: findingWording(t.finding, item), oldWording: [t.finding, item.what ?? '', item.body ?? ''], run: item.run ?? null });
     } else if (t.on != null) {
       const accepts = item.accepts ?? ACCEPTS_DEFAULT.on;
       items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, level: item.level ?? null, casesCount: item.cases && accepts.includes('cases') ? casesCount(item.cases) : null, accepts, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });

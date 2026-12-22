@@ -11,13 +11,14 @@
 import { FloatingFocusManager, autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, OverlaysContext, ReviewContext, ShownPreviewContext, SpotsContext, TargetContext, TopmostContext, ViewContext } from '../doc/context.mjs';
+import { ActionsContext, ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, OverlaysContext, ReviewContext, ShownPreviewContext, SpotsContext, TargetContext, TopmostContext, ViewContext } from '../doc/context.mjs';
 import { useViewport } from '../doc/hooks.mjs';
 import { Preview } from '../doc/Preview.jsx';
 import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
 import { CHOOSE_FIRST, NewerSaved, dropped, notSaved, nowSaved, onItsWay, typed, useDraft } from './drafts.jsx';
-import { errorText } from './error-text.mjs';
+import { failText, needsReload } from './error-text.mjs';
+import { useLive } from '../live/live-context.mjs';
 import { newMarks, targetOf } from './review-index.mjs';
 import { useActOnProposal, useAsk, useSaveAnswer, useSendKeys } from './review-saves.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
@@ -136,6 +137,8 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
   const drafts = useContext(DraftsContext);
   const saveAnswer = useSaveAnswer();
   const ask = useAsk();
+  const verdictVersion = useContext(ActionsContext)?.verdictVersion ?? null; // a verdict on findings says which page it was given on, as the verdict buttons' do
+  const { reload } = useLive();
   const sendKeys = useSendKeys(); // a question sent again after "Not sent" goes with its first key
   const boxId = useId();
   const [note, setNote] = useState(NO_NOTE); // said at once beside the button (offline, nothing to send), until the panel shows something else
@@ -152,7 +155,7 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
     const answered = (key) => (key === `${s.id}|${s.mode}|${s.text}` ? null : key); // another may be on its way by now
     try {
       if (s.mode === 'comment') {
-        const now = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict } : { comment: s.text.trim() });
+        const now = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict, outdated: [] } : { comment: s.text.trim() }, s.verdict && /^(finding|at):/.test(s.id) ? { seenVersion: s.seen } : {});
         msg = now && now.comment ? 'Comment saved' : 'Comment removed';
         if (s.verdict) {
           msg = `${msg}, with the verdict ${s.verdict === 'accept' ? 'Accept' : 'Overrule'}`;
@@ -167,8 +170,8 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
     } catch (err) {
       setSendingKey(answered);
       notSaved(drafts, s.draft, s.text);
-      // the text stays in the box; the button becomes Retry
-      return { turn: s.turn, status: `${s.mode === 'comment' ? 'Not saved: ' : 'Not sent: '}${errorText(err)}. What you typed is kept.`, retry: true };
+      // the text stays in the box; the button becomes Retry, or Reload when only that can help
+      return { turn: s.turn, status: failText(s.mode === 'comment' ? 'Not saved' : 'Not sent', err, 'What you typed is kept.'), retry: true, reload: needsReload(err) };
     }
     setSendingKey(answered);
     // typed on while it was on its way: that stays in the box, unsaved
@@ -185,8 +188,8 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
   const { target: id, mode, turn } = view;
   const send = useCallback(() => {
     const now = drafts.now(draftKey)?.text ?? (mode === 'comment' ? saved : '');
-    dispatchSend({ id, mode, text: now, turn, draft: draftKey, verdict, key: mode === 'ask' ? sendKeys.keyFor(`${id}|${now}`) : null });
-  }, [id, mode, turn, draftKey, verdict, saved, drafts, sendKeys, dispatchSend]);
+    dispatchSend({ id, mode, text: now, turn, draft: draftKey, verdict, seen: verdictVersion, key: mode === 'ask' ? sendKeys.keyFor(`${id}|${now}`) : null });
+  }, [id, mode, turn, draftKey, verdict, verdictVersion, saved, drafts, sendKeys, dispatchSend]);
   function onSubmit(e) {
     const why = off || (view.mode === 'ask' && !text.trim() ? 'Write a question first' : draft.newer != null ? CHOOSE_FIRST : '');
     const key = `${view.target}|${view.mode}|${text}`;
@@ -199,6 +202,7 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
   const pendingHere = Boolean(sendingKey) && sendingKey.startsWith(`${view.target}|${view.mode}|`);
   const status = pendingHere ? (view.mode === 'comment' ? 'Saving…' : 'Sending…') : (note.turn === view.turn && note.text) || (sent.turn === view.turn ? sent.status : '');
   const retry = sent.retry && sent.turn === view.turn;
+  const mustReload = retry && sent.reload;
   return (
     <form className="ia-form" hidden={view.mode === 'view'} onSubmit={onSubmit} action={send}>
       <p className="ia-kinds">A question gets an answer here. A comment goes to whoever fixes it.</p>
@@ -222,9 +226,13 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
       />
       <NewerSaved box={draft} button="ia-btn" />
       <div className="ia-row-btns">
-        <button type="submit" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined}>
-          {retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
-        </button>
+        {mustReload ? (
+          <button type="button" className="ia-btn ia-submit" onClick={() => reload()}>Reload</button>
+        ) : (
+          <button type="submit" className="ia-btn ia-submit" disabled={off ? true : undefined} title={off || undefined}>
+            {retry ? 'Retry' : view.mode === 'comment' ? 'Save comment' : 'Send question'}
+          </button>
+        )}
         <button type="button" className="ia-btn ia-cancel" onClick={onClose}>Close</button>
         <span className="ia-status" aria-live="polite">{status}</span>
         <span className="ia-key">{keyHint(false, view.mode === 'ask' ? 'send' : 'save')}</span>
@@ -486,7 +494,7 @@ export function Panel({ under = 0 }) {
     }, (err) => {
       // a refusal (out of date, changed since shown) is said as it is; a failed save can be retried
       const refused = err && err.errors && err.errors.some((x) => x.extensions && x.extensions.code === 'CONFLICT');
-      sayProp(qid, refused ? { text: `Not recorded: ${errorText(err)}.` } : { text: `Not saved: ${errorText(err)}. Nothing was recorded; the proposal is kept.`, retry: action });
+      sayProp(qid, refused ? { text: failText('Not recorded', err) } : { text: failText('Not saved', err, 'Nothing was recorded; the proposal is kept.'), retry: action });
     });
   }
   const onProp = (qid, action, fp) => (action === 'edit' ? editFirst(qid) : proposal(qid, action, fp));

@@ -184,7 +184,7 @@ test('findings: one routed to a specialist waits for it, and what it decided goe
   const decided = { 'finding:shut': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-15', of: sumOf('shut') } };
   const there = folder({ over, provenance: decided });
   const r = await findingsNow(there, { adapter, ...people(there) });
-  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), finished: false, ignored: null, unanswered: false, comment: null, commentSum: null, questions: [] });
+  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), finished: false, decision: null, ignored: null, unanswered: false, comment: null, commentSum: null, questions: [] });
   assert.deepEqual([r.waiting, r.specialists], [2, 1]);
   const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' }, of: sumOf('skip') } };
   assert.equal((await does(folder({ over, provenance: held }))).skip, 'wait');
@@ -244,4 +244,93 @@ test('the findings command: one line each, then how many wait; a wrong use is re
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'WAITING FOR THE REVIEWER: none\n', 'the stub has no findings');
   assert.equal(spawnSync(process.execPath, [cli, 'findings'], { encoding: 'utf8' }).status, 2);
+});
+
+// ---- v0.28.0: fixes from the second-model review of v0.18.0-v0.20.0 ---------
+
+test('a finding rated in review/attention.json counts for nothing, alone or beside stale findings ratings, and it is said', async () => {
+  const stray = (dir, level = 'skip') => {
+    const file = path.join(dir, 'review/attention.json');
+    const r = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...r, items: { ...r.items, 'finding:look': item(level) } }));
+    return dir;
+  };
+  const alone = stray(folder({ levels: {} }));
+  const r = await does(alone);
+  assert.equal(r.look, 'wait');
+  assert.match(r.problems.join(), /attention\.json rates a finding \(finding:look\).*left out/);
+  const stale = await does(stray(folder({ of: textSum('other') })));
+  assert.deepEqual([stale.look, stale.skip, stale.waiting], ['wait', 'wait', 4]);
+  // the page agrees: no level for it, and the contract's ratings still count
+  const s = await startServer(alone, { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  try {
+    const items = (await query(s, '{ review { attention { items { target level } } } }')).data.review.attention.items;
+    assert.deepEqual(items.map((i) => i.target), ['on:doc']);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a decision the reviewer typed is printed with the finding it lets go ahead, and the thread is told to do it', async () => {
+  const decision = { quote: 'Refuse it with NOT_FOUND, never commit', date: '2026-12-22', how: 'typed' };
+  const dir = folder({ answers: [{ finding: 'look', factors: { decided: 'yes' }, decision }] });
+  const r = await findingsNow(dir, { adapter, ...people(dir) });
+  const look = r.findings.find((f) => f.id === 'look');
+  assert.equal(look.does, 'go');
+  assert.match(look.why, /reviewer\u2019s own decision: do what they decided.*not what the finding suggests/);
+  assert.deepEqual(look.decision, { quote: decision.quote, date: decision.date, earlier: false });
+  assert.equal(r.findings.find((f) => f.id === 'skip').decision, null);
+  const cli = spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'stub-cli.mjs'), 'findings', dir], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+});
+
+test('an empty answers file stops the findings command, where a missing one or an empty list is no answers', async () => {
+  const dir = folder({ answers: [{ finding: 'skip', verdict: 'overrule' }] });
+  assert.equal((await does(dir)).skip, 'dismissed');
+  writeFileSync(path.join(dir, 'review/answers.yaml'), '');
+  await assert.rejects(findingsNow(dir, { adapter, ...people(dir) }), /answers\.yaml is empty.*cut short/);
+  writeFileSync(path.join(dir, 'review/answers.yaml'), '  \n');
+  await assert.rejects(findingsNow(dir, { adapter, ...people(dir) }), /is empty/);
+  writeFileSync(path.join(dir, 'review/answers.yaml'), 'answers: []\n');
+  assert.equal((await does(dir)).skip, 'go');
+  rmSync(path.join(dir, 'review/answers.yaml'));
+  assert.equal((await does(dir)).skip, 'go');
+});
+
+test('a specialist\u2019s entry on a finding its rating sends to no specialist doesn\u2019t let it go ahead; one rated as the specialist\u2019s does', async () => {
+  const entry = (of) => ({ 'finding:look': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-22', of } });
+  const dir = folder({ provenance: entry(sumOf('look')) });
+  const r = await findingsNow(dir, { adapter, ...people(dir) });
+  const look = r.findings.find((f) => f.id === 'look');
+  assert.equal(look.does, 'wait');
+  assert.match(look.ignored, /sends it to no specialist/);
+  // rated again after the decision: the rating says the specialist decided it, and names nobody
+  const after_ = folder({ provenance: entry(sumOf('look')), over: { look: { factors: { ...item('review').factors, decided: { value: 'yes', origin: 'specialist', why: 'the security specialist decided it' } } } } });
+  const r2 = await findingsNow(after_, { adapter, ...people(after_) });
+  assert.deepEqual([r2.findings.find((f) => f.id === 'look').does, r2.findings.find((f) => f.id === 'look').ignored], ['go', null]);
+});
+
+test('a finding\u2019s records cover all it shows: a later run that changes only its suggested fix voids an agreement; older records carry over where that is safe', async () => {
+  const { markOutdated, oldFindingSum, stamp: stampIt } = await import('../src/finding-records.mjs');
+  const docWith = (suggest, wording) => ({ title: 'T', sections: [{ key: 'findings', title: 'Findings', accepts: ['verdict', 'comment'], blocks: [{ block: 'items', items: [
+    { id: 'finding:a', kind: 'finding', what: 'a code finding', title: 'a', body: 'It commits late.', run: 'r1', fields: [{ label: 'Suggested fix', value: suggest }], ...(wording ? { wording } : {}), target: { finding: 'a' } },
+  ] }] }] });
+  const t1 = docTargets(docWith('Refuse a cancelled booking.'));
+  const t2 = docTargets(docWith('Delete every booking in the table.'));
+  assert.notEqual(findingSum(t1.findings[0]), findingSum(t2.findings[0]), 'the default wording takes in its fields');
+  assert.equal(oldFindingSum(t1.findings[0]), oldFindingSum(t2.findings[0]));
+  // an adapter's own wording is what counts, its id first
+  const own = docTargets(docWith('x', ['a code finding', 'It commits late.', 'suggest: x']));
+  assert.deepEqual(own.findings[0].wording, ['a', 'a code finding', 'It commits late.', 'suggest: x']);
+  const agreed = stampIt(t1, [], [{ finding: 'a', verdict: 'accept' }, { at: 'findings', verdict: 'accept' }]);
+  const outdated = (t, list) => markOutdated(t, list).map((e) => e.outdated);
+  assert.deepEqual(outdated(t1, agreed), [[], []]);
+  assert.deepEqual(outdated(t2, agreed), [['verdict'], ['a']]);
+  // records written before v0.28.0, with the sum of id, kind and text only
+  const old = oldFindingSum(t1.findings[0]);
+  const { contentHash } = await import('../src/review-files.mjs');
+  const legacy = [{ finding: 'a', verdict: 'overrule', 'verdict-of': old }, { finding: 'a', outcome: 'Done.', status: 'fixed', 'outcome-of': contentHash([old, 'r1']) }, { finding: 'a', verdict: 'accept', 'verdict-of': contentHash([old, null, null]) }];
+  assert.deepEqual(legacy.map((e) => outdated(t2, [e])[0]), [[], [], ['verdict']], 'a dismissal and a finished outcome hold; an agreement doesn\u2019t');
+  // an outcome is of its run: another run with the old sum doesn't hold
+  assert.deepEqual(outdated(docTargets({ ...docWith('x'), sections: [{ ...docWith('x').sections[0], blocks: [{ block: 'items', items: [{ ...docWith('x').sections[0].blocks[0].items[0], run: 'r2' }] }] }] }), [legacy[1]])[0], ['outcome']);
 });
