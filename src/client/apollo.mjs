@@ -73,7 +73,7 @@ export const fetchWithin = (ms, fetchFn = fetchNow) => (uri, init = {}) => {
 };
 
 // graphql-sse's Apollo link recipe; retrying is the page's (LiveRoot), not the link's
-class SSELink extends ApolloLink {
+export class SSELink extends ApolloLink {
   constructor(options) {
     super();
     this.client = createClient(options);

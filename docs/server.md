@@ -49,6 +49,21 @@ A command the server refuses fails with `extensions.code` `BAD_INPUT`, `CONFLICT
 
 The routes that stay outside GraphQL: `GET /` and `GET /<name>/` (the page, with `?changes=<source>` for a comparison: `last-update`, `revision`, `git:<ref>`, `git:A..B`, `pick` or `off`), the agent-side `/api/watch`, `/api/watch/heartbeat` and `/api/watch/presence`, and `/hub/register`. The agent-side routes need the folder's secret (`X-Review-Secret`, from `review/server.json`, or `hub.json` for `/hub/register`); the secret is never in a URL.
 
+## The shared server's index page
+
+The shared server's root, `/`, lists every review it serves: what kind it is, its title, its status, how many things are left to decide, open questions, and when its files last changed. The server draws the list (React, `src/client/hub/ReviewList.jsx`) and the page carries it as JSON; in the browser React takes it over, puts it in an Apollo cache, and keeps it up to date from the hub's own GraphQL API at `/hub/graphql` (`src/hub-graphql.mjs`):
+
+| Operation | What it does |
+| --- | --- |
+| `Query.reviews` | The list now: `[ReviewCard!]!`, one per folder, with `name` (the path), `title`, `kind`, `dir`, `status { text draft }`, `left`, `open` and `updated` |
+| `Subscription.reviews` | Over server-sent events, as a folder's `events`. The list at once, then again whenever a folder's review changes (any event but a heartbeat, a quarter second later so that a burst goes once), comes or goes, and every 20 seconds besides |
+
+Nothing in it writes. It takes what a folder's API takes: POST only, `application/json`, no other `Origin`, a body up to 64 KB. A page shown again from the back-forward cache, back in view or back online asks for the list at once and starts the subscription again; while the stream is down the page says the list may be out of date and tries again every 5 seconds. Without scripts the page is the list as drawn, and reloads itself every 15 seconds.
+
+Chrome keeps no page served with `Cache-Control: no-store` (every page here) in its back-forward cache, so Back to the list loads it afresh, with what was decided on the review page meanwhile.
+
+**Draft, with the agent.** The status is the document's: Draft until the agent renames the draft files, then Approved. "Left to decide" follows the reviewer's clicks. So a review the reviewer has finished stays Draft until the agent has acted on the answers; the data has no earlier sign of approval, because approving is the agent's act (an overruled choice sends it back for a revision first). Instead of a plain Draft beside "All decided", which looks stuck, the chip then says **Draft, with the agent**, and turns to Approved as soon as the rename lands.
+
 ## Commits named on the page
 
 A commit named anywhere on the page (a hash of 7 characters or more, a version tag, `HEAD~2`) shows its message, author and date on hover, focus or tap. The page (`src/ui/Refs.jsx`, `src/client/commits.mjs`) asks the `commits(refs:)` query for those it finds, at most 50 at a time and each once, and the server answers `{ ref, sha, subject, body, author, date }` for each from the folder's own repository, leaving out any ref it doesn't have; those stay plain text. In a reply or an outcome the server marks them itself, as it finds them (the page is sent the text again once they are found). `HEAD` alone counts only in the changes view.

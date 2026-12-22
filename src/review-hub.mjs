@@ -20,7 +20,8 @@
 // on the same port if it can, and the others register with it.
 //
 // The shared server's own page, at /, lists every folder it serves, with a
-// link to each. Registering needs the secret in the hub file. A link from
+// link to each, and keeps the list up to date in the browser from the hub's
+// GraphQL API at /hub/graphql (src/hub-graphql.mjs, src/client/hub). Registering needs the secret in the hub file. A link from
 // before pages were reached by path (/?token=<a folder's old token>) is sent
 // on to that folder's path.
 
@@ -32,13 +33,17 @@ import { readdirSync, statSync } from 'node:fs';
 import { modulesHash } from './build-id.mjs';
 import { settingsFile } from './reviewer.mjs';
 import { SECRET_HEADER } from './review-watch.mjs';
-import { esc } from './util.mjs';
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { BadgeCheck, Package, PencilLine, Server, Workflow } from 'lucide-react';
+import { renderToString } from 'react-dom/server';
+import { ReviewList } from './build/hub-page.mjs';
+import { HUB_GRAPHQL_PATH, createHubGraphql } from './hub-graphql.mjs';
 
-const icon = (C) => renderToStaticMarkup(createElement(C, { size: 15, 'aria-hidden': 'true', focusable: 'false' }));
-const ICON = { library: icon(Package), service: icon(Server), plan: icon(Workflow), approved: icon(BadgeCheck), draft: icon(PencilLine) };
+// the index page's browser bundle (src/build/hub.js), read every time, so a rebuilt one is served without a restart
+const hubBundle = () => readFileSync(new URL('./build/hub.js', import.meta.url), 'utf8');
+// JSON inside a <script> element: nothing in it may close the element
+const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
+// how long after a folder's change the list goes out, so that a burst of changes sends it once
+const CHANGE_DELAY_MS = 250;
 
 // When a folder's files last changed: the newest of the folder's own files
 // and those one level down (spec/, review/...), as a short local time.
@@ -82,7 +87,7 @@ const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
 // Whether a folder whose skill has review-viewer `a` can be served by `b`:
@@ -136,6 +141,17 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
   const leases = new Set(); // open registrations
   let actual = 0;
   let hosts = [];
+  // who hears that the list changed: the index pages' subscriptions
+  const listeners = new Set();
+  let changeTimer = null;
+  const changed = () => {
+    if (changeTimer) return;
+    changeTimer = setTimeout(() => {
+      changeTimer = null;
+      for (const f of listeners) f();
+    }, CHANGE_DELAY_MS);
+    changeTimer.unref?.();
+  };
 
   const hostAllowed = (h) => {
     if (typeof h !== 'string') return false;
@@ -161,11 +177,15 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
       if (folders.has(name)) throw new Error(`Another folder on the shared review server is served as /${name}/`);
       for (const h of info.allowHosts ?? []) extra.add(h);
       folders.set(name, { serve, info });
+      changed();
     },
     unmount(name) {
       folders.delete(name);
       extra = new Set([...folders.values()].flatMap((f) => f.info.allowHosts ?? []));
+      changed();
     },
+    // a folder's review changed: the index pages get the list again
+    changed,
   };
 
   const json = (res, status, body) => {
@@ -173,14 +193,14 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     res.end(JSON.stringify(body));
   };
 
-  const readBody = (req) =>
+  const readBody = (req, max = MAX_REGISTRATION) =>
     new Promise((resolve, reject) => {
       const chunks = [];
       let size = 0;
       req.on('data', (c) => {
         size += c.length;
-        if (size > MAX_REGISTRATION) {
-          reject(Object.assign(new Error('The registration is too large'), { status: 413 }));
+        if (size > max) {
+          reject(Object.assign(new Error(max === MAX_REGISTRATION ? 'The registration is too large' : 'The request is too large'), { status: 413 }));
           req.destroy();
           return;
         }
@@ -256,33 +276,75 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     }
   }
 
-  // One card per review: what kind it is, its title, its status, how much is
-  // left to decide, open questions, and when its files last changed; the
-  // folder is in a details line (and the card's tooltip).
+  // One card per review, as the index page and the hub's API have it (src/hub-graphql.mjs)
+  const cards = () => [...folders.entries()].map(([name, f]) => {
+    let title = path.basename(f.info.dir ?? '');
+    let open = 0;
+    let sum = null;
+    try {
+      title = f.info.title?.() ?? title;
+      open = f.info.open?.() ?? 0;
+      sum = f.info.summary?.() ?? null;
+    } catch {}
+    return { name, title: String(title), kind: sum?.kind ?? null, dir: f.info.dir ?? null, status: sum?.status ? { text: String(sum.status.text), draft: Boolean(sum.status.draft) } : null, left: sum?.left ?? null, open, updated: updatedAt(f.info.dir) || null };
+  });
+  const graphql = createHubGraphql({ cards, listen: (f) => { listeners.add(f); return () => listeners.delete(f); } });
+  const streams = new Set(); // the subscriptions' responses, ended when the server closes
+
+  // The page draws the list as the server has it now; the browser takes it
+  // over (src/client/hub/main.jsx). Without scripts it is the list as it was
+  // drawn, and reloads itself every 15 seconds.
   const page = () => {
-    const rows = [...folders.entries()].map(([name, f]) => {
-      let title = path.basename(f.info.dir ?? '');
-      let open = 0;
-      let sum = null;
-      try {
-        title = f.info.title?.() ?? title;
-        open = f.info.open?.() ?? 0;
-        sum = f.info.summary?.() ?? null;
-      } catch {}
-      const kind = sum?.kind ?? '';
-      const icon = /library/i.test(kind) ? ICON.library : /service/i.test(kind) ? ICON.service : ICON.plan;
-      const status = sum?.status ? `<span class="chip${sum.status.draft ? ' draft' : ''}">${sum.status.draft ? ICON.draft : ICON.approved}${esc(sum.status.text)}</span>` : '';
-      const left = sum && sum.left != null ? `<span class="chip${sum.left ? ' left' : ''}">${sum.left ? `${sum.left} left to decide` : 'All decided'}</span>` : '';
-      const qs = open ? `<span class="chip">${open} open question${open === 1 ? '' : 's'}</span>` : '';
-      const when = updatedAt(f.info.dir);
-      return `<li class="card" title="${esc(f.info.dir ?? '')}"><a class="card-link" href="/${encodeURIComponent(name)}/"><span class="kind">${icon}${esc(kind)}</span><span class="title">${esc(title)}</span></a><span class="chips">${status}${left}${qs}</span><span class="meta">${when ? `Updated ${esc(when)}` : ''}<span class="dir">${esc(f.info.dir ?? '')}</span></span></li>`;
-    });
+    const list = cards();
     return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><noscript><meta http-equiv="refresh" content="15"></noscript>
 <title>Reviews</title>
-<style>:root{color-scheme:light dark;--bg:#faf9fc;--surface:#fff;--fg:#1e1c24;--muted:#6b6478;--rule:#d9d5e0;--accent:#5b3fb5}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--surface:#1f1c25;--fg:#e6e3ec;--muted:#9a93a8;--rule:#3a3544;--accent:#b7a3f0}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}ul{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.card{position:relative;display:grid;gap:.35rem;padding:.8rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:8px}.card:hover{border-color:var(--accent)}.card-link{display:grid;gap:.1rem;color:var(--fg);text-decoration:none}.card-link::after{content:"";position:absolute;inset:0}.card-link:focus-visible{outline:none}.card:focus-within{outline:2px solid var(--accent);outline-offset:2px}.kind{display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.85rem}.title{font:600 1.15rem/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:.4rem}.chip{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--rule);color:var(--muted)}.chip:not(.draft):first-child,.chip.left{border-color:var(--accent);color:var(--accent)}.meta{color:var(--muted);font-size:.8rem}.dir{display:block;overflow-wrap:anywhere;opacity:.85}svg{flex:none}</style>
-</head><body><main><h1>Reviews</h1>${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No folder is being reviewed.</p>'}</main></body></html>`;
+<style>:root{color-scheme:light dark;--bg:#faf9fc;--surface:#fff;--fg:#1e1c24;--muted:#6b6478;--rule:#d9d5e0;--accent:#5b3fb5;--warn:#9a5b00}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--surface:#1f1c25;--fg:#e6e3ec;--muted:#9a93a8;--rule:#3a3544;--accent:#b7a3f0;--warn:#e0a84a}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}ul{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.card{position:relative;display:grid;gap:.35rem;padding:.8rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:8px}.card:hover{border-color:var(--accent)}.card-link{display:grid;gap:.1rem;color:var(--fg);text-decoration:none}.card-link::after{content:"";position:absolute;inset:0}.card-link:focus-visible{outline:none}.card:focus-within{outline:2px solid var(--accent);outline-offset:2px}.kind{display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.85rem}.title{font:600 1.15rem/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:.4rem}.chip{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--rule);color:var(--muted)}.chip:not(.draft):first-child,.chip.left{border-color:var(--accent);color:var(--accent)}.meta{color:var(--muted);font-size:.8rem}.dir{display:block;overflow-wrap:anywhere;opacity:.85}.live{color:var(--warn);font-size:.9rem}svg{flex:none}</style>
+</head><body><div id="root">${renderToString(createElement(ReviewList, { cards: list }))}</div><script type="application/json" id="hub-data">${scriptJson(list)}</script><script>${hubBundle().replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
   };
+
+  // The hub's API: only POST, as JSON, from this server's own origins
+  async function serveGraphql(req, res) {
+    if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed' });
+    if (!/^application\/json\s*(;.*)?$/i.test(String(req.headers['content-type'] ?? ''))) return json(res, 415, { error: 'A request must be sent as application/json' });
+    const origin = req.headers.origin;
+    if (origin !== undefined && !originAllowed(origin, req.headers.host)) return json(res, 403, { error: 'Cross-origin requests are refused' });
+    let body;
+    try {
+      body = await readBody(req, 64 * 1024);
+    } catch (e) {
+      return json(res, e.status ?? 400, { error: e.message });
+    }
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
+    const aborted = new AbortController();
+    const stop = () => {
+      aborted.abort();
+      res.end();
+    };
+    res.on('close', () => {
+      aborted.abort();
+      streams.delete(stop);
+    });
+    const response = await graphql.fetch(new Request(`http://${req.headers.host}${req.url}`, { method: 'POST', headers, body, signal: aborted.signal }));
+    const out = {};
+    response.headers.forEach((v, k) => {
+      if (/^content-type$/i.test(k)) out[k] = v;
+    });
+    const stream = /event-stream/.test(out['content-type'] ?? '');
+    res.writeHead(response.status, { ...out, ...SECURITY_HEADERS, ...(stream ? { Connection: 'keep-alive' } : {}) });
+    if (!response.body) return res.end();
+    if (stream) streams.add(stop);
+    try {
+      for await (const chunk of response.body) {
+        if (res.destroyed) break;
+        res.write(chunk);
+      }
+    } catch (e) {
+      if (!aborted.signal.aborted) throw e;
+    }
+    res.end();
+  }
 
   const redirect = (res, location) => {
     res.writeHead(302, { ...SECURITY_HEADERS, Location: location });
@@ -301,6 +363,13 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
       if (!same(req.headers[SECRET_HEADER], secret)) return fail(403, 'Missing or wrong secret');
       return register(req, res).catch((e) => {
         log(`Registration failed: ${e.stack ?? e}`);
+        if (!res.headersSent) fail(500, 'Internal error');
+        else res.end();
+      });
+    }
+    if (pathname === HUB_GRAPHQL_PATH) {
+      return serveGraphql(req, res).catch((e) => {
+        log(`Hub API request failed: ${e.stack ?? e}`);
         if (!res.headersSent) fail(500, 'Internal error');
         else res.end();
       });
@@ -373,6 +442,9 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     }
     for (const res of leases) res.end(); // registrants take over
     leases.clear();
+    for (const stop of streams) stop();
+    streams.clear();
+    clearTimeout(changeTimer);
     await closeServer();
   };
   return { port: actual, url, secret, api, close, folders: () => folders.size };

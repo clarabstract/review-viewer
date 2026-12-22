@@ -1117,7 +1117,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const EVENT_BACKLOG = 100;
   const eventTarget = new EventTarget();
   const pubsub = createPubSub({ eventTarget });
-  const publish = (event) => pubsub.publish(EVENTS, event);
+  const publish = (event) => {
+    pubsub.publish(EVENTS, event);
+    if (event.kind !== 'heartbeat') shared?.changed?.(name); // the shared server's index page shows the review's status
+  };
   const unreadable = (e) => {
     if (e instanceof CommandError) return e.message;
     log(`The review can't be drawn: ${e.stack ?? e}`);

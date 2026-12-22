@@ -2,6 +2,8 @@
 //   src/build/doc-page.mjs   the ReviewDoc page's components (src/doc), for the server (React stays an import)
 //   src/build/client.js      the browser bundle (src/client/main.jsx), React included, inlined into every page once
 //   src/build/ui.mjs         the browser parts (src/ui/index.mjs) as a module, React an import, for tests
+//   src/build/hub-page.mjs   the shared server's index page (src/client/hub/ReviewList.jsx), for the server
+//   src/build/hub.js         the index page's browser bundle (src/client/hub/main.jsx), React and Apollo included
 // The built files are committed, because skills install this package from
 // git without building it. `node scripts/build.mjs --check` fails when they
 // are out of date with the sources.
@@ -19,10 +21,10 @@ const common = { bundle: true, write: false, jsx: 'automatic', charset: 'utf8', 
 // The browser bundle. `dev`: with React's and Apollo's development checks,
 // which say what the production build keeps quiet about, such as markup that
 // differs from the server's (test-browser/ runs the pages with it).
-export async function clientText({ dev = false } = {}) {
+export async function clientText({ dev = false, entry = path.join(ROOT, 'src', 'client', 'main.jsx') } = {}) {
   const built = await build({
     ...common,
-    entryPoints: [path.join(ROOT, 'src', 'client', 'main.jsx')],
+    entryPoints: [entry],
     format: 'iife',
     platform: 'browser',
     target: 'es2020',
@@ -37,7 +39,8 @@ export async function clientText({ dev = false } = {}) {
 export async function outputs() {
   const page = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'App.jsx')], format: 'esm', platform: 'node', packages: 'external' });
   const ui = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'ui', 'index.mjs')], format: 'esm', platform: 'browser', target: 'es2020', packages: 'external' });
-  return { 'doc-page.mjs': page.outputFiles[0].text, 'client.js': await clientText(), 'ui.mjs': ui.outputFiles[0].text };
+  const hubPage = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'client', 'hub', 'ReviewList.jsx')], format: 'esm', platform: 'node', packages: 'external' });
+  return { 'doc-page.mjs': page.outputFiles[0].text, 'client.js': await clientText(), 'ui.mjs': ui.outputFiles[0].text, 'hub-page.mjs': hubPage.outputFiles[0].text, 'hub.js': await clientText({ entry: path.join(ROOT, 'src', 'client', 'hub', 'main.jsx') }) };
 }
 
 export async function stale() {
