@@ -8,7 +8,7 @@
 
 import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useMutation } from '@apollo/client/react';
-import { Fragment, useActionState, useContext, useEffect, useMemo, useState } from 'react';
+import { Fragment, useActionState, useContext, useEffect, useMemo, useOptimistic, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
 import { here, scrollToPlace, shown } from '../client/place.mjs';
@@ -112,13 +112,15 @@ const hintKey = (id) => `att:${id}|hint`;
 const decisionKey = (id) => `att:${id}|decision`;
 function FindPanel({ id, q, started, decided, act }) {
   const { index } = useContext(ReviewContext);
-  // Each says why it failed, '' when it didn't. What an action does before it first waits is shown only once it is over, so it waits first.
-  const [notFound, find, asking] = useActionState(async (_was, where) => { await null; return act.find(id, where); }, '');
-  const [notSaid, say, saving] = useActionState(async (_was, text) => { await null; return act.say(id, text); }, '');
-  const [notUsed, use, using] = useActionState(async (_was, action) => { await null; return act.useQuote(id, q, action); }, '');
-  const busy = asking || saving || using;
+  // What the last action came to: why it failed, '' when it didn't. One for all three, so that an older failure never hides a newer one.
+  // What an action does before it first waits is shown only once it is over, so it waits first.
+  const [failed, run, busy] = useActionState(async (_was, send) => { await null; return send(); }, '');
+  const [status, setStatus] = useOptimistic(failed); // what is under way, while it is
+  const start = (doing, send) => { setStatus(doing); run(send); };
+  const find = (where) => start(' Asking…', () => act.find(id, where));
+  const say = (text) => start(' Saving…', () => act.say(id, text));
+  const use = (action) => start(action === 'use' ? ' Saving…' : '', () => act.useQuote(id, q, action));
   const once = (e) => { if (busy) e.preventDefault(); }; // a second press doesn't send it twice
-  const status = asking ? ' Asking…' : saving || using ? ' Saving…' : notFound || notSaid || notUsed;
   const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
   const typed = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;

@@ -398,8 +398,15 @@ export function Panel({ under = 0 }) {
   // Edit first records nothing: it puts the proposal into the reviewer's own
   // input for the target.
   const sayProp = (qid, s) => setPropStatus((p) => ({ ...p, [qid]: s }));
-  // what the reader has typed there and not saved stays: Edit first may be pressed again, after a reload say
-  const startFrom = (key, text, saved, about) => drafts.change(key, (was) => was ?? typed(text, saved, about)(null));
+  // Puts what is proposed in a box as a draft. What the reader has typed there and not saved stays (Edit first may be pressed
+  // again, after a reload say), and it says so with true; a proposal put there before and not touched is not theirs.
+  function startFrom(key, target, field, text, saved, about) {
+    const now = drafts.now(key)?.text;
+    const proposed = index.review.questions.some((q) => q.proposalView?.target === target && q.proposalView.fields?.[field] === now);
+    if (now && now !== text && !proposed) return true;
+    drafts.change(key, (was) => typed(text, saved, about)(was?.sent.length ? was : null));
+    return false;
+  }
   function editFirst(qid) {
     const x = index.findQuestion(qid);
     const pv = x && x.proposalView;
@@ -411,16 +418,18 @@ export function Panel({ under = 0 }) {
       // an unresolved note's answer: its own box under the note, filled in and left unsaved
       const answer = spots.find(`answer:note:${t.note}`);
       if (!answer) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
-      close(false);
-      flushSync(() => startFrom(`note:${t.note}|answer`, f.answer, index.answer(target)?.answer || '', `Your answer to ${index.label(target)}`));
+      if (startFrom(`note:${t.note}|answer`, target, 'answer', f.answer, index.answer(target)?.answer || '', `Your answer to ${index.label(target)}`)) {
+        sayProp(qid, { text: 'You have an unsaved answer in the note’s own box. It is kept: empty that box to start from the proposed answer.' });
+        return;
+      }
+      flushSync(() => close(false));
       jump(answer); // opens any fold around it; Back returns from here
       return;
     }
     // a verdict, a comment, or both: the comment box in this panel, on the target
     const here = view.open && view.target === target;
     const key = `ia:${target}|comment`;
-    const kept = Boolean(f.comment && drafts.now(key) && drafts.now(key).text !== f.comment);
-    if (f.comment) startFrom(key, f.comment, index.answer(target)?.comment || '', `Your comment on ${index.label(target)}`);
+    const kept = Boolean(f.comment) && startFrom(key, target, 'comment', f.comment, index.answer(target)?.comment || '', `Your comment on ${index.label(target)}`);
     // a proposed verdict comes along, ticked, and is saved with the comment
     setCarry(f.verdict ? { target, verdict: f.verdict, on: true } : null);
     const hint = `${kept ? 'What you typed before is kept, not the proposed comment. ' : ''}${f.verdict

@@ -156,3 +156,63 @@ test('a correction and a typed decision on a finding whose words changed under t
   await pop.getByRole('button', { name: 'Save as decided' }).click();
   await expect.poll(async () => (await factors()).decision?.quote).toBe('Do as it suggests');
 });
+
+test('two failures in a row where a decision was made: the last one is what shows', async ({ page }) => {
+  const s = await serve(GROUPS, GROUP_RATINGS);
+  await open(page, s);
+  await item(page, 'finding:look-one').locator('.rv-att-pill').click();
+  const pop = page.locator('.rv-att-pop');
+  let refuse = '';
+  await page.route('**/graphql', (route) => {
+    const body = route.request().postData() ?? '';
+    if (body.includes('FindDecision')) return route.fulfill({ json: { errors: [{ message: 'Nobody to ask', extensions: { code: 'UNAVAILABLE' } }] } });
+    if (body.includes('SayDecision')) return route.fulfill({ json: { errors: [{ message: refuse, extensions: { code: 'CONFLICT' } }] } });
+    return route.fallback();
+  });
+  await pop.getByLabel('Already decided').selectOption('yes');
+  const find = pop.locator('.rv-att-find');
+  await find.getByLabel('The decision, in your words').fill('Leave it.');
+  for (const said of ['Refused once', 'Refused twice']) {
+    refuse = said;
+    await find.getByRole('button', { name: 'Save as decided' }).click();
+    await expect(find.locator('.rv-att-status')).toContainText(said);
+  }
+  await expect(find.locator('.rv-att-status')).not.toContainText('Refused once');
+  await expect(find.getByLabel('The decision, in your words')).toHaveValue('Leave it.');
+  page.said.length = 0;
+});
+
+test('Edit first over an unsaved answer keeps it and says so; over an earlier proposal not touched, the new one takes its place', async ({ page }) => {
+  const doc = contract();
+  doc.sections.unshift({ key: 'open', title: 'Open', blocks: [{ block: 'items', items: [{ id: 'note:who', kind: 'unresolved', title: 'Who owns it?', target: { note: 'who' }, accepts: ['answer', 'comment'], level: 'high' }] }] });
+  const s = await serve(doc, { watch: true });
+  const propose = async (target, text, proposal) => {
+    const q = (await gql(s, `mutation { ask(target: "${target}", text: "${text}") { id } }`)).data.ask;
+    reply(s.dir, q.id, 'Like so.', { adapter: s.adapter, proposal });
+  };
+  await propose('note:who', 'Who?', { answer: 'Ann owns it.' });
+  await propose('finding:open-one', 'Real?', { verdict: 'overrule', comment: 'First proposal.' });
+  await propose('finding:open-one', 'Sure?', { verdict: 'accept', comment: 'Second proposal.' });
+  await open(page, s);
+  const panel = page.locator('.ia-panel');
+  const answer = item(page, 'note:who').locator('[data-rv-answer]');
+  await answer.fill('Bob owns it.');
+  await item(page, 'note:who').locator('.ia-bubble').first().click();
+  await panel.getByRole('button', { name: 'Edit first' }).click();
+  await expect(panel).toContainText('You have an unsaved answer');
+  await expect(answer).toHaveValue('Bob owns it.');
+  await page.keyboard.press('Escape');
+  await answer.fill('');
+  await item(page, 'note:who').locator('.ia-bubble').first().click();
+  await panel.getByRole('button', { name: 'Edit first' }).click();
+  await expect(answer).toHaveValue('Ann owns it.');
+
+  const box = panel.locator('textarea.ia-text');
+  await item(page, 'finding:open-one').locator('.ia-bubble').first().click();
+  await panel.getByRole('button', { name: 'Edit first' }).first().click();
+  const first = await box.inputValue();
+  await panel.getByRole('button', { name: 'Edit first' }).last().click();
+  await expect(box).not.toHaveValue(first);
+  await expect(box).toHaveValue(/^(First|Second) proposal\.$/);
+  await expect(panel.locator('.ia-hint')).not.toContainText('is kept');
+});

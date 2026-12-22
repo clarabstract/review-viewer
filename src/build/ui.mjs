@@ -3891,7 +3891,7 @@ var CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION
 // src/ui/Attention.jsx
 import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from "@floating-ui/react";
 import { useMutation as useMutation2 } from "@apollo/client/react";
-import { Fragment as Fragment19, useActionState as useActionState2, useContext as useContext24, useEffect as useEffect10, useMemo as useMemo14, useState as useState16 } from "react";
+import { Fragment as Fragment19, useActionState as useActionState2, useContext as useContext24, useEffect as useEffect10, useMemo as useMemo14, useOptimistic, useState as useState16 } from "react";
 
 // src/ui/error-text.mjs
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from "@apollo/client/errors";
@@ -4050,23 +4050,21 @@ var hintKey = (id) => `att:${id}|hint`;
 var decisionKey = (id) => `att:${id}|decision`;
 function FindPanel({ id, q, started, decided, act }) {
   const { index } = useContext24(ReviewContext);
-  const [notFound, find, asking] = useActionState2(async (_was, where) => {
+  const [failed, run, busy] = useActionState2(async (_was, send) => {
     await null;
-    return act.find(id, where);
+    return send();
   }, "");
-  const [notSaid, say, saving] = useActionState2(async (_was, text) => {
-    await null;
-    return act.say(id, text);
-  }, "");
-  const [notUsed, use, using] = useActionState2(async (_was, action) => {
-    await null;
-    return act.useQuote(id, q, action);
-  }, "");
-  const busy = asking || saving || using;
+  const [status, setStatus] = useOptimistic(failed);
+  const start = (doing, send) => {
+    setStatus(doing);
+    run(send);
+  };
+  const find = (where) => start(" Asking…", () => act.find(id, where));
+  const say = (text) => start(" Saving…", () => act.say(id, text));
+  const use = (action) => start(action === "use" ? " Saving…" : "", () => act.useQuote(id, q, action));
   const once = (e) => {
     if (busy) e.preventDefault();
   };
-  const status = asking ? " Asking…" : saving || using ? " Saving…" : notFound || notSaid || notUsed;
   const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
   const typed2 = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;

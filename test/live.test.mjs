@@ -265,6 +265,7 @@ test('a save that fails keeps what was typed, in the box and in the tab\'s draft
 test('a verdict that fails goes back to what is saved, and says so on the note with Retry', async () => {
   const s = await serve();
   const p = await load(s);
+  p.f.stream().silent = true; // nothing comes on the stream it has either
   p.f.offline = true;
   p.verdict('accept').click();
   await waitFor(() => p.d.querySelector('[data-rv="note:first"] > .rv-fail'), { message: 'the failure was never said' });
