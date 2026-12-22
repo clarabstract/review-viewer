@@ -68,7 +68,7 @@ function Who({ v, leave }) {
     <section>
       <h3>Reviewing as</h3>
       {v.root ? (
-        <form className="rv-rs-who" action={use}>
+        <form className="rv-rs-who" action={use} onReset={(e) => e.preventDefault()}>{/* React resets a form after its action: the pick stays when the save fails */}
           <select
             aria-label="Reviewer"
             value={pick}
