@@ -106,10 +106,11 @@ function start() {
   const changes = changesConfig();
   let tree;
   if (server) {
-    const { client, status } = createApollo();
+    const { client, connection, writes } = createApollo();
     if (shown) client.writeQuery({ query: doc(DOCUMENT), data: { document: shown } });
     const live = {
-      status,
+      connection,
+      writes,
       config: () => window.REVIEW_SERVER,
       text: STORE_TEXT,
       contentDetail: (r) => revisionDetail(r.revision, wordsOf(window.REVIEW_SERVER)),

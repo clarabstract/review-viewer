@@ -146,12 +146,12 @@ test('using the reviewer already chosen, picked or typed, says it is saved inste
   const status = () => p.body().querySelector('.rv-rs-status').textContent;
   await click(use());
   assert.deepEqual(p.posted, [{ action: 'choose', reviewer: 'clara' }]);
-  assert.equal(status(), ' Saved.');
+  await waitFor(() => status() === ' Saved.', { message: 'never said it was saved' });
   await type(p.w, p.body().querySelector('select'), '');
   await type(p.w, p.body().querySelector('.rv-rs-name'), 'clara');
   await click(use());
   assert.equal(p.posted.length, 2);
-  assert.equal(status(), ' Saved.');
+  await waitFor(() => status() === ' Saved.', { message: 'never said it was saved' });
   assert.equal(p.body().querySelector('select').value, 'clara', 'the name typed is now the one picked');
   assert.equal(p.body().querySelector('.rv-rs-name').hidden, true);
 });

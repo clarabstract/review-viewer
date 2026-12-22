@@ -47,27 +47,28 @@ function Who({ v, leave }) {
   const [choose] = useMutation(doc(CHOOSE_REVIEWER));
   const [pick, setPick] = useState(v.reviewer || '');
   const [name, setName] = useState('');
-  const [status, setStatus] = useState('');
   const nameBox = useRef(null);
   const names = v.reviewers.slice();
   if (v.reviewer && names.indexOf(v.reviewer) < 0) names.unshift(v.reviewer);
-  const use = () => {
+  const [said, use, saving] = useActionState(async (was) => {
     const who = pick || name.trim();
-    if (!who) { setStatus(' Type a name first.'); return; }
-    if (!leave('Switch without saving your profile changes?')) return;
-    setStatus(' Saving…');
-    // someone else is drawn afresh; the reviewer already chosen comes back unchanged, so say it is done
-    choose({ variables: { name: who } }).then(() => {
+    if (!who) return ' Type a name first.';
+    if (!leave('Switch without saving your profile changes?')) return was;
+    try {
+      // someone else is drawn afresh; the reviewer already chosen comes back unchanged, so say it is done
+      await choose({ variables: { name: who } });
       setPick(who);
       setName('');
-      setStatus(' Saved.');
-    }, (err) => setStatus(` ${errorText(err)}`));
-  };
+      return ' Saved.';
+    } catch (err) {
+      return ` ${errorText(err)}`;
+    }
+  }, '');
   return (
     <section>
       <h3>Reviewing as</h3>
       {v.root ? (
-        <form className="rv-rs-who" onSubmit={(e) => { e.preventDefault(); use(); }}>
+        <form className="rv-rs-who" action={use}>
           <select
             aria-label="Reviewer"
             value={pick}
@@ -83,7 +84,7 @@ function Who({ v, leave }) {
           <input ref={nameBox} type="text" className="rv-rs-name" aria-label="New reviewer’s name" placeholder="name, such as sam" hidden={pick !== ''} value={name} onChange={(e) => setName(e.target.value)} />
           {' '}
           <button type="submit" className="rv-rs-btn">Use</button>
-          <span className="rv-rs-status" aria-live="polite">{status}</span>
+          <span className="rv-rs-status" aria-live="polite">{saving ? ' Saving…' : said}</span>
         </form>
       ) : v.reviewer ? <p>{v.reviewer}</p> : <p>Nobody yet.</p>}
       {v.root && v.reviewer ? (

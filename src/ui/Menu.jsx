@@ -8,8 +8,8 @@
 // top says what the controls did: the detail view, and the comparison if
 // there is one.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { LayerContext } from '../doc/context.mjs';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { LayerContext, TravelledContext } from '../doc/context.mjs';
 import { useAboveKeyboard, useHydrated, useMediaQuery } from '../doc/hooks.mjs';
 
 // whether the contents are in the menu: never on the server, nor in a browser without modal dialogs
@@ -65,16 +65,16 @@ export function Menu({ inMenu = false, where = '', view = null, first = null, ch
     body.current.scrollBy(0, at.top - box.top - (box.height - at.height) / 2);
   };
   const close = useCallback(() => dlg?.close(), [dlg]);
+  const travelled = useContext(TravelledContext);
+  useEffect(() => {
+    if (travelled) close();
+  }, [travelled, close]);
   // a press on the backdrop, not on the panel's own padding
   const onClick = (e) => {
     if (e.target !== dlg) return;
     const r = dlg.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
   };
-  useEffect(() => {
-    window.addEventListener('popstate', close);
-    return () => window.removeEventListener('popstate', close);
-  }, [close]);
   if (open && !inMenu) setOpen(false); // the window grew: the contents are the sidebar again
 
   return (

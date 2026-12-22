@@ -31,6 +31,7 @@
 //   ChangesContext    { control, strip, tally, only } or null: the "what changed" control, its strip and its words (Changes.jsx)
 //   JumpContext       jump(spot, options): goes to something on the page (src/client/ReaderPlace.jsx)
 //   FollowContext     follow(event, id): what a click on a link to an element id on the page does, the same function throughout
+//   TravelledContext  the history entry Back or Forward has just come to, null when the last move was another; for what closes on them and is drawn on the server too, where there is no router
 //   LayerContext      where what floats beside something goes: the modal dialog it is in, which covers everything outside it, else null for the page
 //   TopmostContext    which of what floats over the page is on top, and so has Escape, null for none (src/ui/Overlays.jsx)
 //   OverlaysContext   [{ progress, panel }, set]: whether the progress panel and the thread panel are open
@@ -72,6 +73,7 @@ export const ComparisonContext = createContext(null);
 export const ChangesContext = createContext(null);
 export const JumpContext = createContext(nothing);
 export const FollowContext = createContext(nothing);
+export const TravelledContext = createContext(null);
 export const LayerContext = createContext(null);
 export const TopmostContext = createContext(null);
 export const OverlaysContext = createContext([{ progress: false, panel: false }, nothing]);

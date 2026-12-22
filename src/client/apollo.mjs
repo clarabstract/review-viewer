@@ -12,12 +12,12 @@
 //            other failure goes straight to the control that sent it
 //   commits  the Commits queries of one drawing as one request: each text with
 //            refs in it asks for its own
-//   status   tells listeners how each attempt went, as connection.mjs's
-//            events: { type: 'ok' }, { type: 'fail', status } or
-//            { type: 'fail', network: true }; and { type: 'write' } when a
-//            mutation is sent (a save from an out-of-date page brings back a
-//            dismissed notice). A GraphQL error in a 200 answer is the
-//            operation's own problem, not the connection's: ok.
+//   status   keeps how the connection is, by how each attempt went, in the
+//            reactive variable `connection` (connection.mjs's state), and
+//            counts the mutations sent in `writes` (a save from an
+//            out-of-date page brings back a dismissed notice). A GraphQL
+//            error in a 200 answer is the operation's own problem, not the
+//            connection's: ok.
 //   split    subscriptions over SSE (graphql-sse, distinct connections: a POST
 //            with Accept: text/event-stream), the rest over HTTP POST, each
 //            given up after `timeout` ms (REQUEST_TIMEOUT_MS): a request that
@@ -35,12 +35,13 @@
 // they were asked for by, with null for a ref that is none, so each ref is
 // asked once.
 
-import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, gql } from '@apollo/client';
+import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, gql, makeVar } from '@apollo/client';
 import { BatchLink } from '@apollo/client/link/batch';
 import { RetryLink } from '@apollo/client/link/retry';
 import { print } from 'graphql';
 import { createClient } from 'graphql-sse';
 import { Observable, combineLatest, map, tap } from 'rxjs';
+import { initial, reduce } from '../live/connection.mjs';
 
 export const graphqlUrl = () => new URL('graphql', location.href).href;
 // the window's fetch when the request goes, not when the client was made
@@ -153,14 +154,15 @@ export const typePolicies = {
 };
 export const possibleTypes = { ReviewEvent: ['StateChanged', 'FilesChanged', 'Heartbeat'] };
 
-// { client, status: { listen(f) -> unlisten } }
+// { client, connection, writes }: the client, and its two reactive variables (the status link, above)
 export function createApollo({ url = graphqlUrl, timeout = REQUEST_TIMEOUT_MS } = {}) {
-  const listeners = new Set();
-  const emit = (ev) => listeners.forEach((f) => f(ev));
+  const connection = makeVar(initial);
+  const writes = makeVar(0);
+  const went = (ev) => connection(reduce(connection(), ev, Date.now()));
 
   const status = new ApolloLink((operation, forward) => {
-    if (operation.operationType === 'mutation' && operation.operationName !== 'Visit') emit({ type: 'write' }); // a visit saves nothing of the reader's
-    return forward(operation).pipe(tap({ next: () => emit({ type: 'ok' }), error: (e) => emit(failureOf(e)) }));
+    if (operation.operationType === 'mutation' && operation.operationName !== 'Visit') writes(writes() + 1); // a visit saves nothing of the reader's
+    return forward(operation).pipe(tap({ next: () => went({ type: 'ok' }), error: (e) => went(failureOf(e)) }));
   });
   const retry = new RetryLink({
     attempts: { max: 8, retryIf: (_error, operation) => operation.operationName === 'MarkSeen' },
@@ -178,7 +180,7 @@ export function createApollo({ url = graphqlUrl, timeout = REQUEST_TIMEOUT_MS } 
     link: ApolloLink.from([retry, commits, status, transport]),
     cache: new InMemoryCache({ typePolicies, possibleTypes }),
   });
-  return { client, status: { listen(f) { listeners.add(f); return () => listeners.delete(f); } } };
+  return { client, connection, writes };
 }
 
 // the operations in src/client/documents.mjs, parsed once

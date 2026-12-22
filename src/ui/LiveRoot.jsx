@@ -5,9 +5,9 @@
 //
 // The subscription's first event is the review as it is now, then each
 // change; the Apollo cache takes every StateChanged (useReview() reads it).
-// The connection is connection.mjs's reducer, fed by the Apollo status link
-// (how every operation went) and by the subscription ending, failing or
-// going silent. A phone that sleeps or changes network can leave the stream dead
+// The connection is an Apollo reactive variable holding connection.mjs's
+// state, moved on by the client's status link (how every operation went) and
+// here by the subscription ending, failing or going silent. A phone that sleeps or changes network can leave the stream dead
 // without an error, so the server sends a Heartbeat every 15 s and a stream
 // with no event for `silentMs` (40 s) is dropped. A dropped stream is opened
 // again after 1 s, 2 s, 4 s ... up to 30 s, and at once when the page comes
@@ -28,7 +28,7 @@
 // refused as UNAVAILABLE).
 //
 // Props:
-//   status          the Apollo client's status link ({ listen(f) }, src/client/apollo.mjs)
+//   connection, writes  the Apollo client's reactive variables (src/client/apollo.mjs)
 //   config()        { error, build, silentMs? }: the page's settings, read when needed
 //   text            { unreadable(reason) }: the notice's detail when the new version can't be read
 //   contentDetail(review)  a sentence the notice adds about the new version, or null
@@ -40,12 +40,13 @@
 // of that version from then on (it resolves to the review); none() when there
 // was no change. A page that was out of date already stays so.
 
-import { useApolloClient, useQuery } from '@apollo/client/react';
-import { useEffect, useReducer, useState } from 'react';
+import { useApolloClient, useQuery, useReactiveVar } from '@apollo/client/react';
+import { useCallback, useEffect, useReducer, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useLocation } from 'react-router';
 import { doc } from '../client/apollo.mjs';
 import { REDRAW, REVIEW, REVIEW_EVENTS } from '../client/documents.mjs';
-import { initial, noticeInitial, noticeReduce, reduce } from '../live/connection.mjs';
+import { noticeInitial, noticeReduce, reduce } from '../live/connection.mjs';
 import { LiveContext } from '../live/live-context.mjs';
 
 export const SILENT_MS = 40000;
@@ -56,16 +57,16 @@ export function useReview() {
   return (data && data.review) || null;
 }
 
-const connectionReduce = (s, ev) => reduce(s, ev, ev.now);
-
 // the document's part of Review.version: what comes back to the reviewer on a finding shows without a reload
 const drawnVersion = (v) => v.split('.')[0];
 
-export function LiveRoot({ status, config, text, contentDetail = () => null, children }) {
+export function LiveRoot({ connection: connectionVar, writes, config, text, contentDetail = () => null, children }) {
   const client = useApolloClient();
   const cfg = () => config() || {};
-  const [connection, dispatchConnection] = useReducer(connectionReduce, initial);
-  const feed = (ev) => dispatchConnection({ ...ev, now: Date.now() });
+  const connection = useReactiveVar(connectionVar);
+  const feed = useCallback((ev) => connectionVar(reduce(connectionVar(), ev, Date.now())), [connectionVar]);
+  const written = useReactiveVar(writes);
+  const { search } = useLocation();
   const [notice, dispatchNotice] = useReducer(noticeReduce, noticeInitial);
   const [unreadable, setUnreadable] = useState(null); // why the server can't read the new version
   const [generation, setGeneration] = useState(0); // the subscription's; a new one restarts it
@@ -79,10 +80,10 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
   const expired = connection.status === 'expired';
 
   function reload(params) {
-    if (!params || typeof params !== 'object') return location.reload();
-    const p = new URLSearchParams(location.search);
+    if (!params || typeof params !== 'object') return window.location.reload();
+    const p = new URLSearchParams(search);
     for (const [k, v] of Object.entries(params)) p.set(k, v);
-    return location.assign(`${location.pathname}?${p.toString()}`);
+    return window.location.assign(`?${p.toString()}`); // the page itself again, not an entry of the router's
   }
   // before the change is sent: the version it makes is the page's own
   function ownChange() {
@@ -108,17 +109,16 @@ export function LiveRoot({ status, config, text, contentDetail = () => null, chi
     setGeneration((g) => g + 1);
   };
 
-  // how every request goes
+  // a save from an out-of-date page brings back its notice
   useEffect(() => {
-    const on = (ev) => (ev.type === 'write' ? dispatchNotice(ev) : dispatchConnection({ ...ev, now: Date.now() }));
-    return status.listen(on);
-  }, [status]);
+    if (written) dispatchNotice({ type: 'write' });
+  }, [written]);
   // "Reconnected" shows briefly, then the state goes back to plain connected
   useEffect(() => {
     if (connection.status !== 'connected' || !connection.recovered) return undefined;
     const t = setTimeout(() => feed({ type: 'ok' }), 3000);
     return () => clearTimeout(t);
-  }, [connection]);
+  }, [connection, feed]);
 
   // the subscription, with its watchdog
   useEffect(() => {

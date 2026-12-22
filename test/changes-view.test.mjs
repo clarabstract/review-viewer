@@ -56,7 +56,7 @@ async function open(cfg, { served = true, sources = { sources: [{ id: 'git:HEAD~
     // the control lists its sources, and a commit it names has been looked up
     await waitFor(() => calls.includes('ChangeSources') && calls.includes('visit v1') && page.d.querySelector('.chg-opt small'), { message: 'the control never got its sources' });
     if (cfg.comparison || cfg.error) await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' });
-  } else await settle(50); // a static copy calls nothing: there is nothing to wait for but the first draw
+  } else await waitFor(() => page.d.querySelector('.chg-strip'), { message: 'the strip never showed' }); // a static copy asks a server nothing
   return { ...page, calls, navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length };
 }
 // with Changed only, what did not change is gone from view

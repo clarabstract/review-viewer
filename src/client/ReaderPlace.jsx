@@ -19,41 +19,20 @@
 // something on the page goes there the same way.
 
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
-import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate, useNavigationType } from 'react-router';
-import { FoldActionsContext, FoldsContext, FollowContext, JumpContext, LandedContext, ReviewContext, SpotsContext, TargetContext, ViewContext } from '../doc/context.mjs';
+import useSessionStorageState from 'use-session-storage-state';
+import { FoldActionsContext, FoldsContext, FollowContext, JumpContext, LandedContext, ReviewContext, SpotsContext, TargetContext, TravelledContext, ViewContext } from '../doc/context.mjs';
 import { forView, kindOf, scopeOf } from '../doc/folds.mjs';
 import { useHydrated } from '../doc/hooks.mjs';
 import { focusOn } from '../doc/spots.mjs';
 import { decoded, here, scrollToPlace } from './place.mjs';
 
-const read = (key) => {
-  try {
-    return JSON.parse(sessionStorage.getItem(key) || 'null');
-  } catch {
-    return null;
-  }
-};
-const write = (key, value) => {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {}
-};
-
-// the entries of this page's history
-const trailOf = (key) => ({
-  get: () => read(key) ?? {},
-  // `place`: where the reader is, as they leave the entry
-  leave: (id, place) => {
-    const all = read(key) ?? {};
-    if (all[id]) write(key, { ...all, [id]: { ...all[id], place } });
-  },
-  add: (id, prev, card = null) => {
-    const all = read(key) ?? {};
-    write(key, { ...all, [id]: { n: all[prev] ? all[prev].n + 1 : 0, prev: all[prev] ? prev : null, card } });
-  },
-});
+// The entries of this page's history, and what happens to them.
+// `place`: where the reader is, as they leave the entry
+const left = (id, place) => (all = {}) => (all[id] ? { ...all, [id]: { ...all[id], place } } : all);
+const added = (id, prev, card = null) => (all = {}) => ({ ...all, [id]: { n: all[prev] ? all[prev].n + 1 : 0, prev: all[prev] ? prev : null, card } });
 
 // the entries whose jumps are undone, and made again, going from one to another
 export function between(trail, from, to) {
@@ -84,10 +63,9 @@ export function ReaderPlace({ children }) {
   const spots = useContext(SpotsContext);
   const live = useHydrated();
   const reviewIn = useContext(ReviewContext) !== null;
-  const { PLACE, trail } = useMemo(() => ({
-    PLACE: `review-place:${window.location.pathname}:${document.title}`,
-    trail: trailOf(`review-history:${window.location.pathname}:${document.title}`),
-  }), []);
+  const [page] = useState(() => `${location.pathname}:${document.title}`);
+  const [lastPlace, setLastPlace] = useSessionStorageState(`review-place:${page}`);
+  const [trail = {}, setTrail] = useSessionStorageState(`review-history:${page}`);
   const named = decoded(location.hash.slice(1)) || null;
   const entry = location.state?.entry ?? null;
   const [at, setAt] = useState(null); // the entry the page shows
@@ -109,15 +87,15 @@ export function ReaderPlace({ children }) {
   // The place being left is kept on its entry. Going where the reader
   // already is adds none. `block`: where in the window it goes. `fold`: a
   // spot in it whose folds open too. `pass`: for a link, which leaves no focus behind.
-  const jump = useCallback((spot, { block = 'center', fold = spot, pass = false } = {}) => {
+  const jump = useHandler((spot, { block = 'center', fold = spot, pass = false } = {}) => {
     const from = here(spots);
-    trail.leave(at, from);
+    setTrail(left(at, from));
     const next = newId();
     const closed = [...new Set([...closedAround(spot), ...closedAround(fold)])];
     const card = pass ? null : cardOf(spot);
     const viewer = Boolean(location.state?.viewer); // the diagram viewer's entry: it is left for this one
     const go = (hash) => {
-      trail.add(next, at, card);
+      setTrail(added(next, at, card));
       navigate({ search: location.search, hash }, { state: { entry: next }, replace: viewer });
       setAt(next);
     };
@@ -132,11 +110,11 @@ export function ReaderPlace({ children }) {
     // the same address again, but from somewhere else: an entry to come back to
     if (!moves && (viewer || closed.length || Math.abs(window.scrollY - from.y) > 2)) flushSync(() => go(location.hash));
     flushSync(() => focusOn(spot, { pass }));
-  }, [trail, spots, at, named, location, navigate, openFolds]);
+  });
 
   // an entry nobody here made: the first one, or an address typed in
   const adopt = (id, prev) => {
-    trail.add(id, prev);
+    setTrail(added(id, prev));
     setLanded(null);
     navigate({ search: location.search, hash: location.hash }, { replace: true, state: { ...location.state, entry: id } });
     setAt(id);
@@ -152,18 +130,18 @@ export function ReaderPlace({ children }) {
 
   const arrive = useEffectEvent(() => {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    const known = entry !== null && Boolean(trail.get()[entry]);
+    const known = entry !== null && Boolean(trail[entry]);
     const id = known ? entry : newId();
     if (known) {
       setAt(id);
-      setLanded(trail.get()[id].card ?? null);
+      setLanded(trail[id].card ?? null);
     } else adopt(id, null);
-    const saved = reached() === 'reload' || reached() === 'back_forward' ? read(PLACE) : null;
+    const saved = reached() === 'reload' || reached() === 'back_forward' ? lastPlace : null;
     if (saved?.folds) {
       putFolds(saved.view === view ? saved.folds : forView(saved.folds));
       // the folds were kept on the entry last on screen, which may not be this one
-      if (known) moveFolds(...between(trail.get(), saved.at, id));
-      setGoing({ place: (known && trail.get()[id].place) || saved, keep: true });
+      if (known) moveFolds(...between(trail, saved.at, id));
+      setGoing({ place: (known && trail[id].place) || saved, keep: true });
     } else openNamed(id);
   });
   useLayoutEffect(() => {
@@ -175,17 +153,16 @@ export function ReaderPlace({ children }) {
   const travel = useEffectEvent(() => {
     if (!at || entry === at || type !== 'POP') return;
     setKept(null);
-    const all = trail.get();
-    if (!all[entry]) {
+    if (!trail[entry]) {
       const id = newId();
       adopt(id, at);
       openNamed(id);
       return;
     }
-    moveFolds(...between(all, at, entry));
+    moveFolds(...between(trail, at, entry));
     setAt(entry);
-    setLanded(all[entry].card ?? null);
-    setGoing(all[entry].place ? { place: all[entry].place } : { named });
+    setLanded(trail[entry].card ?? null);
+    setGoing(trail[entry].place ? { place: trail[entry].place } : { named });
   });
   useLayoutEffect(() => travel(), [location]);
 
@@ -215,11 +192,11 @@ export function ReaderPlace({ children }) {
   const save = useEffectEvent(() => {
     if (!at) return;
     const place = here(spots);
-    trail.leave(at, place);
-    write(PLACE, { ...place, folds, view, at });
+    setTrail(left(at, place));
+    setLastPlace({ ...place, folds, view, at });
   });
   // the page hasn't moved yet: this is still where the reader was
-  const leave = useEffectEvent(() => trail.leave(at, here(spots)));
+  const leave = useEffectEvent(() => setTrail(left(at, here(spots))));
   // A click on a link to something on this page, unless something has taken it for itself (a first tap that previews).
   const follow = useHandler((e, id) => {
     if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -260,7 +237,9 @@ export function ReaderPlace({ children }) {
     <TargetContext.Provider value={live ? named : null}>
       <LandedContext.Provider value={landed}>
         <JumpContext.Provider value={jump}>
-          <FollowContext.Provider value={follow}>{children}</FollowContext.Provider>
+          <FollowContext.Provider value={follow}>
+            <TravelledContext.Provider value={type === 'POP' ? location.key : null}>{children}</TravelledContext.Provider>
+          </FollowContext.Provider>
         </JumpContext.Provider>
       </LandedContext.Provider>
     </TargetContext.Provider>
