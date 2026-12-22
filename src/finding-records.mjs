@@ -8,6 +8,8 @@
 //               agreed). On an approved list: { <id>: that sum } of every
 //               finding in it, so one that came or changed since isn't
 //               covered, nor one that waits for a specialist
+//   verdict-at  on an approved list: when it was approved (what verdict-of
+//               covers was listed then)
 //   outcome-of  the wording and the review run the outcome was written for: a
 //               finding that a later run lists again isn't fixed
 //   comment-of  the reviewer's comment that the outcome answers: one the
@@ -63,7 +65,7 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // answers a comment, so what was handed back stays what it was. `answers`: the
 // commentSum of the comment a new outcome was written for, null for none; a
 // comment with another sum still has no answer. Left out, it's the one there.
-export function stamp(targets, before, after, { fresh = null, items = {}, reply = false, answers } = {}) {
+export function stamp(targets, before, after, { fresh = null, items = {}, reply = false, answers, now: time = new Date() } = {}) {
   const old = entriesOf(before);
   const now = entriesOf(after);
   const findings = targets?.findings ?? [];
@@ -83,8 +85,13 @@ export function stamp(targets, before, after, { fresh = null, items = {}, reply 
       if (v != null) out[key] = v;
     };
     if (e.verdict) {
-      set('verdict-of', fresh === id || e.verdict !== was.verdict, () => (f ? (e.verdict === 'accept' ? agreed(f) : findingSum(f)) : Object.fromEntries(listed.filter((x) => !withSpecialist(items?.[idOf(x)])).map((x) => [x.finding, agreed(x)]))));
-    } else delete out['verdict-of'];
+      const given = fresh === id || e.verdict !== was.verdict;
+      set('verdict-of', given, () => (f ? (e.verdict === 'accept' ? agreed(f) : findingSum(f)) : Object.fromEntries(listed.filter((x) => !withSpecialist(items?.[idOf(x)])).map((x) => [x.finding, agreed(x)]))));
+      if (!f) set('verdict-at', given, () => time.toISOString());
+    } else {
+      delete out['verdict-of'];
+      delete out['verdict-at'];
+    }
     if (f && e.outcome) {
       const written = e.outcome !== was.outcome || e.status !== was.status || e.resolved !== was.resolved;
       set('outcome-of', written, () => outcomeSum(f));

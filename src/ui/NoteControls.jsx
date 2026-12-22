@@ -1,7 +1,7 @@
 // The review controls on the items themselves, on a page the server serves
 // (never a static copy or a preview): a note's verdict (Accept / Overrule)
 // or, on an open question, its answer box; a finding's Dismiss and the
-// Approve list of the section that lists findings; a requirement's "Cases
+// list approval box of the section that lists findings; a requirement's "Cases
 // checked" box and its missing cases. The page's components draw them where
 // they go (src/doc/Page.jsx), each from its target's view (item-view.mjs). A
 // requirement shown outside its own entry (a row in a component's card) gets
@@ -19,6 +19,7 @@ import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
 import { UNRECORDED, reviewedNow } from '../select-review.mjs';
+import { Square, SquareCheckBig, SquareMinus } from 'lucide-react';
 import { CHOOSE_FIRST, NewerSaved, asKept, onItsWay, useDraft } from './drafts.jsx';
 
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
@@ -220,7 +221,7 @@ export function NoteBox({ view, answerable }) {
 }
 
 // A finding is agreed unless the reviewer dismisses it: Dismiss records an
-// overrule, and Approve list (on the section that lists the findings) agrees
+// overrule, and the list approval box (on the section that lists the findings) agrees
 // with every finding left undismissed. An accept saved on a finding itself
 // (by a proposal, say) shows as agreed.
 export function FindingBox({ view }) {
@@ -240,26 +241,58 @@ export function FindingBox({ view }) {
   );
 }
 
-// Approve list: one verdict on the section of findings.
-const listText = (a, { state, specialists }) => {
-  if (state !== 'open') {
-    const others = specialists ? `${specialists} finding${specialists === 1 ? ' is' : 's are'} with a specialist.` : '';
-    if (a.verdict !== 'accept') return 'Nothing here waits for you';
-    return others ? `Approved. ${others}` : 'Approved: every finding not dismissed is agreed';
-  }
-  if (a.verdict === 'accept' && a.outdated?.includes('unrecorded:verdict')) return `Approved, but that was ${UNRECORDED}: approve again to agree`;
-  return a.verdict === 'accept' ? 'Approved before, but not what came or changed since: approve again to agree with that too' : 'Not approved yet';
+// The list's approval: one verdict on the section of findings, shown as a
+// state, not a call to action. A big box, ticked while the approval covers
+// every finding listed now; half-ticked while an earlier approval misses
+// findings that came or changed since; empty when there is none. Pressing it
+// approves the list as it is now, or, when ticked, takes the approval back.
+// The approval covers only the findings listed when it was given, so the
+// line under it says when that was, and that later ones need a new approval.
+const when = (iso) => {
+  const t = iso ? new Date(iso) : null;
+  if (!t || Number.isNaN(t.getTime())) return '';
+  return ` ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(t)}`;
 };
+const findings = (n) => `${n} finding${n === 1 ? '' : 's'}`;
+function approval(a, { state, specialists }) {
+  const accepted = a.verdict === 'accept';
+  const missed = (a.outdated ?? []).filter((x) => !x.startsWith('unrecorded:')).length;
+  const others = specialists ? ` ${findings(specialists)} ${specialists === 1 ? 'is' : 'are'} with a specialist, so not yours to approve.` : '';
+  if (accepted && state !== 'open') {
+    return { box: 'true', said: `Approved${when(a.verdictAt)}, covering the findings listed then. A finding added or changed later needs a new approval.${others}` };
+  }
+  if (accepted && a.outdated?.includes('unrecorded:verdict')) return { box: 'mixed', said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now.` };
+  if (accepted) return { box: 'mixed', said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? 'isn’t' : 'aren’t'}` : 'what came or changed since isn’t'} covered: tick it to approve the list as it is now.` };
+  if (state !== 'open') return { box: 'false', said: `Not approved. Nothing here waits for you.${others}` };
+  return { box: 'false', said: 'Not approved yet. Ticking it agrees with every finding here you haven’t dismissed.' };
+}
+const BOX = { true: SquareCheckBig, mixed: SquareMinus, false: Square };
 export function ApproveBox({ view }) {
   const { judge } = useContext(ActionsContext);
+  const off = useContext(OffContext);
   const { target: id } = view;
   const a = view.answer || {};
-  const approved = a.verdict === 'accept' && view.state !== 'open';
+  const { box, said } = approval(a, view);
+  const Icon = BOX[box];
+  const saidId = useId();
   return (
     <Wrap view={view} cls="rv-approve">
-      <div className="rv-row" role="group" aria-label="The list">
-        <Sender data-verdict="accept" aria-pressed={String(approved)} onClick={() => judge(id, approved ? '' : 'accept')}>Approve list</Sender>
-        <span className="rv-state" data-rv-state="" aria-live="polite">{listText(a, view)}</span>
+      <div className="rv-approve-row">
+        <button
+          type="button"
+          role="checkbox"
+          className="rv-approve-box"
+          data-verdict="accept"
+          aria-checked={box}
+          aria-describedby={saidId}
+          disabled={off ? true : undefined}
+          title={off || undefined}
+          onClick={() => judge(id, box === 'true' ? '' : 'accept')}
+        >
+          <Icon aria-hidden="true" focusable="false" className="rv-approve-icon" />
+          <span className="rv-approve-label">List approved: <span className="rv-approve-what">every finding not dismissed is agreed</span></span>
+        </button>
+        <span className="rv-state rv-approve-said" id={saidId} data-rv-state="" aria-live="polite">{said}</span>
       </div>
     </Wrap>
   );

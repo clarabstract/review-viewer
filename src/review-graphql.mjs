@@ -147,6 +147,8 @@ export const typeDefs = /* GraphQL */ `
     proposedBy: ID
     "changed or unrecorded: a cases tick that no longer counts."
     casesChanged: String
+    "On an approved list: when it was approved (ISO time); null for an approval from before times were kept."
+    verdictAt: String
     "What of it no longer counts, since what it was about changed: verdict, outcome, factors or comment (it has no answer yet) on a finding; on an approved list, the findings it doesn't cover. unrecorded:<which> with it: from before its wording was kept."
     outdated: [String!]
     factors: JSON
@@ -349,6 +351,7 @@ const resolvers = {
   Answer: {
     target: (a) => targetId(a),
     proposedBy: (a) => a['proposed-by'] ?? null,
+    verdictAt: (a) => a['verdict-at'] ?? null,
     missing: (a) => (Array.isArray(a.missing) ? a.missing.map(String) : null),
     decision: (a) => (isObject(a.decision) ? a.decision : null),
     factors: (a) => (isObject(a.factors) ? a.factors : null),

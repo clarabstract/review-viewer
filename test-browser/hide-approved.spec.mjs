@@ -9,7 +9,7 @@ const item = (page, target) => page.locator(`main .doc-item[data-target="${targe
 
 const list = (page) => page.locator('#section-findings');
 const toggle = (page) => list(page).locator('[data-hide-approved]');
-const approve = (page) => list(page).getByRole('button', { name: 'Approve list' });
+const approve = (page) => list(page).getByRole('checkbox', { name: /^List approved/ });
 const top = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top);
 const focused = (page) => page.evaluate(() => {
   const el = document.activeElement;
@@ -55,7 +55,7 @@ test('an approved list is one line with its switch, is left out of the contents,
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
   await expect(approve(page)).toHaveCount(2);
   await approve(page).first().click();
-  await expect(approve(page).first()).toHaveAttribute('aria-pressed', 'false');
+  await expect(approve(page).first()).toHaveAttribute('aria-checked', 'false');
   await toggle(page).click();
   await expect(list(page).locator('.doc-item:visible')).toHaveCount(3);
 });

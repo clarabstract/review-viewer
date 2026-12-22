@@ -314,7 +314,7 @@ export const ANSWERED = 'answered';
 // (see recordProposal), or as what a record on a finding was made of (see
 // finding-records.mjs); a page that sends it back is not refused, and not
 // believed either.
-export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'outcome-of', 'factors-of', 'comment-of', 'back-of'];
+export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'verdict-at', 'outcome-of', 'factors-of', 'comment-of', 'back-of'];
 // Worked out by the server for the page (see casesState and markOutdated), never stored; a
 // page that sends an entry back with it is not refused.
 export const DERIVED_FIELDS = ['casesChanged', 'outdated'];

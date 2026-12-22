@@ -30,7 +30,7 @@ import { entryWith, targetOf } from './review-index.mjs';
 
 const REVIEW = { __typename: 'Review' };
 const EDITABLE = ['verdict', 'answer', 'comment', 'cases', 'missing'];
-const KEPT = ['outcome', 'outcomeTree', 'resolved', 'status', 'proposedBy', 'casesChanged', 'outdated', 'factors', 'decision'];
+const KEPT = ['outcome', 'outcomeTree', 'resolved', 'status', 'proposedBy', 'casesChanged', 'outdated', 'factors', 'decision', 'verdictAt'];
 
 // whether the server keeps an entry: anything but its address
 const hasContent = (a) => [...EDITABLE, 'outcome', 'factors', 'decision'].some((k) => (Array.isArray(a[k]) ? a[k].length : a[k] != null && a[k] !== ''));

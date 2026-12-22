@@ -776,7 +776,7 @@ const PartActs = memo(function PartActs({ view, how }) {
   );
 }, (a, b) => sameView(a.view, b.view));
 
-// Approve list, on a part that takes a verdict.
+// The list approval box, on a part that takes a verdict.
 function Approve({ at, accepts }) {
   const review = useContext(ReviewContext);
   const inPreview = usePlace() === 'preview';
@@ -907,7 +907,7 @@ export function Section({ section: s }) {
         {mark.tag}
       </H>
       {mark.box}
-      {/* Approve list is here and again at the end, so the reviewer needn't scroll back up; the same box, from the same answer */}
+      {/* The list approval box is here and again at the end, so the reviewer needn't scroll back up; the same box, from the same answer */}
       {list ? (
         <div className="doc-list-bar">
           {!short && <Approve at={s.at} accepts={s.accepts} />}

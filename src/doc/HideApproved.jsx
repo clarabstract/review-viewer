@@ -49,7 +49,7 @@ class Keep extends Component {
       stay(edges(was.el).top - was.top);
       return;
     }
-    // what went was in this: the item, or the list when only its Approve list did
+    // what went was in this: the item, or the list when only its approval box did
     const around = was.parts.filter((p) => p.el.isConnected);
     const part = around.find((p) => shows(p.el));
     if (!part) return;

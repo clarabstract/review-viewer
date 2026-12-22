@@ -82,7 +82,7 @@ export const ownsElement = (b) => b.dom != null || b.target != null;
 // verdict), items addressed by finding are findings (agreed unless dismissed),
 // items addressed by `on` are items, and each section is a part of the
 // walkthrough that takes a comment (and a verdict, when the section says it
-// accepts one: Approve list for a section of findings).
+// accepts one: the list approval box for a section of findings).
 export function docTargets(doc) {
   const notes = [];
   const items = [];

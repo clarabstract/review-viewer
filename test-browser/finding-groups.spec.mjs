@@ -10,7 +10,7 @@ const group = (page, title) => list(page).locator('.doc-item-group').filter({ ha
 const item = (page, key) => page.locator(`main .doc-item[data-target="finding:${key}"]:not(.doc-occurrence)`);
 const shown = (where) => where.locator('.doc-item:visible').evaluateAll((all) => all.map((el) => el.dataset.target.slice(8)));
 const toggle = (page) => list(page).locator('[data-hide-approved]');
-const approve = (page) => list(page).getByRole('button', { name: 'Approve list' });
+const approve = (page) => list(page).getByRole('checkbox', { name: /^List approved/ });
 const open = async (page, options = GROUP_RATINGS) => {
   const s = await serve(GROUPS, options);
   await page.goto(s.url);
@@ -115,7 +115,7 @@ test('Hide approved leaves out what goes ahead, and the heading of a group with 
 test('every finding rated Skip: nothing waits, and the page says so; a fixed one can still be dismissed', async ({ page }) => {
   const all = ['look-one', 'unrated-one', 'maybe-one', 'skip-one', 'skip-two', 'code-look', 'plan-skip'];
   await open(page, { ...GROUP_RATINGS, ratings: ratingsOf(Object.fromEntries(all.map((k) => [`finding:${k}`, 'skip']))), answers: [{ finding: 'code-look', outcome: 'Read the state first.', status: 'fixed', resolved: '2026-12-15T10:00:00Z' }] });
-  await expect(list(page).locator('.rv-approve [data-rv-state]').first()).toHaveText('Nothing here waits for you');
+  await expect(list(page).locator('.rv-approve [data-rv-state]').first()).toHaveText('Not approved. Nothing here waits for you.');
   expect(await shown(list(page))).toEqual([]);
   await expect(page.locator('.pw-new')).toBeHidden();
   await page.locator('.pw-pill').click();

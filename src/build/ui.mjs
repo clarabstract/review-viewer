@@ -441,19 +441,19 @@ function usePreview(what, { tap: tap2 = "preview", big = false, to = null, onCli
     if (to != null) follow(e, to);
   };
   if (!previews || !what || inPreview) return onClick || to != null ? { onClick: go } : {};
-  const when2 = (f) => (e) => {
+  const when3 = (f) => (e) => {
     if (what.dom == null || !isInside(scope, what.dom, holders)) f(e);
   };
   return {
-    onPointerEnter: when2((e) => previews.enter(e, what, big)),
+    onPointerEnter: when3((e) => previews.enter(e, what, big)),
     ...big ? { onPointerMove: previews.move } : {},
     onPointerLeave: previews.leave,
     onPointerDown: previews.press,
-    onFocus: when2((e) => previews.focus(e, what)),
+    onFocus: when3((e) => previews.focus(e, what)),
     onBlur: previews.blur,
     onKeyDown: previews.key,
     onClick: (e) => {
-      when2(() => previews.click(e, what, { tap: tap2, big }))(e);
+      when3(() => previews.click(e, what, { tap: tap2, big }))(e);
       go(e);
     }
   };
@@ -1058,6 +1058,9 @@ function keyHint(single, verb, platform = typeof navigator !== "undefined" && na
   return `${single ? "Enter" : `${mod}+Enter`} to ${verb}`;
 }
 
+// src/ui/NoteControls.jsx
+import { Square, SquareCheckBig, SquareMinus } from "lucide-react";
+
 // src/ui/drafts.jsx
 import { useContext as useContext12 } from "react";
 import { jsx as jsx11, jsxs as jsxs8 } from "react/jsx-runtime";
@@ -1298,23 +1301,56 @@ function FindingBox({ view }) {
     /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: findingText(a, view) })
   ] }) });
 }
-var listText = (a, { state, specialists }) => {
-  if (state !== "open") {
-    const others = specialists ? `${specialists} finding${specialists === 1 ? " is" : "s are"} with a specialist.` : "";
-    if (a.verdict !== "accept") return "Nothing here waits for you";
-    return others ? `Approved. ${others}` : "Approved: every finding not dismissed is agreed";
-  }
-  if (a.verdict === "accept" && a.outdated?.includes("unrecorded:verdict")) return `Approved, but that was ${UNRECORDED}: approve again to agree`;
-  return a.verdict === "accept" ? "Approved before, but not what came or changed since: approve again to agree with that too" : "Not approved yet";
+var when = (iso) => {
+  const t = iso ? new Date(iso) : null;
+  if (!t || Number.isNaN(t.getTime())) return "";
+  return ` ${new Intl.DateTimeFormat(void 0, { dateStyle: "medium", timeStyle: "short" }).format(t)}`;
 };
+var findings = (n) => `${n} finding${n === 1 ? "" : "s"}`;
+function approval(a, { state, specialists }) {
+  const accepted = a.verdict === "accept";
+  const missed = (a.outdated ?? []).filter((x) => !x.startsWith("unrecorded:")).length;
+  const others = specialists ? ` ${findings(specialists)} ${specialists === 1 ? "is" : "are"} with a specialist, so not yours to approve.` : "";
+  if (accepted && state !== "open") {
+    return { box: "true", said: `Approved${when(a.verdictAt)}, covering the findings listed then. A finding added or changed later needs a new approval.${others}` };
+  }
+  if (accepted && a.outdated?.includes("unrecorded:verdict")) return { box: "mixed", said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now.` };
+  if (accepted) return { box: "mixed", said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? "isn’t" : "aren’t"}` : "what came or changed since isn’t"} covered: tick it to approve the list as it is now.` };
+  if (state !== "open") return { box: "false", said: `Not approved. Nothing here waits for you.${others}` };
+  return { box: "false", said: "Not approved yet. Ticking it agrees with every finding here you haven’t dismissed." };
+}
+var BOX = { true: SquareCheckBig, mixed: SquareMinus, false: Square };
 function ApproveBox({ view }) {
   const { judge } = useContext13(ActionsContext);
+  const off = useContext13(OffContext);
   const { target: id } = view;
   const a = view.answer || {};
-  const approved = a.verdict === "accept" && view.state !== "open";
-  return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-approve", children: /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "The list", children: [
-    /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(approved), onClick: () => judge(id, approved ? "" : "accept"), children: "Approve list" }),
-    /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: listText(a, view) })
+  const { box, said: said2 } = approval(a, view);
+  const Icon2 = BOX[box];
+  const saidId = useId2();
+  return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-approve", children: /* @__PURE__ */ jsxs9("div", { className: "rv-approve-row", children: [
+    /* @__PURE__ */ jsxs9(
+      "button",
+      {
+        type: "button",
+        role: "checkbox",
+        className: "rv-approve-box",
+        "data-verdict": "accept",
+        "aria-checked": box,
+        "aria-describedby": saidId,
+        disabled: off ? true : void 0,
+        title: off || void 0,
+        onClick: () => judge(id, box === "true" ? "" : "accept"),
+        children: [
+          /* @__PURE__ */ jsx12(Icon2, { "aria-hidden": "true", focusable: "false", className: "rv-approve-icon" }),
+          /* @__PURE__ */ jsxs9("span", { className: "rv-approve-label", children: [
+            "List approved: ",
+            /* @__PURE__ */ jsx12("span", { className: "rv-approve-what", children: "every finding not dismissed is agreed" })
+          ] })
+        ]
+      }
+    ),
+    /* @__PURE__ */ jsx12("span", { className: "rv-state rv-approve-said", id: saidId, "data-rv-state": "", "aria-live": "polite", children: said2 })
   ] }) });
 }
 function ReqBox({ view }) {
@@ -1560,7 +1596,7 @@ var Markdown = memo4(function Markdown2({ tree, className }) {
 });
 
 // src/ui/thread-plan.mjs
-function when(iso, now) {
+function when2(iso, now) {
   const t = iso ? new Date(iso).getTime() : NaN;
   if (Number.isNaN(t)) return "";
   const s = Math.max(0, ((now == null ? Date.now() : now) - t) / 1e3);
@@ -1631,7 +1667,7 @@ import { Fragment as Fragment9, jsx as jsx17, jsxs as jsxs12 } from "react/jsx-r
 var cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 var pageWords = () => wordsOf2(typeof window !== "undefined" ? window.REVIEW_SERVER : null);
 function Label({ who, iso, now, fresh }) {
-  const w = when(iso, now);
+  const w = when2(iso, now);
   return /* @__PURE__ */ jsxs12("p", { className: "th-k", children: [
     /* @__PURE__ */ jsx17("span", { className: "th-who", children: who }),
     w ? /* @__PURE__ */ jsx17("span", { className: "th-when", children: w }) : null,
@@ -1678,7 +1714,7 @@ function Proposal({ item, now, readOnly, off }) {
   }
   if (p.kind === "decision") return /* @__PURE__ */ jsx17(Decision, { item, q, p, status, now, readOnly, off });
   const hasRecorded = p.recorded && Object.keys(p.recorded).length;
-  const used = p.used && when(p.used, now);
+  const used = p.used && when2(p.used, now);
   return /* @__PURE__ */ jsxs12("section", { className: `th-prop th-prop-${p.status}`, "aria-label": "Proposed answer", children: [
     /* @__PURE__ */ jsx17(Label, { who: "Proposed answer" }),
     /* @__PURE__ */ jsxs12("p", { className: "th-prop-on", children: [
@@ -1712,7 +1748,7 @@ function Proposal({ item, now, readOnly, off }) {
   ] });
 }
 function Decision({ item, q, p, status, now, readOnly, off }) {
-  const used = p.used && when(p.used, now);
+  const used = p.used && when2(p.used, now);
   return /* @__PURE__ */ jsxs12("section", { className: `th-prop th-prop-${p.status}`, "aria-label": "Where you decided it", children: [
     /* @__PURE__ */ jsx17(Label, { who: "Where you decided it" }),
     /* @__PURE__ */ jsx17(Fields, { f: p.fields }),
@@ -2871,9 +2907,9 @@ function Section3({ section: s }) {
   const isHidden = useHidden();
   const target = useContext19(TargetContext);
   const { items, other } = useMemo9(() => listed(s.blocks), [s]);
-  const findings = items.filter((dom) => document2.items[dom].target?.startsWith("finding:"));
-  const list = inPage && Boolean(review) && findings.length > 0;
-  const hidden = list ? findings.filter(isHidden).length : 0;
+  const findings2 = items.filter((dom) => document2.items[dom].target?.startsWith("finding:"));
+  const list = inPage && Boolean(review) && findings2.length > 0;
+  const hidden = list ? findings2.filter(isHidden).length : 0;
   const inside = target !== s.dom && holders.get(target)?.section === s.dom;
   const short = hidden > 0 && !other && !inside && items.every(isHidden);
   const H = s.headed ? "h3" : "h2";
@@ -3048,7 +3084,7 @@ var REVIEW_FIELDS = (
   `
   fragment AnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeTree resolved status proposedBy casesChanged outdated factors
+    outcome outcomeTree resolved status proposedBy casesChanged outdated factors verdictAt
     decision { quote date how question }
   }
   fragment QuestionFields on Question {
@@ -3125,7 +3161,7 @@ var RATED_ANSWER = (
   `
   fragment RatedAnswerFields on Answer {
     target note on at finding verdict answer comment cases missing
-    outcome outcomeTree resolved status proposedBy casesChanged outdated factors
+    outcome outcomeTree resolved status proposedBy casesChanged outdated factors verdictAt
     decision { quote date how question }
   }
 `
@@ -3658,6 +3694,15 @@ var CONTROLS_CSS = [
   ".doc-hide { display: inline-flex; align-items: center; gap: 0.6rem; margin-left: auto; font: 0.85rem var(--sans); } .doc-hide-said { color: var(--muted); } .doc-hide .rv-btn { white-space: nowrap; }",
   ".doc-section-short { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; border-bottom: 1px solid var(--rule); } .doc-section-short > :not(h2, h3, .doc-list-bar) { display: none; }",
   "main .doc-section-short > :is(h2, h3) { position: static; margin: 0; border-bottom: 0; } .doc-section-short > .doc-list-bar { flex: 1; }",
+  // the list's approval: a big box with its state, and a line saying what it covers
+  ".rv-approve-row { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; margin: 0.3rem 0; }",
+  ".rv-approve-box { display: inline-flex; align-items: center; gap: 0.55rem; font: inherit; font-weight: 600; padding: 0.3rem 0.7rem 0.3rem 0.4rem; min-height: 44px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--fg); cursor: pointer; text-align: left; }",
+  ".rv-approve-box:hover { border-color: var(--accent); } .rv-approve-box:disabled { opacity: 0.5; cursor: not-allowed; }",
+  ".rv-approve-icon { width: 1.7rem; height: 1.7rem; flex: none; color: var(--muted); }",
+  '.rv-approve-box[aria-checked="true"] { border-color: var(--ok); } .rv-approve-box[aria-checked="true"] .rv-approve-icon { color: var(--ok); }',
+  '.rv-approve-box[aria-checked="mixed"] { border-color: var(--warn); } .rv-approve-box[aria-checked="mixed"] .rv-approve-icon { color: var(--warn); }',
+  ".rv-approve-what { font-weight: 400; }",
+  ".rv-approve-said { font-size: 0.88rem; max-width: 46rem; }",
   ".rv-btn:hover { border-color: var(--accent); }",
   ".rv-small { padding: 0 0.4rem; font-size: 0.8rem; }",
   ".rv-state { display: inline-block; min-width: 7em; color: var(--muted); }",

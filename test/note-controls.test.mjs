@@ -188,11 +188,12 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   assert.equal(low.querySelector('[data-rv-missing] li span').textContent, 'x');
 });
 
-test('findings are agreed unless dismissed: Dismiss, and Approve list for the rest', async () => {
+test('findings are agreed unless dismissed: Dismiss, and the list’s approval box for the rest', async () => {
   const p = await page();
   const text = (id) => wrap(p, id).querySelector('[data-rv-state]').textContent;
   assert.equal(text('finding:F1'), 'Not rated yet. Agreed when you approve the list');
-  assert.equal(text('at:findings'), 'Not approved yet');
+  assert.equal(text('at:findings'), 'Not approved yet. Ticking it agrees with every finding here you haven’t dismissed.');
+  assert.equal(wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').getAttribute('aria-checked'), 'false');
   wrap(p, 'finding:F1').querySelector('[data-verdict="overrule"]').click();
   await p.waitFor(() => text('finding:F1') === 'Dismissed', 'the dismissal never showed');
   assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: 'overrule', seen: 'v1' });
@@ -201,7 +202,8 @@ test('findings are agreed unless dismissed: Dismiss, and Approve list for the re
   wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => text('finding:F2') === 'Agreed with the list', 'the approval never showed');
   assert.deepEqual(posts(p).at(-1), { at: 'findings', verdict: 'accept', seen: 'v1' });
-  assert.equal(text('at:findings'), 'Approved: every finding not dismissed is agreed');
+  assert.equal(text('at:findings'), 'Approved, covering the findings listed then. A finding added or changed later needs a new approval.');
+  assert.equal(wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').getAttribute('aria-checked'), 'true');
   assert.equal(text('finding:F2'), 'Agreed with the list');
   assert.ok(p.q('#f2').hasAttribute('data-rv-done'));
   assert.equal(p.q('.pw-pill-text').textContent, '3 left to decide', 'the list is no longer left');
@@ -219,7 +221,7 @@ test('what a finding says of itself: a comment is the agent’s to answer, a rec
   const now = async (answers, id, want) => {
     p.server.state.answers = answers;
     p.push();
-    await p.waitFor(() => want.test(text(id)), `${id} never said ${want}`);
+    await p.waitFor(() => want.test(text(id)), `${id} never said ${want}`).catch((e) => { throw new Error(`${e.message}; it says: ${text(id)}`); });
   };
   const OLD = /recorded before findings’ wording was kept, so it can’t be matched/;
   await now([{ finding: 'F2', outcome: 'x', status: 'fixed', outdated: ['outcome', 'unrecorded:outcome'] }], 'finding:F2', OLD);
@@ -229,7 +231,11 @@ test('what a finding says of itself: a comment is the agent’s to answer, a rec
   await now([{ at: 'findings', verdict: 'accept', outdated: ['F1', 'F2', 'unrecorded:verdict'] }], 'at:findings', OLD);
   await now([{ finding: 'F2', outcome: 'x', status: 'fixed', comment: 'Thanks', outdated: ['comment'] }], 'finding:F2', /^Fixed: nothing to decide\. What you wrote has no answer yet$/);
   p.server.state.attention.items['finding:F2'] = { ...doubt, holds: null, specialistState: { state: 'waiting', specialist: 'security' } };
-  await now([{ at: 'findings', verdict: 'accept', outdated: [] }], 'at:findings', /^Approved\. 1 finding is with a specialist\.$/);
+  await now([{ at: 'findings', verdict: 'accept', outdated: [] }], 'at:findings', /^Approved, covering the findings listed then\. A finding added or changed later needs a new approval\. 1 finding is with a specialist, so not yours to approve\.$/);
+  // when it was approved, and what came since
+  p.server.state.attention.items['finding:F2'] = { ...doubt, holds: null };
+  await now([{ at: 'findings', verdict: 'accept', 'verdict-at': '2026-12-21T06:30:00.000Z', outdated: ['F1'] }], 'at:findings', /^Approved .*2026.*, but 1 finding came or changed since and isn’t covered: tick it to approve the list as it is now\.$/);
+  assert.equal(wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').getAttribute('aria-checked'), 'mixed');
 });
 
 test('a verdict names the version it was given on, with what has come back since; a comment sends no verdict', async () => {
@@ -258,19 +264,19 @@ test('a verdict names the version it was given on, with what has come back since
   assert.deepEqual(posts(p).at(-1), { finding: 'F1', verdict: null, comment: 'why', seen: 'v1.r2' });
 });
 
-test('Approve list is also at the end of the findings: one box drawn twice, so pressing either shows in both', async () => {
+test('The list’s approval box is also at the end of the findings: one box drawn twice, so pressing either shows in both', async () => {
   const p = await page();
   const both = () => [...p.d.querySelectorAll('[data-rv="at:findings"]')];
   assert.equal(both().length, 2);
   const [top, end] = both();
   assert.ok(top.closest('.doc-list-bar').previousElementSibling === p.q('[data-target="at:findings"] > [data-target-head]'));
   assert.equal(p.q('[data-target="at:findings"]').lastElementChild, end);
-  const state = (w) => [w.querySelector('[data-verdict="accept"]').getAttribute('aria-pressed'), w.querySelector('[data-rv-state]').textContent];
+  const state = (w) => [w.querySelector('[data-verdict="accept"]').getAttribute('aria-checked'), w.querySelector('[data-rv-state]').textContent];
   assert.deepEqual(state(top), state(end));
   end.querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => state(top)[0] === 'true', 'the top button never showed the bottom one\'s approval');
   assert.deepEqual(state(top), state(end));
-  assert.equal(state(top)[1], 'Approved: every finding not dismissed is agreed');
+  assert.match(state(top)[1], /^Approved, covering the findings listed then/);
   assert.equal(posts(p).filter((b) => b.at === 'findings').length, 1);
   top.querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => state(end)[0] === 'false', 'the bottom button never showed the top one\'s take-back');
