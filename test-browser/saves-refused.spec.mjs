@@ -43,6 +43,32 @@ test('Edit first on a proposed verdict for a finding saves the comment with the 
   await expect.poll(() => said(s, 'finding:open-one')).toMatchObject({ verdict: 'overrule', comment: 'The caller checks it first, in confirm().' });
 });
 
+test('Edit first, refused on a page that is out of date: after Reload what was typed is still there, and Edit first again keeps it', async ({ page }) => {
+  const doc = contract();
+  const s = await serve(doc, { watch: true });
+  const q = (await gql(s, 'mutation { ask(target: "finding:open-one", text: "Is this real?") { id } }')).data.ask;
+  reply(s.dir, q.id, 'It isn\u2019t.', { adapter: s.adapter, proposal: { verdict: 'overrule', comment: 'The caller checks it first.' } });
+  await open(page, s);
+  const panel = page.locator('.ia-panel');
+  const box = panel.locator('textarea.ia-text');
+  const edit = async () => {
+    await item(page, 'finding:open-one').locator('.ia-bubble').first().click();
+    await panel.getByRole('button', { name: 'Edit first' }).click();
+  };
+  await edit();
+  await box.fill('Edited by me.');
+  await stale(page, s, doc);
+  await panel.getByRole('button', { name: 'Save comment' }).click();
+  await panel.locator('.ia-form').getByRole('button', { name: 'Reload' }).click();
+  await ready(page);
+  await edit();
+  await expect(box).toHaveValue('Edited by me.');
+  await expect(panel.locator('.ia-hint')).toContainText('What you typed before is kept');
+  await panel.getByRole('button', { name: 'Save comment' }).click();
+  await expect.poll(() => said(s, 'finding:open-one')).toMatchObject({ verdict: 'overrule', comment: 'Edited by me.' });
+  page.said.length = 0; // the refusal
+});
+
 test('a verdict refused on a page that is out of date says "Not saved" once and offers Reload, not Retry', async ({ page }) => {
   const doc = contract();
   const s = await serve(doc, { watch: true });

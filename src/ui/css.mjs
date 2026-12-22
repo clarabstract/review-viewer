@@ -109,7 +109,7 @@ export const ATTENTION_CSS = [
   '.rv-rs-gear:hover { color: var(--accent); border-color: var(--rule); }',
   '.rv-att-mark { border: 0; cursor: pointer; }',
   '.rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }',
-  '.rv-att-pop p, .rv-att-form { margin: 0 0 0.4rem; }',
+  '.rv-att-pop p, .rv-att-form, .rv-att-quoted { margin: 0 0 0.4rem; }',
   '.rv-att-route { display: inline-block; font-size: 0.75rem; padding: 0 0.4em; border: 1px solid GrayText; border-radius: 3px; }',
   '.rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }',
   '.rv-att-factors dt { font-weight: 600; }',

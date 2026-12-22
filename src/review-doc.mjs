@@ -328,7 +328,7 @@ ${documentTag(document, scriptJson)}${clientBundleTag(bundle)}${bodyEnd}</body><
 // model. Everything else (name, url, cli, check, files, load, isLoadError,
 // words, answerer...) is the skill's own. The "what changed" view compares
 // two documents item by item (doc-diff.mjs), loading each side with the
-// skill's `load`; a skill can bring its own `compare` and `changesTags`.
+// skill's `load`; a skill can bring its own `compare`.
 export function docAdapter(base) {
   // a rated item gets its level from the ratings file (attention.mjs), over item.level
   const ratingsOf = new WeakMap();
@@ -351,7 +351,6 @@ export function docAdapter(base) {
       if (!base.files || !base.load) throw new NoCompareError('This page has no "what changed" view.');
       return compareDocSources(base, dir, source, reader);
     },
-    changesTags,
     ...base,
     render: (model, opts) => renderDoc(docOf(model), opts),
     title: (model) => docOf(model).title,

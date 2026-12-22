@@ -71,7 +71,7 @@ test('the error page has the bundle but none of the controls', async () => {
   const dir = copyFixture();
   writeFileSync(path.join(dir, 'doc', 'notes.txt'), 'not a note line\n');
   const html = await pageOf(dir);
-  assert.match(html, /can't be rendered/);
+  assert.match(html, /can’t be rendered/);
   assert.ok(html.includes('data-review-client'));
   const page = loadPage(html, { fetch: async () => new Promise(() => {}) });
   windows.push(page.w);

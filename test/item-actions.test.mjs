@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { ITEM_ACTIONS_CSS } from '../src/ui/css.mjs';
-import { settle } from './jsdom-page.mjs';
+import { keptDraft, settle } from './jsdom-page.mjs';
 import { CommandError } from '../src/command-error.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { docOf, noteItem } from './state-doc.mjs';
@@ -62,7 +62,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
   await settle(0);
   assert.equal(panel.querySelector('.ia-status').textContent, 'Write a question first');
   p.type(box, 'Why A?');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|ask'), 'Why A?', 'kept per tab');
+  assert.equal(keptDraft(p.w, 'ia:note:A|ask'), 'Why A?', 'kept per tab');
   panel.querySelector('.ia-submit').click();
   await p.waitFor(() => panel.querySelector('.ia-done')?.textContent === 'Question sent' && p.acts('note:A').querySelector('.ia-count')?.textContent === '1', 'the question was never shown as sent');
   assert.deepEqual(p.server.posts.filter(([u]) => u === 'ask'), [['ask', { note: 'A', text: 'Why A?' }]]);
@@ -70,7 +70,7 @@ test('Ask opens the panel on the question box; the question goes to the server a
   assert.equal(panel.querySelector('.ia-done').textContent, 'Question sent');
   assert.equal(panel.querySelector('.th-question .th-text').textContent, 'Why A?');
   assert.equal(panel.querySelector('.th-wait').textContent, 'Waiting for a reply');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|ask'), null, 'the draft goes once sent');
+  assert.equal(keptDraft(p.w, 'ia:note:A|ask'), null, 'the draft goes once sent');
   const mark = p.acts('note:A').querySelector('.ia-mark');
   assert.equal(mark.hidden, false);
   assert.equal(mark.querySelector('.ia-count').textContent, '1');
@@ -118,7 +118,7 @@ test('a comment that fails keeps what was typed, in the box and the tab\'s draft
   await p.waitFor(() => panel.querySelector('.ia-status').textContent.startsWith('Not saved'), 'the failure was never said');
   assert.equal(panel.querySelector('.ia-status').textContent, "Not saved: Can't reach the review server. What you typed is kept.");
   assert.equal(panel.querySelector('.ia-text').value, 'my long comment');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|comment'), 'my long comment');
+  assert.equal(keptDraft(p.w, 'ia:note:A|comment'), 'my long comment');
   // the network failure is a connection problem: the button is off and says why
   const submit = panel.querySelector('.ia-submit');
   assert.equal(submit.disabled, true);
@@ -146,7 +146,7 @@ test('a send that gets no answer is given up: it keeps what was typed and says s
   await p.waitFor(() => panel.querySelector('.ia-status').textContent.startsWith('Not sent'), 'the send was never given up');
   assert.equal(panel.querySelector('.ia-status').textContent, "Not sent: Can't reach the review server. What you typed is kept.");
   assert.equal(panel.querySelector('.ia-text').value, 'Still there?');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|ia:note:A|ask'), 'Still there?');
+  assert.equal(keptDraft(p.w, 'ia:note:A|ask'), 'Still there?');
   // the failure counted as the network's; the next event on the stream shows the connection is fine
   p.server.stall = null;
   await p.push();

@@ -9,9 +9,9 @@
 // (drafts.jsx) until it is saved.
 
 import { FloatingFocusManager, autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
-import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ActionsContext, ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, OverlaysContext, ReviewContext, ShownPreviewContext, SpotsContext, TargetContext, TopmostContext, ViewContext } from '../doc/context.mjs';
+import { ActionsContext, ComparisonContext, DraftsContext, FiltersContext, FoldsContext, JumpContext, OffContext, OpenThreadContext, OverlaysContext, ReviewContext, SpotsContext, TargetContext, TopmostContext, ViewContext } from '../doc/context.mjs';
 import { useViewport } from '../doc/hooks.mjs';
 import { Preview } from '../doc/Preview.jsx';
 import { useSpot } from '../doc/spots.mjs';
@@ -56,27 +56,6 @@ function viewport() {
   return { left: vv ? vv.offsetLeft : 0, top: vv ? vv.offsetTop : 0, w: vv ? vv.width : document.documentElement.clientWidth, h: vv ? vv.height : window.innerHeight };
 }
 
-// What the panel opened by, for as long as it is open: a bubble, or the top
-// of the preview it is in (`from`), which closes as the panel opens, so that
-// is remembered by where it was beside the name it opened from. When that is
-// gone from the page, or folded away, it is where it last was.
-function anchorOf(el, from) {
-  const at = (r) => ({ x: r.left, y: r.top, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
-  const box = from ? { ...at(from), bottom: from.top, height: 0 } : at(el.getBoundingClientRect());
-  const start = el.getBoundingClientRect();
-  const page = { left: box.left + window.scrollX, top: box.top + window.scrollY };
-  const moved = (left, top) => ({ ...box, x: left, y: top, left, top, right: left + box.width, bottom: top + box.height });
-  return {
-    contextElement: el,
-    getBoundingClientRect() {
-      const now = el.isConnected ? el.getBoundingClientRect() : null;
-      if (!now || (!now.width && !now.height)) return moved(page.left - window.scrollX, page.top - window.scrollY);
-      if (!from) return now;
-      return moved(box.left + now.left - start.left, box.top + now.top - start.top);
-    },
-  };
-}
-
 // beside the item, where the window has room for it there, so the item stays readable
 const besideItem = (item, key) => ({
   name: 'besideItem',
@@ -89,7 +68,6 @@ const besideItem = (item, key) => ({
     return { x: right + 12 - ref.left + rects.reference.x, y: rects.reference.y - 4 };
   },
 });
-const isItem = (target) => /^(note|finding|on):/.test(target);
 const PRESS = { outsidePress: false }; // heard where a bubble can keep it to itself (Acts.jsx)
 const wholeWindow = () => [document.body];
 
@@ -124,7 +102,6 @@ function Thread({ index, target, open, mode, propStatus, off, readAll, onProp, e
   return mode === 'view' ? <p className="ia-empty">Nothing said here yet.</p> : null;
 }
 
-const CLOSED = { target: null, mode: 'view', hint: '', done: '', readOnly: false, preview: null, anchor: null, wide: false, beside: null, pinned: false, opener: null, trigger: null, seq: 0, turn: 0 };
 const NEXT = { focus: false, submitted: null, for: null, turn: null };
 const SENT = { turn: -1, status: '', retry: false };
 
@@ -243,21 +220,24 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
 
 // `under`: how high the bars pinned at the top are (lost connection, revising, updated), which it is never under.
 export function Panel({ under = 0 }) {
-  const peek = useContext(ShownPreviewContext); // the preview on show, for a bubble in it
   const shared = useReviewShared();
   const { index } = shared;
-  const words = index.words;
   const off = useContext(OffContext);
   const jump = useContext(JumpContext);
   const spots = useContext(SpotsContext);
   const drafts = useContext(DraftsContext);
   const act = useActOnProposal();
   const { reload } = useLive();
-  // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
-  const [{ panel: open }, setOverlays] = useContext(OverlaysContext);
-  const [about, setView] = useState(CLOSED);
+  // what it shows: which target, which box, where it opened (Overlays.jsx)
+  const { open: { panel: open }, setOpen, thread: about, setThread: setView } = useContext(OverlaysContext);
+  const { openThread } = useContext(OpenThreadContext);
   const view = useMemo(() => ({ ...about, open }), [about, open]);
   const [mine, setNext] = useState(NEXT); // what the next draw of the thread does: focus the box or button, show what was submitted
+  const [opening, setOpening] = useState(about.seq);
+  if (opening !== about.seq) { // opened, or opened on something else: focus goes into it
+    setOpening(about.seq);
+    setNext({ ...NEXT, focus: true });
+  }
   const [moved, setMoved] = useState(null); // { x, y } in the window, once moved by its title bar
   const [drag, setDrag] = useState(null); // { id, dx, dy } while the title bar is dragged
   const [cue, setCue] = useState(false);
@@ -287,7 +267,7 @@ export function Panel({ under = 0 }) {
   const onSent = useCallback((msg, q, turn, since) => {
     setNext({ focus: !since, submitted: q.mode === 'comment' ? 'comment' : 'ask', for: q.id, turn });
     if (!since) setView((v) => (v.target === q.id && (v.mode === 'view' || v.turn === turn) ? { ...v, mode: 'view', hint: '', done: msg, turn: v.turn + 1 } : v));
-  }, []);
+  }, [setView]);
 
   function setMode(mode, focus, hint = '') {
     flushSync(() => {
@@ -399,24 +379,7 @@ export function Panel({ under = 0 }) {
     else if (r.top < top + 8) window.scrollBy(0, r.top - top - 8);
   }
 
-  // ---- Opening and closing ----
-  function openAt({ target, mode, opener, preview = null, readOnly = false, hint = '' }) {
-    const from = preview && peek ? spots.find('preview').el.getBoundingClientRect() : null;
-    const anchor = from ? anchorOf(peek.trigger, from) : anchorOf(opener);
-    flushSync(() => {
-      setNext({ ...NEXT, focus: true });
-      setOverlays({ progress: false, panel: true }); // it may be opened by a bubble the progress panel hears no press on
-      setView((v) => ({
-        target, mode, hint, done: '', readOnly, preview, anchor, opener,
-        wide: anchor.getBoundingClientRect().width > 448,
-        beside: from || !isItem(target) ? null : spots.around(`card:${target}`, opener)?.el,
-        pinned: readOnly, // by the pill, which stays where it is in the window
-        trigger: from ? peek.trigger : null, // the bubble goes with the preview
-        seq: v.seq + 1,
-        turn: v.turn + 1,
-      }));
-    });
-  }
+  // ---- Closing (opening: Overlays.jsx) ----
   function close(refocus) {
     if (!view.open) return;
     const back = view.trigger ?? view.opener;
@@ -425,39 +388,18 @@ export function Panel({ under = 0 }) {
       setDrag(null);
       setDrawn(null);
       setCue(false);
-      setOverlays((o) => ({ ...o, panel: false }));
+      setOpen((o) => ({ ...o, panel: false }));
     });
     if (refocus) back?.focus({ preventScroll: true });
   }
-
-  // Opening an item's thread, for the progress widget, the note controls and
-  // Edit first: scrolls to the first place the item's actions sit (opening
-  // any fold around it) and opens its thread; false when the item has no
-  // actions on the page. A target no longer in the work has no place on the
-  // page: with `from` (the widget's row), its thread opens there, to read only.
-  function openThread(target, mode, from, hint) {
-    const found = spots.find(`bubble:${target}`);
-    if (!found && from && !index.hasName(target) && index.questions(target).length) {
-      openAt({ target, mode: 'view', opener: from, readOnly: true });
-      closeBtn.current.focus({ preventScroll: true });
-      return true;
-    }
-    if (!found) return false;
-    jump(found);
-    openAt({ target, mode: mode || 'view', opener: found.el, hint });
-    return true;
-  }
-  // what the bubbles and the other controls call it by (ActionsContext)
-  useImperativeHandle(shared.panel, () => ({
-    openFrom: (target, opener, preview) => openAt({ target, mode: 'view', opener, preview }),
-    openThread,
-  }));
 
   // ---- Proposed answers ----
   // The box under a reply holds Use this / Replace, Edit first and Dismiss.
   // Edit first records nothing: it puts the proposal into the reviewer's own
   // input for the target.
   const sayProp = (qid, s) => setPropStatus((p) => ({ ...p, [qid]: s }));
+  // what the reader has typed there and not saved stays: Edit first may be pressed again, after a reload say
+  const startFrom = (key, text, saved, about) => drafts.change(key, (was) => was ?? typed(text, saved, about)(null));
   function editFirst(qid) {
     const x = index.findQuestion(qid);
     const pv = x && x.proposalView;
@@ -470,20 +412,22 @@ export function Panel({ under = 0 }) {
       const answer = spots.find(`answer:note:${t.note}`);
       if (!answer) { sayProp(qid, { text: "That note's answer box isn't on this page." }); return; }
       close(false);
-      flushSync(() => drafts.change(`note:${t.note}|answer`, typed(f.answer, index.answer(target)?.answer || '', `Your answer to ${index.label(target)}`)));
+      flushSync(() => startFrom(`note:${t.note}|answer`, f.answer, index.answer(target)?.answer || '', `Your answer to ${index.label(target)}`));
       jump(answer); // opens any fold around it; Back returns from here
       return;
     }
     // a verdict, a comment, or both: the comment box in this panel, on the target
     const here = view.open && view.target === target;
-    if (f.comment) drafts.change(`ia:${target}|comment`, typed(f.comment, index.answer(target)?.comment || '', `Your comment on ${index.label(target)}`));
+    const key = `ia:${target}|comment`;
+    const kept = Boolean(f.comment && drafts.now(key) && drafts.now(key).text !== f.comment);
+    if (f.comment) startFrom(key, f.comment, index.answer(target)?.comment || '', `Your comment on ${index.label(target)}`);
     // a proposed verdict comes along, ticked, and is saved with the comment
     setCarry(f.verdict ? { target, verdict: f.verdict, on: true } : null);
-    const hint = f.verdict
+    const hint = `${kept ? 'What you typed before is kept, not the proposed comment. ' : ''}${f.verdict
       ? `Proposed verdict: ${f.verdict === 'accept' ? 'Accept' : 'Overrule'}. Nothing is recorded yet: Save comment records it with the comment.`
-      : 'The proposed comment, not saved yet.';
+      : kept ? '' : 'The proposed comment, not saved yet.'}`;
     if (here) setMode('comment', true, hint);
-    else if (!openThread(target, 'comment', null, hint)) sayProp(qid, { text: "What it is on isn't on this page." });
+    else if (!openThread(target, { mode: 'comment', hint })) sayProp(qid, { text: "What it is on isn't on this page." });
   }
   function proposal(qid, action, fp) {
     if (off) { sayProp(qid, { text: off }); return; }
@@ -541,7 +485,7 @@ export function Panel({ under = 0 }) {
     if (!again || drawn.sig !== sig) setDrawn({ target: id, replies, sig });
     if (next.focus && (next.turn == null || view.turn <= next.turn + 1)) {
       if (view.mode === 'view') {
-        if (!view.readOnly) askBtn.current?.focus({ preventScroll: true });
+        (view.readOnly ? closeBtn : askBtn).current?.focus({ preventScroll: true });
       } else {
         box.current.focus({ preventScroll: true });
         box.current.setSelectionRange(box.current.value.length, box.current.value.length);

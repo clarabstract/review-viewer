@@ -70,7 +70,6 @@ const base = {
   compare() {
     throw new StubLoadError('nothing to compare');
   },
-  changesTags: () => '',
   // ratings in review/attention.json, when a test writes one; a stand-in rater
   attention: { rater: async () => fakeRater },
 };

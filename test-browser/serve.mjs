@@ -184,7 +184,7 @@ export function serveKind(name, opts = {}) {
 }
 
 // A server for a page of choices drawn from the folder's doc/notes.txt ("key: text" a line), so it changes as the file does.
-const OWN = ['compare', 'changesTags', 'render', 'targets', 'title']; // docAdapter's, here
+const OWN = ['compare', 'render', 'targets', 'title']; // docAdapter's, here
 export const notesAdapter = docAdapter({
   ...Object.fromEntries(Object.entries(stub).filter(([k]) => !OWN.includes(k))),
   attention: undefined,

@@ -19,7 +19,7 @@ import { useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
 import { memo, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { FiltersContext, JumpContext, OverlaysContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
+import { FiltersContext, JumpContext, OpenThreadContext, OverlaysContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { foldId } from '../doc/folds.mjs';
 import { useViewport } from '../doc/hooks.mjs';
 import { useLive } from '../live/live-context.mjs';
@@ -189,7 +189,8 @@ export function ProgressWidget() {
   const { index } = shared;
   const words = index ? index.words : null;
   const conn = useLive().connection;
-  const [{ progress: open }, setOverlays] = useContext(OverlaysContext);
+  const { open: { progress: open }, setOpen: setOverlays } = useContext(OverlaysContext);
+  const { openThread } = useContext(OpenThreadContext);
   const setOpen = (on) => setOverlays((o) => ({ ...o, progress: on }));
   const onTop = useContext(TopmostContext) === 'progress';
   const [tab, setTab] = useState('notes');
@@ -289,7 +290,7 @@ export function ProgressWidget() {
   const pickQuestion = (target) => {
     closePanel(false);
     // a question on something since gone from the plan opens by the pill, to read
-    if (shared.openThread(target, null, pill)) return;
+    if (openThread(target, { from: pill })) return;
     const spot = spots.find(`card:${target}`);
     if (spot && !filteredOut(target)) jump(spot); else pill.focus({ preventScroll: true });
   };

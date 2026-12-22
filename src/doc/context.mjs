@@ -34,7 +34,10 @@
 //   TravelledContext  the history entry Back or Forward has just come to, null when the last move was another; for what closes on them and is drawn on the server too, where there is no router
 //   LayerContext      where what floats beside something goes: the modal dialog it is in, which covers everything outside it, else null for the page
 //   TopmostContext    which of what floats over the page is on top, and so has Escape, null for none (src/ui/Overlays.jsx)
-//   OverlaysContext   [{ progress, panel }, set]: whether the progress panel and the thread panel are open
+//   OverlaysContext   { open: { progress, panel }, setOpen, thread, setThread }: whether the progress panel and the thread panel are open, and
+//                     what the thread panel shows, for what floats over the page alone (src/ui/Overlays.jsx)
+//   OpenThreadContext { openPanel(target, el, preview), openThread(target, { mode, from, hint }) }: opens a thread, by the bubble pressed or going to
+//                     where the target's bubble is (false when it has none), the same functions throughout
 //   DraftsContext     what is typed and not saved (src/client/drafts.mjs), the same throughout; null without a server to save to
 
 import { createContext, useContext } from 'react';
@@ -76,5 +79,6 @@ export const FollowContext = createContext(nothing);
 export const TravelledContext = createContext(null);
 export const LayerContext = createContext(null);
 export const TopmostContext = createContext(null);
-export const OverlaysContext = createContext([{ progress: false, panel: false }, nothing]);
+export const OverlaysContext = createContext({ open: { progress: false, panel: false }, setOpen: nothing, thread: null, setThread: nothing });
+export const OpenThreadContext = createContext({ openPanel: nothing, openThread: nothing });
 export const DraftsContext = createContext(null);

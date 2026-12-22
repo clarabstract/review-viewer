@@ -179,6 +179,8 @@ for (const kind of KINDS) {
       await page.goto('about:blank');
       await open(page, s, `#${encodeURIComponent(target)}`);
       await expect.poll(() => onShow(target), { message: 'the address opens the folds around what it names' }).toBe(true);
+      // the Changes control over the contents fills in as the page loads, which moves the link under the press
+      await expect(page.locator('.chg-ctl')).not.toContainText('Checking');
 
       const section = await page.evaluate(() => document.querySelector('main .doc-section').id);
       const menu = page.locator('.menu-btn');

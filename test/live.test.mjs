@@ -12,10 +12,9 @@ import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { endRevision, startRevision } from '../src/review-revision.mjs';
-import { changesTags as docChangesTags } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { faultyFetch } from './fault-fetch.mjs';
-import { loadPage, settle, waitFor } from './jsdom-page.mjs';
+import { keptDraft, loadPage, settle, waitFor } from './jsdom-page.mjs';
 import adapter from './stub-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -90,6 +89,16 @@ async function load(s, { before, settings: extra, ready = true } = {}) {
     navigations: () => page.errors.filter((e) => /navigation/i.test(String(e.message))).length,
   };
   if (ready) await waitFor(() => p.subscriptions() && d.querySelector('[data-rv="note:first"]'), { message: 'the page never subscribed and drew its controls' });
+  // what the page asks and saves as it loads is answered too, and nothing more is asked: an answer in the middle of a test says the server is there
+  if (ready) {
+    let quiet = 0; // since when
+    await waitFor(() => {
+      const asked = f.calls.filter((c) => !c.sse);
+      const still = asked.some((c) => c.operation === 'Visit') && asked.every((c) => c.answered);
+      quiet = still ? quiet || Date.now() : 0;
+      return still && Date.now() - quiet > 150;
+    }, { timeout: 8000, message: 'what the page asks as it loads was never answered' });
+  }
   return p;
 }
 
@@ -168,12 +177,12 @@ test('a 404 (the folder not on the server now, as while the shared server change
 
 test('a stream that goes silent is dropped after the watchdog\'s time, and opened again', async () => {
   const s = await serve({ heartbeatMs: 60000 });
-  const p = await load(s, { settings: { silentMs: 300 } });
+  const p = await load(s, { settings: { silentMs: 1000 } });
   p.f.stream().silent = true;
-  await waitFor(() => p.banner(), { timeout: 2000, message: 'the silence was never noticed' });
+  await waitFor(() => p.banner(), { timeout: 4000, message: 'the silence was never noticed' });
   assert.match(p.banner().textContent, /^Lost contact/);
   // with no heartbeats every stream goes silent: what matters is that a new one was opened and came in
-  await waitFor(() => p.subscriptions() >= 2 && p.banner() && p.banner().textContent.startsWith('Reconnected'), { timeout: 4000, message: 'it never subscribed again' });
+  await waitFor(() => p.subscriptions() >= 2 && p.banner() && p.banner().textContent.startsWith('Reconnected'), { timeout: 6000, message: 'it never subscribed again' });
 });
 
 test('heartbeats keep a quiet stream alive', async () => {
@@ -236,20 +245,20 @@ test('the error page reloads by itself as soon as the review can be drawn', asyn
 test('a save that fails keeps what was typed, in the box and in the tab\'s drafts, and offers Retry', async () => {
   const s = await serve();
   const p = await load(s);
-  const key = `review-draft:${p.base}|ia:note:first|comment`;
+  const kept = () => keptDraft(p.w, 'ia:note:first|comment', p.base);
   const acts = [...p.d.querySelectorAll('.ia-acts')].find((a) => a.getAttribute('data-target') === 'note:first');
   acts.querySelector('button').click();
   p.d.querySelector('.ia-p-acts [data-mode="comment"]').click();
   const box = p.d.querySelector('.ia-panel .ia-text');
   Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(box, 'my long comment');
   box.dispatchEvent(new p.w.Event('input', { bubbles: true }));
-  assert.equal(p.w.sessionStorage.getItem(key), 'my long comment', 'kept per tab under the key open tabs use');
+  assert.equal(kept(), 'my long comment', 'kept per tab');
   p.f.offline = true;
   p.d.querySelector('.ia-panel .ia-submit').click();
   await waitFor(() => p.d.querySelector('.ia-panel .ia-status').textContent.startsWith('Not saved'), { message: 'the failure was never said' });
   assert.equal(p.d.querySelector('.ia-panel .ia-status').textContent, "Not saved: Can't reach the review server. What you typed is kept.");
   assert.equal(box.value, 'my long comment');
-  assert.equal(p.w.sessionStorage.getItem(key), 'my long comment');
+  assert.equal(kept(), 'my long comment');
   assert.match(p.banner().textContent, /^Lost contact/, 'a network failure is a connection problem');
 });
 
@@ -306,10 +315,10 @@ test('with something to compare with, the notice offers "Reload and show changes
   const changes = () => p.d.querySelector('.rv-update-changes');
   await waitFor(() => p.notice(), { message: 'the notice never showed' });
   assert.equal(changes().hidden, true, 'not for new code alone');
-  assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 0);
+  assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 1, 'the control at load, and nothing since');
   edit(s.dir, 'The first note', 'The first note, changed');
   await waitFor(() => !changes().hidden, { timeout: 5000, message: 'the offer never showed' });
-  assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 1);
+  assert.equal(p.f.count('POST', `${p.base}graphql`, 'ChangeSources'), 2);
   changes().click();
   assert.equal(p.navigations(), 1);
 });
@@ -319,7 +328,6 @@ test('a page whose "what changed" control listed nothing at load still offers "R
   const withControl = {
     ...adapter,
     render: (m, o) => adapter.render(m, o).replace('<main>', '<header class="top"></header><main>'),
-    changesTags: (cfg) => docChangesTags(cfg),
   };
   const s = await serve({ git: true, adapter: withControl });
   const p = await load(s);

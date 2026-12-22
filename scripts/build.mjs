@@ -1,5 +1,6 @@
 // Builds the React parts of the pages with esbuild:
 //   src/build/doc-page.mjs   the ReviewDoc page's components (src/doc), for the server (React stays an import)
+//   src/build/error-page.mjs the page served when the review can't be drawn (src/doc/ErrorPage.jsx), for the server
 //   src/build/client.js      the browser bundle (src/client/main.jsx), React included, inlined into every page once
 //   src/build/ui.mjs         the browser parts (src/ui/index.mjs) as a module, React an import, for tests
 //   src/build/hub-page.mjs   the shared server's index page (src/client/hub/ReviewList.jsx), for the server
@@ -38,9 +39,10 @@ export async function clientText({ dev = false, entry = path.join(ROOT, 'src', '
 
 export async function outputs() {
   const page = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'App.jsx')], format: 'esm', platform: 'node', packages: 'external' });
+  const errorPage = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'doc', 'ErrorPage.jsx')], format: 'esm', platform: 'node', packages: 'external' });
   const ui = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'ui', 'index.mjs')], format: 'esm', platform: 'browser', target: 'es2020', packages: 'external' });
   const hubPage = await build({ ...common, entryPoints: [path.join(ROOT, 'src', 'client', 'hub', 'ReviewList.jsx')], format: 'esm', platform: 'node', packages: 'external' });
-  return { 'doc-page.mjs': page.outputFiles[0].text, 'client.js': await clientText(), 'ui.mjs': ui.outputFiles[0].text, 'hub-page.mjs': hubPage.outputFiles[0].text, 'hub.js': await clientText({ entry: path.join(ROOT, 'src', 'client', 'hub', 'main.jsx') }) };
+  return { 'doc-page.mjs': page.outputFiles[0].text, 'error-page.mjs': errorPage.outputFiles[0].text, 'client.js': await clientText(), 'ui.mjs': ui.outputFiles[0].text, 'hub-page.mjs': hubPage.outputFiles[0].text, 'hub.js': await clientText({ entry: path.join(ROOT, 'src', 'client', 'hub', 'main.jsx') }) };
 }
 
 export async function stale() {

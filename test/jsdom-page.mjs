@@ -43,3 +43,6 @@ export async function waitFor(predicate, { timeout = 3000, interval = 5, message
     await new Promise((r) => { setTimeout(r, interval); });
   }
 }
+
+// What a tab keeps of the draft under `key` for a reload (src/client/drafts.mjs), null when there is none.
+export const keptDraft = (w, key, at = '/') => JSON.parse(w.sessionStorage.getItem(`review-drafts:${at}`) ?? '{}')[key]?.text ?? null;

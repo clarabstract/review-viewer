@@ -129,7 +129,8 @@ var FollowContext = createContext(nothing);
 var TravelledContext = createContext(null);
 var LayerContext = createContext(null);
 var TopmostContext = createContext(null);
-var OverlaysContext = createContext([{ progress: false, panel: false }, nothing]);
+var OverlaysContext = createContext({ open: { progress: false, panel: false }, setOpen: nothing, thread: null, setThread: nothing });
+var OpenThreadContext = createContext({ openPanel: nothing, openThread: nothing });
 var DraftsContext = createContext(null);
 
 // src/doc/hooks.mjs
@@ -879,7 +880,7 @@ function focusOn({ el, land }, { pass = false } = {}) {
 // src/ui/Acts.jsx
 import { jsx as jsx7, jsxs as jsxs5 } from "react/jsx-runtime";
 function Acts({ view, how }) {
-  const { openPanel } = useContext9(ActionsContext);
+  const { openPanel } = useContext9(OpenThreadContext);
   const preview = useContext9(PreviewedContext);
   const { target, name, comments, outcome, questions, waiting, fresh } = view;
   const anchor = useSpot([`bubble:${target}`]);
@@ -3358,8 +3359,8 @@ var ASKED_QUESTION = (
 var SET_FACTOR = (
   /* GraphQL */
   `
-  mutation SetFactor($target: ID!, $factor: String!, $value: String!) {
-    setFactor(target: $target, factor: $factor, value: $value) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  mutation SetFactor($target: ID!, $factor: String!, $value: String!, $seenVersion: String) {
+    setFactor(target: $target, factor: $factor, value: $value, seenVersion: $seenVersion) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
   }
   ${RATED_ANSWER}
   ${RATED_RATING}
@@ -3377,8 +3378,8 @@ var FIND_DECISION = (
 var SAY_DECISION = (
   /* GraphQL */
   `
-  mutation SayDecision($target: ID!, $text: String!) {
-    sayDecision(target: $target, text: $text) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  mutation SayDecision($target: ID!, $text: String!, $seenVersion: String) {
+    sayDecision(target: $target, text: $text, seenVersion: $seenVersion) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
   }
   ${RATED_ANSWER}
   ${RATED_RATING}
@@ -3387,8 +3388,8 @@ var SAY_DECISION = (
 var ACT_ON_PROPOSAL = (
   /* GraphQL */
   `
-  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!) {
-    actOnProposal(question: $question, action: $action, fp: $fp) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
+  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!, $seenVersion: String) {
+    actOnProposal(question: $question, action: $action, fp: $fp, seenVersion: $seenVersion) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
   }
   ${ASKED_QUESTION}
   ${RATED_ANSWER}
@@ -3637,7 +3638,7 @@ var ATTENTION_CSS = [
   ".rv-rs-gear:hover { color: var(--accent); border-color: var(--rule); }",
   ".rv-att-mark { border: 0; cursor: pointer; }",
   ".rv-att-pop { position: absolute; z-index: 1000; max-width: min(32rem, calc(100vw - 16px)); padding: 0.6rem 0.8rem; font-size: 0.85rem; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }",
-  ".rv-att-pop p, .rv-att-form { margin: 0 0 0.4rem; }",
+  ".rv-att-pop p, .rv-att-form, .rv-att-quoted { margin: 0 0 0.4rem; }",
   ".rv-att-route { display: inline-block; font-size: 0.75rem; padding: 0 0.4em; border: 1px solid GrayText; border-radius: 3px; }",
   ".rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }",
   ".rv-att-factors dt { font-weight: 600; }",
@@ -3890,7 +3891,7 @@ var CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION
 // src/ui/Attention.jsx
 import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from "@floating-ui/react";
 import { useMutation as useMutation2 } from "@apollo/client/react";
-import { Fragment as Fragment19, useContext as useContext23, useEffect as useEffect10, useMemo as useMemo14, useState as useState16 } from "react";
+import { Fragment as Fragment19, useActionState as useActionState2, useContext as useContext24, useEffect as useEffect10, useMemo as useMemo14, useState as useState16 } from "react";
 
 // src/ui/error-text.mjs
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from "@apollo/client/errors";
@@ -3912,9 +3913,10 @@ var reasonText = (error) => String(typeof error === "string" ? error : errorText
 function failText(lead, error, after = "") {
   return `${lead}: ${reasonText(error)}.${after ? ` ${after}` : ""}`;
 }
+var needsReload = (error) => CombinedGraphQLErrors.is(error) && error.errors.some((e) => e.extensions?.reload === true);
 
 // src/ui/review-saves.mjs
-import { useCallback as useCallback9, useMemo as useMemo12, useState as useState14 } from "react";
+import { useCallback as useCallback9, useContext as useContext23, useMemo as useMemo12, useState as useState14 } from "react";
 import { useApolloClient as useApolloClient2, useMutation } from "@apollo/client/react";
 
 // src/ui/review-index.mjs
@@ -4046,9 +4048,25 @@ function Factor({ f, id, v, editable, finding, act }) {
 }
 var hintKey = (id) => `att:${id}|hint`;
 var decisionKey = (id) => `att:${id}|decision`;
-function FindPanel({ id, q, asking, decided, act }) {
-  const { index } = useContext23(ReviewContext);
-  const [status, setStatus] = useState16("");
+function FindPanel({ id, q, started, decided, act }) {
+  const { index } = useContext24(ReviewContext);
+  const [notFound, find, asking] = useActionState2(async (_was, where) => {
+    await null;
+    return act.find(id, where);
+  }, "");
+  const [notSaid, say, saving] = useActionState2(async (_was, text) => {
+    await null;
+    return act.say(id, text);
+  }, "");
+  const [notUsed, use, using] = useActionState2(async (_was, action) => {
+    await null;
+    return act.useQuote(id, q, action);
+  }, "");
+  const busy = asking || saving || using;
+  const once = (e) => {
+    if (busy) e.preventDefault();
+  };
+  const status = asking ? " Asking…" : saving || using ? " Saving…" : notFound || notSaid || notUsed;
   const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
   const typed2 = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;
@@ -4058,7 +4076,7 @@ function FindPanel({ id, q, asking, decided, act }) {
   if (decided) {
     found = /* @__PURE__ */ jsx32("p", { children: "It is not part of the decision recorded above, and a recorded decision is not replaced from here." });
   } else if (!q) {
-    found = asking && /* @__PURE__ */ jsx32("p", { children: "Asking where you said it…" });
+    found = started && /* @__PURE__ */ jsx32("p", { children: "Asking where you said it…" });
   } else if (q.status !== "answered") {
     found = /* @__PURE__ */ jsx32("p", { children: q.wakeFailed ? "Nobody could look for it: the answerer failed. Type the decision below instead." : q.answering ? "Looking for where you said it…" : "Asked where you said it; waiting for an answer." });
   } else if (p && p.status === "open") {
@@ -4067,19 +4085,19 @@ function FindPanel({ id, q, asking, decided, act }) {
       reply,
       /* @__PURE__ */ jsx32("p", { children: `Found what may be your words${p.fields.date ? `, from ${p.fields.date}` : ""}:` }),
       /* @__PURE__ */ jsx32("blockquote", { className: "rv-att-quote", children: /* @__PURE__ */ jsx32(Refs, { text: p.fields.quote }) }),
-      /* @__PURE__ */ jsxs23("p", { children: [
-        /* @__PURE__ */ jsx32("button", { type: "button", className: "rv-att-btn rv-att-main", onClick: () => act.useQuote(id, q, "use", setStatus), children: "That’s it" }),
+      /* @__PURE__ */ jsxs23("form", { className: "rv-att-quoted", onSubmit: once, children: [
+        /* @__PURE__ */ jsx32("button", { type: "submit", className: "rv-att-btn rv-att-main", formAction: () => use("use"), children: "That’s it" }),
         " ",
-        /* @__PURE__ */ jsx32("button", { type: "button", className: "rv-att-btn", onClick: () => act.useQuote(id, q, "dismiss", setStatus), children: "Not this" }),
+        /* @__PURE__ */ jsx32("button", { type: "submit", className: "rv-att-btn", formAction: () => use("dismiss"), children: "Not this" }),
         statusEl
       ] })
     ] });
   } else {
     found = /* @__PURE__ */ jsxs23(Fragment20, { children: [
       reply,
-      /* @__PURE__ */ jsxs23("form", { className: "rv-att-form", action: () => {
+      /* @__PURE__ */ jsxs23("form", { className: "rv-att-form", onSubmit: once, action: () => {
         const h = hint.text.trim();
-        if (h) act.find(id, h, setStatus);
+        if (h) find(h);
       }, children: [
         /* @__PURE__ */ jsx32("input", { value: hint.text, onChange: (e) => hint.type(e.target.value), type: "text", className: "rv-att-input", "aria-label": "Where you think you said it", placeholder: "Where you think you said it" }),
         " ",
@@ -4090,8 +4108,8 @@ function FindPanel({ id, q, asking, decided, act }) {
   return /* @__PURE__ */ jsxs23("section", { className: "rv-att-find", "aria-label": "Where you decided it", children: [
     /* @__PURE__ */ jsx32("p", { className: "rv-att-find-head", children: decided ? "You typed more about your decision." : "You say you already decided this." }),
     found,
-    /* @__PURE__ */ jsxs23("form", { action: () => {
-      if (!decided && typed2.text.trim()) act.say(id, typed2.text, setStatus);
+    /* @__PURE__ */ jsxs23("form", { onSubmit: once, action: () => {
+      if (!decided && typed2.text.trim()) say(typed2.text);
     }, children: [
       /* @__PURE__ */ jsx32("textarea", { value: typed2.text, onChange: (e) => typed2.type(e.target.value), className: "rv-att-input", rows: 2, "aria-label": "The decision, in your words", placeholder: "Or type the decision, in your words" }),
       /* @__PURE__ */ jsxs23("p", { children: [
@@ -4127,7 +4145,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       ss.why ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr rv-att-why", children: /* @__PURE__ */ jsx32(Refs, { text: ss.why }) }) : null
     ] }) : null,
     /* @__PURE__ */ jsx32("dl", { className: "rv-att-factors", children: FACTORS.map((f) => /* @__PURE__ */ jsx32(Fragment19, { children: /* @__PURE__ */ jsx32(Factor, { f, id, v, editable: editable.indexOf(f.key) >= 0, finding: finding[id], act }) }, f.key)) }),
-    looking || unsaved ? /* @__PURE__ */ jsx32(FindPanel, { id, q: fq, asking: Boolean(finding[id]), decided: Boolean(v.decision), act }) : null,
+    looking || unsaved ? /* @__PURE__ */ jsx32(FindPanel, { id, q: fq, started: Boolean(finding[id]), decided: Boolean(v.decision), act }) : null,
     !att.canCorrect ? /* @__PURE__ */ jsx32("p", { className: "rv-att-note", children: "Read-only: correcting a factor needs the attention-rater skill, which this server could not load." }) : null
   ] });
 }
@@ -4136,11 +4154,11 @@ function Attention() {
   const att = review && review.attention || null;
   const questions = review && review.questions || [];
   const items = useMemo14(() => Object.fromEntries((att && att.items || []).map((r) => [r.target, r])), [att]);
-  const open = useContext23(OpenPillContext);
-  const { togglePill } = useContext23(ActionsContext);
-  const drafts = useContext23(DraftsContext);
-  const spots = useContext23(SpotsContext);
-  const { ownChange } = useLive();
+  const open = useContext24(OpenPillContext);
+  const { togglePill, verdictVersion: seenVersion } = useContext24(ActionsContext);
+  const drafts = useContext24(DraftsContext);
+  const spots = useContext24(SpotsContext);
+  const { ownChange, reload } = useLive();
   const [finding, setFinding] = useState16({});
   const [putAside, setPutAside] = useState16({});
   const [setFactor] = useMutation2(doc(SET_FACTOR));
@@ -4170,7 +4188,7 @@ function Attention() {
       room
     ]
   });
-  const dismiss = useDismiss(context, { escapeKey: useContext23(TopmostContext) === "why", outsidePressEvent: "click" });
+  const dismiss = useDismiss(context, { escapeKey: useContext24(TopmostContext) === "why", outsidePressEvent: "click" });
   const { getFloatingProps } = useInteractions([dismiss]);
   const levelOf2 = (list, id) => list?.find((r) => r.target === id)?.page;
   const regroup = async (id, own) => {
@@ -4185,6 +4203,13 @@ function Attention() {
     if (typing && pill) togglePill({ ...open, el: pill });
     else if (pill && shown(pill)) pill.focus({ preventScroll: true });
   };
+  const notSavedText = (err, after) => /* @__PURE__ */ jsxs23(Fragment20, { children: [
+    ` ${failText("Not saved", err, after)}`,
+    needsReload(err) ? /* @__PURE__ */ jsxs23(Fragment20, { children: [
+      " ",
+      /* @__PURE__ */ jsx32("button", { type: "button", className: "rv-att-btn", onClick: () => reload(), children: "Reload" })
+    ] }) : null
+  ] });
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
     // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
@@ -4192,7 +4217,7 @@ function Attention() {
       setStatus(" Saving…");
       const before = items[id] ? items[id].page : null;
       const own = ownChange();
-      return setFactor({ variables: { target: id, factor, value } }).then((r) => {
+      return setFactor({ variables: { target: id, factor, value, seenVersion } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
         if (!rating || rating.page === before) {
           setStatus(" Saved.");
@@ -4202,49 +4227,45 @@ function Attention() {
         return regroup(id, own);
       }, (err) => {
         own.none();
-        setStatus(` ${failText("Not saved", err)}`);
+        setStatus(notSavedText(err));
       });
     },
-    find(id, hint, setStatus) {
-      if (setStatus) setStatus(" Asking…");
+    // these resolve to why it failed, '' when it didn't
+    find(id, hint) {
       const what = `${id}|${hint || ""}`;
       return findDecision({ variables: { target: id, hint: hint || "", key: sendKeys.keyFor(what) } }).then(() => {
         sendKeys.done(what);
-        if (setStatus) setStatus("");
-      }, (err) => {
-        if (setStatus) setStatus(` ${failText("Not asked", err)}`);
-      });
+        return "";
+      }, (err) => ` ${failText("Not asked", err)}`);
     },
     startFinding(id, setStatus) {
       setFinding((f) => ({ ...f, [id]: true }));
-      if (!findQuestion(items, questions, id)) act.find(id, "", setStatus);
+      if (findQuestion(items, questions, id)) return;
+      setStatus?.(" Asking…");
+      act.find(id, "").then((failed) => setStatus?.(failed));
     },
-    say(id, text, setStatus) {
-      setStatus(" Saving…");
+    say(id, text) {
       const own = ownChange();
       onItsWay(drafts, decisionKey(id), text);
-      sayDecision({ variables: { target: id, text: text.trim() } }).then(() => {
+      return sayDecision({ variables: { target: id, text: text.trim(), seenVersion } }).then(() => {
         setFinding((f) => without(f, id));
         nowSaved(drafts, decisionKey(id), text);
         drafts.change(hintKey(id), dropped);
-        setStatus("");
-        return regroup(id, own);
+        return regroup(id, own).then(() => "");
       }, (err) => {
         own.none();
         notSaved(drafts, decisionKey(id), text);
-        setStatus(` ${failText("Not saved", err)}`);
+        return notSavedText(err, needsReload(err) ? "What you typed is kept." : "");
       });
     },
-    useQuote(id, q, action, setStatus) {
-      setStatus(action === "use" ? " Saving…" : "");
+    useQuote(id, q, action) {
       const own = action === "use" ? ownChange() : null;
-      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp } }).then(() => {
+      return actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp, seenVersion } }).then(() => {
         if (action === "use") setFinding((f) => without(f, id));
-        setStatus("");
-        return own && regroup(id, own);
+        return own ? regroup(id, own).then(() => "") : "";
       }, (err) => {
         own?.none();
-        setStatus(` ${failText("Not saved", err)}`);
+        return notSavedText(err);
       });
     },
     neverMind(id, q) {
@@ -4261,11 +4282,11 @@ function Attention() {
 // src/ui/ProgressWidget.jsx
 import { useDismiss as useDismiss2, useFloating as useFloating2, useInteractions as useInteractions2 } from "@floating-ui/react";
 import { useEffectEvent as useHandler } from "@floating-ui/react/utils";
-import { memo as memo8, useContext as useContext26, useEffect as useEffect12, useEffectEvent as useEffectEvent5, useLayoutEffect as useLayoutEffect4, useMemo as useMemo16, useRef as useRef10, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { memo as memo8, useContext as useContext27, useEffect as useEffect11, useEffectEvent as useEffectEvent6, useLayoutEffect as useLayoutEffect5, useMemo as useMemo16, useRef as useRef9, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { flushSync as flushSync3 } from "react-dom";
 
 // src/ui/DraftsLeft.jsx
-import { useContext as useContext24, useState as useState17 } from "react";
+import { useContext as useContext25, useState as useState17 } from "react";
 import { jsx as jsx33, jsxs as jsxs24 } from "react/jsx-runtime";
 function boxOf(key) {
   const [, about, panel] = /^ia:(.+)\|(ask|comment)$/.exec(key) ?? [];
@@ -4292,9 +4313,9 @@ function hasBox({ target, box }, { index, selection, ratings }, items) {
   }
 }
 function useDraftsLeft() {
-  const review = useContext24(ReviewContext);
-  const { document: document2 } = useContext24(DocumentContext);
-  const drafts = useContext24(DraftsContext);
+  const review = useContext25(ReviewContext);
+  const { document: document2 } = useContext25(DocumentContext);
+  const drafts = useContext25(DraftsContext);
   const held = drafts.useHeld();
   if (!review || !held.length) return [];
   const items = Object.values(document2.items);
@@ -4304,8 +4325,8 @@ function useDraftsLeft() {
   });
 }
 function Left({ id }) {
-  const { index } = useContext24(ReviewContext);
-  const drafts = useContext24(DraftsContext);
+  const { index } = useContext25(ReviewContext);
+  const drafts = useContext25(DraftsContext);
   const d = drafts.useDraftOf(id);
   const [copied, setCopied] = useState17("");
   if (!d) return null;
@@ -4331,19 +4352,22 @@ function DraftsLeft({ keys }) {
 }
 
 // src/ui/ReviewShared.jsx
-import { useCallback as useCallback10, useContext as useContext25, useEffect as useEffect11, useMemo as useMemo15, useRef as useRef9, useState as useState18 } from "react";
+import { useCallback as useCallback10, useContext as useContext26, useMemo as useMemo15, useState as useState19 } from "react";
 
 // src/client/drafts.mjs
 import { makeVar as makeVar2 } from "@apollo/client";
 import { useReactiveVar as useReactiveVar2 } from "@apollo/client/react";
+import { useEffectEvent as useEffectEvent5, useLayoutEffect as useLayoutEffect4, useState as useState18 } from "react";
+import { useLocation as useLocation2 } from "react-router";
+import useSessionStorageState from "use-session-storage-state";
 var NONE4 = makeVar2(null);
 
 // src/ui/ReviewShared.jsx
-import { jsx as jsx34 } from "react/jsx-runtime";
-var useReviewShared = () => ({ ...useContext25(ReviewContext), ...useContext25(ActionsContext) });
+import { jsx as jsx34, jsxs as jsxs25 } from "react/jsx-runtime";
+var useReviewShared = () => ({ ...useContext26(ReviewContext), ...useContext26(ActionsContext) });
 
 // src/ui/ProgressWidget.jsx
-import { Fragment as Fragment21, jsx as jsx35, jsxs as jsxs25 } from "react/jsx-runtime";
+import { Fragment as Fragment21, jsx as jsx35, jsxs as jsxs26 } from "react/jsx-runtime";
 var KIND = { choice: "Choice", inferred: "Inferred", provisional: "Provisional", unresolved: "Unresolved", "left-out": "Left out" };
 var STATE = { new: "New reply", waiting: "Waiting", answered: "Answered" };
 var tid = (e) => e.note != null ? `note:${e.note}` : e.finding != null ? `finding:${e.finding}` : e.at != null ? `at:${e.at}` : `on:${e.on}`;
@@ -4414,27 +4438,27 @@ function viewOf2(index, selection, words, nDrafts) {
 function LeftRow({ row, onPick, itemProps: itemProps2 }) {
   const button = (id, children) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsx35("button", { type: "button", className: "pw-item", "data-id": id, ...itemProps2, onClick: () => onPick(row), children }) });
   if (row.kind === "list") {
-    return button(`approve:${row.list.at}`, /* @__PURE__ */ jsxs25(Fragment21, { children: [
+    return button(`approve:${row.list.at}`, /* @__PURE__ */ jsxs26(Fragment21, { children: [
       /* @__PURE__ */ jsx35("span", { className: "pw-meta", children: /* @__PURE__ */ jsx35("span", { className: "pw-kind", children: "Findings" }) }),
       /* @__PURE__ */ jsx35("span", { className: "pw-name", children: row.list.broken ? "The findings can’t all be read" : `Dismiss what isn’t a problem, then approve the list (${plural2(row.findings, "finding")})` })
     ] }));
   }
   if (row.kind === "finding") {
-    return button(row.id, /* @__PURE__ */ jsxs25(Fragment21, { children: [
+    return button(row.id, /* @__PURE__ */ jsxs26(Fragment21, { children: [
       /* @__PURE__ */ jsx35("span", { className: "pw-meta", children: /* @__PURE__ */ jsx35("span", { className: "pw-kind", children: "Finding" }) }),
       /* @__PURE__ */ jsx35("span", { className: "pw-name", children: /* @__PURE__ */ jsx35(Refs, { text: row.finding.name || row.finding.finding, control: true }) })
     ] }));
   }
   if (row.kind === "cases") {
     const key = row.item.dom.replace(/^requirement-/, "");
-    return button(`cases:${key}`, /* @__PURE__ */ jsxs25(Fragment21, { children: [
+    return button(`cases:${key}`, /* @__PURE__ */ jsxs26(Fragment21, { children: [
       /* @__PURE__ */ jsx35("span", { className: "pw-meta", children: /* @__PURE__ */ jsx35("span", { className: "pw-high", children: "Look" }) }),
       /* @__PURE__ */ jsx35("span", { className: "pw-name", children: `Read the ${plural2(row.item.casesCount, "test case")} of ${key}${row.again ? " again: changed since checked" : ""}` })
     ] }));
   }
   const n = row.note;
-  return button(n.note, /* @__PURE__ */ jsxs25(Fragment21, { children: [
-    /* @__PURE__ */ jsxs25("span", { className: "pw-meta", children: [
+  return button(n.note, /* @__PURE__ */ jsxs26(Fragment21, { children: [
+    /* @__PURE__ */ jsxs26("span", { className: "pw-meta", children: [
       /* @__PURE__ */ jsx35("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
       row.level === "high" ? /* @__PURE__ */ jsx35("span", { className: "pw-high", children: "Look" }) : null,
       n.on ? /* @__PURE__ */ jsx35("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
@@ -4469,22 +4493,23 @@ function ProgressWidget() {
   const { index } = shared;
   const words = index ? index.words : null;
   const conn = useLive().connection;
-  const [{ progress: open }, setOverlays] = useContext26(OverlaysContext);
+  const { open: { progress: open }, setOpen: setOverlays } = useContext27(OverlaysContext);
+  const { openThread } = useContext27(OpenThreadContext);
   const setOpen = (on) => setOverlays((o) => ({ ...o, progress: on }));
-  const onTop = useContext26(TopmostContext) === "progress";
-  const [tab, setTab] = useState19("notes");
-  const [menu, setMenu] = useState19(false);
-  const [staleOpen, setStaleOpen] = useState19(false);
-  const { openOnly, setOpenOnly } = useContext26(FiltersContext);
+  const onTop = useContext27(TopmostContext) === "progress";
+  const [tab, setTab] = useState20("notes");
+  const [menu, setMenu] = useState20(false);
+  const [staleOpen, setStaleOpen] = useState20(false);
+  const { openOnly, setOpenOnly } = useContext27(FiltersContext);
   const leaves = useLeaves();
-  const jump = useContext26(JumpContext);
-  const spots = useContext26(SpotsContext);
-  const [focused, setFocused] = useState19(null);
-  const closeBtn = useRef10(null);
-  const allRead = useRef10(null);
-  const tabNotes = useRef10(null);
-  const tabQs = useRef10(null);
-  const rows = useRef10({ notes: [], qs: [] });
+  const jump = useContext27(JumpContext);
+  const spots = useContext27(SpotsContext);
+  const [focused, setFocused] = useState20(null);
+  const closeBtn = useRef9(null);
+  const allRead = useRef9(null);
+  const tabNotes = useRef9(null);
+  const tabQs = useRef9(null);
+  const rows = useRef9({ notes: [], qs: [] });
   const rowsOf = (which) => rows.current[which].filter(Boolean);
   const { refs, context, elements: { domReference: pill } } = useFloating2({ open, onOpenChange: (_on, _e, why) => closePanel(why === "escape-key") });
   const more = useFloating2({ open: menu, onOpenChange: (_on, _e, why) => showMenu(false, why === "escape-key") });
@@ -4520,7 +4545,7 @@ function ProgressWidget() {
     if (refocus) pill.focus({ preventScroll: true });
   }
   if (view && !view.canClear && menu) setMenu(false);
-  useLayoutEffect4(() => {
+  useLayoutEffect5(() => {
     if (!focused) return;
     if (document.activeElement && document.activeElement !== document.body) return;
     setFocused(null);
@@ -4528,15 +4553,15 @@ function ProgressWidget() {
   }, [focused, view]);
   const width = useViewport(windowWidth);
   const height = useViewport(heightInView);
-  const [tallest, setTallest] = useState19({ width, height });
+  const [tallest, setTallest] = useState20({ width, height });
   if (width !== tallest.width || height > tallest.height) setTallest({ width, height });
   const typing = useSyncExternalStore2(watchFocus, () => {
     const a = document.activeElement;
     return isTextBox(a) && !refs.floating.current?.contains(a) && !spots.find("panel")?.el.contains(a);
   }, () => false);
   const away = typing && width === tallest.width && tallest.height - height > 120;
-  const steppedAside = useEffectEvent5(() => closePanel(false));
-  useEffect12(() => {
+  const steppedAside = useEffectEvent6(() => closePanel(false));
+  useEffect11(() => {
     if (away) steppedAside();
   }, [away]);
   const filteredOut = (target) => leaves(target) && !target.startsWith("at:") && shared.selection.get(target).done;
@@ -4550,7 +4575,7 @@ function ProgressWidget() {
   });
   const pickQuestion = (target) => {
     closePanel(false);
-    if (shared.openThread(target, null, pill)) return;
+    if (openThread(target, { from: pill })) return;
     const spot = spots.find(`card:${target}`);
     if (spot && !filteredOut(target)) jump(spot);
     else pill.focus({ preventScroll: true });
@@ -4575,8 +4600,8 @@ function ProgressWidget() {
   const q = tab === "qs";
   const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", pillLabel: "", fill: "0%", title: "", qTitle: "" };
   const cls2 = ["pw", open ? "pw-is-open" : "", off ? "pw-offline-on" : "", away ? "pw-away" : ""].filter(Boolean).join(" ");
-  return /* @__PURE__ */ jsxs25("div", { className: cls2, hidden: !view, children: [
-    /* @__PURE__ */ jsxs25(
+  return /* @__PURE__ */ jsxs26("div", { className: cls2, hidden: !view, children: [
+    /* @__PURE__ */ jsxs26(
       "div",
       {
         className: "pw-panel",
@@ -4587,10 +4612,10 @@ function ProgressWidget() {
         ref: refs.setFloating,
         ...panelProps.getFloatingProps({ onKeyDown: onPanelKey }),
         children: [
-          /* @__PURE__ */ jsxs25("div", { className: "pw-head", children: [
-            /* @__PURE__ */ jsxs25("div", { className: "pw-tabs", role: "tablist", "aria-label": "Lists", onKeyDown: onTabsKey, children: [
+          /* @__PURE__ */ jsxs26("div", { className: "pw-head", children: [
+            /* @__PURE__ */ jsxs26("div", { className: "pw-tabs", role: "tablist", "aria-label": "Lists", onKeyDown: onTabsKey, children: [
               /* @__PURE__ */ jsx35("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
-              /* @__PURE__ */ jsxs25("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
+              /* @__PURE__ */ jsxs26("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
                 `Questions (${v.qs.length})`,
                 v.nFresh ? /* @__PURE__ */ jsx35("span", { className: "pw-dot", "aria-label": [v.nNew ? plural2(v.nNew, "new reply", "new replies") : "", v.outs.length ? plural2(v.outs.length, "new outcome") : ""].filter(Boolean).join(", ") }) : null
               ] })
@@ -4612,22 +4637,22 @@ function ProgressWidget() {
               }
             ) })
           ] }),
-          /* @__PURE__ */ jsxs25("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
+          /* @__PURE__ */ jsxs26("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
             /* @__PURE__ */ jsx35("p", { className: "pw-title", id: "pw-title", children: v.title }),
             /* @__PURE__ */ jsx35("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, children: /* @__PURE__ */ jsx35(LeftRows, { left: v.rows, onPick: pick, rows, setFocused }) }),
             /* @__PURE__ */ jsx35("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
           ] }),
-          /* @__PURE__ */ jsxs25("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
-            v.outs.length ? /* @__PURE__ */ jsxs25(Fragment21, { children: [
+          /* @__PURE__ */ jsxs26("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
+            v.outs.length ? /* @__PURE__ */ jsxs26(Fragment21, { children: [
               /* @__PURE__ */ jsx35("p", { className: "pw-title", id: "pw-otitle", children: plural2(v.outs.length, "new outcome") }),
-              /* @__PURE__ */ jsx35("ul", { className: "pw-list pw-outs", "aria-labelledby": "pw-otitle", children: v.outs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs25("button", { type: "button", className: "pw-item pw-q pw-q-new pw-out", "data-target": x.target, ...itemProps(rows, setFocused, "qs", i), onClick: () => pickQuestion(x.target), children: [
+              /* @__PURE__ */ jsx35("ul", { className: "pw-list pw-outs", "aria-labelledby": "pw-otitle", children: v.outs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs26("button", { type: "button", className: "pw-item pw-q pw-q-new pw-out", "data-target": x.target, ...itemProps(rows, setFocused, "qs", i), onClick: () => pickQuestion(x.target), children: [
                 /* @__PURE__ */ jsx35("span", { className: "pw-meta", children: /* @__PURE__ */ jsx35("span", { className: "pw-qstate pw-st-new", children: "New outcome" }) }),
                 /* @__PURE__ */ jsx35("span", { className: "pw-name", children: /* @__PURE__ */ jsx35(Refs, { text: `on ${x.on}`, control: true }) })
               ] }) }, x.target)) })
             ] }) : null,
             /* @__PURE__ */ jsx35("p", { className: "pw-title", id: "pw-qtitle", hidden: !v.qs.length && Boolean(v.outs.length), children: v.qTitle }),
-            /* @__PURE__ */ jsx35("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, children: v.qs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs25("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, ...itemProps(rows, setFocused, "qs", v.outs.length + i), onClick: () => pickQuestion(x.target), children: [
-              /* @__PURE__ */ jsxs25("span", { className: "pw-meta", children: [
+            /* @__PURE__ */ jsx35("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, children: v.qs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs26("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, ...itemProps(rows, setFocused, "qs", v.outs.length + i), onClick: () => pickQuestion(x.target), children: [
+              /* @__PURE__ */ jsxs26("span", { className: "pw-meta", children: [
                 /* @__PURE__ */ jsx35("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
                 /* @__PURE__ */ jsx35("span", { className: "pw-on", children: `on ${x.on}` }),
                 x.st === "waiting" && answeringText(x.q, words) ? /* @__PURE__ */ jsx35("span", { className: "pw-answering", children: answeringText(x.q, words) }) : null
@@ -4636,13 +4661,13 @@ function ProgressWidget() {
             ] }) }, x.q.id)) }),
             /* @__PURE__ */ jsx35("p", { className: "pw-empty", hidden: !!v.qs.length || !!v.outs.length, children: "No questions asked yet. Use Ask on any item." })
           ] }),
-          /* @__PURE__ */ jsxs25("div", { className: "pw-foot", children: [
+          /* @__PURE__ */ jsxs26("div", { className: "pw-foot", children: [
             /* @__PURE__ */ jsx35("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => setOpenOnly(!openOnly), children: "Hide finished items" }),
-            /* @__PURE__ */ jsxs25("div", { className: "pw-extra", children: [
+            /* @__PURE__ */ jsxs26("div", { className: "pw-extra", children: [
               /* @__PURE__ */ jsx35(DraftsLeft, { keys: draftsLeft }),
-              v.stale ? /* @__PURE__ */ jsxs25("details", { className: "pw-stale", open: staleOpen, onToggle: (e) => setStaleOpen(e.currentTarget.open), children: [
+              v.stale ? /* @__PURE__ */ jsxs26("details", { className: "pw-stale", open: staleOpen, onToggle: (e) => setStaleOpen(e.currentTarget.open), children: [
                 /* @__PURE__ */ jsx35("summary", { children: `${v.stale.n} saved ${v.stale.n === 1 ? "entry points" : "entries point"} at things no longer in the ${words.work}` }),
-                /* @__PURE__ */ jsxs25("ul", { children: [
+                /* @__PURE__ */ jsxs26("ul", { children: [
                   v.stale.answers.map((s, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsx35(Refs, { text: `Answer: ${s.reason}` }) }, `a${i}`)),
                   v.stale.questions.map((s, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsx35(Refs, { text: `Question ${s.id}: ${s.reason}` }) }, `q${i}`))
                 ] })
@@ -4653,11 +4678,11 @@ function ProgressWidget() {
         ]
       }
     ),
-    /* @__PURE__ */ jsxs25("button", { type: "button", className: "pw-pill", "aria-expanded": open ? "true" : "false", "aria-controls": "pw-panel", "aria-label": v.pillLabel || void 0, ref: refs.setReference, onClick: () => {
+    /* @__PURE__ */ jsxs26("button", { type: "button", className: "pw-pill", "aria-expanded": open ? "true" : "false", "aria-controls": "pw-panel", "aria-label": v.pillLabel || void 0, ref: refs.setReference, onClick: () => {
       if (open) closePanel(true);
       else openPanel();
     }, children: [
-      /* @__PURE__ */ jsxs25("span", { className: "pw-pill-row", children: [
+      /* @__PURE__ */ jsxs26("span", { className: "pw-pill-row", children: [
         /* @__PURE__ */ jsx35("span", { className: "pw-pill-text", children: v.pillText }),
         /* @__PURE__ */ jsx35("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
         /* @__PURE__ */ jsx35("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),

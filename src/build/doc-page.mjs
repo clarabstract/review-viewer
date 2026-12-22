@@ -129,7 +129,8 @@ var FollowContext = createContext(nothing);
 var TravelledContext = createContext(null);
 var LayerContext = createContext(null);
 var TopmostContext = createContext(null);
-var OverlaysContext = createContext([{ progress: false, panel: false }, nothing]);
+var OverlaysContext = createContext({ open: { progress: false, panel: false }, setOpen: nothing, thread: null, setThread: nothing });
+var OpenThreadContext = createContext({ openPanel: nothing, openThread: nothing });
 var DraftsContext = createContext(null);
 
 // src/doc/hooks.mjs
@@ -873,7 +874,7 @@ function focusOn({ el, land }, { pass = false } = {}) {
 // src/ui/Acts.jsx
 import { jsx as jsx7, jsxs as jsxs5 } from "react/jsx-runtime";
 function Acts({ view, how }) {
-  const { openPanel } = useContext9(ActionsContext);
+  const { openPanel } = useContext9(OpenThreadContext);
   const preview = useContext9(PreviewedContext);
   const { target, name, comments, outcome, questions, waiting, fresh } = view;
   const anchor = useSpot([`bubble:${target}`]);

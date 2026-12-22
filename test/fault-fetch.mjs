@@ -5,7 +5,7 @@
 //   stream().drop()     the newest event stream fails, as a dropped connection does
 //   stream().silent     true: the newest event stream stays open but nothing more comes through
 // Every request is in `calls`: { method, path, operation (a GraphQL operation's name),
-// sse (asked for an event stream), headers }; count(method, path, operation?) counts them.
+// sse (asked for an event stream), headers, answered }; count(method, path, operation?) counts them.
 export function faultyFetch(real = globalThis.fetch) {
   const f = { offline: false, refuse: 0, calls: [], streams: [] };
   f.fetch = async (url, opts = {}) => {
@@ -15,11 +15,16 @@ export function faultyFetch(real = globalThis.fetch) {
     let operation = null;
     try { operation = JSON.parse(opts.body).operationName ?? null; } catch {}
     const sse = /event-stream/.test(headers.get('accept') || '');
-    f.calls.push({ method, path: u.pathname, operation, sse, headers });
+    const call = { method, path: u.pathname, operation, sse, headers, answered: false };
+    f.calls.push(call);
     if (f.offline) throw new TypeError('Failed to fetch');
     if (f.refuse) return new Response(JSON.stringify({ error: 'Refused' }), { status: f.refuse, statusText: 'Refused', headers: { 'content-type': 'application/json' } });
     const r = await real(url, opts);
-    if (!sse || !r.body) return r;
+    if (!sse || !r.body) {
+      const text = await r.text(); // the page has all of it at once
+      call.answered = true;
+      return new Response(text, { status: r.status, statusText: r.statusText, headers: r.headers });
+    }
     const s = { silent: false, dropped: false, drop: () => {} };
     const reader = r.body.getReader();
     const body = new ReadableStream({

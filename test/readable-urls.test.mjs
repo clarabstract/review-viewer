@@ -19,7 +19,7 @@ import adapter from './stub-adapter.mjs';
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture');
 const temps = [];
-after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+after(() => { for (const d of temps) rmSync(d, { recursive: true, force: true, maxRetries: 10 }); });
 const quiet = { out: () => {}, log: () => {} };
 const startServer = (dir, opts = {}) => start(dir, { adapter, watchFiles: false, ...quiet, ...opts });
 

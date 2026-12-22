@@ -43,6 +43,10 @@ import {
   DISMISSALS, TICKS, dropGoneTicks, moveTicks, readDismissals, readReview, updateDismissals, updateReview,
 } from './review-files.mjs';
 import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, decidedOn, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { ErrorPage } from './build/error-page.mjs';
+import { changesTags } from './review-doc.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
@@ -211,7 +215,7 @@ const staleConflict = (message) => new CommandError('CONFLICT', message, { reloa
 // port of its own: { port, hostAllowed(host), originAllowed(origin, host),
 // taken(name), mount(name, serve, info), unmount(name) }. Requests reach
 // the folder by its path, /<name>/, which the shared server strips.
-export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env } = {}) {
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = SCRIPTS_DIR } = {}) {
   const { markdown, splitReplyMeta } = await import('./markdown.mjs'); // here, so that the other commands, which draw nothing, don't wait for its parser
   dir = path.resolve(dir);
   checkBind(bind);
@@ -227,7 +231,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const reviewDir = path.join(dir, 'review');
   const wrong = adapter.check ? adapter.check(dir) : null;
   if (wrong) throw new StartError(wrong);
-  const readClientNow = () => readClient(SCRIPTS_DIR, adapter.clientFiles);
+  const readClientNow = () => readClient(clientDir);
   // the code that is running, as it was at start-up: the viewer's and the adapter's
   const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], [...STYLE_FILES, ...(adapter.codeFiles ?? [])]);
   const serverTag = (files, version) => serverTagFor({ error: false, build: buildOf(modules, files), version, ...(adapter.words ? { words: adapter.words } : {}), ...(host ? { hub: true } : {}) });
@@ -1434,9 +1438,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const files = readClientNow();
         const fresh = (page) => page.replace(BUNDLE_MARK, () => files[CLIENT_BUNDLE]);
         const tags = serverTag(files, c.version);
-        if (!source || ['off', 'pick', 'last-visit'].includes(source)) return html(res, 200, fresh(c.html.replace(CLIENT_MARK, () => adapter.changesTags({ mode: 'server', source, files }) + tags)));
+        if (!source || ['off', 'pick', 'last-visit'].includes(source)) return html(res, 200, fresh(c.html.replace(CLIENT_MARK, () => changesTags({ mode: 'server', source }) + tags)));
         const { comparison, error } = await comparisonFor(source);
-        return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: adapter.changesTags({ mode: 'server', source, comparison, error, files }) + tags, bundle: BUNDLE_MARK })));
+        return html(res, 200, fresh(adapter.render(c.model, { bodyEnd: changesTags({ mode: 'server', source, comparison, error }) + tags, bundle: BUNDLE_MARK })));
       }
       // `review-server.mjs watch`: the open questions now, then each new one
       case 'GET /api/watch': {
@@ -1576,7 +1580,7 @@ function errorPage(message) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review: render error</title>
 <style>:root{color-scheme:light dark;--bg:#faf9fc;--fg:#1e1c24;--rule:#d9d5e0}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--fg:#e6e3ec;--rule:#3b3646}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:60rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;border:1px solid var(--rule);padding:1rem}</style>
-</head><body><main><h1>The page can't be rendered</h1><p>Fix the file and save it; this page reloads by itself.</p><pre>${esc(message)}</pre></main><div id="root"></div>${serverTagFor({ error: true })}${clientBundleTag()}\n</body></html>`;
+</head><body><div id="root">${renderToString(createElement(ErrorPage, { message }))}</div>${serverTagFor({ error: true, message })}${clientBundleTag()}\n</body></html>`;
 }
 
 // ---- The reply command -------------------------------------------------------

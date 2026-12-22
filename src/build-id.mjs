@@ -1,6 +1,6 @@
 // A hash of the code behind the served page, and the one place it is worked
 // out. The server's modules (the viewer's and the adapter's, and any file the
-// adapter's renderer reads once, such as the planner's page-script.js) are
+// adapter's renderer reads once) are
 // hashed when the server starts, so it names the code that is running. The
 // client scripts are read again for every page and every state, and the hash
 // is taken over exactly the texts that were read: the page that inlines them
@@ -40,13 +40,11 @@ export function modulesHash(dirs, files = []) {
   return h.digest('hex');
 }
 
-// { name: text } of every client script, read now: the viewer's, from `dir`,
-// and the adapter's own (`extra`, { name: file }).
-export function readClient(dir, extra = {}) {
+// { name: text } of every client script, read now from `dir`. They are the
+// viewer's alone: an adapter gives a document, never a script of its own.
+export function readClient(dir) {
   dir = asPath(dir);
-  const out = Object.fromEntries(CLIENT_FILES.map((name) => [name, readFileSync(path.join(dir, name), 'utf8')]));
-  for (const [name, file] of Object.entries(extra)) out[name] = readFileSync(asPath(file), 'utf8');
-  return out;
+  return Object.fromEntries(CLIENT_FILES.map((name) => [name, readFileSync(path.join(dir, name), 'utf8')]));
 }
 
 // The build of a page made from `files` (what readClient returned).

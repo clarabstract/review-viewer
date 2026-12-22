@@ -96,7 +96,7 @@ test('a reload soon after, with nothing new, writes nothing', () => {
 
 // ---- Through the server ----
 
-const own = ['compare', 'changesTags', 'render', 'targets', 'title']; // docAdapter's, here
+const own = ['compare', 'render', 'targets', 'title']; // docAdapter's, here
 const adapter = docAdapter({
   ...Object.fromEntries(Object.entries(stub).filter(([k]) => !own.includes(k))),
   doc: (m) => ({ title: 'T', sections: [{ key: 'n', title: 'Notes', blocks: [{ block: 'items', items: m.notes.map((n) => ({ kind: 'choice', id: n.key, title: n.key, body: n.text, target: { note: n.key } })) }] }] }),

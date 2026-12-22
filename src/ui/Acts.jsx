@@ -4,13 +4,13 @@
 // comment. In a preview it opens the panel over it.
 
 import { useContext } from 'react';
-import { ActionsContext, PreviewedContext } from '../doc/context.mjs';
+import { OpenThreadContext, PreviewedContext } from '../doc/context.mjs';
 import { Icon } from '../doc/icons.jsx';
 import { useSpot } from '../doc/spots.mjs';
 
 // `how`: 'flex' in an item's head, 'row' on a block, 'head' in a heading
 export function Acts({ view, how }) {
-  const { openPanel } = useContext(ActionsContext);
+  const { openPanel } = useContext(OpenThreadContext);
   const preview = useContext(PreviewedContext);
   const { target, name, comments, outcome, questions, waiting, fresh } = view;
   // where a thread opened from elsewhere (the progress widget, Edit first) opens its panel

@@ -1,7 +1,13 @@
 // Choosing the reviewer: what was picked and typed stays when the save fails
 // (React resets a form after its action), and goes once it is saved.
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, test } from './page.mjs';
 import { PLAN, serve } from './serve.mjs';
+
+// who is chosen is kept for next time in the settings file, which the other test files' servers read too
+let settings;
+test.beforeEach(() => { const file = process.env.REVIEW_VIEWER_SETTINGS; settings = existsSync(file) ? readFileSync(file) : null; });
+test.afterEach(() => { if (settings) writeFileSync(process.env.REVIEW_VIEWER_SETTINGS, settings); else rmSync(process.env.REVIEW_VIEWER_SETTINGS, { force: true }); });
 
 test('Reviewing as: a failed save keeps the pick and the name; a second press saves them', async ({ page }) => {
   const s = await serve(PLAN, { profile: 'Mine: schemas' });

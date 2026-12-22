@@ -17,15 +17,16 @@
 // comparison (src/ui/Changes.jsx) and the previews (Previews.jsx), then the page itself, and what floats
 // over it, once React has the page.
 //
-// The error page is the one served page without a document: it gets the
-// LiveRoot alone, in its empty #root, and only waits for a reload.
+// The error page is the one served page without a document: React takes over
+// its message (src/doc/ErrorPage.jsx), and it only waits for a reload.
 
 import { ApolloProvider, useQuery } from '@apollo/client/react';
 import { useContext, useMemo, useState } from 'react';
-import { createRoot, hydrateRoot } from 'react-dom/client';
+import { hydrateRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { PageState, PageTree } from '../doc/App.jsx';
 import { ReviewContext } from '../doc/context.mjs';
+import { ErrorPage } from '../doc/ErrorPage.jsx';
 import { useHydrated } from '../doc/hooks.mjs';
 import { pageDocument, partsOf } from '../document-data.mjs';
 import { selectReview } from '../select-review.mjs';
@@ -79,8 +80,9 @@ const Page = ({ document, changes, served = false, ...tree }) => (
       <Changes cfg={changes}>
         <Previews>
           <DiagramViewer>
-            <PageTree served={served} {...tree} />
-            <OnceHydrated><Overlays><Floating served={served} /></Overlays></OnceHydrated>
+            <Overlays page={<PageTree served={served} {...tree} />}>
+              <OnceHydrated><Floating served={served} /></OnceHydrated>
+            </Overlays>
           </DiagramViewer>
         </Previews>
       </Changes>
@@ -120,7 +122,7 @@ function start() {
         <LiveRoot {...live}>
           <ReviewShared>
             <CommitsContext.Provider value={COMMITS}>
-              {shown && <ServedPage changes={changes} />}
+              {shown ? <ServedPage changes={changes} /> : <ErrorPage message={server.message} />}
             </CommitsContext.Provider>
           </ReviewShared>
         </LiveRoot>
@@ -131,8 +133,7 @@ function start() {
   tree = <BrowserRouter useTransitions={false}>{tree}</BrowserRouter>;
   // eslint-disable-next-line no-restricted-properties -- where React starts
   const root = document.getElementById('root');
-  if (shown) hydrateRoot(root, tree);
-  else createRoot(root).render(tree);
+  hydrateRoot(root, tree);
 }
 
 // the server's settings come in a script after this one

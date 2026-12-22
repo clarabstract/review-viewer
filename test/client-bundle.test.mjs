@@ -2,7 +2,7 @@
 // page, served or not; within its size budget; and when
 // it runs, the contents are live, and the bundle puts nothing on window.
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -53,7 +53,7 @@ test('served: a page and the error page have the bundle once', async () => {
   const broken = folder();
   writeFileSync(path.join(broken, 'doc', 'notes.txt'), 'not a note line\n');
   const error = await served(broken, stub);
-  assert.match(error, /can't be rendered/);
+  assert.match(error, /can’t be rendered/);
   assert.equal(count(error), 1);
 });
 
@@ -65,7 +65,7 @@ test('a page its adapter drew itself is refused, saying why: it has no document 
     const r = await fetch(s.url);
     assert.equal(r.status, 500);
     const html = await r.text();
-    assert.match(html, /The stub&#39;s render gave a page with no document in it: it has to be drawn by renderDoc/);
+    assert.match(html, /The stub&#x27;s render gave a page with no document in it: it has to be drawn by renderDoc/);
     assert.ok(!html.includes('<title>Mine'), 'nothing of it is served');
   } finally {
     await s.close();
@@ -119,13 +119,17 @@ test('build/ui.mjs draws the parts without a browser: the notice has its message
 
 test('served: a ReviewDoc page carries the bundle as read for that request, after the bundle changes', async () => {
   const dir = folder();
-  const file = path.join(dir, 'client-copy.js');
+  const clientDir = path.join(dir, 'client-copy');
+  const file = path.join(clientDir, 'build', 'client.js');
+  mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, 'window.FIRST_BUNDLE = 1;');
-  const adapter = { ...docStub, clientFiles: { 'build/client.js': file } };
-  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
+  // a script or markup of the adapter's own is no part of the page
+  const adapter = { ...docStub, clientFiles: { 'own.js': path.join(dir, 'none.js') }, changesTags: () => '<script>window.OWN = 1;</script>' };
+  const s = await startServer(dir, { adapter, clientDir, out: () => {}, log: () => {}, watchFiles: false });
   try {
     const first = await (await fetch(s.url)).text();
     assert.ok(first.includes('window.FIRST_BUNDLE = 1;'));
+    assert.ok(!first.includes('window.OWN'));
     writeFileSync(file, 'window.SECOND_BUNDLE = 2;');
     const second = await (await fetch(s.url)).text();
     assert.ok(second.includes('window.SECOND_BUNDLE = 2;'));

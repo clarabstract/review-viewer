@@ -8,7 +8,7 @@
 
 import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useMutation } from '@apollo/client/react';
-import { Fragment, useContext, useEffect, useMemo, useState } from 'react';
+import { Fragment, useActionState, useContext, useEffect, useMemo, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../client/documents.mjs';
 import { here, scrollToPlace, shown } from '../client/place.mjs';
@@ -110,9 +110,15 @@ function Factor({ f, id, v, editable, finding, act }) {
 // ---- "Already decided" set to yes: find where the reviewer said it ----
 const hintKey = (id) => `att:${id}|hint`;
 const decisionKey = (id) => `att:${id}|decision`;
-function FindPanel({ id, q, asking, decided, act }) {
+function FindPanel({ id, q, started, decided, act }) {
   const { index } = useContext(ReviewContext);
-  const [status, setStatus] = useState('');
+  // Each says why it failed, '' when it didn't. What an action does before it first waits is shown only once it is over, so it waits first.
+  const [notFound, find, asking] = useActionState(async (_was, where) => { await null; return act.find(id, where); }, '');
+  const [notSaid, say, saving] = useActionState(async (_was, text) => { await null; return act.say(id, text); }, '');
+  const [notUsed, use, using] = useActionState(async (_was, action) => { await null; return act.useQuote(id, q, action); }, '');
+  const busy = asking || saving || using;
+  const once = (e) => { if (busy) e.preventDefault(); }; // a second press doesn't send it twice
+  const status = asking ? ' Asking…' : saving || using ? ' Saving…' : notFound || notSaid || notUsed;
   const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
   const typed = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
   const p = q && q.proposalView;
@@ -122,7 +128,7 @@ function FindPanel({ id, q, asking, decided, act }) {
   if (decided) {
     found = <p>It is not part of the decision recorded above, and a recorded decision is not replaced from here.</p>;
   } else if (!q) {
-    found = asking && <p>Asking where you said it…</p>;
+    found = started && <p>Asking where you said it…</p>;
   } else if (q.status !== 'answered') {
     found = <p>{q.wakeFailed ? 'Nobody could look for it: the answerer failed. Type the decision below instead.' : q.answering ? 'Looking for where you said it…' : 'Asked where you said it; waiting for an answer.'}</p>;
   } else if (p && p.status === 'open') {
@@ -132,19 +138,19 @@ function FindPanel({ id, q, asking, decided, act }) {
         {reply}
         <p>{`Found what may be your words${p.fields.date ? `, from ${p.fields.date}` : ''}:`}</p>
         <blockquote className="rv-att-quote"><Refs text={p.fields.quote} /></blockquote>
-        <p>
-          <button type="button" className="rv-att-btn rv-att-main" onClick={() => act.useQuote(id, q, 'use', setStatus)}>That’s it</button>
+        <form className="rv-att-quoted" onSubmit={once}>
+          <button type="submit" className="rv-att-btn rv-att-main" formAction={() => use('use')}>That’s it</button>
           {' '}
-          <button type="button" className="rv-att-btn" onClick={() => act.useQuote(id, q, 'dismiss', setStatus)}>Not this</button>
+          <button type="submit" className="rv-att-btn" formAction={() => use('dismiss')}>Not this</button>
           {statusEl}
-        </p>
+        </form>
       </section>
     );
   } else {
     found = (
       <>
         {reply}
-        <form className="rv-att-form" action={() => { const h = hint.text.trim(); if (h) act.find(id, h, setStatus); }}>
+        <form className="rv-att-form" onSubmit={once} action={() => { const h = hint.text.trim(); if (h) find(h); }}>
           <input value={hint.text} onChange={(e) => hint.type(e.target.value)} type="text" className="rv-att-input" aria-label="Where you think you said it" placeholder="Where you think you said it" />
           {' '}
           <button type="submit" className="rv-att-btn">Look there</button>
@@ -156,7 +162,7 @@ function FindPanel({ id, q, asking, decided, act }) {
     <section className="rv-att-find" aria-label="Where you decided it">
       <p className="rv-att-find-head">{decided ? 'You typed more about your decision.' : 'You say you already decided this.'}</p>
       {found}
-      <form action={() => { if (!decided && typed.text.trim()) act.say(id, typed.text, setStatus); }}>
+      <form onSubmit={once} action={() => { if (!decided && typed.text.trim()) say(typed.text); }}>
       <textarea value={typed.text} onChange={(e) => typed.type(e.target.value)} className="rv-att-input" rows={2} aria-label="The decision, in your words" placeholder="Or type the decision, in your words" />
       <p>
         {!decided && <button type="submit" className="rv-att-btn">Save as decided</button>}
@@ -203,7 +209,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       <dl className="rv-att-factors">
         {FACTORS.map((f) => <Fragment key={f.key}><Factor f={f} id={id} v={v} editable={editable.indexOf(f.key) >= 0} finding={finding[id]} act={act} /></Fragment>)}
       </dl>
-      {looking || unsaved ? <FindPanel id={id} q={fq} asking={Boolean(finding[id])} decided={Boolean(v.decision)} act={act} /> : null}
+      {looking || unsaved ? <FindPanel id={id} q={fq} started={Boolean(finding[id])} decided={Boolean(v.decision)} act={act} /> : null}
       {!att.canCorrect ? <p className="rv-att-note">Read-only: correcting a factor needs the attention-rater skill, which this server could not load.</p> : null}
     </>
   );
@@ -303,46 +309,42 @@ export function Attention() {
         setStatus(notSavedText(err));
       });
     },
-    find(id, hint, setStatus) {
-      if (setStatus) setStatus(' Asking…');
+    // these resolve to why it failed, '' when it didn't
+    find(id, hint) {
       const what = `${id}|${hint || ''}`;
       return findDecision({ variables: { target: id, hint: hint || '', key: sendKeys.keyFor(what) } }).then(() => {
         sendKeys.done(what);
-        if (setStatus) setStatus('');
-      }, (err) => {
-        if (setStatus) setStatus(` ${failText('Not asked', err)}`);
-      });
+        return '';
+      }, (err) => ` ${failText('Not asked', err)}`);
     },
     startFinding(id, setStatus) {
       setFinding((f) => ({ ...f, [id]: true }));
-      if (!findQuestion(items, questions, id)) act.find(id, '', setStatus);
+      if (findQuestion(items, questions, id)) return;
+      setStatus?.(' Asking…');
+      act.find(id, '').then((failed) => setStatus?.(failed));
     },
-    say(id, text, setStatus) {
-      setStatus(' Saving…');
+    say(id, text) {
       const own = ownChange();
       onItsWay(drafts, decisionKey(id), text);
-      sayDecision({ variables: { target: id, text: text.trim(), seenVersion } }).then(() => {
+      return sayDecision({ variables: { target: id, text: text.trim(), seenVersion } }).then(() => {
         setFinding((f) => without(f, id));
         nowSaved(drafts, decisionKey(id), text);
         drafts.change(hintKey(id), dropped);
-        setStatus('');
-        return regroup(id, own);
+        return regroup(id, own).then(() => '');
       }, (err) => {
         own.none();
         notSaved(drafts, decisionKey(id), text);
-        setStatus(notSavedText(err, needsReload(err) ? 'What you typed is kept.' : ''));
+        return notSavedText(err, needsReload(err) ? 'What you typed is kept.' : '');
       });
     },
-    useQuote(id, q, action, setStatus) {
-      setStatus(action === 'use' ? ' Saving…' : '');
+    useQuote(id, q, action) {
       const own = action === 'use' ? ownChange() : null;
-      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp, seenVersion } }).then(() => {
+      return actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp, seenVersion } }).then(() => {
         if (action === 'use') setFinding((f) => without(f, id));
-        setStatus('');
-        return own && regroup(id, own);
+        return own ? regroup(id, own).then(() => '') : '';
       }, (err) => {
         own?.none();
-        setStatus(notSavedText(err));
+        return notSavedText(err);
       });
     },
     neverMind(id, q) {

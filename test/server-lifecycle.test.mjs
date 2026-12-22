@@ -162,7 +162,7 @@ test('reload: a load error shows an error page that also reloads, and fixing it 
     assert.equal(r.status, 500);
     const page = await r.text();
     assert.match(page, /not (&quot;|")key: text(&quot;|")/);
-    assert.match(page, /window\.REVIEW_SERVER = \{"error":true\}/);
+    assert.match(page, /window\.REVIEW_SERVER = \{"error":true,/);
     assert.equal((await query(s, REVIEW)).errors[0].extensions.code, 'UNAVAILABLE');
     assert.equal((await answer(s, { target: 'note:first', verdict: 'accept' })).errors[0].extensions.code, 'UNAVAILABLE');
     // the stream starts with FilesChanged while the files can't be read; the fix is the one that says they can

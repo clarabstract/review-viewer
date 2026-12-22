@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { documentOf } from '../src/review-doc.mjs';
 import { CONTROLS_CSS } from '../src/ui/css.mjs';
-import { settle } from './jsdom-page.mjs';
+import { keptDraft, settle } from './jsdom-page.mjs';
 import { closeReviewPages, reviewPage } from './review-page.mjs';
 import { docOf } from './state-doc.mjs';
 import { markdown } from '../src/markdown.mjs';
@@ -118,7 +118,7 @@ test('an answer: kept in the tab while typed, saved by Ctrl+Enter once; saved el
   assert.equal(field.querySelector('.rv-btn').textContent, 'Save answer');
   assert.equal(field.querySelector('.rv-hint').textContent, 'Ctrl+Enter to save');
   p.type(box, 'The platform team');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), 'The platform team');
+  assert.equal(keptDraft(p.w, 'note:Q|answer'), 'The platform team');
   // the state comes back with something else saved: what is typed stays
   await p.push({ ...p.server.state, answers: [{ note: 'Q', answer: 'Someone' }] });
   assert.equal(box.value, 'The platform team');
@@ -138,7 +138,7 @@ test('an answer: kept in the tab while typed, saved by Ctrl+Enter once; saved el
   await p.waitFor(() => field.querySelector('.rv-status').textContent === 'Saved', 'the answer was never saved');
   assert.deepEqual(posts(p), [{ note: 'Q', answer: 'The platform team' }], 'sent once');
   assert.equal(field.querySelector('.rv-status').textContent, 'Saved');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), null);
+  assert.equal(keptDraft(p.w, 'note:Q|answer'), null);
   assert.ok(p.q('#note-q').hasAttribute('data-rv-done'));
   p.type(box, 'The platform team, for now');
   assert.equal(field.querySelector('.rv-status').textContent, '', '"Saved" was about the text as it was');
@@ -163,7 +163,7 @@ test('cases: the tick records the page\'s version, shows on every copy of the re
   assert.equal(own.querySelector('.rv-more > summary').textContent, 'add a missing case');
   assert.equal(add.closest('.rv-field').querySelector('.rv-hint').textContent, 'Enter to save');
   p.type(add, '  an empty file  ');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|on:req|missing'), '  an empty file  ');
+  assert.equal(keptDraft(p.w, 'on:req|missing'), '  an empty file  ');
   p.key(add, 'Enter');
   await p.waitFor(() => add.value === '' && row.querySelector('.rv-missing li .rv-btn'), 'the missing case never showed');
   assert.deepEqual(posts(p).at(-1), { on: 'req', cases: 'reviewed', missing: ['an empty file'] });
@@ -306,7 +306,7 @@ test('a proposed answer used in the panel replaces what was typed in the answer 
   p.panel().querySelector('[data-prop="use"]').click();
   await p.waitFor(() => box.value === 'The data team', 'the proposed answer never replaced the text');
   assert.equal(box.value, 'The data team');
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), null);
+  assert.equal(keptDraft(p.w, 'note:Q|answer'), null);
 });
 
 test('while the server can\'t be reached the senders are off and say why; the boxes stay editable', async () => {
@@ -391,7 +391,7 @@ test('Retry saves the answer as the box has it now, not as it was when the save 
   assert.deepEqual(posts(p), [{ note: 'Q', answer: 'The data team' }]);
   assert.equal(box.value, 'The data team');
   assert.equal(retryOf(p, 'note:Q'), undefined);
-  assert.equal(p.w.sessionStorage.getItem('review-draft:/|note:Q|answer'), null, 'nothing is left unsaved');
+  assert.equal(keptDraft(p.w, 'note:Q|answer'), null, 'nothing is left unsaved');
 });
 
 test('"Saved" is said only of what the server has: not of text typed or cleared while the save was on its way, nor after another save replaced it', async () => {
