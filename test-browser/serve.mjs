@@ -113,7 +113,7 @@ export const GROUPS = {
   ],
 };
 const factor = (value) => ({ value, why: `It is ${value}.` });
-const ratedAs = (level) => ({ factors: { decided: factor(level === 'skip' ? 'yes' : 'no'), uncertainty: factor('low'), impact: factor(level === 'review' ? 'high' : 'low'), leverage: factor('high') }, specialist: null, level, route: 'reviewer', step: 4 });
+const ratedAs = (level) => ({ factors: { decided: factor('no'), uncertainty: factor('low'), impact: factor(level === 'review' ? 'high' : 'low'), leverage: factor(level === 'skip' ? 'low' : 'high') }, specialist: null, level, route: 'reviewer', step: 4 });
 export const ratingsOf = (levels) => ({ ...RATINGS, items: Object.fromEntries(Object.entries(levels).map(([id, level]) => [id, ratedAs(level)])) });
 export const GROUP_RATINGS = { ratings: ratingsOf({ 'finding:look-one': 'review', 'finding:maybe-one': 'maybe', 'finding:skip-one': 'skip', 'finding:skip-two': 'skip', 'finding:code-look': 'review', 'finding:plan-skip': 'skip' }), targetOf: (ref) => ref };
 

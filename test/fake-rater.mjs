@@ -5,12 +5,12 @@ import path from 'node:path';
 
 export const CORRECTABLE = ['decided', 'impact', 'leverage'];
 
-// Not the real rule: decided yes skips, high impact reviews, else maybe.
+// Not the real rule: decided yes skips, high impact reviews, low leverage skips, else maybe.
 export function rate(factors, { specialist = null, specialistCantDecide = false } = {}) {
   const v = (k) => (factors[k] && typeof factors[k] === 'object' ? factors[k].value : factors[k]);
   const route = specialist && !specialistCantDecide ? `specialist:${specialist}` : 'reviewer';
   if (v('decided') === 'yes') return { level: 'skip', route, step: 1 };
-  return { level: v('impact') === 'high' ? 'review' : 'maybe', route, step: 4 };
+  return { level: v('impact') === 'high' ? 'review' : v('leverage') === 'low' ? 'skip' : 'maybe', route, step: 4 };
 }
 
 export const correctionEntry = ({ date = '2026-12-04', scope, skill, item, factor, from, to, why, level }) => ({ date, scope, skill, item, kind: 'correction', factor, from, to, why, level });

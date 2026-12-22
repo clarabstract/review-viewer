@@ -447,8 +447,38 @@ export function carryProposedBy(entries, entry) {
 // makes the finding wait (keptDismissals and findingJudge in finding-records.mjs).
 export const DISMISSALS = 'dismissals.yaml';
 HEADER[DISMISSALS] = ' The findings the reviewer dismissed, kept by the review server so that a\n dismissal lost from answers.yaml is noticed. Never edit it or check it in.';
-export const readDismissals = (reviewDir) => readList(reviewDir, DISMISSALS, 'dismissals');
-export const updateDismissals = (reviewDir, fn) => updateList(reviewDir, DISMISSALS, 'dismissals', fn);
+// The server writes the list even when there is none in it, so a file without
+// one, or with an entry that isn't one, was emptied or damaged: a FileError.
+function parseDismissals(text) {
+  let list = [];
+  let wrong = null;
+  try {
+    if (text !== null) list = parse(text)?.dismissals;
+    if (!Array.isArray(list)) wrong = 'it has no list of dismissals';
+    else if (!list.every((d) => isObject(d) && d.finding != null && typeof d['verdict-of'] === 'string')) wrong = 'an entry in it isn\u2019t a dismissal';
+  } catch (e) {
+    wrong = String(e.message).split('\n')[0];
+  }
+  if (wrong) throw new FileError(`${wrong}, so it was emptied or damaged, and what the reviewer dismissed can\u2019t be told. The review server puts it right when it next starts on this folder, or saves an answer`);
+  return list;
+}
+const dismissalsText = (reviewDir) => {
+  const file = path.join(reviewDir, DISMISSALS);
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+};
+export const readDismissals = (reviewDir) => parseDismissals(dismissalsText(reviewDir));
+// Changes the list under the file's lock: fn gets it as it is on disk, or as
+// rebuild(text) gives it when there is no file (text is null) or it is damaged. Returns the list as it now stands.
+export function updateDismissals(reviewDir, fn, rebuild) {
+  let now;
+  updateFile(path.join(reviewDir, DISMISSALS), (text) => {
+    let list = null;
+    try { list = text === null ? null : parseDismissals(text); } catch {}
+    now = fn(list ?? rebuild(text));
+    return now === list || (text === null && !now.length) ? undefined : listText(DISMISSALS, 'dismissals', now);
+  });
+  return now;
+}
 
 // ---- What was reviewed ------------------------------------------------------
 // A "cases: reviewed" tick is for the item as it read then. The server stores

@@ -73,12 +73,13 @@ const entriesOf = (list) => new Map((list ?? []).filter((e) => isObject(e) && (e
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // The answers as they are to be stored: `after`, with the sums of what
-// changed since `before`. `fresh`: the target of a verdict given just now, the same or not.
+// changed since `before`. `fresh`: the target of a verdict given just now, the
+// same or not; `corrected`: that of a correction of a rating.
 // `items`: the ratings by target (attentionView). `reply`: the outcome only
 // answers a comment, so what was handed back stays what it was. `answers`: the
 // commentSum of the comment a new outcome was written for, null for none; a
 // comment with another sum still has no answer. Left out, it's the one there.
-export function stamp(targets, before, after, { fresh = null, items = {}, reply = false, answers, now: time = new Date() } = {}) {
+export function stamp(targets, before, after, { fresh = null, corrected = null, items = {}, reply = false, answers, now: time = new Date() } = {}) {
   const old = entriesOf(before);
   const now = entriesOf(after);
   const findings = targets?.findings ?? [];
@@ -111,7 +112,7 @@ export function stamp(targets, before, after, { fresh = null, items = {}, reply 
       set('comment-of', written && (answers === undefined || answers === commentSum(e)), () => commentSum(e));
       set('back-of', written, () => handedBack(reply ? was : { outcome: e.outcome, status: e.status }));
     }
-    if (f && e.factors) set('factors-of', !same(e.factors, was.factors), () => findingSum(f));
+    if (f && e.factors) set('factors-of', corrected === id || !same(e.factors, was.factors), () => findingSum(f));
     else delete out['factors-of'];
     return out;
   });
@@ -131,8 +132,9 @@ export function replyStatus(targets, entry) {
 }
 
 // Whether finding `f` was dismissed as it reads now, by the dismissals the
-// server kept, and its answer doesn't say so any more: an edit of answers.yaml lost it.
-const lostDismissal = (dismissals, f, answer) => answer?.verdict !== 'overrule' && dismissals.some((d) => isObject(d) && d.finding === f.finding && dismissalHolds(d, f));
+// server kept, and its answer doesn't say so any more: an edit of answers.yaml
+// lost it. The dismissal kept (`maybe`: there may have been one), or null.
+const lostDismissal = (dismissals, f, answer) => (answer?.verdict === 'overrule' ? null : dismissals.find((d) => isObject(d) && d.finding === f.finding && dismissalHolds(d, f)) ?? null);
 
 // Which of an entry's records don't hold: for a finding, of 'verdict',
 // 'outcome', 'factors' and 'comment' (it has no answer); for an approved
@@ -171,7 +173,7 @@ export function markOutdated(targets, list, items = {}, dismissals = []) {
 
 // The dismissals the server keeps beside the answers (review-files.mjs) after
 // a save that made `before` into `after`: a dismissal goes only when the save
-// takes it back, gives another verdict or approves the list. One that isn't in `before` either was
+// takes it back, gives another verdict, records what they decided or approves the list. One that isn't in `before` either was
 // lost from the file by something else, so it stays. `kept`, the list as it
 // was, when nothing changes.
 export function keptDismissals(kept, before, after) {
@@ -187,11 +189,23 @@ export function keptDismissals(kept, before, after) {
       continue;
     }
     if (!dismissed(e)) {
-      if (e.verdict && e.verdict !== was.get(id)?.verdict) next.delete(e.finding);
+      if ((e.verdict && e.verdict !== was.get(id)?.verdict) || (e.decision && !same(e.decision, was.get(id)?.decision))) next.delete(e.finding);
     } else if (e['verdict-of'] != null) next.set(e.finding, { finding: e.finding, 'verdict-of': e['verdict-of'] });
   }
   const out = [...next.values()];
   return same(out, kept) ? kept : out;
+}
+
+// The dismissals to go on with when the file of them is damaged (`text`) and
+// the server hasn't read it before: each that can still be made out in it,
+// and, as `maybe`, every other finding the reviewer has given no verdict on,
+// since one of it may be what was lost. Those wait until they are settled on the page.
+export function salvagedDismissals(text, targets, answers) {
+  const found = [...text.matchAll(/\bfinding["']?:\s*["']?([^\s"',}]+)["']?,?\s*["']?verdict-of["']?:\s*["']?([\w-]+)/g)];
+  const out = new Map(found.map(([, finding, of]) => [finding, { finding, 'verdict-of': of }]));
+  const now = entriesOf(answers);
+  for (const f of targets.findings ?? []) if (!out.has(f.finding) && !now.get(idOf(f))?.verdict) out.set(f.finding, { finding: f.finding, 'verdict-of': findingSum(f), maybe: true });
+  return [...out.values()];
 }
 
 // What attentionView needs to judge a finding's rating and the decision on
@@ -208,6 +222,6 @@ export function findingJudge(targets, answers, alone, dismissals = []) {
       return a['factors-of'] == null ? 'unrecorded' : 'changed';
     },
     alone: (name) => alone.has(specialistKey(name)),
-    lostDismissal: (id) => byId.has(id) && lostDismissal(dismissals, byId.get(id), now.get(id)),
+    lostDismissal: (id) => (byId.has(id) ? lostDismissal(dismissals, byId.get(id), now.get(id)) : null),
   };
 }

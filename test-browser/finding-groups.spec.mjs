@@ -85,7 +85,7 @@ test('a finding\'s pill opens why it is rated so; corrected up it waits, correct
   const plan = group(page, 'About the plan');
   await plan.locator('[data-fold="low"] > summary').click();
   await item(page, 'plan-skip').locator('.rv-att-pill').click();
-  await page.locator('.rv-att-pop select').first().selectOption('no');
+  await page.locator('.rv-att-pop select').nth(2).selectOption('high');
   await expect(plan.locator('[data-fold="low"]')).toHaveCount(0);
   await expect(item(page, 'plan-skip').locator('[data-rv-state]')).toHaveText('Agreed when you approve the list');
 });

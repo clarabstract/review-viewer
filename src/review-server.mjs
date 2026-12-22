@@ -56,7 +56,7 @@ import { esc, isObject } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { documentIn, linkOf, withDocument } from './document-data.mjs';
 import { UNRECORDED, selectReview } from './select-review.mjs';
-import { comeBack, commentSum, findingJudge, findingSum, keptDismissals, markOutdated, replyStatus, stamp } from './finding-records.mjs';
+import { comeBack, commentSum, findingJudge, findingSum, keptDismissals, markOutdated, replyStatus, salvagedDismissals, stamp } from './finding-records.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
@@ -190,6 +190,7 @@ const badInput = (message) => new CommandError('BAD_INPUT', message);
 // how many of the pages' recent send keys a server keeps (see sentKeys)
 const SENT_KEYS = 1000;
 const MAX_DRAWN = 8; // versions of the page whose files are remembered
+const MAX_SUMMED = 500; // and those whose findings' sums are: some 50 bytes a finding
 const MAX_VERSIONS = 20; // commits looked at for a version to pick
 const conflict = (message) => new CommandError('CONFLICT', message);
 // refused because the page is out of date: only reloading it helps
@@ -258,13 +259,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const i = id.indexOf(':');
     return i < 0 ? {} : { [id.slice(0, i)]: id.slice(i + 1) };
   };
-  const attentionState = (targets) => {
+  const attentionState = (targets, list = answers) => {
     if (!att) return null;
     const ratings = ratingsNow();
     // findings are rated in every package that has them: with no ratings yet, they are unrated
     if (!ratings && !(targets.findings?.length && att.files.some((f) => f.of))) return null;
     const onPage = (id) => !findTarget(targets, addressOfId(id)).error;
-    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), ...viewOf({ dir, att, rater, ratings, answers, targets, who: who(), onPage }) };
+    return { canCorrect: Boolean(rater), correctable: correctableOf(rater), ...viewOf({ dir, att, rater, ratings, answers: list, targets, who: who(), onPage }) };
   };
 
   // The rated item a page target stands for: { rated, target, found }, where
@@ -342,7 +343,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       else delete entry.factors;
       entry.decision = { quote: decision.quote, date: decision.date ?? localDay(), how, ...(question ? { question } : {}), ...(of ? { of } : {}) };
       return setAnswer(fresh, entry);
-    });
+    }, { corrected: target });
     return entry;
   };
 
@@ -403,8 +404,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // one, to write nothing). Locks are only ever nested in one order,
   // questions.yaml, then the provenance record, then answers.yaml, then
   // ticks.yaml, so two writers can't wait on each other.
-  // `fresh`: the target of a verdict given just now (finding-records.mjs).
-  const changeAnswers = (fn, { fresh = null } = {}) => {
+  // `fresh`, `corrected`: the target of a verdict, or of a correction, given just now (stamp in finding-records.mjs).
+  const changeAnswers = (fn, { fresh = null, corrected = null } = {}) => {
     try {
       const { targets } = plan();
       let before = null;
@@ -412,7 +413,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const next = fn(list);
         if (!next || next === list) return next;
         before = list;
-        return targets.findings?.length ? stamp(targets, list, next, { fresh, items: attentionState(targets)?.items }) : next;
+        return targets.findings?.length ? stamp(targets, list, next, { fresh, corrected, items: attentionState(targets)?.items }) : next;
       });
       answersProblem = null;
       if (before && targets.findings?.length) keepDismissals(before);
@@ -427,10 +428,21 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     }
   };
   // after a save: the record of dismissals that says when one is lost from answers.yaml (review-files.mjs)
+  let lastKept = null; // that record as this server last knew it, for when the file is emptied, damaged or deleted
+  const rebuildDismissals = (text) => {
+    if (text !== null) log(`${DISMISSALS} was emptied or damaged: writing it again from ${lastKept ? 'what was in it' : 'answers.yaml, with every finding that has no verdict as one that may have been dismissed'}`);
+    if (lastKept || text === null) return lastKept ?? [];
+    const now = adapter.targets(adapter.load(dir).model);
+    if (now.walkthrough?.some((w) => w.broken?.length)) throw new Error('the findings can\u2019t be read whole, so it is left as it is');
+    return salvagedDismissals(text, now, answers);
+  };
   const keepDismissals = (before) => {
     try {
-      const kept = readDismissals(reviewDir);
-      if (keptDismissals(kept, before, answers) !== kept) updateDismissals(reviewDir, (now) => keptDismissals(now, before, answers));
+      let kept = null;
+      try { kept = readDismissals(reviewDir); } catch {} // damaged
+      const deleted = Boolean(lastKept?.length) && !existsSync(path.join(reviewDir, DISMISSALS));
+      if (!kept || deleted || keptDismissals(kept, before, answers) !== kept) kept = updateDismissals(reviewDir, (now) => keptDismissals(now, before, answers), rebuildDismissals);
+      lastKept = kept;
     } catch (e) {
       log(`Couldn't update ${DISMISSALS}: ${e.message}`); // the answer itself is saved
     }
@@ -552,12 +564,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // The files each version of the page was drawn from (versionOf), for the
   // last few: a page says which version it shows, and a visit records that one.
   const drawnFrom = new Map();
-  // and the sums of the findings each of them showed (asShown)
+  // and the sums of the findings each showed (asShown), for many more: a page can stay open while others and reruns change it
   const findingsIn = new Map();
   const rememberFindings = (version, targets) => {
     findingsIn.delete(version);
     findingsIn.set(version, new Map((targets.findings ?? []).map((f) => [f.finding, findingSum(f)])));
-    if (findingsIn.size > MAX_DRAWN) findingsIn.delete(findingsIn.keys().next().value);
+    if (findingsIn.size > MAX_SUMMED) findingsIn.delete(findingsIn.keys().next().value);
   };
   const rememberFiles = (version, st) => {
     if (!adapter.files?.snapshot) return;
@@ -1026,8 +1038,14 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         entry = { ...(old ?? addressOfId(target)) };
         if (Object.keys(factors).length) entry.factors = factors;
         else delete entry.factors;
-        return setAnswer(list, entry);
-      });
+        const next = setAnswer(list, entry);
+        // "already decided: yes" must count once saved: with no decision on record for these words, it wouldn't
+        if (data.factor === 'decided' && data.value === 'yes' && target.startsWith('finding:')) {
+          const holds = attentionState(targets, stamp(targets, list, next, { corrected: target }))?.items[target]?.holds;
+          if (holds) throw conflict(`Not saved: ${holds}. To let it go ahead, approve the list`);
+        }
+        return next;
+      }, { corrected: target });
       pushState();
       return { entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } };
     },
@@ -1110,19 +1128,19 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       let r;
       try {
         changeQuestions((questions) => {
+          const asked = data.action === 'use' ? questions.find((q) => q?.id === data.question)?.proposal : null;
+          const judged = asked?.verdict && (asked.finding != null || asked.at != null) ? targetIdOf(asked) : null;
           changeAnswers((list) => {
             try {
               r = actOnProposal(targets, list, questions, data);
               // a verdict on findings is on what the page showed, as one given with the buttons is
-              const proposed = questions.find((q) => q?.id === data.question).proposal;
-              const onFindings = r.answers !== list && proposed.verdict && (proposed.finding != null || proposed.at != null);
-              if (onFindings && data.seen !== versionNow(c.version, targets, attentionState(targets)?.items)) throw outOfDate();
+              if (judged && data.seen !== versionNow(c.version, targets, attentionState(targets)?.items)) throw outOfDate();
             } catch (e) {
               if (e instanceof FileError) throw e.conflict ? conflict(e.message) : badInput(e.message);
               throw e;
             }
             return r.decision ? undefined : r.answers;
-          });
+          }, { fresh: judged });
           // a confirmed quote: the told decision is recorded before the proposal says it was used
           // (the decision first: the proposal's own record of its use only says so on the page)
           if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question, seen: data.seen });

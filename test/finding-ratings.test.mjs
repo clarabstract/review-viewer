@@ -132,7 +132,7 @@ const adapter = docAdapter({
 const factor = (value, why = 'why') => ({ value, why });
 const LEVELS = { look: 'review', maybe: 'maybe', skip: 'skip', shut: 'review' };
 const item = (level, over = {}) => ({
-  factors: { decided: factor(level === 'skip' ? 'yes' : 'no'), uncertainty: factor('low'), impact: factor(level === 'review' ? 'high' : 'low', 'it would lose data'), leverage: factor('high') },
+  factors: { decided: factor('no'), uncertainty: factor('low'), impact: factor(level === 'review' ? 'high' : 'low', 'it would lose data'), leverage: factor(level === 'skip' ? 'low' : 'high') },
   specialist: null, level, route: 'reviewer', step: 4, ...over,
 });
 const FOUND = 'findings:\n  - id: look\n';
@@ -214,7 +214,7 @@ test('the page has the ratings of both files, and a finding can be corrected up 
     // each on the page as it was opened: the levels the corrections before it changed don't make it out of date
     const p = (await query(s, '{ review { version } }')).data.review.version;
     const set = (target, factor_, value) => query(s, 'mutation($t: ID!, $f: String!, $v: String!, $p: String) { setFactor(target: $t, factor: $f, value: $v, seenVersion: $p) { rating { level } } }', { t: target, f: factor_, v: value, p });
-    assert.equal((await set('finding:skip', 'decided', 'no')).data.setFactor.rating.level, 'maybe');
+    assert.equal((await set('finding:skip', 'leverage', 'high')).data.setFactor.rating.level, 'maybe');
     assert.equal((await set('finding:skip', 'impact', 'high')).data.setFactor.rating.level, 'review');
     assert.equal((await set('finding:look', 'impact', 'low')).data.setFactor.rating.level, 'maybe');
     assert.deepEqual([(await levels())['finding:skip'], (await does(dir)).skip], ['review', 'wait']);

@@ -326,8 +326,10 @@ export function decidedOn(decision, entry, sum) {
 // stored: without the rule, or with factors the rule can't take, it is
 // unrated (null). Only the provenance record says that a specialist decided,
 // in an entry for the finding as it reads now (its `of`), by one that decides
-// alone; any other's decision needs the reviewer's approval. `holds`: why its
-// level can't let it go ahead, or null.
+// alone; any other's decision needs the reviewer's approval. A Skip it has
+// only because the rater says it was decided needs such an entry too, or the
+// reviewer's own decision on this wording, whatever `origin` the rater gives.
+// `holds`: why its level can't let it go ahead, or null.
 function findingView(id, ref, item, { rate, judge, entry, corrections, decision }) {
   const stale = judge.staleFactors(id);
   if (stale) corrections = null;
@@ -342,14 +344,23 @@ function findingView(id, ref, item, { rate, judge, entry, corrections, decision 
   } catch {
     return null;
   }
-  const decided = corrections?.decided === 'yes' ? decidedOn(decision, entry, judge.sum(id)) : null;
-  const holds = judge.lostDismissal(id) ? 'it was dismissed on the review page, and that answer has gone from review/answers.yaml without being taken back there'
+  const own = decidedOn(decision, entry, judge.sum(id));
+  const corrected = corrections?.decided === 'yes';
+  const backed = own?.earlier === false || specialistNow?.state === 'decided';
+  // Skip only for being decided, on the rater's word
+  const claimed = !corrected && !backed && PAGE_LEVEL[now.level] === 'low' && PAGE_LEVEL[rate({ ...correctedFactors(item, corrections), decided: 'no' }).level] !== 'low';
+  const decided = corrected || claimed ? own : null;
+  const origin = item.factors?.decided?.origin;
+  const lost = judge.lostDismissal(id);
+  const holds = lost ? (lost.maybe ? 'review/dismissals.yaml was emptied or damaged, so it may have been dismissed on the review page before: approve the list, or dismiss it'
+    : 'it was dismissed on the review page, and that answer has gone from review/answers.yaml without being taken back there')
     : decided && decided.earlier !== false ? `its rating rests on what the reviewer decided, and that was ${decided.earlier ? 'on an earlier wording' : UNRECORDED}`
     : stale ? (stale === 'unrecorded' ? `the rating was corrected, but that was ${UNRECORDED}` : 'the rating was corrected for an earlier wording')
-    : item.factors?.decided?.origin === 'specialist' && specialistNow?.state !== 'decided' ? 'its rating rests on a specialist\u2019s decision that isn\u2019t on record' : null;
+    : origin === 'specialist' && !corrected && !backed ? 'its rating rests on a specialist\u2019s decision that isn\u2019t on record'
+    : claimed ? `its rating rests on a decision (origin: ${origin ?? 'none'}) that isn\u2019t on record for this finding as it reads now` : null;
   return {
     ref, level: now.level, page: PAGE_LEVEL[now.level] ?? null, route: now.route ?? 'reviewer', step: now.step ?? null,
-    rated: { level: item.level, route: item.route }, factors: item.factors ?? {}, corrections, decision, specialist, specialistState: specialistNow, holds,
+    rated: { level: item.level, route: item.route }, factors: item.factors ?? {}, corrections, decision: decision?.of === judge.sum(id) ? decision : null, specialist, specialistState: specialistNow, holds,
   };
 }
 
@@ -407,9 +418,9 @@ const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ?
 //     told entry, with outcome `decided` and every field it had (decision,
 //     why, checked, conditions, date...), so the specialist's record stays
 //     beside the reviewer's
-//   - a told entry with the same quote is left as it is, but for the wording
-//     it is on (`of`); one with another quote is refused, so the reviewer's
-//     earlier words aren't replaced
+//   - a told entry with the same quote is left as it is; one with another
+//     quote is refused, so the reviewer's earlier words aren't replaced. On a
+//     finding, one on another wording (`of`) is replaced: it is no decision on this one
 //   - a `specialist-review` block is kept, except a cant-decide one, which
 //     holds no decision and which the reviewer's decision settles
 //   - `own`, `built-on` and `from-solution` are the writing agent's account
@@ -428,11 +439,11 @@ export function toldEntry(old, { quote, date, of = null }, ref = 'the item') {
   const sr = of != null && isObject(block) && block.of == null && old.of != null ? { ...block, of: old.of } : block;
   if (sr !== undefined && !isObject(sr)) throw new AttentionError(`the specialist-review block of ${ref} isn't a mapping, so it was left as it is`);
   if (origin === 'told') {
-    if (String(old.quote ?? '').trim() === quote.trim()) {
-      if (of == null || old.of === of) return { entry: old, changed: false };
+    if (of != null && old.of !== of) {
       delete rest.of;
-      return { entry: { ...told, ...rest, ...(sr ? { 'specialist-review': sr } : {}) }, changed: true };
+      return { entry: { ...told, ...rest, ...(sr && sr.outcome !== 'cant-decide' ? { 'specialist-review': sr } : {}) }, changed: true };
     }
+    if (String(old.quote ?? '').trim() === quote.trim()) return { entry: old, changed: false };
     throw new AttentionError(`${ref} already records your decision ("${old.quote}"${old.date ? `, ${old.date}` : ''}). It was not replaced: change it in the provenance record itself`);
   }
   if (origin === 'specialist') {
