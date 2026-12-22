@@ -14,7 +14,7 @@
 // is shown and over a reload (drafts.jsx).
 
 import { useActionState, useCallback, useContext, useEffect, useId, useState } from 'react';
-import { ActionsContext, DraftsContext, OffContext } from '../doc/context.mjs';
+import { ActionsContext, DraftsContext, OffContext, ReviewContext } from '../doc/context.mjs';
 import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
@@ -246,6 +246,8 @@ export function FindingBox({ view }) {
 // every finding listed now; half-ticked while an earlier approval misses
 // findings that came or changed since; empty when there is none. Pressing it
 // approves the list as it is now, or, when ticked, takes the approval back.
+// Half-ticked, a small button beside it takes the approval back without
+// approving what came since first.
 // The approval covers only the findings listed when it was given, so the
 // line under it says when that was, and that later ones need a new approval.
 const when = (iso) => {
@@ -254,15 +256,18 @@ const when = (iso) => {
   return ` ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(t)}`;
 };
 const findings = (n) => `${n} finding${n === 1 ? '' : 's'}`;
-function approval(a, { state, specialists }) {
+// `withSpecialist(id)`: whether the finding with this id waits for a specialist. The
+// approval never covers one, and it isn't the reviewer's to approve, so it isn't
+// counted among those that came or changed since.
+function approval(a, { state, specialists }, withSpecialist) {
   const accepted = a.verdict === 'accept';
-  const missed = (a.outdated ?? []).filter((x) => !x.startsWith('unrecorded:')).length;
+  const missed = (a.outdated ?? []).filter((x) => !x.startsWith('unrecorded:') && !withSpecialist(x)).length;
   const others = specialists ? ` ${findings(specialists)} ${specialists === 1 ? 'is' : 'are'} with a specialist, so not yours to approve.` : '';
   if (accepted && state !== 'open') {
     return { box: 'true', said: `Approved${when(a.verdictAt)}, covering the findings listed then. A finding added or changed later needs a new approval.${others}` };
   }
-  if (accepted && a.outdated?.includes('unrecorded:verdict')) return { box: 'mixed', said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now.` };
-  if (accepted) return { box: 'mixed', said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? 'isn’t' : 'aren’t'}` : 'what came or changed since isn’t'} covered: tick it to approve the list as it is now.` };
+  if (accepted && a.outdated?.includes('unrecorded:verdict')) return { box: 'mixed', said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now, or take the approval back.` };
+  if (accepted) return { box: 'mixed', said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? 'isn’t' : 'aren’t'}` : 'what came or changed since isn’t'} covered: tick it to approve the list as it is now, or take the approval back.${others}` };
   if (state !== 'open') return { box: 'false', said: `Not approved. Nothing here waits for you.${others}` };
   return { box: 'false', said: 'Not approved yet. Ticking it agrees with every finding here you haven’t dismissed.' };
 }
@@ -270,9 +275,10 @@ const BOX = { true: SquareCheckBig, mixed: SquareMinus, false: Square };
 export function ApproveBox({ view }) {
   const { judge } = useContext(ActionsContext);
   const off = useContext(OffContext);
+  const review = useContext(ReviewContext);
   const { target: id } = view;
   const a = view.answer || {};
-  const { box, said } = approval(a, view);
+  const { box, said } = approval(a, view, (finding) => review?.selection.get(`finding:${finding}`).state === 'specialist');
   const Icon = BOX[box];
   const saidId = useId();
   return (
@@ -293,6 +299,7 @@ export function ApproveBox({ view }) {
           <span className="rv-approve-label">List approved: <span className="rv-approve-what">every finding not dismissed is agreed</span></span>
         </button>
         <span className="rv-state rv-approve-said" id={saidId} data-rv-state="" aria-live="polite">{said}</span>
+        {box === 'mixed' ? <Sender className="rv-btn rv-small" data-take-back="" onClick={() => judge(id, '')}>Take back approval</Sender> : null}
       </div>
     </Wrap>
   );

@@ -87,14 +87,15 @@ test('it leaves out findings and nothing else; Hide finished items leaves out th
   await expect(others).toHaveCount(before);
 });
 
-test('a partly hidden list says how many: what was dismissed or fixed goes, what is open stays', async ({ page }) => {
+test('a partly hidden list says how many: what was dismissed goes, what is open stays, and so does a fix whose outcome is new to the reviewer', async ({ page }) => {
   await open(page, FINDINGS, { answers: [{ finding: 'one', verdict: 'overrule' }, { finding: 'three', outcome: 'Done.', status: 'fixed' }] });
   await toggle(page).click();
-  await expect(list(page).locator('.doc-hide-said')).toHaveText('2 hidden');
-  await expect(list(page).locator('.doc-item:visible')).toHaveCount(1);
+  await expect(list(page).locator('.doc-hide-said')).toHaveText('1 hidden');
+  await expect(list(page).locator('.doc-item:visible')).toHaveCount(2);
   await expect(item(page, 'finding:two')).toBeVisible();
+  await expect(item(page, 'finding:three')).toBeVisible();
   await expect(approve(page)).toHaveCount(2);
-  expect((await contents(page)).filter((h) => h.startsWith('#finding'))).toEqual(['#finding-finding-two']);
+  expect((await contents(page)).filter((h) => h.startsWith('#finding'))).toEqual(['#finding-finding-two', '#finding-finding-three']);
 });
 
 test('a link to a hidden finding shows it, and only it', async ({ page }) => {

@@ -326,7 +326,12 @@ export function docAdapter(base) {
   base = withLoads(base, loadsOf);
   const docs = new WeakMap();
   const docOf = (model) => {
-    if (!docs.has(model)) docs.set(model, rateDoc(citeDoc(base.doc(model), loadsOf.get(model), { settings: settingsNow() }), ratingsOf.get(model)));
+    if (!docs.has(model)) {
+      // the folder's environment, which on the shared server isn't the process's (readers.mjs)
+      const at = loadsOf.get(model);
+      const env = at?.reader?.env ?? process.env;
+      docs.set(model, rateDoc(citeDoc(base.doc(model), at, { env, settings: settingsNow(env) }), ratingsOf.get(model)));
+    }
     return docs.get(model);
   };
   return {
@@ -357,10 +362,10 @@ function withLoads(base, loadsOf) {
     },
   };
 }
-// the reviewer settings file (reviewer.mjs) as it is now; {} when it can't be read
-function settingsNow() {
+// the reviewer settings file (reviewer.mjs) of this environment as it is now; {} when it can't be read
+function settingsNow(env) {
   try {
-    return readSettings(settingsFile());
+    return readSettings(settingsFile(env));
   } catch {
     return {};
   }

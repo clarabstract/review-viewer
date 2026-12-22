@@ -12,7 +12,8 @@
 // review in the Apollo cache): kept by the server for the reviewer, so every
 // device agrees. The item actions also open an item's thread when a question row is
 // chosen. "Mark all as read" sits under the panel's "more" menu, since
-// nothing has to be cleared per device.
+// nothing has to be cleared per device. Above the questions, each outcome not
+// read yet, which goes to its item the same way.
 
 import { useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
@@ -72,9 +73,11 @@ function viewOf(index, selection, words, nDrafts) {
   });
   qs.sort((a, b) => a.group - b.group || a.i - b.i);
   const nNew = qs.filter((x) => x.st === 'new').length;
-  // what the page marks new: replies, and outcomes on comments and notes (in no list here)
+  // what the page marks new: replies, and outcomes on comments and notes (listed above the questions)
   const nOut = index.newOutcomes();
   const nFresh = nNew + nOut;
+  // each of those outcomes, to go to: the item stays on the page while it is new (hidden.mjs)
+  const outs = Object.keys(index.answers).filter((id) => index.hasName(id) && index.outcomeNew(id)).map((id) => ({ target: id, on: labels[id] || index.label(id) }));
   const nWait = qs.filter((x) => x.st === 'waiting').length;
   for (const x of qs) {
     x.target = x.q.target || tid(x.q);
@@ -93,6 +96,7 @@ function viewOf(index, selection, words, nDrafts) {
     fill: `${total ? Math.round(((total - left) / total) * 100) : 100}%`,
     title: left ? `${left} still to decide${first ? `, ${first} to review` : ''}` : 'Nothing left to decide',
     qs,
+    outs,
     nNew,
     nFresh,
     qTitle: qs.length ? [nWait ? `${nWait} waiting` : '', nNew ? plural(nNew, 'new reply', 'new replies') : '', `${qs.length - nWait - nNew} answered`].filter(Boolean).join(' · ') : 'Questions',
@@ -223,7 +227,7 @@ export function ProgressWidget() {
   }
   function openPanel() {
     // an unread reply is what the reader most likely came for
-    const q = tab === 'qs' || Boolean(view && view.nNew);
+    const q = tab === 'qs' || Boolean(view && view.nFresh);
     flushSync(() => {
       if (q) setTab('qs');
       setMenu(false); // left open when a bubble closed the panel
@@ -311,7 +315,7 @@ export function ProgressWidget() {
   // a small indicator while the server can't be reached
   const off = conn.status !== 'connected';
   const q = tab === 'qs';
-  const v = view || { rows: [], qs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: '', pillLabel: '', fill: '0%', title: '', qTitle: '' };
+  const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: '', pillLabel: '', fill: '0%', title: '', qTitle: '' };
   const cls = ['pw', open ? 'pw-is-open' : '', off ? 'pw-offline-on' : '', away ? 'pw-away' : ''].filter(Boolean).join(' ');
   return (
     <div className={cls} hidden={!view}>
@@ -331,7 +335,7 @@ export function ProgressWidget() {
             </button>
             <button type="button" className="pw-tab" role="tab" id="pw-tab-qs" aria-controls="pw-pane-qs" aria-selected={q ? 'true' : 'false'} tabIndex={q ? 0 : -1} ref={tabQs} onClick={() => selectTab('qs', true)}>
               {`Questions (${v.qs.length})`}
-              {v.nNew ? <span className="pw-dot" aria-label={plural(v.nNew, 'new reply', 'new replies')} /> : null}
+              {v.nFresh ? <span className="pw-dot" aria-label={[v.nNew ? plural(v.nNew, 'new reply', 'new replies') : '', v.outs.length ? plural(v.outs.length, 'new outcome') : ''].filter(Boolean).join(', ')} /> : null}
             </button>
           </div>
           <button type="button" className="pw-more" aria-haspopup="menu" aria-expanded={menu ? 'true' : 'false'} aria-label="More" hidden={!v.canClear} ref={more.refs.setReference} onClick={() => showMenu(!menu)}>⋯</button>
@@ -363,11 +367,27 @@ export function ProgressWidget() {
         </div>
         {/* the questions */}
         <div className="pw-pane" role="tabpanel" id="pw-pane-qs" aria-labelledby="pw-tab-qs" hidden={!q}>
-          <p className="pw-title" id="pw-qtitle">{v.qTitle}</p>
+          {/* outcomes not read yet: each goes to its item and opens what was said there */}
+          {v.outs.length ? (
+            <>
+              <p className="pw-title" id="pw-otitle">{plural(v.outs.length, 'new outcome')}</p>
+              <ul className="pw-list pw-outs" aria-labelledby="pw-otitle">
+                {v.outs.map((x, i) => (
+                  <li key={x.target}>
+                    <button type="button" className="pw-item pw-q pw-q-new pw-out" data-target={x.target} {...itemProps(rows, setFocused, 'qs', i)} onClick={() => pickQuestion(x.target)}>
+                      <span className="pw-meta"><span className="pw-qstate pw-st-new">New outcome</span></span>
+                      <span className="pw-name"><Refs text={`on ${x.on}`} control /></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          <p className="pw-title" id="pw-qtitle" hidden={!v.qs.length && Boolean(v.outs.length)}>{v.qTitle}</p>
           <ul className="pw-list" aria-labelledby="pw-qtitle" hidden={!v.qs.length}>
             {v.qs.map((x, i) => (
               <li key={x.q.id}>
-                <button type="button" className={`pw-item pw-q pw-q-${x.st}`} data-id={x.q.id} data-target={x.target} {...itemProps(rows, setFocused, 'qs', i)} onClick={() => pickQuestion(x.target)}>
+                <button type="button" className={`pw-item pw-q pw-q-${x.st}`} data-id={x.q.id} data-target={x.target} {...itemProps(rows, setFocused, 'qs', v.outs.length + i)} onClick={() => pickQuestion(x.target)}>
                   <span className="pw-meta">
                     <span className={`pw-qstate pw-st-${x.st}`}>{STATE[x.st]}</span>
                     <span className="pw-on">{`on ${x.on}`}</span>
@@ -378,7 +398,7 @@ export function ProgressWidget() {
               </li>
             ))}
           </ul>
-          <p className="pw-empty" hidden={!!v.qs.length}>No questions asked yet. Use Ask on any item.</p>
+          <p className="pw-empty" hidden={!!v.qs.length || !!v.outs.length}>No questions asked yet. Use Ask on any item.</p>
         </div>
         <div className="pw-foot">
           <button type="button" className="pw-filter" aria-pressed={openOnly ? 'true' : 'false'} onClick={() => setOpenOnly(!openOnly)}>Hide finished items</button>

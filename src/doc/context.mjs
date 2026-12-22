@@ -22,7 +22,7 @@
 //   ScopeContext      what a fold here belongs to, which its id starts with
 //   AroundContext     the folds around here, outermost first: [{ id, open }]
 //   SpotsContext      where things are on the page, for a jump to them (spots.mjs)
-//   FiltersContext    { openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }: Hide finished items and Hide approved (hidden.mjs), and the detail view's choice
+//   FiltersContext    { openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView, held }: Hide finished items and Hide approved (hidden.mjs), the detail view's choice, and the targets nothing hides on this visit (App.jsx)
 //   HiddenContext     hidden(dom): whether either leaves that item out (hidden.mjs)
 //   TargetContext     the element id the address names, null for none (ReaderPlace.jsx)
 //   LandedContext     the item a jump went to, where it was shown, as its scope; null when it went elsewhere (ReaderPlace.jsx)
@@ -62,7 +62,7 @@ export const ScopeContext = createContext('');
 const NONE = [];
 export const AroundContext = createContext(NONE);
 export const SpotsContext = createContext(null);
-export const FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, hideApproved: false, setHideApproved: nothing, chooseView: nothing });
+export const FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, hideApproved: false, setHideApproved: nothing, chooseView: nothing, held: new Set() });
 export const nothingHidden = () => false;
 export const HiddenContext = createContext(nothingHidden);
 export const TargetContext = createContext(null);

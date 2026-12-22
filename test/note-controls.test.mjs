@@ -234,8 +234,20 @@ test('what a finding says of itself: a comment is the agent’s to answer, a rec
   await now([{ at: 'findings', verdict: 'accept', outdated: [] }], 'at:findings', /^Approved, covering the findings listed then\. A finding added or changed later needs a new approval\. 1 finding is with a specialist, so not yours to approve\.$/);
   // when it was approved, and what came since
   p.server.state.attention.items['finding:F2'] = { ...doubt, holds: null };
-  await now([{ at: 'findings', verdict: 'accept', 'verdict-at': '2026-12-21T06:30:00.000Z', outdated: ['F1'] }], 'at:findings', /^Approved .*2026.*, but 1 finding came or changed since and isn’t covered: tick it to approve the list as it is now\.$/);
+  await now([{ at: 'findings', verdict: 'accept', 'verdict-at': '2026-12-21T06:30:00.000Z', outdated: ['F1'] }], 'at:findings', /^Approved .*2026.*, but 1 finding came or changed since and isn’t covered: tick it to approve the list as it is now, or take the approval back\.$/);
   assert.equal(wrap(p, 'at:findings').querySelector('[data-verdict="accept"]').getAttribute('aria-checked'), 'mixed');
+  // a finding with a specialist is never covered by an approval, but it didn't come or change since: it isn't counted so
+  p.server.state.attention.items['finding:F2'] = { ...doubt, holds: null, specialistState: { state: 'waiting', specialist: 'security' } };
+  await now([{ at: 'findings', verdict: 'accept', 'verdict-at': '2026-12-21T06:30:00.000Z', outdated: ['F1', 'F2'] }], 'at:findings', /^Approved .*2026.*, but 1 finding came or changed since and isn’t covered: tick it to approve the list as it is now, or take the approval back\. 1 finding is with a specialist, so not yours to approve\.$/);
+  // half-ticked, the approval can be taken back without first approving what came since
+  const sent = posts(p).length;
+  wrap(p, 'at:findings').querySelector('[data-take-back]').click();
+  await p.waitFor(() => posts(p).length > sent, 'taking the approval back sent nothing');
+  assert.equal(posts(p).length, sent + 1, 'one save, not an approval and then its withdrawal');
+  assert.equal(posts(p).at(-1).at, 'findings');
+  assert.notEqual(posts(p).at(-1).verdict, 'accept');
+  await now([{ at: 'findings', verdict: 'accept', outdated: [] }], 'at:findings', /^Approved, covering/);
+  assert.equal(wrap(p, 'at:findings').querySelector('[data-take-back]'), null, 'only a half-ticked box has it');
 });
 
 test('a verdict names the version it was given on, with what has come back since; a comment sends no verdict', async () => {

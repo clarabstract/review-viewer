@@ -40,7 +40,7 @@ import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, w
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
-  TICKS, moveTicks, readReview, updateReview,
+  TICKS, dropGoneTicks, moveTicks, readReview, updateReview,
 } from './review-files.mjs';
 import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
@@ -498,7 +498,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // so every level the page draws (folds, filters, counts) follows them.
   const pageReader = (st) => {
     const base = st.status === 'holding' ? heldReader(dir) : folderReader(dir);
-    return att && rater ? correctedReader(base, att.files.map((f) => f.file), () => answers, { targetOf: att.targetOf, rate: rater.rate }) : base;
+    const reader = att && rater ? correctedReader(base, att.files.map((f) => f.file), () => answers, { targetOf: att.targetOf, rate: rater.rate }) : base;
+    // the folder's environment (on the shared server, the one it registered with), for what the page takes from it (readers.mjs)
+    return { ...reader, env: reviewerEnv };
   };
   // the corrections the page was drawn with: a new one draws it again
   const correctionsKey = () => JSON.stringify((answers ?? []).filter((a) => a && typeof a === 'object' && a.factors).map((a) => [targetIdOf(a), a.factors]));
@@ -670,6 +672,14 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const c = current();
     if (c.error) return log(`Render error: ${c.stack ?? c.error}`);
     for (const line of c.lines) log(line);
+    // a tick on something the plan no longer has can't be seen or taken back: it goes
+    try {
+      const gone = dropGoneTicks(reviewDir, c.targets);
+      for (const t of gone) log(`${TICKS}: removed the tick on ${JSON.stringify(targetIdOf(t))}, which is no longer in the plan`);
+      if (gone.length) loadAnswers();
+    } catch (e) {
+      log(`${TICKS}: could not remove the ticks on things no longer in the plan: ${e.message}`);
+    }
     for (const s of staleAnswers(c.targets, answers)) log(`answers.yaml: kept an entry that no longer fits the plan (${s.reason}): ${JSON.stringify(s.entry)}`);
     for (const s of staleQuestions(c.targets, lastQuestions)) log(`questions.yaml: question ${s.id} points at something that no longer exists (${s.reason})`);
     for (const a of answers) {

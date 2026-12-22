@@ -8,7 +8,11 @@
 //     a button to show it (AcceptedHidden).
 // Each switch the reader pressed holds in every view; the view decides only
 // what has no switch of its own. Never left out: what the address names or a
-// jump went to, nor what that is in.
+// jump went to, nor what that is in; nor an item with something on it the
+// reviewer hasn't read (an outcome or a reply: the pill's "new" leads to it)
+// or that waits for an answer (a question, or a comment with no outcome), nor,
+// until the page is loaded again, one that had such a thing on this visit
+// (FiltersContext's `held`, App.jsx), so that it isn't taken away as it is read.
 
 import { useCallback, useContext } from 'react';
 import { DocumentContext, FiltersContext, HiddenContext, LandedContext, ReviewContext, TargetContext, ViewContext, nothingHidden } from './context.mjs';
@@ -22,15 +26,32 @@ export const useHidden = () => useContext(HiddenContext);
 const leavesAccepted = (view) => view === 'high' || view === 'default';
 // whether the reviewer accepted the choice with this target
 const accepted = (review, target) => Boolean(target?.startsWith('note:')) && review?.index.answer(target)?.verdict === 'accept';
+// whether the item with this target has an outcome or a reply the reviewer hasn't read, or waits for an answer
+export function pending(review, target) {
+  if (!review || !target) return false;
+  const { index, selection } = review;
+  const a = index.answer(target);
+  return index.outcomeNew(target)
+    || index.questions(target).some((q) => q.status !== 'answered' || index.isNew(q))
+    || Boolean(selection.get(target).unanswered)
+    || Boolean(target.startsWith('note:') && a?.comment && !a.outcome && !a.outcomeTree);
+}
+
+// the targets that have something new or waiting on them now
+export function pendingTargets(review) {
+  const ids = new Set([...Object.keys(review.index.answers), ...(review.index.review.questions ?? []).filter((q) => q && typeof q === 'object').map((q) => q.target ?? targetOfQuestion(q))]);
+  return [...ids].filter((t) => pending(review, t));
+}
+const targetOfQuestion = (q) => (q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`);
 
 // leaves(target): whether the switches or the view leave a finished item with this target out
 export function useLeaves() {
-  const { openOnly, hideApproved } = useContext(FiltersContext);
+  const { openOnly, hideApproved, held } = useContext(FiltersContext);
   const view = useContext(ViewContext);
   const review = useContext(ReviewContext);
   return useCallback(
-    (target) => openOnly || (hideApproved && Boolean(target?.startsWith('finding:'))) || (leavesAccepted(view) && accepted(review, target)),
-    [openOnly, hideApproved, view, review],
+    (target) => (openOnly || (hideApproved && Boolean(target?.startsWith('finding:'))) || (leavesAccepted(view) && accepted(review, target))) && !pending(review, target) && !held?.has(target),
+    [openOnly, hideApproved, view, review, held],
   );
 }
 
@@ -55,13 +76,15 @@ export function useHiding() {
   return (openOnly || hideApproved || anyAccepted) && selection ? hidden : nothingHidden;
 }
 
-// of these element ids, those of accepted choices left out by the view, not by a switch
+// of these element ids, those of accepted choices left out by the view, not
+// by a switch: while Hide finished items is on, that hides them in every view
 export function useAcceptedHidden(doms) {
   const review = useContext(ReviewContext);
   const view = useContext(ViewContext);
+  const { openOnly } = useContext(FiltersContext);
   const isHidden = useHidden();
   const { document } = useContext(DocumentContext);
-  if (!leavesAccepted(view) || !review) return [];
+  if (!leavesAccepted(view) || !review || openOnly) return [];
   return doms.filter((dom) => accepted(review, document.items[dom].target) && isHidden(dom));
 }
 

@@ -116,7 +116,7 @@ var ScopeContext = createContext("");
 var NONE = [];
 var AroundContext = createContext(NONE);
 var SpotsContext = createContext(null);
-var FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, hideApproved: false, setHideApproved: nothing, chooseView: nothing });
+var FiltersContext = createContext({ openOnly: false, setOpenOnly: nothing, hideApproved: false, setHideApproved: nothing, chooseView: nothing, held: /* @__PURE__ */ new Set() });
 var nothingHidden = () => false;
 var HiddenContext = createContext(nothingHidden);
 var TargetContext = createContext(null);
@@ -259,13 +259,24 @@ var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) 
 var useHidden = () => useContext2(HiddenContext);
 var leavesAccepted = (view) => view === "high" || view === "default";
 var accepted = (review, target) => Boolean(target?.startsWith("note:")) && review?.index.answer(target)?.verdict === "accept";
+function pending(review, target) {
+  if (!review || !target) return false;
+  const { index, selection } = review;
+  const a = index.answer(target);
+  return index.outcomeNew(target) || index.questions(target).some((q) => q.status !== "answered" || index.isNew(q)) || Boolean(selection.get(target).unanswered) || Boolean(target.startsWith("note:") && a?.comment && !a.outcome && !a.outcomeTree);
+}
+function pendingTargets(review) {
+  const ids = /* @__PURE__ */ new Set([...Object.keys(review.index.answers), ...(review.index.review.questions ?? []).filter((q) => q && typeof q === "object").map((q) => q.target ?? targetOfQuestion(q))]);
+  return [...ids].filter((t) => pending(review, t));
+}
+var targetOfQuestion = (q) => q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`;
 function useLeaves() {
-  const { openOnly, hideApproved } = useContext2(FiltersContext);
+  const { openOnly, hideApproved, held } = useContext2(FiltersContext);
   const view = useContext2(ViewContext);
   const review = useContext2(ReviewContext);
   return useCallback2(
-    (target) => openOnly || hideApproved && Boolean(target?.startsWith("finding:")) || leavesAccepted(view) && accepted(review, target),
-    [openOnly, hideApproved, view, review]
+    (target) => (openOnly || hideApproved && Boolean(target?.startsWith("finding:")) || leavesAccepted(view) && accepted(review, target)) && !pending(review, target) && !held?.has(target),
+    [openOnly, hideApproved, view, review, held]
   );
 }
 function useHiding() {
@@ -288,9 +299,10 @@ function useHiding() {
 function useAcceptedHidden(doms) {
   const review = useContext2(ReviewContext);
   const view = useContext2(ViewContext);
+  const { openOnly } = useContext2(FiltersContext);
   const isHidden = useHidden();
   const { document: document2 } = useContext2(DocumentContext);
-  if (!leavesAccepted(view) || !review) return [];
+  if (!leavesAccepted(view) || !review || openOnly) return [];
   return doms.filter((dom) => accepted(review, document2.items[dom].target) && isHidden(dom));
 }
 function listed(blocks) {
@@ -1347,15 +1359,15 @@ var when = (iso) => {
   return ` ${new Intl.DateTimeFormat(void 0, { dateStyle: "medium", timeStyle: "short" }).format(t)}`;
 };
 var findings = (n) => `${n} finding${n === 1 ? "" : "s"}`;
-function approval(a, { state, specialists }) {
+function approval(a, { state, specialists }, withSpecialist) {
   const accepted2 = a.verdict === "accept";
-  const missed = (a.outdated ?? []).filter((x) => !x.startsWith("unrecorded:")).length;
+  const missed = (a.outdated ?? []).filter((x) => !x.startsWith("unrecorded:") && !withSpecialist(x)).length;
   const others = specialists ? ` ${findings(specialists)} ${specialists === 1 ? "is" : "are"} with a specialist, so not yours to approve.` : "";
   if (accepted2 && state !== "open") {
     return { box: "true", said: `Approved${when(a.verdictAt)}, covering the findings listed then. A finding added or changed later needs a new approval.${others}` };
   }
-  if (accepted2 && a.outdated?.includes("unrecorded:verdict")) return { box: "mixed", said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now.` };
-  if (accepted2) return { box: "mixed", said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? "isn’t" : "aren’t"}` : "what came or changed since isn’t"} covered: tick it to approve the list as it is now.` };
+  if (accepted2 && a.outdated?.includes("unrecorded:verdict")) return { box: "mixed", said: `Approved, but that was ${UNRECORDED}: tick it to approve the list as it is now, or take the approval back.` };
+  if (accepted2) return { box: "mixed", said: `Approved${when(a.verdictAt)}, but ${missed ? `${findings(missed)} came or changed since and ${missed === 1 ? "isn’t" : "aren’t"}` : "what came or changed since isn’t"} covered: tick it to approve the list as it is now, or take the approval back.${others}` };
   if (state !== "open") return { box: "false", said: `Not approved. Nothing here waits for you.${others}` };
   return { box: "false", said: "Not approved yet. Ticking it agrees with every finding here you haven’t dismissed." };
 }
@@ -1363,9 +1375,10 @@ var BOX = { true: SquareCheckBig, mixed: SquareMinus, false: Square };
 function ApproveBox({ view }) {
   const { judge } = useContext13(ActionsContext);
   const off = useContext13(OffContext);
+  const review = useContext13(ReviewContext);
   const { target: id } = view;
   const a = view.answer || {};
-  const { box, said: said2 } = approval(a, view);
+  const { box, said: said2 } = approval(a, view, (finding) => review?.selection.get(`finding:${finding}`).state === "specialist");
   const Icon2 = BOX[box];
   const saidId = useId2();
   return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-approve", children: /* @__PURE__ */ jsxs9("div", { className: "rv-approve-row", children: [
@@ -1390,7 +1403,8 @@ function ApproveBox({ view }) {
         ]
       }
     ),
-    /* @__PURE__ */ jsx12("span", { className: "rv-state rv-approve-said", id: saidId, "data-rv-state": "", "aria-live": "polite", children: said2 })
+    /* @__PURE__ */ jsx12("span", { className: "rv-state rv-approve-said", id: saidId, "data-rv-state": "", "aria-live": "polite", children: said2 }),
+    box === "mixed" ? /* @__PURE__ */ jsx12(Sender, { className: "rv-btn rv-small", "data-take-back": "", onClick: () => judge(id, ""), children: "Take back approval" }) : null
   ] }) });
 }
 function ReqBox({ view }) {
@@ -1877,7 +1891,7 @@ function useOpenIn() {
   const coarse = useMediaQuery("(pointer: coarse)");
   const [kept, keep] = useLocalStorageState2("review-open-in", KEPT);
   const where = kept === "editor" || kept === "github" ? kept : coarse ? "github" : "editor";
-  return [where, keep];
+  return [where, keep, !coarse || kept === "editor"];
 }
 function OpenIn({ where, choose, has }) {
   return /* @__PURE__ */ jsxs13("span", { className: "doc-open-in", role: "radiogroup", "aria-label": "Open cited files in", children: [
@@ -1885,12 +1899,12 @@ function OpenIn({ where, choose, has }) {
     WHERE.map(([v, label]) => /* @__PURE__ */ jsx19("button", { type: "button", role: "radio", "aria-checked": String(v === where), disabled: !has[v], title: has[v] ? void 0 : v === "editor" ? "None of these files is on this machine, or no editor link is set (editorUrl in the reviewer settings)" : "No GitHub repository and commit are known for these files", onClick: () => choose(v), children: label }, v))
   ] });
 }
-function Cite({ cite, where }) {
+function Cite({ cite, where, editorOk }) {
   const lines = useMemo7(() => cite.lines?.map((l, k) => {
     const n = cite.shown.from + k;
     return (cite.marks ?? [[cite.from, cite.to]]).some(([a, b]) => n >= a && n <= b) ? { ...l, mark: true } : l;
   }), [cite]);
-  const url = (where === "github" ? cite.github ?? cite.editor : cite.editor ?? cite.github) ?? null;
+  const url = (where === "github" ? cite.github ?? (editorOk ? cite.editor : null) : where === "editor" ? cite.editor ?? cite.github : null) ?? null;
   const onGitHub = url != null && url === cite.github;
   const range = cite.shown.from !== cite.from || cite.shown.to !== cite.to ? `lines ${cite.shown.from}–${cite.shown.to} shown, the cited ones marked` : "";
   return /* @__PURE__ */ jsxs13("div", { className: "doc-cite", children: [
@@ -1902,11 +1916,13 @@ function Cite({ cite, where }) {
   ] });
 }
 function CitedCode({ cites }) {
-  const [where, choose] = useOpenIn();
+  const [where, choose, editorOk] = useOpenIn();
   const has = { editor: cites.some((c) => c.editor), github: cites.some((c) => c.github) };
+  const usable2 = { editor: has.editor && editorOk, github: has.github };
+  const shown2 = usable2[where] ? where : usable2.github ? "github" : usable2.editor ? "editor" : null;
   return /* @__PURE__ */ jsxs13("div", { className: "doc-cites", children: [
-    (has.editor || has.github) && /* @__PURE__ */ jsx19(OpenIn, { where, choose, has }),
-    cites.map((c, i) => /* @__PURE__ */ jsx19(Cite, { cite: c, where }, i))
+    (has.editor || has.github) && /* @__PURE__ */ jsx19(OpenIn, { where: shown2, choose, has }),
+    cites.map((c, i) => /* @__PURE__ */ jsx19(Cite, { cite: c, where: shown2, editorOk }, i))
   ] });
 }
 
@@ -3145,6 +3161,7 @@ function useKeptChoice(key, choices, hydrated) {
   return [chosen ?? first, choose];
 }
 var VIEWS2 = ["default", "high", "all"];
+var NONE3 = /* @__PURE__ */ new Set();
 var HIDE = ["show", "hide"];
 function PageState({ document: document2, children }) {
   const value = useMemo11(() => documentValue(document2), [document2]);
@@ -3155,7 +3172,11 @@ function PageState({ document: document2, children }) {
   const hideApproved = approved === "hide";
   const setHideApproved = useCallback7((on) => chooseApproved(on ? "hide" : "show"), [chooseApproved]);
   const [openOnly, setOpenOnly] = useState10(false);
-  const filters = useMemo11(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }), [openOnly, hideApproved, setHideApproved, chooseView]);
+  const review = useContext20(ReviewContext);
+  const [held, setHeld] = useState10(NONE3);
+  const more = review ? pendingTargets(review).filter((t) => !held.has(t)) : [];
+  if (more.length) setHeld(/* @__PURE__ */ new Set([...held, ...more]));
+  const filters = useMemo11(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView, held }), [openOnly, hideApproved, setHideApproved, chooseView, held]);
   const view = hydrated && value.nav?.view === "ctl" ? detail : null;
   return /* @__PURE__ */ jsx27(DocumentContext.Provider, { value, children: /* @__PURE__ */ jsx27(SpotsContext.Provider, { value: spots, children: /* @__PURE__ */ jsx27(FiltersContext.Provider, { value: filters, children: /* @__PURE__ */ jsx27(ViewContext.Provider, { value: view, children: /* @__PURE__ */ jsx27(Folds, { view, children }) }) }) }) });
 }
@@ -4303,7 +4324,7 @@ import { useCallback as useCallback9, useContext as useContext24, useEffect as u
 // src/client/drafts.mjs
 import { makeVar } from "@apollo/client";
 import { useReactiveVar } from "@apollo/client/react";
-var NONE3 = makeVar(null);
+var NONE4 = makeVar(null);
 
 // src/ui/ReviewShared.jsx
 import { jsx as jsx34 } from "react/jsx-runtime";
@@ -4348,6 +4369,7 @@ function viewOf2(index, selection, words, nDrafts) {
   const nNew = qs.filter((x) => x.st === "new").length;
   const nOut = index.newOutcomes();
   const nFresh = nNew + nOut;
+  const outs = Object.keys(index.answers).filter((id) => index.hasName(id) && index.outcomeNew(id)).map((id) => ({ target: id, on: labels[id] || index.label(id) }));
   const nWait = qs.filter((x) => x.st === "waiting").length;
   for (const x of qs) {
     x.target = x.q.target || tid(x.q);
@@ -4365,6 +4387,7 @@ function viewOf2(index, selection, words, nDrafts) {
     fill: `${total ? Math.round((total - left) / total * 100) : 100}%`,
     title: left ? `${left} still to decide${first ? `, ${first} to review` : ""}` : "Nothing left to decide",
     qs,
+    outs,
     nNew,
     nFresh,
     qTitle: qs.length ? [nWait ? `${nWait} waiting` : "", nNew ? plural2(nNew, "new reply", "new replies") : "", `${qs.length - nWait - nNew} answered`].filter(Boolean).join(" · ") : "Questions",
@@ -4468,7 +4491,7 @@ function ProgressWidget() {
     if (focus) (which === "qs" ? tabQs : tabNotes).current.focus({ preventScroll: true });
   }
   function openPanel() {
-    const q2 = tab === "qs" || Boolean(view && view.nNew);
+    const q2 = tab === "qs" || Boolean(view && view.nFresh);
     flushSync3(() => {
       if (q2) setTab("qs");
       setMenu(false);
@@ -4538,7 +4561,7 @@ function ProgressWidget() {
   };
   const off = conn.status !== "connected";
   const q = tab === "qs";
-  const v = view || { rows: [], qs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", pillLabel: "", fill: "0%", title: "", qTitle: "" };
+  const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", pillLabel: "", fill: "0%", title: "", qTitle: "" };
   const cls2 = ["pw", open ? "pw-is-open" : "", off ? "pw-offline-on" : "", away ? "pw-away" : ""].filter(Boolean).join(" ");
   return /* @__PURE__ */ jsxs25("div", { className: cls2, hidden: !view, children: [
     /* @__PURE__ */ jsxs25(
@@ -4557,7 +4580,7 @@ function ProgressWidget() {
               /* @__PURE__ */ jsx35("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-notes", "aria-controls": "pw-pane-notes", "aria-selected": q ? "false" : "true", tabIndex: q ? -1 : 0, ref: tabNotes, onClick: () => selectTab("notes", true), children: `To decide (${v.rows.length})` }),
               /* @__PURE__ */ jsxs25("button", { type: "button", className: "pw-tab", role: "tab", id: "pw-tab-qs", "aria-controls": "pw-pane-qs", "aria-selected": q ? "true" : "false", tabIndex: q ? 0 : -1, ref: tabQs, onClick: () => selectTab("qs", true), children: [
                 `Questions (${v.qs.length})`,
-                v.nNew ? /* @__PURE__ */ jsx35("span", { className: "pw-dot", "aria-label": plural2(v.nNew, "new reply", "new replies") }) : null
+                v.nFresh ? /* @__PURE__ */ jsx35("span", { className: "pw-dot", "aria-label": [v.nNew ? plural2(v.nNew, "new reply", "new replies") : "", v.outs.length ? plural2(v.outs.length, "new outcome") : ""].filter(Boolean).join(", ") }) : null
               ] })
             ] }),
             /* @__PURE__ */ jsx35("button", { type: "button", className: "pw-more", "aria-haspopup": "menu", "aria-expanded": menu ? "true" : "false", "aria-label": "More", hidden: !v.canClear, ref: more.refs.setReference, onClick: () => showMenu(!menu), children: "⋯" }),
@@ -4583,8 +4606,15 @@ function ProgressWidget() {
             /* @__PURE__ */ jsx35("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." })
           ] }),
           /* @__PURE__ */ jsxs25("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
-            /* @__PURE__ */ jsx35("p", { className: "pw-title", id: "pw-qtitle", children: v.qTitle }),
-            /* @__PURE__ */ jsx35("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, children: v.qs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs25("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, ...itemProps(rows, setFocused, "qs", i), onClick: () => pickQuestion(x.target), children: [
+            v.outs.length ? /* @__PURE__ */ jsxs25(Fragment21, { children: [
+              /* @__PURE__ */ jsx35("p", { className: "pw-title", id: "pw-otitle", children: plural2(v.outs.length, "new outcome") }),
+              /* @__PURE__ */ jsx35("ul", { className: "pw-list pw-outs", "aria-labelledby": "pw-otitle", children: v.outs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs25("button", { type: "button", className: "pw-item pw-q pw-q-new pw-out", "data-target": x.target, ...itemProps(rows, setFocused, "qs", i), onClick: () => pickQuestion(x.target), children: [
+                /* @__PURE__ */ jsx35("span", { className: "pw-meta", children: /* @__PURE__ */ jsx35("span", { className: "pw-qstate pw-st-new", children: "New outcome" }) }),
+                /* @__PURE__ */ jsx35("span", { className: "pw-name", children: /* @__PURE__ */ jsx35(Refs, { text: `on ${x.on}`, control: true }) })
+              ] }) }, x.target)) })
+            ] }) : null,
+            /* @__PURE__ */ jsx35("p", { className: "pw-title", id: "pw-qtitle", hidden: !v.qs.length && Boolean(v.outs.length), children: v.qTitle }),
+            /* @__PURE__ */ jsx35("ul", { className: "pw-list", "aria-labelledby": "pw-qtitle", hidden: !v.qs.length, children: v.qs.map((x, i) => /* @__PURE__ */ jsx35("li", { children: /* @__PURE__ */ jsxs25("button", { type: "button", className: `pw-item pw-q pw-q-${x.st}`, "data-id": x.q.id, "data-target": x.target, ...itemProps(rows, setFocused, "qs", v.outs.length + i), onClick: () => pickQuestion(x.target), children: [
               /* @__PURE__ */ jsxs25("span", { className: "pw-meta", children: [
                 /* @__PURE__ */ jsx35("span", { className: `pw-qstate pw-st-${x.st}`, children: STATE[x.st] }),
                 /* @__PURE__ */ jsx35("span", { className: "pw-on", children: `on ${x.on}` }),
@@ -4592,7 +4622,7 @@ function ProgressWidget() {
               ] }),
               /* @__PURE__ */ jsx35("span", { className: "pw-name", children: /* @__PURE__ */ jsx35(Refs, { text: x.text, control: true }) })
             ] }) }, x.q.id)) }),
-            /* @__PURE__ */ jsx35("p", { className: "pw-empty", hidden: !!v.qs.length, children: "No questions asked yet. Use Ask on any item." })
+            /* @__PURE__ */ jsx35("p", { className: "pw-empty", hidden: !!v.qs.length || !!v.outs.length, children: "No questions asked yet. Use Ask on any item." })
           ] }),
           /* @__PURE__ */ jsxs25("div", { className: "pw-foot", children: [
             /* @__PURE__ */ jsx35("button", { type: "button", className: "pw-filter", "aria-pressed": openOnly ? "true" : "false", onClick: () => setOpenOnly(!openOnly), children: "Hide finished items" }),

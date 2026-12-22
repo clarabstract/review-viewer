@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { citeContext, citeDoc, citeSources, citesInText, enclosing, githubRepo } from '../src/cite-context.mjs';
-import { folderReader } from '../src/readers.mjs';
+import { folderReader, inFolder } from '../src/readers.mjs';
+import { docAdapter } from '../src/review-doc.mjs';
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -98,4 +99,42 @@ test('citeDoc puts the citations in context on the items that have them, and mer
   assert.deepEqual(f1.codeCites[0].marks, [[10, 10], [12, 12]]);
   assert.equal(f2.codeCites, undefined);
   assert.equal(citeDoc(doc, null), doc, 'without a load: as it was');
+});
+
+test('a citation stays inside the folder: a path with .., an absolute one or one on a drive is never read, given or in codeText', () => {
+  const dir = folder();
+  const sub = path.join(dir, 'pkg');
+  mkdirSync(path.join(sub, 'src'), { recursive: true });
+  writeFileSync(path.join(sub, 'src', 'a.ts'), 'export const a = 1;\n');
+  writeFileSync(path.join(dir, 'secret.json'), '{\n  "token": "sk-1"\n}\n');
+  for (const rel of ['src/a.ts', 'src\\a.ts', 'a/b/c.ts']) assert.equal(inFolder(rel), true, rel);
+  for (const rel of ['../secret.json', 'src/../../secret.json', '..\\secret.json', '/etc/passwd', 'C:/Windows/win.ini', 'c:secret', '\\\\host\\share\\x', '', null]) assert.equal(inFolder(rel), false, String(rel));
+  const item = (over) => ({ sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'x', ...over }] }] }] });
+  const run = (over) => citeDoc(item(over), { dir: sub, reader: folderReader(sub) }, { env: {} }).sections[0].blocks[0].items[0];
+  assert.equal(run({ codeCites: [{ file: '../secret.json', from: 1, to: 99 }] }).codeCites, undefined, 'given: dropped');
+  assert.equal(run({ codeCites: [{ file: path.join(dir, 'secret.json').split(path.sep).join('/'), from: 1, to: 3 }] }).codeCites, undefined, 'an absolute path: dropped');
+  const kept = run({ codeCites: [{ file: '../secret.json', from: 1, to: 9 }, { file: 'src/a.ts', from: 1 }] }).codeCites;
+  assert.deepEqual(kept.map((c) => c.file), ['src/a.ts'], 'only the one inside');
+  const text = run({ codeText: '../secret.json:1\n{' });
+  assert.equal(text.codeCites, undefined, 'codeText naming a file outside is not a citation');
+  assert.equal(text.codeText, '../secret.json:1\n{');
+});
+
+test('the editor link escapes # in the path (and ?, where a path can have one); a ref with a slash keeps it in the GitHub link', () => {
+  const dir = path.join(folder(), 'a#b');
+  mkdirSync(path.join(dir, 'src'), { recursive: true });
+  writeFileSync(path.join(dir, 'src', 'add.ts'), SOURCE);
+  const read = (f) => folderReader(dir).read(f);
+  const c = citeContext({ file: 'src/add.ts', from: 10, to: 10 }, read, citeSources(dir, { env: {}, settings: {}, source: { repo: 'https://github.com/o/r', ref: 'feature/x y' } }));
+  assert.match(c.editor, /\/a%23b\/src\/add\.ts:10$/);
+  assert.equal(c.github, 'https://github.com/o/r/blob/feature/x%20y/a%23b/src/add.ts#L10');
+});
+
+test('docAdapter takes the editor template from the folder\u2019s environment on its reader, not the process\u2019s', () => {
+  const dir = folder();
+  const doc = { title: 't', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'f', kind: 'part', title: 'f', target: { on: 'f' }, accepts: ['comment'], codeCites: [{ file: 'src/add.ts', from: 10 }] }] }] }] };
+  const adapter = docAdapter({ name: 't', load: (d, reader) => ({ model: {}, lines: [] }), doc: () => doc });
+  const reader = { ...folderReader(dir), env: { REVIEW_VIEWER_EDITOR_URL: 'zed://file/{path}:{line}', REVIEW_VIEWER_SETTINGS: path.join(dir, 'none.json') } };
+  const { model } = adapter.load(dir, reader);
+  assert.match(adapter.render(model, {}), /zed:\/\/file\/[^"]*src\/add\.ts:10/);
 });

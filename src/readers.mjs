@@ -7,6 +7,11 @@
 //   read(rel)      its text
 //   list(rel)      what is in the folder at rel, as [{ name, dir }]; [] when
 //                  there is no such folder
+//   env            optional: the folder's environment, when it isn't the
+//                  process's (the shared server serves folders registered
+//                  from elsewhere): the review server sets it on the reader
+//                  the page is drawn from, and the page's settings and
+//                  editor link (cite-context.mjs) are read from it
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -47,4 +52,15 @@ export function filesReader(files, { describe = (rel) => rel, missing = () => 'n
       return [...seen.values()];
     },
   };
+}
+
+// Whether `rel` names a file inside the folder whatever reader reads it: a
+// relative path, with / or \ between its parts, none of them `..`, and no
+// drive, root or share (path.win32 and path.posix both say it isn't absolute).
+// For paths that come from what is reviewed (a finding's citation), which a
+// reader would otherwise follow out of the folder.
+export function inFolder(rel) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0')) return false;
+  if (path.win32.isAbsolute(rel) || path.posix.isAbsolute(rel) || /^[a-z]:/i.test(rel)) return false;
+  return !rel.split(/[\\/]/).includes('..');
 }

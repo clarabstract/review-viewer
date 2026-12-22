@@ -172,7 +172,8 @@ export const readQuestions = (reviewDir) => readList(reviewDir, QUESTIONS, 'ques
 //       cases: reviewed
 //       reviewed-hash: 4gitJDxBLrw3UyVv   # what the tick covers, as it read then
 // A record, kept for good: unlike answers.yaml, which the agent applies and
-// may delete, nothing removes a tick but the reviewer taking it back. The
+// may delete, nothing removes a tick but the reviewer taking it back (or the
+// server, once the plan has no item for it: dropGoneTicks). The
 // server and the page see one list, the answers with their ticks joined in
 // (joinTicks); a save is split back into the two files (splitTicks).
 // Ticks saved before this file existed are in answers.yaml; moveTicks moves
@@ -260,6 +261,29 @@ export function moveTicks(reviewDir) {
     return list.map(withoutTick).filter((e) => !isObject(e) || hasContent(e));
   });
   return moved;
+}
+
+// Removes from ticks.yaml each tick the plan as it is now can't take: its item
+// has gone, or can no longer have its cases checked. The reviewer can't see
+// such a tick, nor take it back, so nothing else would ever remove it.
+// Returns the ticks removed.
+export function dropGoneTicks(reviewDir, targets) {
+  if (!existsSync(path.join(reviewDir, TICKS))) return [];
+  const fits = (t) => {
+    try {
+      normalizeAnswer(targets, t);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (readTicks(reviewDir).every((t) => !hasTick(t) || fits(t))) return []; // the usual case, without taking a lock
+  let gone = [];
+  updateTicks(reviewDir, (ticks) => {
+    gone = ticks.filter((t) => hasTick(t) && !fits(t));
+    return gone.length ? ticks.filter((t) => !gone.includes(t)) : undefined;
+  });
+  return gone;
 }
 
 // The answers with their ticks joined in, as the server has them.

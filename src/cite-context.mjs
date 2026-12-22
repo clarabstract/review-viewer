@@ -7,7 +7,9 @@
 // them so far, as `codeText` made of blocks `<path>:<a>-<b>` followed by
 // exactly those lines of the file, separated by blank lines. The second form
 // counts only when every block reads back from the folder as written, so code
-// that merely looks like a citation is left as it is.
+// that merely looks like a citation is left as it is. Either way a path must
+// stay inside the folder (inFolder, readers.mjs): one that is absolute, on a
+// drive, or has a `..` in it is never read, and isn't a citation.
 //
 // What each citation becomes (citeContext): { cite, file, from, to, shown:
 // { from, to }, text, language, editor, github }, `text` being the shown
@@ -16,7 +18,7 @@
 // The editor link fills the reviewer's template (editorUrl in the reviewer
 // settings, REVIEW_VIEWER_EDITOR_URL over it; DEFAULT_EDITOR_URL without
 // either) with {path} (the file's absolute path on this machine, with forward
-// slashes), {line} and {end}. A citation whose first segment names a package
+// slashes, encoded for a URL: # and ? too), {line} and {end}. A citation whose first segment names a package
 // in spec-locations.yaml that the folder doesn't have is that package's file:
 // its folder there, or its git checkout as spec-locations.local.yaml has it.
 //
@@ -30,6 +32,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import { inFolder } from './readers.mjs';
 
 export const EDITOR_URL_ENV = 'REVIEW_VIEWER_EDITOR_URL';
 export const DEFAULT_EDITOR_URL = 'vscode://file/{path}:{line}';
@@ -274,12 +277,19 @@ export function citeSources(dir, { source = null, env = process.env, settings = 
   return { root, locations, repo, ref: ref ? String(ref) : null, inRepo: inRepo || '', editorUrl: typeof template === 'string' && template ? template : null };
 }
 
-const fill = (template, vars) => template.replace(/\{(path|line|end)\}/g, (_, k) => (k === 'path' ? encodeURI(vars.path) : String(vars[k])));
+// a path as a URL has it: encodeURI leaves # and ?, which would end the path there
+const urlPath = (p) => encodeURI(p).replace(/[#?]/g, encodeURIComponent);
+const fill = (template, vars) => template.replace(/\{(path|line|end)\}/g, (_, k) => (k === 'path' ? urlPath(vars.path) : String(vars[k])));
+// whether `p` is `root` or in it (path.relative gives an absolute path for one on another drive)
+const within = (root, p) => {
+  const rel = path.relative(root, p);
+  return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`);
+};
 
 // A citation's file on this machine and on GitHub: { local, repo, inRepo } (local null when it isn't here)
 function placeOf(sources, file) {
   const local = path.resolve(sources.root, file);
-  const inside = !path.relative(sources.root, local).startsWith('..');
+  const inside = within(sources.root, local);
   if (inside && existsSync(local)) return { local, repo: sources.repo, ref: sources.ref, inRepo: [sources.inRepo, file].filter(Boolean).join('/') };
   // <package>/<path>, a package spec-locations.yaml has
   const [first, ...rest] = file.split('/');
@@ -287,12 +297,13 @@ function placeOf(sources, file) {
   if (!rest.length || !loc) return { local: null, repo: sources.repo, ref: sources.ref, inRepo: [sources.inRepo, file].filter(Boolean).join('/') };
   const sub = rest.join('/');
   if (typeof loc === 'string') {
-    const p = path.resolve(sources.root, loc, sub);
-    return { local: existsSync(p) ? p : null, repo: sources.repo, ref: sources.ref, inRepo: path.posix.normalize([sources.inRepo, loc, sub].filter(Boolean).join('/')) };
+    const base = path.resolve(sources.root, loc);
+    const p = path.resolve(base, sub);
+    return { local: within(base, p) && existsSync(p) ? p : null, repo: sources.repo, ref: sources.ref, inRepo: path.posix.normalize([sources.inRepo, loc, sub].filter(Boolean).join('/')) };
   }
   const checkout = loc.git ? localCheckout(sources.root, loc.git) : null;
   const p = checkout ? path.join(checkout, loc.path ?? '', sub) : null;
-  return { local: p && existsSync(p) ? p : null, repo: githubRepo(loc.git), ref: loc.ref ?? null, inRepo: [loc.path, sub].filter(Boolean).join('/') };
+  return { local: p && within(checkout, p) && existsSync(p) ? p : null, repo: githubRepo(loc.git), ref: loc.ref ?? null, inRepo: [loc.path, sub].filter(Boolean).join('/') };
 }
 
 // One citation as the page shows it. `read(file)` gives the file's text as
@@ -316,7 +327,7 @@ export function citeContext({ cite, file, from, to }, read, sources) {
     text: lines ? lines.slice(shown.from - 1, shown.to).join('\n') : null,
     language: languageOf(file),
     editor: local && sources?.editorUrl ? fill(sources.editorUrl, { path: local, line: from, end: to }) : null,
-    github: place.repo && place.ref ? `https://github.com/${place.repo}/blob/${encodeURIComponent(place.ref)}/${place.inRepo.split('/').map(encodeURIComponent).join('/')}#L${from}${to !== from ? `-L${to}` : ''}` : null,
+    github: place.repo && place.ref ? `https://github.com/${place.repo}/blob/${place.ref.split('/').map(encodeURIComponent).join('/')}/${place.inRepo.split('/').map(encodeURIComponent).join('/')}#L${from}${to !== from ? `-L${to}` : ''}` : null,
   };
 }
 
@@ -345,13 +356,16 @@ function merged(cites, read) {
 // `at`: { dir, reader } of the load; without it the document is as it was.
 export function citeDoc(doc, at, { env = process.env, settings = {} } = {}) {
   if (!at) return doc;
-  const read = (file) => (at.reader.exists(file) ? at.reader.read(file) : null);
+  // only what is in the folder: a citation can't reach a file outside it
+  const read = (file) => (inFolder(file) && at.reader.exists(file) ? at.reader.read(file) : null);
   let sources = null;
   const sourcesNow = () => (sources ??= citeSources(at.dir, { source: doc.source ?? null, env, settings }));
   const itemOf = (item) => {
-    const given = Array.isArray(item.codeCites) ? item.codeCites.filter((c) => c && typeof c.file === 'string' && Number.isInteger(c.from)) : null;
+    const given = Array.isArray(item.codeCites) ? item.codeCites.filter((c) => c && inFolder(c.file) && Number.isInteger(c.from)) : null;
     const cites = given?.length ? given.map((c) => ({ ...c, to: Number.isInteger(c.to) ? c.to : c.from })) : citesInText(item.codeText, read);
-    const out = cites ? { ...item, codeCites: merged(cites.map((c) => citeContext(c, read, sourcesNow())), read) } : item;
+    // codeCites as given, none of them usable, aren't passed on as they are
+    const { codeCites: _given, ...rest } = item;
+    const out = cites ? { ...item, codeCites: merged(cites.map((c) => citeContext(c, read, sourcesNow())), read) } : given ? rest : item;
     return item.blocks ? { ...out, blocks: blocksOf(item.blocks) } : out;
   };
   const blocksOf = (blocks) => (blocks ?? []).map((b) => (b.block !== 'items' ? b : { ...b, items: (b.items ?? []).map((i) => (i == null || i.ref != null ? i : itemOf(i))) }));

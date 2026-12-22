@@ -15,7 +15,7 @@ import { Menu, useInMenu } from '../ui/Menu.jsx';
 import { Contents, useContents } from './Contents.jsx';
 import { ChangesContext, DocumentContext, FiltersContext, HiddenContext, ReviewContext, SpotsContext, ViewContext, documentValue } from './context.mjs';
 import { Folds } from './Folds.jsx';
-import { useHiding } from './hidden.mjs';
+import { pendingTargets, useHiding } from './hidden.mjs';
 import { useHydrated } from './hooks.mjs';
 import { KindIcons } from './icons.jsx';
 import { Header, Main } from './Page.jsx';
@@ -37,6 +37,7 @@ function useKeptChoice(key, choices, hydrated) {
   return [chosen ?? first, choose];
 }
 const VIEWS = ['default', 'high', 'all'];
+const NONE = new Set();
 const HIDE = ['show', 'hide'];
 
 export function PageState({ document, children }) {
@@ -49,7 +50,14 @@ export function PageState({ document, children }) {
   const setHideApproved = useCallback((on) => chooseApproved(on ? 'hide' : 'show'), [chooseApproved]);
   // not kept: it can leave out most of a page, and only the progress panel says it is on
   const [openOnly, setOpenOnly] = useState(false);
-  const filters = useMemo(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView }), [openOnly, hideApproved, setHideApproved, chooseView]);
+  // What had something new or waiting on it at any time on this visit: nothing
+  // leaves it out until the page is loaded again, so that reading an outcome
+  // doesn't take it away as it is read (hidden.mjs).
+  const review = useContext(ReviewContext);
+  const [held, setHeld] = useState(NONE);
+  const more = review ? pendingTargets(review).filter((t) => !held.has(t)) : [];
+  if (more.length) setHeld(new Set([...held, ...more]));
+  const filters = useMemo(() => ({ openOnly, setOpenOnly, hideApproved, setHideApproved, chooseView, held }), [openOnly, hideApproved, setHideApproved, chooseView, held]);
   const view = hydrated && value.nav?.view === 'ctl' ? detail : null;
   return (
     <DocumentContext.Provider value={value}>

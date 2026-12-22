@@ -51,3 +51,38 @@ test('accepting a choice under Normal leaves it out at once; taking the verdict 
   await view(page, 'Normal');
   await expect(item(page, 'note:waiting')).toBeVisible();
 });
+
+test('an accepted choice with an outcome not read yet stays on the page, and once read there, until the page is loaded again', async ({ page }) => {
+  const s = await serve(NESTED, { answers: [{ note: 'settled', verdict: 'accept', comment: 'Fine, but why?', outcome: 'Because it is shorter.', resolved: '2026-12-22T06:00:00.000Z' }] });
+  await page.goto(s.url);
+  await ready(page);
+  await expect(item(page, 'note:settled')).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
+  // on screen, the outcome counts as read: the choice stays all the same
+  await expect(page.locator('.pw-new')).toBeHidden();
+  await expect(item(page, 'note:settled')).toBeVisible();
+  await page.reload();
+  await ready(page);
+  await expect(item(page, 'note:settled')).toBeHidden();
+  await expect(line(page)).toContainText('1 accepted choice hidden');
+});
+
+test('an accepted choice with a comment that has no outcome yet stays on the page', async ({ page }) => {
+  const s = await serve(NESTED, { answers: [{ note: 'settled', verdict: 'accept', comment: 'Fine, but why?' }] });
+  await page.goto(s.url);
+  await ready(page);
+  await expect(item(page, 'note:settled')).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
+});
+
+test('while Hide finished items is on, the section doesn\'t promise the accepted choices under All', async ({ page }) => {
+  const s = await serve(NESTED, { answers: [{ note: 'settled', verdict: 'accept' }] });
+  await page.goto(s.url);
+  await ready(page);
+  await expect(line(page)).toContainText('1 accepted choice hidden');
+  await page.locator('.pw-pill').click();
+  await page.locator('.pw-filter').click();
+  await page.keyboard.press('Escape');
+  await expect(line(page)).toHaveCount(0);
+  await expect(item(page, 'note:settled')).toBeHidden();
+});

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { joinTicks, moveTicks, readReview, splitTicks, updateReview } from '../src/review-files.mjs';
+import { dropGoneTicks, joinTicks, moveTicks, readReview, splitTicks, updateReview } from '../src/review-files.mjs';
 import { docAdapter } from '../src/review-doc.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { query } from './gql.mjs';
@@ -109,6 +109,23 @@ test('the server: a tick saved from the page goes to ticks.yaml, its comment to 
     assert.equal((await answer(s, { target: 'on:r' }, r.version)).errors, null);
     assert.deepEqual(yamlIn(dir, 'ticks.yaml').ticks, []);
     assert.deepEqual((await review(s)).answers, []);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a tick on something no longer in the plan goes from ticks.yaml when the server reads the plan, and isn\u2019t reported as an answer', async () => {
+  const dir = tempDir();
+  cpSync(path.join(HERE, 'fixture'), dir, { recursive: true });
+  write(dir, 'ticks.yaml', 'ticks:\n  - { on: r, cases: reviewed, reviewed-hash: h }\n  - { on: gone, cases: reviewed, reviewed-hash: h }\n');
+  const log = [];
+  const s = await startServer(dir, { adapter, port: 0, out: () => {}, log: (l) => log.push(l), watchFiles: false });
+  try {
+    assert.deepEqual(yamlIn(dir, 'ticks.yaml').ticks.map((t) => t.on), ['r']);
+    assert.ok(log.some((l) => /removed the tick on "on:gone"/.test(l)), log.join('\n'));
+    const stale = (await query(s, '{ review { stale { answers { reason } } } }')).data.review.stale.answers;
+    assert.deepEqual(stale, []);
+    assert.equal(dropGoneTicks(path.join(dir, 'review'), adapter.targets({})).length, 0, 'nothing more to drop');
   } finally {
     await s.close();
   }
