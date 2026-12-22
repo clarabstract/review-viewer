@@ -40,6 +40,7 @@ import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, w
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
+  TICKS, moveTicks, readReview, updateReview,
 } from './review-files.mjs';
 import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
@@ -349,27 +350,40 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
 
   // what the reviewer has said: the server's own copy, written on every change,
   // and read again when the file changes (the outcome command writes it too)
-  let answers = readAnswers(reviewDir);
+  // (with the "cases checked" ticks in ticks.yaml joined in: readReview in
+  // review-files.mjs; ticks an older version saved in answers.yaml move there first)
+  const takeOldTicks = () => {
+    try {
+      const n = moveTicks(reviewDir);
+      if (n) log(`Moved ${n} "cases checked" tick${n === 1 ? '' : 's'} from answers.yaml to ${TICKS}`);
+    } catch (e) {
+      log(`Could not move the ticks in answers.yaml to ${TICKS}: ${e.message}`);
+    }
+  };
+  takeOldTicks();
+  let answers = readReview(reviewDir);
   let answersProblem = null;
   const loadAnswers = () => {
     try {
-      answers = readAnswers(reviewDir);
+      takeOldTicks();
+      answers = readReview(reviewDir);
       answersProblem = null;
     } catch (e) {
       answersProblem = e.message; // keep the last good copy and say so
     }
     return answers;
   };
-  // Changes answers.yaml under its lock (file-update.mjs): fn gets the answers
-  // as they are on disk then, since a command may have written since, and
-  // returns the new list (or the same one, to write nothing). Locks are only
-  // ever nested in one order, questions.yaml, then the provenance record, then
-  // answers.yaml, so two writers can't wait on each other.
+  // Changes answers.yaml and ticks.yaml under their locks (file-update.mjs):
+  // fn gets the answers with their ticks as they are on disk then, since a
+  // command may have written since, and returns the new list (or the same
+  // one, to write nothing). Locks are only ever nested in one order,
+  // questions.yaml, then the provenance record, then answers.yaml, then
+  // ticks.yaml, so two writers can't wait on each other.
   // `fresh`: the target of a verdict given just now (finding-records.mjs).
   const changeAnswers = (fn, { fresh = null } = {}) => {
     try {
       const { targets } = plan();
-      answers = updateAnswers(reviewDir, (list) => {
+      answers = updateReview(reviewDir, (list) => {
         const next = fn(list);
         if (!next || next === list) return next;
         return targets.findings?.length ? stamp(targets, list, next, { fresh, items: attentionState(targets)?.items }) : next;
@@ -660,7 +674,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     for (const s of staleQuestions(c.targets, lastQuestions)) log(`questions.yaml: question ${s.id} points at something that no longer exists (${s.reason})`);
     for (const a of answers) {
       const why = casesState(c.targets, a);
-      if (why) log(`answers.yaml: the cases of ${a.on} are marked reviewed, but ${why === 'changed' ? 'they changed since' : 'what was reviewed was not recorded'}; they count as unreviewed`);
+      if (why) log(`${TICKS}: the cases of ${a.on} are marked reviewed, but ${why === 'changed' ? 'they changed since' : 'what was reviewed was not recorded'}; they count as unreviewed`);
     }
   };
 
@@ -1187,7 +1201,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       if (!f) return planChanged(), questionsChanged(), answersChanged();
       if (isPlan(relOf(reviewBase, f))) planChanged();
       else if (f === QUESTIONS) questionsChanged();
-      else if (f === ANSWERS) answersChanged();
+      else if (f === ANSWERS || f === TICKS) answersChanged();
       else if (f === MARK) checkRevision();
       else if (att && [att.provenance, att.findingDecisions].includes(relOf(reviewBase, f))) soon('provenance', pushState); // the popup says where a specialist's review stands
     });

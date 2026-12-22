@@ -1,5 +1,6 @@
 // The review server's two working files, review/answers.yaml and
-// review/questions.yaml (and seen.yaml): reading, checking, and changing them
+// review/questions.yaml (and seen.yaml), and the reviewer's ticks, a record
+// in review/ticks.yaml: reading, checking, and changing them
 // under a lock, so the server and the commands can't lose each other's writes.
 // See references/review-answers-format.md.
 
@@ -163,6 +164,131 @@ function parseList(text, file, key) {
 
 export const readAnswers = (reviewDir) => readList(reviewDir, ANSWERS, 'answers');
 export const readQuestions = (reviewDir) => readList(reviewDir, QUESTIONS, 'questions');
+
+// ---- Ticks -------------------------------------------------------------------
+// review/ticks.yaml: the reviewer's "cases checked" ticks, one entry per item,
+//   ticks:
+//     - on: requirements.auth.valid-token
+//       cases: reviewed
+//       reviewed-hash: 4gitJDxBLrw3UyVv   # what the tick covers, as it read then
+// A record, kept for good: unlike answers.yaml, which the agent applies and
+// may delete, nothing removes a tick but the reviewer taking it back. The
+// server and the page see one list, the answers with their ticks joined in
+// (joinTicks); a save is split back into the two files (splitTicks).
+// Ticks saved before this file existed are in answers.yaml; moveTicks moves
+// them here, once, the first time the server reads the files.
+
+export const TICKS = 'ticks.yaml';
+// what of an entry is its tick
+export const TICK_FIELDS = ['cases', 'reviewed-hash'];
+HEADER[TICKS] = ' The reviewer\'s "cases checked" ticks, written by the review server. A record:\n commit it with the review. reviewed-hash is what the tick covers, as it read then.';
+
+export const readTicks = (reviewDir) => readList(reviewDir, TICKS, 'ticks');
+export const updateTicks = (reviewDir, fn) => updateList(reviewDir, TICKS, 'ticks', fn);
+
+const hasTick = (e) => isObject(e) && e.cases === 'reviewed';
+// an entry's tick, as stored in ticks.yaml, or null
+export function tickOf(e) {
+  if (!hasTick(e)) return null;
+  const out = {};
+  for (const k of ADDRESS_FIELDS) if (e[k] !== undefined && e[k] !== null) out[k] = e[k];
+  for (const k of TICK_FIELDS) if (e[k] !== undefined) out[k] = e[k];
+  return out;
+}
+// an entry without its tick
+export function withoutTick(e) {
+  if (!isObject(e)) return e;
+  const out = { ...e };
+  for (const k of TICK_FIELDS) delete out[k];
+  return out;
+}
+
+// One list: each answer with the tick on the same target joined in, then the
+// ticks with no answer, in their file's order.
+export function joinTicks(answers, ticks) {
+  const byId = new Map();
+  for (const t of ticks) if (hasTick(t)) byId.set(targetId(t), t);
+  const used = new Set();
+  const out = answers.map((a) => {
+    if (!isObject(a)) return a;
+    const id = targetId(a);
+    const t = byId.get(id);
+    if (!t) return withoutTick(a); // only ticks.yaml says what is ticked
+    used.add(id);
+    return { ...withoutTick(a), ...tickOf(t) };
+  });
+  for (const [id, t] of byId) if (!used.has(id)) out.push(tickOf(t));
+  return out;
+}
+
+// The joined list split back into the two files' lists: { answers, ticks }.
+export function splitTicks(list) {
+  const answers = [];
+  const ticks = [];
+  for (const e of list) {
+    if (!isObject(e)) {
+      answers.push(e);
+      continue;
+    }
+    const t = tickOf(e);
+    if (t) ticks.push(t);
+    const rest = withoutTick(e);
+    if (hasContent(rest)) answers.push(rest);
+  }
+  return { answers, ticks };
+}
+
+const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Moves ticks saved in answers.yaml (before ticks.yaml existed) into
+// ticks.yaml: a tick already there for the same target is kept, the old one
+// dropped. Both files under their locks, answers.yaml's first (the order
+// changeReview takes them in). Returns how many ticks were moved.
+export function moveTicks(reviewDir) {
+  if (!existsSync(path.join(reviewDir, ANSWERS))) return 0;
+  if (!readAnswers(reviewDir).some(hasTick)) return 0; // the usual case, without taking a lock
+  let moved = 0;
+  updateAnswers(reviewDir, (list) => {
+    const old = list.filter(hasTick);
+    if (!old.length) return undefined;
+    updateTicks(reviewDir, (ticks) => {
+      const have = new Set(ticks.filter(hasTick).map(targetId));
+      const add = old.filter((e) => !have.has(targetId(e))).map(tickOf);
+      moved = add.length;
+      return add.length ? [...ticks, ...add] : undefined;
+    });
+    return list.map(withoutTick).filter((e) => !isObject(e) || hasContent(e));
+  });
+  return moved;
+}
+
+// The answers with their ticks joined in, as the server has them.
+export const readReview = (reviewDir) => joinTicks(readAnswers(reviewDir), readTicks(reviewDir));
+
+// Changes the joined list under both files' locks (answers.yaml's, then
+// ticks.yaml's): fn gets it as it is on disk and returns the new list (the
+// same list, or undefined, to write nothing). Each file is written only if
+// its part changed. Returns the joined list as it now stands.
+export function updateReview(reviewDir, fn) {
+  let now;
+  updateAnswers(reviewDir, (answers) => {
+    let nextAnswers;
+    updateTicks(reviewDir, (ticks) => {
+      const joined = joinTicks(answers, ticks);
+      const next = fn(joined);
+      if (next === undefined || next === joined) {
+        now = joined;
+        return undefined;
+      }
+      now = next;
+      const split = splitTicks(next);
+      if (!sameList(split.answers, answers)) nextAnswers = split.answers;
+      return sameList(split.ticks, ticks) ? undefined : split.ticks;
+    });
+    return nextAnswers;
+  });
+  return now;
+}
 
 // ---- Checking --------------------------------------------------------------
 
