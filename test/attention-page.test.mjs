@@ -123,7 +123,7 @@ test('a note marked Look: the mark is a button that opens, and corrects, the rat
   const impact = p.pop().querySelector('select[aria-label="Impact"]');
   impact.value = 'low';
   impact.dispatchEvent(new p.window.Event('change', { bubbles: true }));
-  assert.deepEqual(p.calls, [['setFactor', { target: 'on:parts.runner', factor: 'impact', value: 'low' }]]);
+  assert.deepEqual(p.calls, [['setFactor', { target: 'on:parts.runner', factor: 'impact', value: 'low', seen: 'v1' }]]);
 });
 
 test('a marked note with no rating behind it says so, with or without a ratings file, and survives new state', async () => {
@@ -255,7 +255,7 @@ test('the decision typed in the panel is saved, and the popup then shows it as d
   [...p.pop().querySelectorAll('button')].find((b) => b.textContent === 'Save as decided').click();
   await settle();
   await waitFor(() => !p.pop().querySelector('.rv-att-find'), { message: 'the panel never went' });
-  assert.deepEqual(p.calls.filter(([n]) => n === 'sayDecision'), [['sayDecision', 'on:parts.runner', 'Use the runner as is']]);
+  assert.deepEqual(p.calls.filter(([n]) => n === 'sayDecision'), [['sayDecision', 'on:parts.runner', 'Use the runner as is', 'v1']]);
   assert.match(p.pop().textContent, /You decided it, in your words here, 2026-12-13:Use the runner as is/);
 });
 
@@ -271,5 +271,5 @@ test('a found quote is taken with That\'s it, and a refused save says why in the
   [...p.pop().querySelectorAll('button')].find((b) => /That’s it/.test(b.textContent)).click();
   await settle();
   await waitFor(() => /Not saved: It changed/.test(p.pop().querySelector('.rv-att-find').textContent), { message: 'the refusal was never said' });
-  assert.deepEqual(p.calls.filter(([n]) => n === 'actOnProposal'), [['actOnProposal', { question: 'q1', action: 'use', fp: 'f1' }]]);
+  assert.deepEqual(p.calls.filter(([n]) => n === 'actOnProposal'), [['actOnProposal', { question: 'q1', action: 'use', fp: 'f1', seen: 'v1' }]]);
 });

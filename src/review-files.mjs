@@ -440,6 +440,16 @@ export function carryProposedBy(entries, entry) {
   return out;
 }
 
+// ---- Dismissals -----------------------------------------------------------------
+// review/dismissals.yaml: each finding the reviewer dismissed on the page, with
+// the sum of the wording they dismissed. The answer in answers.yaml is what
+// counts; this only says that there was one, so that an edit that loses it
+// makes the finding wait (keptDismissals and findingJudge in finding-records.mjs).
+export const DISMISSALS = 'dismissals.yaml';
+HEADER[DISMISSALS] = ' The findings the reviewer dismissed, kept by the review server so that a\n dismissal lost from answers.yaml is noticed. Never edit it or check it in.';
+export const readDismissals = (reviewDir) => readList(reviewDir, DISMISSALS, 'dismissals');
+export const updateDismissals = (reviewDir, fn) => updateList(reviewDir, DISMISSALS, 'dismissals', fn);
+
 // ---- What was reviewed ------------------------------------------------------
 // A "cases: reviewed" tick is for the item as it read then. The server stores
 // a hash of what the tick covers (the target's `reviewed`) with the tick

@@ -265,7 +265,7 @@ test('a proposed answer: Use records it on the server; a refusal is said as it i
   assert.match(panel.querySelector('.th-prop-on').textContent, /^Would record on the note “Pick A”:$/);
   panel.querySelector('[data-prop="use"]').click();
   await p.waitFor(() => panel.querySelector('.th-prop-status')?.textContent.startsWith('Not recorded'), 'the refusal was never said');
-  assert.deepEqual(p.server.posts.at(-1), ['actOnProposal', { question: 'q1', action: 'use', fp: 'f1' }]);
+  assert.deepEqual(p.server.posts.at(-1), ['actOnProposal', { question: 'q1', action: 'use', fp: 'f1', seen: 'v1' }]);
   assert.equal(panel.querySelector('.th-prop-status').textContent, 'Not recorded: it has changed since the page showed it.');
   answer = () => ({ entry: { note: 'A', verdict: 'overrule', comment: 'A template is enough.', 'proposed-by': 'q1' }, question: { ...q, proposalView: { ...pv, status: 'used' } } });
   panel.querySelector('[data-prop="use"]').click();

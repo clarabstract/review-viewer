@@ -22,10 +22,11 @@
 //                     returns what it filed instead of asking twice.
 //   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
 import { useApolloClient, useMutation } from '@apollo/client/react';
 import { doc } from '../client/apollo.mjs';
 import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN, REVIEW as REVIEW_QUERY } from '../client/documents.mjs';
+import { ActionsContext } from '../doc/context.mjs';
 import { entryWith, targetOf } from './review-index.mjs';
 
 const REVIEW = { __typename: 'Review' };
@@ -150,8 +151,9 @@ export function useAsk() {
 
 export function useActOnProposal() {
   const [mutate] = useMutation(doc(ACT_ON_PROPOSAL));
+  const seenVersion = useContext(ActionsContext)?.verdictVersion ?? null; // what is recorded is on what this page shows
   return (question, action, fp) => mutate({
-    variables: { question, action, fp },
+    variables: { question, action, fp, seenVersion },
     update: (cache, { data }) => putAnswer(cache, data && data.actOnProposal.answer),
   }).then((r) => r.data.actOnProposal);
 }

@@ -17,10 +17,11 @@
 //   back-of     the outcome that handed it back to the reviewer, kept while
 //               later ones only answer a comment
 //   factors-of  the wording the reviewer corrected the rating of
-//   of          in the skill's provenance entry: the wording it decided on
+//   of          in the skill's provenance entry, and on a decision the reviewer
+//               typed or confirmed on the page: the wording it decided on
 //
 // All are written here (stamp) except `of`, which the thread recording a
-// decision copies from the `findings` command. markOutdated says which don't
+// decision copies from the `findings` command, and the server puts on the reviewer's own. markOutdated says which don't
 // hold, for select-review.mjs, as the answer's derived field `outdated`. A
 // record from before sums were kept can't be told from one that changed, so
 // it doesn't count either, and `outdated` says so ('unrecorded:verdict').
@@ -129,10 +130,14 @@ export function replyStatus(targets, entry) {
   return entry.status === ANSWERED ? ANSWERED : 'not-fixed';
 }
 
+// Whether finding `f` was dismissed as it reads now, by the dismissals the
+// server kept, and its answer doesn't say so any more: an edit of answers.yaml lost it.
+const lostDismissal = (dismissals, f, answer) => answer?.verdict !== 'overrule' && dismissals.some((d) => isObject(d) && d.finding === f.finding && dismissalHolds(d, f));
+
 // Which of an entry's records don't hold: for a finding, of 'verdict',
 // 'outcome', 'factors' and 'comment' (it has no answer); for an approved
 // list, the ids of the findings it doesn't cover. [] when all do. Each that has no sum at all is named once more, as 'unrecorded:<which>'.
-function outdatedOf(targets, entry, answers, items) {
+function outdatedOf(targets, entry, answers, items, dismissals) {
   if (entry.finding != null) {
     const f = (targets.findings ?? []).find((x) => x.finding === entry.finding);
     if (!f) return [];
@@ -147,26 +152,52 @@ function outdatedOf(targets, entry, answers, items) {
   if (entry.at == null || entry.verdict !== 'accept') return [];
   const covers = isObject(entry['verdict-of']) ? entry['verdict-of'] : {};
   return [
-    ...(targets.findings ?? []).filter((f) => f.listId === `at:${entry.at}` && covers[f.finding] !== agreementSum(f, answers.get(idOf(f)), items?.[idOf(f)])).map((f) => f.finding),
+    ...(targets.findings ?? []).filter((f) => f.listId === `at:${entry.at}` && (covers[f.finding] !== agreementSum(f, answers.get(idOf(f)), items?.[idOf(f)]) || lostDismissal(dismissals, f, answers.get(idOf(f))))).map((f) => f.finding),
     ...(isObject(entry['verdict-of']) ? [] : ['unrecorded:verdict']),
   ];
 }
 
 // The answers with `outdated` on each one on a finding or a list: what of it doesn't hold, [] when all does.
-export function markOutdated(targets, list, items = {}) {
+// `dismissals`: those the server kept; an approved list doesn't cover a finding whose dismissal was lost.
+export function markOutdated(targets, list, items = {}, dismissals = []) {
   const answers = entriesOf(list);
   return (list ?? []).map((e) => {
     if (!isObject(e)) return e;
     const { outdated: _sent, ...entry } = e;
-    const outdated = outdatedOf(targets, entry, answers, items);
+    const outdated = outdatedOf(targets, entry, answers, items, dismissals);
     return entry.finding != null || entry.at != null ? { ...entry, outdated } : entry;
   });
 }
 
+// The dismissals the server keeps beside the answers (review-files.mjs) after
+// a save that made `before` into `after`: a dismissal goes only when the save
+// takes it back, gives another verdict or approves the list. One that isn't in `before` either was
+// lost from the file by something else, so it stays. `kept`, the list as it
+// was, when nothing changes.
+export function keptDismissals(kept, before, after) {
+  const was = entriesOf(before);
+  const now = entriesOf(after);
+  const dismissed = (e) => e?.verdict === 'overrule';
+  const next = new Map(kept.filter((d) => isObject(d) && d.finding != null).map((d) => [d.finding, d]));
+  for (const [id, e] of was) if (dismissed(e) && !dismissed(now.get(id))) next.delete(e.finding);
+  for (const [id, e] of [...now].sort(([, a], [, b]) => (a.finding != null) - (b.finding != null))) { // the lists first
+    if (e.finding == null) {
+      // the list approved just now: with it, each finding in it that the page showed as not dismissed
+      if (e.verdict === 'accept' && isObject(e['verdict-of']) && e['verdict-at'] !== was.get(id)?.['verdict-at']) for (const f of Object.keys(e['verdict-of'])) next.delete(f);
+      continue;
+    }
+    if (!dismissed(e)) {
+      if (e.verdict && e.verdict !== was.get(id)?.verdict) next.delete(e.finding);
+    } else if (e['verdict-of'] != null) next.set(e.finding, { finding: e.finding, 'verdict-of': e['verdict-of'] });
+  }
+  const out = [...next.values()];
+  return same(out, kept) ? kept : out;
+}
+
 // What attentionView needs to judge a finding's rating and the decision on
-// record for it: { sum(id), staleFactors(id): null, 'changed' or 'unrecorded', alone(name) }.
-// `alone`: the specialists that decide alone (decidesAlone in reviewer.mjs).
-export function findingJudge(targets, answers, alone) {
+// record for it: { sum(id), staleFactors(id): null, 'changed' or 'unrecorded', alone(name), lostDismissal(id) }.
+// `alone`: the specialists that decide alone (decidesAlone in reviewer.mjs). `dismissals`: those the server kept.
+export function findingJudge(targets, answers, alone, dismissals = []) {
   const byId = new Map((targets.findings ?? []).map((f) => [idOf(f), f]));
   const now = entriesOf(answers);
   return {
@@ -177,5 +208,6 @@ export function findingJudge(targets, answers, alone) {
       return a['factors-of'] == null ? 'unrecorded' : 'changed';
     },
     alone: (name) => alone.has(specialistKey(name)),
+    lostDismissal: (id) => byId.has(id) && lostDismissal(dismissals, byId.get(id), now.get(id)),
   };
 }

@@ -211,7 +211,9 @@ test('the page has the ratings of both files, and a finding can be corrected up 
   try {
     const levels = async () => Object.fromEntries((await query(s, '{ review { attention { items { target level } } } }')).data.review.attention.items.map((i) => [i.target, i.level]));
     assert.deepEqual(await levels(), { 'on:doc': 'review', 'finding:look': 'review', 'finding:maybe': 'maybe', 'finding:skip': 'skip', 'finding:shut': 'review' });
-    const set = (target, factor_, value) => query(s, 'mutation($t: ID!, $f: String!, $v: String!) { setFactor(target: $t, factor: $f, value: $v) { rating { level } } }', { t: target, f: factor_, v: value });
+    // each on the page as it was opened: the levels the corrections before it changed don't make it out of date
+    const p = (await query(s, '{ review { version } }')).data.review.version;
+    const set = (target, factor_, value) => query(s, 'mutation($t: ID!, $f: String!, $v: String!, $p: String) { setFactor(target: $t, factor: $f, value: $v, seenVersion: $p) { rating { level } } }', { t: target, f: factor_, v: value, p });
     assert.equal((await set('finding:skip', 'decided', 'no')).data.setFactor.rating.level, 'maybe');
     assert.equal((await set('finding:skip', 'impact', 'high')).data.setFactor.rating.level, 'review');
     assert.equal((await set('finding:look', 'impact', 'low')).data.setFactor.rating.level, 'maybe');
@@ -272,7 +274,7 @@ test('a finding rated in review/attention.json counts for nothing, alone or besi
 });
 
 test('a decision the reviewer typed is printed with the finding it lets go ahead, and the thread is told to do it', async () => {
-  const decision = { quote: 'Refuse it with NOT_FOUND, never commit', date: '2026-12-22', how: 'typed' };
+  const decision = { quote: 'Refuse it with NOT_FOUND, never commit', date: '2026-12-22', how: 'typed', of: sumOf('look') };
   const dir = folder({ answers: [{ finding: 'look', factors: { decided: 'yes' }, decision }] });
   const r = await findingsNow(dir, { adapter, ...people(dir) });
   const look = r.findings.find((f) => f.id === 'look');

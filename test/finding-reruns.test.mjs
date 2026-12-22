@@ -4,7 +4,7 @@
 // `findings` command and the page served from the same folder must agree on
 // every finding and on how many wait.
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -15,7 +15,7 @@ import { REVIEW } from '../src/client/documents.mjs';
 import { commentSum, findingSum, stamp } from '../src/finding-records.mjs';
 import { folderReader } from '../src/readers.mjs';
 import { docAdapter, docTargets } from '../src/review-doc.mjs';
-import { findingsNow, markRevising, outcome, runCli, startServer } from '../src/review-server.mjs';
+import { findingsNow, markRevising, outcome, reply, runCli, startServer } from '../src/review-server.mjs';
 import { decidesAlone } from '../src/reviewer.mjs';
 import { selectReview } from '../src/select-review.mjs';
 import { indexReview } from '../src/ui/review-index.mjs';
@@ -44,7 +44,7 @@ const docOf = (text) => {
 const adapter = docAdapter({
   ...stub, doc: (m) => m.doc, targets: undefined, render: undefined, check: undefined,
   load: (dir, reader = folderReader(dir)) => ({ model: { doc: docOf(reader.exists(FINDINGS) ? reader.read(FINDINGS) : 'findings: []') }, lines: [] }),
-  files: { ...stub.files, snapshot: () => [FINDINGS], state: () => true },
+  files: { ...stub.files, snapshot: () => [FINDINGS], state: () => true, watch: [FINDINGS] },
   attention: { ...stub.attention, file: ['review/attention.json', { file: 'review/findings-attention.json', of: FINDINGS }], targetOf: (ref) => (ref.startsWith('finding:') ? ref : `on:${ref}`) },
 });
 const textOf = (found, run = 1) => JSON.stringify({ run, findings: Object.entries(found).map(([id, text]) => ({ id, text })) });
@@ -71,7 +71,7 @@ function folder({ now, was = now, rated = {}, answers = [], provenance = null, o
   return dir;
 }
 const who = (dir) => ({ reviewersRoot: path.join(dir, 'people'), reviewer: 'ann' });
-const serve = (dir) => startServer(dir, { adapter, ...who(dir), out: () => {}, log: () => {}, watchFiles: false });
+const serve = (dir, watchFiles = false) => startServer(dir, { adapter, ...who(dir), out: () => {}, log: () => {}, watchFiles });
 
 // What both say, after checking that they say the same.
 async function both(dir, name) {
@@ -220,8 +220,8 @@ test('approving again covers what came since; a verdict on a page that is out of
 const ANSWERS = 'mutation($i: AnswerInput!, $v: String) { answer(input: $i, seenVersion: $v) { verdict comment outdated } }';
 const versionOf = async (s) => (await query(s, '{ review { version } }')).data.review.version;
 const doesOf = async (dir) => Object.fromEntries((await findingsNow(dir, { adapter, ...who(dir) })).findings.map((f) => [f.id, f.does]));
-const serving = async (dir, fn) => {
-  const s = await serve(dir);
+const serving = async (dir, fn, watch = false) => {
+  const s = await serve(dir, watch);
   try {
     return await fn(s, (input, v) => query(s, ANSWERS, { i: input, v }));
   } finally {
@@ -454,8 +454,9 @@ test('records from before wording was kept are called that, and count once stamp
 test('a correction of a rating holds for the wording it was made on, and its sum is kept with it', async () => {
   const dir = folder({ now: ONE, rated: skip });
   await serving(dir, async (s) => {
-    await query(s, 'mutation { setFactor(target: "finding:a", factor: "impact", value: "high") { rating { level } } }');
-    await query(s, 'mutation { setFactor(target: "finding:a", factor: "decided", value: "no") { rating { level } } }');
+    const p = await versionOf(s);
+    await query(s, 'mutation($p: String) { setFactor(target: "finding:a", factor: "impact", value: "high", seenVersion: $p) { rating { level } } }', { p });
+    await query(s, 'mutation($p: String) { setFactor(target: "finding:a", factor: "decided", value: "no", seenVersion: $p) { rating { level } } }', { p });
   });
   assert.equal(stored(dir)['factors-of'], sum(ONE, 'a'));
   assert.equal((await both(dir, 'corrected')).does.a, 'wait');
@@ -483,4 +484,197 @@ test('which specialists decide alone, from the profile\'s table', () => {
   assert.deepEqual([...decidesAlone(table('| A | Specialist agent: Security | Yes |\n| B | ux | yes |\n| F | policy | Yes, except policy |\n| G | bold | **Yes** |\n| C | tests | No |\n| D | x | |\n| E | | Yes |'))], ['security', 'ux']);
   assert.deepEqual([...decidesAlone('| Specialist | Yes |\n| --- | --- |\n| a | Yes |')], []);
   assert.deepEqual([...decidesAlone(null)], []);
+});
+
+// ---- v0.28.1: fixes from the review of v0.28.0 ------------------------------------
+
+const OPEN_FILE = 'review/findings-provenance.yaml';
+const recorded = (dir, file = OPEN_FILE) => parse(readFileSync(path.join(dir, file), 'utf8'));
+const block = (outcome, over = {}, of = sum(ONE, 'a')) => ({ 'finding:a': { origin: 'own', of, 'specialist-review': { specialist: 'test adequacy', outcome, decision: 'd', why: 'w', ...over } } });
+
+test('a specialist\u2019s block holds a finding whoever its rating names, also one written on a decision of the reviewer\u2019s', async () => {
+  for (const outcome of ['needs-approval', 'cant-decide']) {
+    const why = outcome === 'cant-decide' ? /couldn\u2019t decide/ : /needs the reviewer\u2019s approval/;
+    for (const over of [{}, { specialist: undefined }, { specialist: 'nobody' }]) {
+      const r = await both(folder({ now: ONE, rated: skip, open: block(outcome, over) }), outcome);
+      assert.deepEqual(r.does, { a: 'wait', b: 'go' });
+      assert.match(r.cmd.findings[0].why, why);
+      assert.equal(r.cmd.findings[0].ignored, null);
+    }
+    // routed to another specialist it waits for that one; on another wording it is about nothing here
+    assert.equal((await both(folder({ now: ONE, rated: { a: item('skip', security), b: 'skip' }, open: block(outcome) }), outcome)).does.a, 'specialist');
+    assert.equal((await both(folder({ now: CHANGED, rated: skip, open: block(outcome) }), outcome)).does.a, 'go');
+    const told = { 'finding:a': { ...block(outcome)['finding:a'], origin: 'told', quote: 'q', date: '2026-12-22' } };
+    assert.equal((await both(folder({ now: ONE, rated: skip, open: told }), outcome)).does.a, 'wait');
+  }
+  // and it still can't let one go: decided, on a finding the rating doesn't send anywhere
+  assert.equal((await both(folder({ now: ONE, rated: look, open: block('decided', { specialist: 'security' }) }), 'decided')).does.a, 'wait');
+});
+
+test('test-adequacy, as the rater writes it, is the specialist test adequacy', async () => {
+  const r = await both(folder({ now: ONE, rated: { a: item('skip', { specialist: 'test-adequacy' }), b: 'look' }, open: block('needs-approval') }), 'kebab');
+  assert.equal(r.does.a, 'wait');
+  assert.equal(r.cmd.findings[0].ignored, null);
+  assert.ok(decidesAlone('| Specialist | Decides alone |\n| --- | --- |\n| Test adequacy | yes |').has('test adequacy'));
+});
+
+const correct = (s, id, factor, value, page) => query(s, 'mutation($t: ID!, $f: String!, $v: String!, $p: String) { setFactor(target: $t, factor: $f, value: $v, seenVersion: $p) { rating { level } } }', { t: `finding:${id}`, f: factor, v: value, p: page });
+const say = (s, id, text, page) => query(s, 'mutation($t: ID!, $x: String!, $p: String) { sayDecision(target: $t, text: $x, seenVersion: $p) { rating { level } } }', { t: `finding:${id}`, x: text, p: page });
+const change = (dir, text, rated) => {
+  const from = folder({ now: text, rated });
+  for (const f of ['findings.yaml', 'findings-attention.json']) writeFileSync(path.join(dir, 'review', f), readFileSync(path.join(from, 'review', f)));
+};
+// the same, under a server that watches the folder, once it has seen it
+const changeUnder = async (s, dir, text, rated) => {
+  const before = await versionOf(s);
+  change(dir, text, rated);
+  for (let i = 0; i < 100 && (await versionOf(s)) === before; i++) await new Promise((r) => { setTimeout(r, 50); });
+  assert.notEqual(await versionOf(s), before, 'the server never saw the change');
+};
+const refusedAsStale = ({ errors }) => {
+  assert.match(errors[0].message, /^Not saved: the findings have changed since this page was drawn\. Reload/);
+  assert.deepEqual([errors[0].extensions.code, errors[0].extensions.reload], ['CONFLICT', true]);
+};
+
+test('a correction or a decision on a finding is refused from a page that shows other words, and never from one that shows these', async () => {
+  const dir = folder({ now: ONE, rated: look });
+  await serving(dir, async (s) => {
+    const old = await versionOf(s);
+    await changeUnder(s, dir, CHANGED, look);
+    for (const page of [old, null, 'bogus']) {
+      refusedAsStale(await correct(s, 'a', 'decided', 'yes', page));
+      refusedAsStale(await say(s, 'a', 'Do as it suggests', page));
+    }
+    assert.deepEqual(await doesOf(dir), { a: 'wait', b: 'wait' });
+    assert.equal(existsSync(path.join(dir, OPEN_FILE)), false, 'nothing is recorded');
+    // b reads the same on the old page; and a level changed by a correction just before doesn't make a page old
+    assert.equal((await correct(s, 'b', 'decided', 'yes', old)).errors, null);
+    const now = await versionOf(s);
+    assert.equal((await correct(s, 'b', 'decided', 'no', now)).errors, null);
+    assert.equal((await correct(s, 'b', 'impact', 'low', now)).errors, null);
+    assert.equal((await say(s, 'a', 'Refuse it', now)).errors, null);
+    // what isn't a finding needs no version
+    assert.equal((await query(s, 'mutation { setFactor(target: "on:doc", factor: "impact", value: "low") { rating { level } } }')).errors?.[0]?.message ?? 'on:doc has no rating', 'on:doc has no rating');
+  }, true);
+  assert.deepEqual(recorded(dir)['finding:a'].of, sum(CHANGED, 'a'));
+  assert.equal(stored(dir).decision.of, sum(CHANGED, 'a'));
+});
+
+test('a found decision, or a proposed verdict on a finding or its list, is refused from a page that shows other words', async () => {
+  const dir = folder({ now: ONE, rated: look });
+  const use = (s, q, page) => query(s, 'mutation($q: ID!, $fp: String!, $p: String) { actOnProposal(question: $q, action: use, fp: $fp, seenVersion: $p) { question { id } } }', { q: q.id, fp: q.proposalView.fp, p: page });
+  await serving(dir, async (s) => {
+    const old = await versionOf(s);
+    await changeUnder(s, dir, CHANGED, look);
+    const asked = (await query(s, 'mutation { findDecision(target: "finding:a") { question { id } } }')).data.findDecision.question.id;
+    reply(dir, asked, 'Here.', { adapter, proposal: { quote: 'refuse it', date: '2026-12-01' } });
+    const onList = (await query(s, 'mutation { ask(target: "at:findings", text: "All of them?") { id } }')).data.ask.id;
+    reply(dir, onList, 'Yes.', { adapter, proposal: { verdict: 'accept' } });
+    let q;
+    let l;
+    for (let i = 0; i < 100 && !l?.proposalView; i++) { // the server reads what the command wrote
+      await new Promise((r) => { setTimeout(r, 50); });
+      [q, l] = (await query(s, '{ review { questions { id proposalView { fp } } } }')).data.review.questions;
+    }
+    refusedAsStale(await use(s, q, old));
+    refusedAsStale(await use(s, l, old));
+    refusedAsStale(await use(s, q, null));
+    assert.equal(existsSync(path.join(dir, OPEN_FILE)), false);
+    assert.equal((await use(s, q, await versionOf(s))).errors, null);
+    assert.equal((await use(s, l, await versionOf(s))).errors, null);
+  }, true);
+  assert.deepEqual(recorded(dir)['finding:a'], { origin: 'told', quote: 'refuse it', date: '2026-12-01', of: sum(CHANGED, 'a') });
+});
+
+const printed = async (dir) => {
+  const lines = [];
+  const { log } = console;
+  console.log = (l) => lines.push(l);
+  try { await runCli(['node', 'x', 'findings', dir, '--reviewers-root', path.join(dir, 'people'), '--reviewer', 'ann'], { adapter }); } finally { console.log = log; }
+  return lines;
+};
+
+test('what the reviewer decided is an instruction only for the wording they decided on', async () => {
+  const dir = folder({ now: ONE, rated: look });
+  await serving(dir, async (s) => { await say(s, 'a', 'Refuse it', await versionOf(s)); });
+  const told = recorded(dir)['finding:a'];
+  assert.deepEqual([told.origin, told.quote, told.of], ['told', 'Refuse it', sum(ONE, 'a')]);
+  const first = await printed(dir);
+  assert.match(first[0], /^GO a .*reviewer\u2019s own decision/);
+  assert.match(first[1], /^ {2}REVIEWER DECIDED \(.*\): Refuse it$/);
+  const never = async (d, name, does) => {
+    const lines = await printed(d);
+    assert.doesNotMatch(lines.join('\n'), /REVIEWER DECIDED|own decision|also said what to do/, name);
+    assert.match(lines[0], new RegExp(`^${does} a `), name);
+    assert.match(lines[1], /DECISION ON RECORD, NOT USED: the reviewer\u2019s own .*no instruction/, name);
+    await both(d, name);
+  };
+  // the id comes back with other words: the answer still there, gone, and the entry moved to the record (as commit-records.mjs does)
+  change(dir, CHANGED, skip);
+  await never(dir, 'answer there', 'WAIT');
+  writeFileSync(path.join(dir, 'review/answers.yaml'), 'answers: []\n');
+  await never(dir, 'answer gone', 'GO');
+  await never(folder({ now: CHANGED, rated: skip, provenance: { 'finding:a': told } }), 'moved', 'GO');
+  assert.match((await printed(folder({ now: ONE, rated: skip, provenance: { 'finding:a': told } })))[1], /REVIEWER DECIDED/, 'moved, the same words');
+  // one from before v0.28.1 says no wording
+  const { of: _of, ...old } = told;
+  await never(folder({ now: ONE, rated: skip, open: { 'finding:a': old } }), 'no of', 'GO');
+  await never(folder({ now: ONE, rated: look, answers: [{ finding: 'a', factors: { decided: 'yes' }, decision: { quote: 'Refuse it', date: '2026-12-01', how: 'typed' } }] }), 'no of, corrected by it', 'WAIT');
+  // corrected again on the new wording: the decision is still of the old one
+  await never(folder({ now: CHANGED, rated: look, answers: [{ finding: 'a', factors: { decided: 'yes' }, decision: { quote: 'Refuse it', date: '2026-12-01', how: 'typed', of: sum(ONE, 'a') } }] }), 'corrected since', 'WAIT');
+});
+
+test('a dismissal lost from answers.yaml makes the finding wait; one taken back, or of other words, doesn\u2019t', async () => {
+  const dir = folder({ now: ONE, rated: skip });
+  const file = path.join(dir, 'review/answers.yaml');
+  await serving(dir, async (s, save) => {
+    await save({ target: 'finding:a', verdict: 'overrule' }, await versionOf(s));
+    assert.equal((await doesOf(dir)).a, 'dismissed');
+    const kept = readFileSync(file, 'utf8');
+    for (const text of ['answers: []\n', 'answers:\n', '# nothing\n', '{}\n', null]) {
+      if (text === null) rmSync(file); else writeFileSync(file, text);
+      const r = await both(dir, String(text));
+      assert.deepEqual(r.does, { a: 'wait', b: 'go' }, String(text));
+      assert.match(r.cmd.findings[0].why, /was dismissed on the review page, and that answer has gone from review\/answers\.yaml/);
+    }
+    // a save on something else doesn't forget it
+    await save({ target: 'finding:b', comment: 'x' });
+    assert.equal((await doesOf(dir)).a, 'wait');
+    writeFileSync(file, kept);
+    assert.equal((await doesOf(dir)).a, 'dismissed');
+    await save({ target: 'finding:a', verdict: null }, await versionOf(s));
+    assert.deepEqual(await doesOf(dir), { a: 'go', b: 'go' }, 'taken back');
+    // lost, then agreed to
+    await save({ target: 'finding:a', verdict: 'overrule' }, await versionOf(s));
+    writeFileSync(file, 'answers: []\n');
+    await save({ target: 'finding:a', verdict: 'accept' }, await versionOf(s));
+    assert.equal((await doesOf(dir)).a, 'go');
+    writeFileSync(file, 'answers: []\n');
+    assert.equal((await doesOf(dir)).a, 'go', 'the agreement took its place');
+    await save({ target: 'finding:a', verdict: 'overrule' }, await versionOf(s));
+  });
+  writeFileSync(file, 'answers: []\n');
+  change(dir, CHANGED, skip);
+  assert.equal((await both(dir, 'other words')).does.a, 'go');
+  // a list approved before or after the dismissal doesn't let it go once that is lost, rated or not; approved again since, it does
+  for (const rated of [look, {}]) {
+    const listed = folder({ now: ONE, rated, answers: [...APPROVED, { finding: 'a', verdict: 'overrule' }] });
+    await serving(listed, async (s, save) => {
+      const all = parse(readFileSync(path.join(listed, 'review/answers.yaml'), 'utf8')).answers;
+      writeFileSync(path.join(listed, 'review/answers.yaml'), JSON.stringify({ answers: all.filter((e) => e.finding !== 'a') }));
+      assert.deepEqual((await both(listed, 'in an approved list')).does, { a: 'wait', b: 'go' });
+      await save({ target: 'at:findings', verdict: null }, await versionOf(s));
+      await save({ target: 'at:findings', verdict: 'accept' }, await versionOf(s));
+      assert.deepEqual((await both(listed, 'approved again')).does, { a: 'go', b: 'go' });
+    });
+  }
+  // one from before the record was kept is in it once a server has started
+  const before = folder({ now: ONE, rated: skip, answers: [{ finding: 'a', verdict: 'overrule' }] });
+  await serving(before, async () => {});
+  writeFileSync(path.join(before, 'review/answers.yaml'), 'answers:\n');
+  assert.equal((await both(before, 'an older dismissal')).does.a, 'wait');
+  writeFileSync(path.join(dir, 'review/dismissals.yaml'), '{oops');
+  const r = await both(dir, 'unreadable');
+  assert.ok(r.cmd.broken.some((b) => /dismissals\.yaml can\u2019t be read/.test(b)));
+  assert.equal(r.does.a, 'wait');
 });

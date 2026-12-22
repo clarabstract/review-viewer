@@ -252,6 +252,7 @@ export function Panel({ under = 0 }) {
   const spots = useContext(SpotsContext);
   const drafts = useContext(DraftsContext);
   const act = useActOnProposal();
+  const { reload } = useLive();
   // what it shows: which target, which box, where it opened, and what the next draw does (focus, submitted)
   const [{ panel: open }, setOverlays] = useContext(OverlaysContext);
   const [about, setView] = useState(CLOSED);
@@ -494,7 +495,7 @@ export function Panel({ under = 0 }) {
     }, (err) => {
       // a refusal (out of date, changed since shown) is said as it is; a failed save can be retried
       const refused = err && err.errors && err.errors.some((x) => x.extensions && x.extensions.code === 'CONFLICT');
-      sayProp(qid, refused ? { text: failText('Not recorded', err) } : { text: failText('Not saved', err, 'Nothing was recorded; the proposal is kept.'), retry: action });
+      sayProp(qid, refused ? { text: needsReload(err) ? <>{`${failText('Not recorded', err)} `}<button type="button" className="th-prop-btn" onClick={() => reload()}>Reload</button></> : failText('Not recorded', err) } : { text: failText('Not saved', err, 'Nothing was recorded; the proposal is kept.'), retry: action });
     });
   }
   const onProp = (qid, action, fp) => (action === 'edit' ? editFirst(qid) : proposal(qid, action, fp));

@@ -126,8 +126,8 @@ const ASKED_QUESTION = /* GraphQL */ `
 `;
 
 export const SET_FACTOR = /* GraphQL */ `
-  mutation SetFactor($target: ID!, $factor: String!, $value: String!) {
-    setFactor(target: $target, factor: $factor, value: $value) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  mutation SetFactor($target: ID!, $factor: String!, $value: String!, $seenVersion: String) {
+    setFactor(target: $target, factor: $factor, value: $value, seenVersion: $seenVersion) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
   }
   ${RATED_ANSWER}
   ${RATED_RATING}
@@ -141,16 +141,16 @@ export const FIND_DECISION = /* GraphQL */ `
 `;
 
 export const SAY_DECISION = /* GraphQL */ `
-  mutation SayDecision($target: ID!, $text: String!) {
-    sayDecision(target: $target, text: $text) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  mutation SayDecision($target: ID!, $text: String!, $seenVersion: String) {
+    sayDecision(target: $target, text: $text, seenVersion: $seenVersion) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
   }
   ${RATED_ANSWER}
   ${RATED_RATING}
 `;
 
 export const ACT_ON_PROPOSAL = /* GraphQL */ `
-  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!) {
-    actOnProposal(question: $question, action: $action, fp: $fp) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
+  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!, $seenVersion: String) {
+    actOnProposal(question: $question, action: $action, fp: $fp, seenVersion: $seenVersion) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
   }
   ${ASKED_QUESTION}
   ${RATED_ANSWER}

@@ -3357,8 +3357,8 @@ var ASKED_QUESTION = (
 var SET_FACTOR = (
   /* GraphQL */
   `
-  mutation SetFactor($target: ID!, $factor: String!, $value: String!) {
-    setFactor(target: $target, factor: $factor, value: $value) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  mutation SetFactor($target: ID!, $factor: String!, $value: String!, $seenVersion: String) {
+    setFactor(target: $target, factor: $factor, value: $value, seenVersion: $seenVersion) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
   }
   ${RATED_ANSWER}
   ${RATED_RATING}
@@ -3376,8 +3376,8 @@ var FIND_DECISION = (
 var SAY_DECISION = (
   /* GraphQL */
   `
-  mutation SayDecision($target: ID!, $text: String!) {
-    sayDecision(target: $target, text: $text) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
+  mutation SayDecision($target: ID!, $text: String!, $seenVersion: String) {
+    sayDecision(target: $target, text: $text, seenVersion: $seenVersion) { answer { ...RatedAnswerFields } rating { ...RatedRatingFields } }
   }
   ${RATED_ANSWER}
   ${RATED_RATING}
@@ -3386,8 +3386,8 @@ var SAY_DECISION = (
 var ACT_ON_PROPOSAL = (
   /* GraphQL */
   `
-  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!) {
-    actOnProposal(question: $question, action: $action, fp: $fp) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
+  mutation ActOnProposal($question: ID!, $action: ProposalAction!, $fp: String!, $seenVersion: String) {
+    actOnProposal(question: $question, action: $action, fp: $fp, seenVersion: $seenVersion) { question { ...AskedQuestionFields } answer { ...RatedAnswerFields } }
   }
   ${ASKED_QUESTION}
   ${RATED_ANSWER}
@@ -3888,7 +3888,7 @@ var CSS = [BARS_CSS, GIT_REFS_CSS, REVIEWER_SETTINGS_CSS, CHANGES_CSS, ATTENTION
 // src/ui/Attention.jsx
 import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from "@floating-ui/react";
 import { useMutation as useMutation2 } from "@apollo/client/react";
-import { Fragment as Fragment19, useContext as useContext22, useEffect as useEffect10, useMemo as useMemo14, useState as useState16 } from "react";
+import { Fragment as Fragment19, useContext as useContext23, useEffect as useEffect10, useMemo as useMemo14, useState as useState16 } from "react";
 
 // src/ui/error-text.mjs
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from "@apollo/client/errors";
@@ -3910,9 +3910,10 @@ var reasonText = (error) => String(typeof error === "string" ? error : errorText
 function failText(lead, error, after = "") {
   return `${lead}: ${reasonText(error)}.${after ? ` ${after}` : ""}`;
 }
+var needsReload = (error) => CombinedGraphQLErrors.is(error) && error.errors.some((e) => e.extensions?.reload === true);
 
 // src/ui/review-saves.mjs
-import { useCallback as useCallback8, useMemo as useMemo12, useState as useState14 } from "react";
+import { useCallback as useCallback8, useContext as useContext22, useMemo as useMemo12, useState as useState14 } from "react";
 import { useApolloClient as useApolloClient2, useMutation } from "@apollo/client/react";
 
 // src/ui/review-index.mjs
@@ -4045,7 +4046,7 @@ function Factor({ f, id, v, editable, finding, act }) {
 var hintKey = (id) => `att:${id}|hint`;
 var decisionKey = (id) => `att:${id}|decision`;
 function FindPanel({ id, q, asking, decided, act }) {
-  const { index } = useContext22(ReviewContext);
+  const { index } = useContext23(ReviewContext);
   const [status, setStatus] = useState16("");
   const hint = useDraft(hintKey(id), null, { about: () => `Where you decided on ${index.label(id)}` });
   const typed2 = useDraft(decisionKey(id), null, { about: () => `Your decision on ${index.label(id)}` });
@@ -4134,11 +4135,11 @@ function Attention() {
   const att = review && review.attention || null;
   const questions = review && review.questions || [];
   const items = useMemo14(() => Object.fromEntries((att && att.items || []).map((r) => [r.target, r])), [att]);
-  const open = useContext22(OpenPillContext);
-  const { togglePill } = useContext22(ActionsContext);
-  const drafts = useContext22(DraftsContext);
-  const spots = useContext22(SpotsContext);
-  const { ownChange } = useLive();
+  const open = useContext23(OpenPillContext);
+  const { togglePill, verdictVersion: seenVersion } = useContext23(ActionsContext);
+  const drafts = useContext23(DraftsContext);
+  const spots = useContext23(SpotsContext);
+  const { ownChange, reload } = useLive();
   const [finding, setFinding] = useState16({});
   const [putAside, setPutAside] = useState16({});
   const [setFactor] = useMutation2(doc(SET_FACTOR));
@@ -4168,7 +4169,7 @@ function Attention() {
       room
     ]
   });
-  const dismiss = useDismiss(context, { escapeKey: useContext22(TopmostContext) === "why", outsidePressEvent: "click" });
+  const dismiss = useDismiss(context, { escapeKey: useContext23(TopmostContext) === "why", outsidePressEvent: "click" });
   const { getFloatingProps } = useInteractions([dismiss]);
   const levelOf2 = (list, id) => list?.find((r) => r.target === id)?.page;
   const regroup = async (id, own) => {
@@ -4183,6 +4184,13 @@ function Attention() {
     if (typing && pill) togglePill({ ...open, el: pill });
     else if (pill && shown(pill)) pill.focus({ preventScroll: true });
   };
+  const notSavedText = (err, after) => /* @__PURE__ */ jsxs23(Fragment20, { children: [
+    ` ${failText("Not saved", err, after)}`,
+    needsReload(err) ? /* @__PURE__ */ jsxs23(Fragment20, { children: [
+      " ",
+      /* @__PURE__ */ jsx32("button", { type: "button", className: "rv-att-btn", onClick: () => reload(), children: "Reload" })
+    ] }) : null
+  ] });
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
     // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
@@ -4190,7 +4198,7 @@ function Attention() {
       setStatus(" Saving…");
       const before = items[id] ? items[id].page : null;
       const own = ownChange();
-      return setFactor({ variables: { target: id, factor, value } }).then((r) => {
+      return setFactor({ variables: { target: id, factor, value, seenVersion } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
         if (!rating || rating.page === before) {
           setStatus(" Saved.");
@@ -4200,7 +4208,7 @@ function Attention() {
         return regroup(id, own);
       }, (err) => {
         own.none();
-        setStatus(` ${failText("Not saved", err)}`);
+        setStatus(notSavedText(err));
       });
     },
     find(id, hint, setStatus) {
@@ -4221,7 +4229,7 @@ function Attention() {
       setStatus(" Saving…");
       const own = ownChange();
       onItsWay(drafts, decisionKey(id), text);
-      sayDecision({ variables: { target: id, text: text.trim() } }).then(() => {
+      sayDecision({ variables: { target: id, text: text.trim(), seenVersion } }).then(() => {
         setFinding((f) => without(f, id));
         nowSaved(drafts, decisionKey(id), text);
         drafts.change(hintKey(id), dropped);
@@ -4230,19 +4238,19 @@ function Attention() {
       }, (err) => {
         own.none();
         notSaved(drafts, decisionKey(id), text);
-        setStatus(` ${failText("Not saved", err)}`);
+        setStatus(notSavedText(err, needsReload(err) ? "What you typed is kept." : ""));
       });
     },
     useQuote(id, q, action, setStatus) {
       setStatus(action === "use" ? " Saving…" : "");
       const own = action === "use" ? ownChange() : null;
-      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp } }).then(() => {
+      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp, seenVersion } }).then(() => {
         if (action === "use") setFinding((f) => without(f, id));
         setStatus("");
         return own && regroup(id, own);
       }, (err) => {
         own?.none();
-        setStatus(` ${failText("Not saved", err)}`);
+        setStatus(notSavedText(err));
       });
     },
     neverMind(id, q) {
@@ -4259,11 +4267,11 @@ function Attention() {
 // src/ui/ProgressWidget.jsx
 import { useDismiss as useDismiss2, useFloating as useFloating2, useInteractions as useInteractions2 } from "@floating-ui/react";
 import { useEffectEvent as useHandler } from "@floating-ui/react/utils";
-import { memo as memo8, useContext as useContext25, useEffect as useEffect12, useEffectEvent as useEffectEvent5, useLayoutEffect as useLayoutEffect4, useMemo as useMemo16, useRef as useRef10, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { memo as memo8, useContext as useContext26, useEffect as useEffect12, useEffectEvent as useEffectEvent5, useLayoutEffect as useLayoutEffect4, useMemo as useMemo16, useRef as useRef10, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { flushSync as flushSync3 } from "react-dom";
 
 // src/ui/DraftsLeft.jsx
-import { useContext as useContext23, useState as useState17 } from "react";
+import { useContext as useContext24, useState as useState17 } from "react";
 import { jsx as jsx33, jsxs as jsxs24 } from "react/jsx-runtime";
 function boxOf(key) {
   const [, about, panel] = /^ia:(.+)\|(ask|comment)$/.exec(key) ?? [];
@@ -4290,9 +4298,9 @@ function hasBox({ target, box }, { index, selection, ratings }, items) {
   }
 }
 function useDraftsLeft() {
-  const review = useContext23(ReviewContext);
-  const { document: document2 } = useContext23(DocumentContext);
-  const drafts = useContext23(DraftsContext);
+  const review = useContext24(ReviewContext);
+  const { document: document2 } = useContext24(DocumentContext);
+  const drafts = useContext24(DraftsContext);
   const held = drafts.useHeld();
   if (!review || !held.length) return [];
   const items = Object.values(document2.items);
@@ -4302,8 +4310,8 @@ function useDraftsLeft() {
   });
 }
 function Left({ id }) {
-  const { index } = useContext23(ReviewContext);
-  const drafts = useContext23(DraftsContext);
+  const { index } = useContext24(ReviewContext);
+  const drafts = useContext24(DraftsContext);
   const d = drafts.useDraftOf(id);
   const [copied, setCopied] = useState17("");
   if (!d) return null;
@@ -4329,7 +4337,7 @@ function DraftsLeft({ keys }) {
 }
 
 // src/ui/ReviewShared.jsx
-import { useCallback as useCallback9, useContext as useContext24, useEffect as useEffect11, useMemo as useMemo15, useRef as useRef9, useState as useState18 } from "react";
+import { useCallback as useCallback9, useContext as useContext25, useEffect as useEffect11, useMemo as useMemo15, useRef as useRef9, useState as useState18 } from "react";
 
 // src/client/drafts.mjs
 import { makeVar } from "@apollo/client";
@@ -4338,7 +4346,7 @@ var NONE4 = makeVar(null);
 
 // src/ui/ReviewShared.jsx
 import { jsx as jsx34 } from "react/jsx-runtime";
-var useReviewShared = () => ({ ...useContext24(ReviewContext), ...useContext24(ActionsContext) });
+var useReviewShared = () => ({ ...useContext25(ReviewContext), ...useContext25(ActionsContext) });
 
 // src/ui/ProgressWidget.jsx
 import { Fragment as Fragment21, jsx as jsx35, jsxs as jsxs25 } from "react/jsx-runtime";
@@ -4467,16 +4475,16 @@ function ProgressWidget() {
   const { index } = shared;
   const words = index ? index.words : null;
   const conn = useLive().connection;
-  const [{ progress: open }, setOverlays] = useContext25(OverlaysContext);
+  const [{ progress: open }, setOverlays] = useContext26(OverlaysContext);
   const setOpen = (on) => setOverlays((o) => ({ ...o, progress: on }));
-  const onTop = useContext25(TopmostContext) === "progress";
+  const onTop = useContext26(TopmostContext) === "progress";
   const [tab, setTab] = useState19("notes");
   const [menu, setMenu] = useState19(false);
   const [staleOpen, setStaleOpen] = useState19(false);
-  const { openOnly, setOpenOnly } = useContext25(FiltersContext);
+  const { openOnly, setOpenOnly } = useContext26(FiltersContext);
   const leaves = useLeaves();
-  const jump = useContext25(JumpContext);
-  const spots = useContext25(SpotsContext);
+  const jump = useContext26(JumpContext);
+  const spots = useContext26(SpotsContext);
   const [focused, setFocused] = useState19(null);
   const closeBtn = useRef10(null);
   const allRead = useRef10(null);

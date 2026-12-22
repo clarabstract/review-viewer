@@ -40,9 +40,9 @@ import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, w
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
-  TICKS, dropGoneTicks, moveTicks, readReview, updateReview,
+  DISMISSALS, TICKS, dropGoneTicks, moveTicks, readDismissals, readReview, updateDismissals, updateReview,
 } from './review-files.mjs';
-import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
+import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, decidedOn, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
@@ -52,7 +52,7 @@ import { esc, isObject } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { documentIn, linkOf, withDocument } from './document-data.mjs';
 import { UNRECORDED, selectReview } from './select-review.mjs';
-import { comeBack, commentSum, findingJudge, findingSum, markOutdated, replyStatus, stamp } from './finding-records.mjs';
+import { comeBack, commentSum, findingJudge, findingSum, keptDismissals, markOutdated, replyStatus, stamp } from './finding-records.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
@@ -281,13 +281,31 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     return { rated, target, found, targets };
   };
 
+  // The sum of what finding `target` says, for a correction or a decision made
+  // on the page version `seen`: refused when that version had other words
+  // there, or is one this server doesn't know. Null for anything else than a
+  // finding. (A page behind on something else only, such as a level that a
+  // correction just before this one changed, showed the same finding.)
+  const asShown = (targets, target, seen) => {
+    const f = targets.findings?.find((x) => `finding:${x.finding}` === target);
+    if (!f) return null;
+    const sum = findingSum(f);
+    if (findingsIn.get(drawnOf(seen))?.get(f.finding) !== sum) throw outOfDate();
+    return sum;
+  };
+  const outOfDate = () => {
+    pushState(); // the pages may not have what changed yet
+    return staleConflict(OUT_OF_DATE);
+  };
+
   // Records a told decision on a rated item: the `told` entry in the skill's
   // provenance record, then "already decided" corrected to yes (when the
   // rater is loaded) and the decision kept on the answer, so the popup shows
   // it and calibrate logs the correction. `how` is found (a proposed quote
   // the reviewer confirmed) or typed (the reviewer's own words on the page).
-  const recordDecision = (id, { quote, date, how, question = null }) => {
-    const { rated, target } = ratedAt(id);
+  const recordDecision = (id, { quote, date, how, question = null, seen = null }) => {
+    const { rated, target, targets } = ratedAt(id);
+    const of = asShown(targets, target, seen);
     loadAnswers();
     if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
     let decision;
@@ -305,7 +323,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     };
     corrected(answers); // a correction that can't be made stops it before anything is written
     try {
-      const said = { quote: decision.quote, date: decision.date ?? localDay() };
+      const said = { quote: decision.quote, date: decision.date ?? localDay(), of };
       if (target.startsWith('finding:')) writeTold(dir, att.findingDecisions, rated.ref, said, readProvenance(dir, att.provenance)[rated.ref]);
       else writeTold(dir, att.provenance, rated.ref, said);
     } catch (e) {
@@ -318,7 +336,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       entry = { ...(old ?? addressOfId(target)) };
       if (factors && Object.keys(factors).length) entry.factors = factors;
       else delete entry.factors;
-      entry.decision = { quote: decision.quote, date: decision.date ?? localDay(), how, ...(question ? { question } : {}) };
+      entry.decision = { quote: decision.quote, date: decision.date ?? localDay(), how, ...(question ? { question } : {}), ...(of ? { of } : {}) };
       return setAnswer(fresh, entry);
     });
     return entry;
@@ -385,12 +403,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const changeAnswers = (fn, { fresh = null } = {}) => {
     try {
       const { targets } = plan();
+      let before = null;
       answers = updateReview(reviewDir, (list) => {
         const next = fn(list);
         if (!next || next === list) return next;
+        before = list;
         return targets.findings?.length ? stamp(targets, list, next, { fresh, items: attentionState(targets)?.items }) : next;
       });
       answersProblem = null;
+      if (before && targets.findings?.length) keepDismissals(before);
       return answers;
     } catch (e) {
       if (e instanceof FileError && e.unreadable) {
@@ -401,6 +422,16 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       throw e;
     }
   };
+  // after a save: the record of dismissals that says when one is lost from answers.yaml (review-files.mjs)
+  const keepDismissals = (before) => {
+    try {
+      const kept = readDismissals(reviewDir);
+      if (keptDismissals(kept, before, answers) !== kept) updateDismissals(reviewDir, (now) => keptDismissals(now, before, answers));
+    } catch (e) {
+      log(`Couldn't update ${DISMISSALS}: ${e.message}`); // the answer itself is saved
+    }
+  };
+  keepDismissals(answers); // those saved before there was a record of them
   // what each reviewer has read (review/seen.yaml): kept here, so every device of theirs shows the same new badges
   let seenAll = {};
   try { seenAll = readSeen(reviewDir); } catch (e) { log(`seen.yaml: ${e.message}`); }
@@ -517,6 +548,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // The files each version of the page was drawn from (versionOf), for the
   // last few: a page says which version it shows, and a visit records that one.
   const drawnFrom = new Map();
+  // and the sums of the findings each of them showed (asShown)
+  const findingsIn = new Map();
+  const rememberFindings = (version, targets) => {
+    findingsIn.delete(version);
+    findingsIn.set(version, new Map((targets.findings ?? []).map((f) => [f.finding, findingSum(f)])));
+    if (findingsIn.size > MAX_DRAWN) findingsIn.delete(findingsIn.keys().next().value);
+  };
   const rememberFiles = (version, st) => {
     if (!adapter.files?.snapshot) return;
     const reader = st.status === 'holding' ? heldReader(dir) : folderReader(dir);
@@ -545,6 +583,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const version = createHash('sha256').update(JSON.stringify(document)).digest('base64url').slice(0, 16);
         cache = { key, html, document, model, lines, targets: withDocument(adapter.targets(model), document), version };
         rememberFiles(cache.version, st);
+        rememberFindings(cache.version, cache.targets);
         if (st.status === 'holding') heldLines = lines;
       } catch (e) {
         // what the page and the API say is the message; the stack is for the log alone
@@ -743,7 +782,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       summaryLive: targets.summaryLive,
       reviewer: seenName() === NO_REVIEWER ? null : seenName(),
       seen: seenAll[seenName()] && typeof seenAll[seenName()] === 'object' ? seenAll[seenName()] : {},
-      answers: markOutdated(targets, answers, attention.items).map((a) => answerView(c, a)),
+      answers: markOutdated(targets, answers, attention.items, dismissalsIn(reviewDir)).map((a) => answerView(c, a)),
       questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention: attention.items ? attention : null,
@@ -830,7 +869,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       // whether its records on a finding still hold is told from all the answers
       const c = plan();
       const same = (e) => isMapping(e) && targetIdOf(e) === targetIdOf(entry);
-      return answerView(c, markOutdated(c.targets, answers, attentionState(c.targets)?.items).find(same) ?? entry);
+      return answerView(c, markOutdated(c.targets, answers, attentionState(c.targets)?.items, dismissalsIn(reviewDir)).find(same) ?? entry);
     },
     question: (q) => {
       return questionState(plan(), q);
@@ -900,10 +939,6 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         // them, so it says which version that is. Left out, the one on file
         // stays; null takes it back.
         const onFindings = isMapping(data) && (data.finding != null || data.at != null);
-        const outOfDate = () => {
-          pushState(); // the pages may not have what changed yet
-          return staleConflict(OUT_OF_DATE);
-        };
         const withVerdict = ({ verdict: _sent, ...rest }, verdict) => (verdict ? { ...rest, verdict } : rest);
         if (onFindings) normalizeAnswer(targets, withVerdict(data, data.verdict)); // what is wrong with it comes first
         const judged = onFindings && 'verdict' in data && seenVersion != null;
@@ -955,15 +990,17 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         throw e;
       }
     },
-    // A factor correction from the attention popup: { target, factor, value }.
+    // A factor correction from the attention popup: { target, factor, value,
+    // seen }, `seen` the page version it was made on, which one on a finding needs.
     // Saved as the target's net `factors` answer, then re-rated at once.
     // Returns { entry, attention }.
     setFactor(data) {
-      mappingOf(data, ['target', 'factor', 'value'], 'A factor correction');
+      mappingOf(data, ['target', 'factor', 'value', 'seen'], 'A factor correction');
       if (typeof data.target !== 'string' || typeof data.factor !== 'string' || typeof data.value !== 'string') throw badInput('target, factor and value must be text');
       if (!att) throw badInput('This page has no attention ratings');
       if (!rater) throw conflict('Not saved: correcting a factor needs the attention-rater skill, which this server could not load');
-      const { rated, target } = ratedAt(data.target);
+      const { rated, target, targets } = ratedAt(data.target);
+      asShown(targets, target, data.seen);
       loadAnswers();
       if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
       let entry;
@@ -993,11 +1030,11 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     // "Already decided" set to yes in the attention popup, the decision in
     // the reviewer's own words. A find-decision question still open on the
     // item is closed, with a reply saying so (read already: it is the
-    // reviewer's own doing), so no answerer goes looking. Returns the entry stored.
-    sayDecision(target, text = '') {
+    // reviewer's own doing), so no answerer goes looking. `seen` is as setFactor's. Returns the entry stored.
+    sayDecision(target, text = '', seen = null) {
       if (typeof target !== 'string') throw badInput('target must be text');
       if (typeof text !== 'string') throw badInput('text must be text');
-      const entry = recordDecision(target, { quote: text, how: 'typed' });
+      const entry = recordDecision(target, { quote: text, how: 'typed', seen });
       const on = targetIdOf(entry);
       const closed = [];
       try {
@@ -1052,11 +1089,12 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       announce(made.question, made.target);
       return { question: made.question, on: target };
     },
-    // The reviewer's click on a proposed answer: { question, action: use | dismiss | restore, fp }.
+    // The reviewer's click on a proposed answer: { question, action: use | dismiss | restore, fp, seen }.
+    // `seen` is the page version, which using a decision or a verdict on a finding needs.
     // What is recorded is the proposal as stored, never text from the request.
     // Returns { entry?, question }, the question as the page has it.
     actOnProposal(data) {
-      mappingOf(data, ['question', 'action', 'fp'], 'A proposal action');
+      mappingOf(data, ['question', 'action', 'fp', 'seen'], 'A proposal action');
       if (typeof data.question !== 'string' || !/^q\d{1,9}$/.test(data.question)) throw badInput('question must be a question id, such as q3');
       if (!['use', 'dismiss', 'restore'].includes(data.action)) throw badInput('action must be use, dismiss or restore');
       if (typeof data.fp !== 'string') throw badInput('fp must be the fingerprint the page was given');
@@ -1071,6 +1109,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
           changeAnswers((list) => {
             try {
               r = actOnProposal(targets, list, questions, data);
+              // a verdict on findings is on what the page showed, as one given with the buttons is
+              const proposed = questions.find((q) => q?.id === data.question).proposal;
+              const onFindings = r.answers !== list && proposed.verdict && (proposed.finding != null || proposed.at != null);
+              if (onFindings && data.seen !== versionNow(c.version, targets, attentionState(targets)?.items)) throw outOfDate();
             } catch (e) {
               if (e instanceof FileError) throw e.conflict ? conflict(e.message) : badInput(e.message);
               throw e;
@@ -1079,7 +1121,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
           });
           // a confirmed quote: the told decision is recorded before the proposal says it was used
           // (the decision first: the proposal's own record of its use only says so on the page)
-          if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question });
+          if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question, seen: data.seen });
           return r.questions;
         });
       } catch (e) {
@@ -1660,8 +1702,21 @@ export async function calibrate(dir, { adapter, reviewersRoot = null, reviewer =
 
 // ---- The findings command ----------------------------------------------------
 
+// The dismissals the server kept; none when they can't be read, which unreadDecisions says, and then nothing goes ahead on its rating.
+const dismissalsIn = (reviewDir) => {
+  try { return readDismissals(reviewDir); } catch { return []; }
+};
 // What is wrong with the records of decisions on findings, if they can't be read.
-const unreadDecisions = (dir, att) => (att ? [...new Set([att.provenance, att.findingDecisions])].map((f) => provenanceProblem(dir, f)).filter(Boolean) : []);
+const unreadDecisions = (dir, att) => {
+  if (!att) return [];
+  const out = [...new Set([att.provenance, att.findingDecisions])].map((f) => provenanceProblem(dir, f));
+  try {
+    readDismissals(path.join(dir, 'review'));
+  } catch (e) {
+    out.push(`review/${DISMISSALS} can\u2019t be read: ${e.message}`);
+  }
+  return out.filter(Boolean);
+};
 // The walkthrough with that on each list of findings, as when the findings
 // themselves can't be read: nothing on it goes ahead on its rating.
 function withUnread(targets, unread) {
@@ -1678,7 +1733,7 @@ function viewOf({ dir, att, rater, ratings, answers, targets, who, onPage }) {
   try {
     if (who.root && who.reviewer && targets.findings?.length) profile = readProfile(who.root, who.reviewer).text;
   } catch {} // no profile: no specialist decides alone
-  const judge = findingJudge(targets, answers, decidesAlone(profile));
+  const judge = findingJudge(targets, answers, decidesAlone(profile), dismissalsIn(path.join(dir, 'review')));
   const provenance = targets.findings?.length ? findingDecisions(dir, att, judge) : readProvenance(dir, att.provenance);
   const items = attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage, provenance, judge });
   const ignored = {};
@@ -1690,17 +1745,6 @@ function viewOf({ dir, att, rater, ratings, answers, targets, who, onPage }) {
   return { items, ignored, provenance };
 }
 
-// What the reviewer decided on a finding in their own words, from the rating
-// popup ("Already decided"), or null: { quote, date, earlier }. The answer
-// keeps the decision with the correction it made (decided: yes), which holds
-// only for the wording it was made on; `earlier` says it was made on another.
-// Without an answer, the told entry on record says it, with no wording of its own.
-function reviewerDecision(answer, entry) {
-  const d = answer?.decision;
-  if (isObject(d) && typeof d.quote === 'string' && d.quote.trim()) return { quote: d.quote, date: d.date ?? null, earlier: (answer.outdated ?? []).includes('factors') };
-  if (isObject(entry) && entry.origin === 'told' && typeof entry.quote === 'string' && entry.quote.trim()) return { quote: entry.quote, date: entry.date ?? null, earlier: null };
-  return null;
-}
 const DECIDED_GO = 'rated Skip on the reviewer\u2019s own decision: do what they decided (the REVIEWER DECIDED line), not what the finding suggests';
 const DECIDED_TOO = 'the reviewer also said what to do: do that (the REVIEWER DECIDED line), where it differs from what the finding suggests';
 
@@ -1759,7 +1803,7 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
   const reviewDir = path.join(dir, 'review');
   // the server never writes an empty answers file: one is what is left of a cut-short write or edit, and a dismissal in it would be lost without a word
   const answersFile = path.join(reviewDir, 'answers.yaml');
-  if (existsSync(answersFile) && !readFileSync(answersFile, 'utf8').trim()) throw new AttentionError('review/answers.yaml is empty. The review server never writes an empty file, so it was cut short, and whatever the reviewer had answered in it, dismissals included, is lost: nothing goes ahead on its rating until it is put back. If there are no answers to keep, delete the file');
+  if (existsSync(answersFile) && !readFileSync(answersFile, 'utf8').trim()) throw new AttentionError('review/answers.yaml is empty. The review server never writes an empty file, so it was cut short, and whatever the reviewer had answered in it, dismissals included, is lost: nothing goes ahead on its rating until it is put back. If it can\u2019t be, ask the reviewer what they had dismissed; don\u2019t just delete the file, which reads as no answers at all');
   const stored = readAnswers(reviewDir);
   const questions = readQuestions(reviewDir);
   const rater = att ? await att.rater() : null;
@@ -1768,7 +1812,7 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
   const { ratings, problems } = att ? readAllRatings(dir, reader, att.files, who.reviewer, att.targetOf) : { ratings: null, problems: [] };
   if (ratings && !rater) problems.push('the attention-rater skill could not be loaded, so every finding counts as unrated');
   const { items, ignored, provenance } = att ? viewOf({ dir, att, rater, ratings, answers: stored, targets, who }) : { items: {}, ignored: {}, provenance: {} };
-  const answers = markOutdated(targets, stored, items);
+  const answers = markOutdated(targets, stored, items, dismissalsIn(reviewDir));
   const selection = selectReview(targets, { answers, questions, attention: { items } });
   const findings = (targets.findings ?? []).map((f) => {
     const id = `finding:${f.finding}`;
@@ -1782,8 +1826,9 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
     const undo = t.because === 'dismissed' && a.outcome && a.status === 'fixed';
     const [does, why] = undo ? ['undo', () => 'dismissed after it was fixed']
       : finished && t.unanswered ? ['answer', () => `${t.state}, but ${a.comment && a.outdated.includes('comment') ? COMMENT_WAITS : QUESTION_WAITS}`] : DOES[t.because];
-    const decision = open ? reviewerDecision(a, provenance[id]) : null;
-    const said = decision && (does === 'go' || does === 'answer') ? [t.because === 'skip' ? DECIDED_GO : DECIDED_TOO] : [];
+    const decision = open ? decidedOn(a.decision, provenance[id], findingSum(f)) : null;
+    // only what they decided on it as it reads now says what to do
+    const said = decision?.earlier === false && (does === 'go' || does === 'answer') ? [t.because === 'skip' ? DECIDED_GO : DECIDED_TOO] : [];
     const because = t.because === 'skip' && said.length ? said : [why(t, items[id], a), ...said];
     return {
       id: f.finding, what: f.what, does, why: [...because, ...lost].join('. '), of: findingSum(f), finished, decision,
@@ -1996,7 +2041,9 @@ export async function runCli(argv, { adapter, commands = {} }) {
       const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
       for (const f of findings) {
         console.log(`${f.does.toUpperCase()} ${f.id} (${f.what}): ${f.why} [of ${f.of}]`);
-        if (f.decision) console.log(`  REVIEWER DECIDED${f.decision.earlier ? ' ON AN EARLIER WORDING' : f.decision.earlier === null ? ' (RECORDED WITHOUT THE WORDING IT WAS ON)' : ''}${f.decision.date ? ` (${f.decision.date})` : ''}: ${oneLine(f.decision.quote)}`);
+        const on = f.decision?.date ? ` (${f.decision.date})` : '';
+        if (f.decision?.earlier === false) console.log(`  REVIEWER DECIDED${on}: ${oneLine(f.decision.quote)}`);
+        else if (f.decision) console.log(`  DECISION ON RECORD, NOT USED: the reviewer\u2019s own${on} ${f.decision.earlier ? 'was on an earlier wording' : 'doesn\u2019t say which wording it was on'}, so it is no instruction for this finding: \u201c${oneLine(f.decision.quote)}\u201d`);
         if (f.ignored) console.log(`  DECISION ON RECORD, NOT USED: ${f.ignored}`);
         if (f.comment) console.log(`  COMMENT [answers ${f.commentSum}]: ${oneLine(f.comment)}`);
         for (const q of f.questions) console.log(`  QUESTION ${q.id}${q.answered ? '' : ', not answered'}: ${oneLine(q.text)}`);

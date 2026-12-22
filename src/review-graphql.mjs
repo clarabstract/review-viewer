@@ -42,13 +42,14 @@ export const typeDefs = /* GraphQL */ `
     markSeen(marks: [SeenMarkInput!]!): Reviewer!
     "The reviewer opened the page (page: the Review.version it shows), or, without page, is still at it."
     visit(page: String): Visit!
-    actOnProposal(question: ID!, action: ProposalAction!, fp: String!): ProposalActed!
-    "A factor correction from the attention popup, re-rated at once."
-    setFactor(target: ID!, factor: String!, value: String!): RatedAnswer!
+    "seenVersion is Review.version as the page had it: using a verdict or a decision on a finding needs it to show the finding as it reads now."
+    actOnProposal(question: ID!, action: ProposalAction!, fp: String!, seenVersion: String): ProposalActed!
+    "A factor correction from the attention popup, re-rated at once. One on a finding needs seenVersion, as actOnProposal does."
+    setFactor(target: ID!, factor: String!, value: String!, seenVersion: String): RatedAnswer!
     "Asks the answerer where the reviewer already decided target; hint is where they think they said it."
     findDecision(target: ID!, hint: String, key: String): DecisionAsked!
-    "Records the decision on target in the reviewer's own words."
-    sayDecision(target: ID!, text: String!): RatedAnswer!
+    "Records the decision on target in the reviewer's own words. One on a finding needs seenVersion, as actOnProposal does."
+    sayDecision(target: ID!, text: String!, seenVersion: String): RatedAnswer!
     chooseReviewer(name: String!): ReviewerSettings!
     "hash is ReviewerSettings.profile.hash as the page read it."
     saveProfile(text: String!, hash: String!): ReviewerSettings!
@@ -310,19 +311,19 @@ const resolvers = {
     }),
     visit: (_, { page }, { review }) => run(() => review.commands.visit({ page })),
     actOnProposal: (_, args, { review }) => run(() => {
-      const r = review.commands.actOnProposal({ question: args.question, action: args.action, fp: args.fp });
+      const r = review.commands.actOnProposal({ question: args.question, action: args.action, fp: args.fp, seen: args.seenVersion ?? null });
       return { question: r.question, answer: r.entry ? review.views.answer(r.entry) : null };
     }),
-    setFactor: (_, { target, factor, value }, { review }) => run(() => {
-      const { entry } = review.commands.setFactor({ target, factor, value });
+    setFactor: (_, { target, factor, value, seenVersion }, { review }) => run(() => {
+      const { entry } = review.commands.setFactor({ target, factor, value, seen: seenVersion ?? null });
       return { answer: review.views.answer(entry), rating: ratingOf(review.queries.state(), target) };
     }),
     findDecision: (_, { target, hint, key }, { review }) => run(() => {
       const r = review.commands.findDecision(target, hint ?? '', key);
       return { question: review.views.question(r.question), on: r.on };
     }),
-    sayDecision: (_, { target, text }, { review }) => run(() => {
-      const entry = review.commands.sayDecision(target, text);
+    sayDecision: (_, { target, text, seenVersion }, { review }) => run(() => {
+      const entry = review.commands.sayDecision(target, text, seenVersion ?? null);
       return { answer: review.views.answer(entry), rating: ratingOf(review.queries.state(), target) };
     }),
     chooseReviewer: (_, { name }, { review }) => run(() => review.commands.chooseReviewer(name)),

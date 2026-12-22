@@ -273,14 +273,18 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
 // factor has origin specialist), which is how a rating made after the
 // decision has it: it no longer routes the finding to anyone. A finding its
 // rating neither routes to a specialist nor rates as a specialist's decision
-// is the reviewer's: a specialist's entry on it doesn't count.
+// is the reviewer's: a specialist's entry on it doesn't let it go ahead. One
+// that holds it (needs-approval, cant-decide) still does.
 export function decisionOn(id, entry, judge, routed = null, ratedDecided = false) {
   if (!isObject(entry)) return { by: '', counts: false, alone: false, why: null };
   const sr = entry.origin === 'specialist' ? entry : entry['specialist-review'];
   // what the reviewer decided themselves is no specialist's
   if (!isObject(sr)) return { by: '', counts: false, alone: false, why: entry.origin === 'told' ? null : 'it isn\u2019t marked as a specialist\u2019s (origin: specialist)' };
   const by = typeof sr.specialist === 'string' ? specialistName(sr.specialist) : '';
-  const of = entry.of ?? sr.of;
+  const blocks = sr.outcome === 'needs-approval' || sr.outcome === 'cant-decide';
+  // a told entry's own `of` is what the reviewer decided on, so only a block that holds the finding may go by it
+  const of = entry.origin === 'told' ? sr.of ?? (blocks ? entry.of : undefined) : entry.of ?? sr.of;
+  if (blocks && !routed && of != null && of === judge.sum(id)) return { by, counts: true, alone: false, why: null };
   const wrong = !by ? 'it doesn\u2019t name the specialist'
     : of == null ? 'it doesn\u2019t say which wording it is about (no `of`)'
       : of !== judge.sum(id) ? 'it is about an earlier wording (another `of`)'
@@ -307,6 +311,16 @@ export function findingDecisions(dir, att, judge) {
   return out;
 }
 
+// What the reviewer decided on a finding in their own words, or null: { quote,
+// date, earlier }. It is kept on the answer (`decision`) and as the told entry
+// on record (`entry`), each with the sum of the wording it was made on (`of`).
+// `earlier`: whether that is another than `sum`, the wording now; null when it doesn't say.
+export function decidedOn(decision, entry, sum) {
+  const said = [decision, isObject(entry) && entry.origin === 'told' ? entry : null].filter((d) => isObject(d) && typeof d.quote === 'string' && d.quote.trim());
+  const d = said.find((x) => x.of != null && x.of === sum) ?? said[0];
+  return d ? { quote: d.quote, date: d.date ?? null, earlier: d.of == null ? null : d.of !== sum } : null;
+}
+
 // A finding's rating may let it go ahead without the reviewer, so nothing in
 // it is taken on its word. Its level comes from its factors, never the one
 // stored: without the rule, or with factors the rule can't take, it is
@@ -328,7 +342,10 @@ function findingView(id, ref, item, { rate, judge, entry, corrections, decision 
   } catch {
     return null;
   }
-  const holds = stale ? (stale === 'unrecorded' ? `the rating was corrected, but that was ${UNRECORDED}` : 'the rating was corrected for an earlier wording')
+  const decided = corrections?.decided === 'yes' ? decidedOn(decision, entry, judge.sum(id)) : null;
+  const holds = judge.lostDismissal(id) ? 'it was dismissed on the review page, and that answer has gone from review/answers.yaml without being taken back there'
+    : decided && decided.earlier !== false ? `its rating rests on what the reviewer decided, and that was ${decided.earlier ? 'on an earlier wording' : UNRECORDED}`
+    : stale ? (stale === 'unrecorded' ? `the rating was corrected, but that was ${UNRECORDED}` : 'the rating was corrected for an earlier wording')
     : item.factors?.decided?.origin === 'specialist' && specialistNow?.state !== 'decided' ? 'its rating rests on a specialist\u2019s decision that isn\u2019t on record' : null;
   return {
     ref, level: now.level, page: PAGE_LEVEL[now.level] ?? null, route: now.route ?? 'reviewer', step: now.step ?? null,
@@ -390,24 +407,32 @@ const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ?
 //     told entry, with outcome `decided` and every field it had (decision,
 //     why, checked, conditions, date...), so the specialist's record stays
 //     beside the reviewer's
-//   - a told entry with the same quote is left as it is; one with another
-//     quote is refused, so the reviewer's earlier words aren't replaced
+//   - a told entry with the same quote is left as it is, but for the wording
+//     it is on (`of`); one with another quote is refused, so the reviewer's
+//     earlier words aren't replaced
 //   - a `specialist-review` block is kept, except a cant-decide one, which
 //     holds no decision and which the reviewer's decision settles
 //   - `own`, `built-on` and `from-solution` are the writing agent's account
 //     of where the item came from; told replaces it (their on, added and
 //     requirements go), and any other field is kept
 //   - an origin this doesn't know is refused rather than guessed at
+// `of`, on a finding: the sum of the wording they decided on. The one the entry
+// had is what a specialist's block beside it is about, and goes into the block.
 // Returns { entry, changed }. Format: attention-rater's references/provenance-format.md.
 const AGENT_ORIGINS = { own: [], 'built-on': ['on', 'added'], 'from-solution': ['requirements'] };
-export function toldEntry(old, { quote, date }, ref = 'the item') {
-  const told = { origin: 'told', quote, date };
+export function toldEntry(old, { quote, date, of = null }, ref = 'the item') {
+  const told = { origin: 'told', quote, date, ...(of != null ? { of } : {}) };
   if (old === undefined || old === null) return { entry: told, changed: true };
   if (!isObject(old)) throw new AttentionError(`the provenance entry for ${ref} isn't a mapping, so it was left as it is`);
-  const { origin, quote: _q, date: _d, 'specialist-review': sr, ...rest } = old;
+  const { origin, quote: _q, date: _d, 'specialist-review': block, ...rest } = old;
+  const sr = of != null && isObject(block) && block.of == null && old.of != null ? { ...block, of: old.of } : block;
   if (sr !== undefined && !isObject(sr)) throw new AttentionError(`the specialist-review block of ${ref} isn't a mapping, so it was left as it is`);
   if (origin === 'told') {
-    if (String(old.quote ?? '').trim() === quote.trim()) return { entry: old, changed: false };
+    if (String(old.quote ?? '').trim() === quote.trim()) {
+      if (of == null || old.of === of) return { entry: old, changed: false };
+      delete rest.of;
+      return { entry: { ...told, ...rest, ...(sr ? { 'specialist-review': sr } : {}) }, changed: true };
+    }
     throw new AttentionError(`${ref} already records your decision ("${old.quote}"${old.date ? `, ${old.date}` : ''}). It was not replaced: change it in the provenance record itself`);
   }
   if (origin === 'specialist') {
@@ -417,6 +442,7 @@ export function toldEntry(old, { quote, date }, ref = 'the item') {
   }
   if (!Object.hasOwn(AGENT_ORIGINS, origin)) throw new AttentionError(`${ref} has origin ${origin === undefined ? 'missing' : JSON.stringify(origin)}, which the review page doesn't know, so it was left as it is`);
   for (const k of AGENT_ORIGINS[origin]) delete rest[k];
+  if (of != null) delete rest.of;
   const keep = sr && sr.outcome !== 'cant-decide' ? { 'specialist-review': sr } : {};
   return { entry: { ...told, ...rest, ...keep }, changed: true };
 }
@@ -458,7 +484,7 @@ const parsedOr = (text, fallback) => {
 // it was before it replaces the file, all under the file's lock
 // (file-update.mjs). `was`: the entry it has in another file, when this one
 // has none. Returns the entry as it now stands.
-export function writeTold(dir, file, ref, { quote, date }, was = undefined) {
+export function writeTold(dir, file, ref, { quote, date, of = null }, was = undefined) {
   if (typeof ref !== 'string' || !ref) throw new AttentionError('the item has no reference');
   const full = path.resolve(dir, file);
   const rel = path.relative(path.resolve(dir), full);
@@ -470,7 +496,7 @@ export function writeTold(dir, file, ref, { quote, date }, was = undefined) {
     if (doc.errors.length) throw new AttentionError(`${file} is not YAML: ${String(doc.errors[0].message).split('\n')[0]}`);
     if (doc.contents !== null && !isMap(doc.contents)) throw new AttentionError(`${file} should be a mapping of item references to entries`);
     const before = doc.toJSON() ?? {};
-    const { entry, changed } = toldEntry(before[ref] ?? was, { quote, date }, ref);
+    const { entry, changed } = toldEntry(before[ref] ?? was, { quote, date, of }, ref);
     result = entry;
     if (!changed) return undefined;
     const want = { ...before, [ref]: entry };

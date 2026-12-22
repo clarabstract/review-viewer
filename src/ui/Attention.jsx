@@ -15,7 +15,7 @@ import { here, scrollToPlace, shown } from '../client/place.mjs';
 import { ActionsContext, DraftsContext, OpenPillContext, ReviewContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { dropped, nowSaved, onItsWay, notSaved, useDraft } from './drafts.jsx';
-import { failText } from './error-text.mjs';
+import { failText, needsReload } from './error-text.mjs';
 import { levelText } from './LevelPill.jsx';
 import { useReview } from './LiveRoot.jsx';
 import { Markdown } from './Markdown.jsx';
@@ -215,10 +215,10 @@ export function Attention() {
   const questions = (review && review.questions) || [];
   const items = useMemo(() => Object.fromEntries(((att && att.items) || []).map((r) => [r.target, r])), [att]);
   const open = useContext(OpenPillContext); // { id, el, mark }: mark is the label of a level mark that isn't a rating
-  const { togglePill } = useContext(ActionsContext);
+  const { togglePill, verdictVersion: seenVersion } = useContext(ActionsContext); // seenVersion: the page a correction or a decision is made on
   const drafts = useContext(DraftsContext);
   const spots = useContext(SpotsContext);
-  const { ownChange } = useLive();
+  const { ownChange, reload } = useLive();
   // "already decided" set to yes: the find panel for these targets is open,
   // and these find-decision questions were put aside with Never mind
   const [finding, setFinding] = useState({}); // target -> true
@@ -276,6 +276,13 @@ export function Attention() {
     else if (pill && shown(pill)) pill.focus({ preventScroll: true });
   };
 
+  // why it wasn't saved, with Reload where only that can help
+  const notSavedText = (err, after) => (
+    <>
+      {` ${failText('Not saved', err, after)}`}
+      {needsReload(err) ? <>{' '}<button type="button" className="rv-att-btn" onClick={() => reload()}>Reload</button></> : null}
+    </>
+  );
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
   const act = {
     // the answer carries the item's new rating, which the cache takes in place: the pill and the popup follow
@@ -283,7 +290,7 @@ export function Attention() {
       setStatus(' Saving…');
       const before = items[id] ? items[id].page : null;
       const own = ownChange();
-      return setFactor({ variables: { target: id, factor, value } }).then((r) => {
+      return setFactor({ variables: { target: id, factor, value, seenVersion } }).then((r) => {
         const rating = r && r.data && r.data.setFactor && r.data.setFactor.rating;
         if (!rating || rating.page === before) {
           setStatus(' Saved.'); // the level stays, so the page isn't regrouped
@@ -293,7 +300,7 @@ export function Attention() {
         return regroup(id, own);
       }, (err) => {
         own.none();
-        setStatus(` ${failText('Not saved', err)}`);
+        setStatus(notSavedText(err));
       });
     },
     find(id, hint, setStatus) {
@@ -314,7 +321,7 @@ export function Attention() {
       setStatus(' Saving…');
       const own = ownChange();
       onItsWay(drafts, decisionKey(id), text);
-      sayDecision({ variables: { target: id, text: text.trim() } }).then(() => {
+      sayDecision({ variables: { target: id, text: text.trim(), seenVersion } }).then(() => {
         setFinding((f) => without(f, id));
         nowSaved(drafts, decisionKey(id), text);
         drafts.change(hintKey(id), dropped);
@@ -323,19 +330,19 @@ export function Attention() {
       }, (err) => {
         own.none();
         notSaved(drafts, decisionKey(id), text);
-        setStatus(` ${failText('Not saved', err)}`);
+        setStatus(notSavedText(err, needsReload(err) ? 'What you typed is kept.' : ''));
       });
     },
     useQuote(id, q, action, setStatus) {
       setStatus(action === 'use' ? ' Saving…' : '');
       const own = action === 'use' ? ownChange() : null;
-      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp } }).then(() => {
+      actOnProposal({ variables: { question: q.id, action, fp: q.proposalView.fp, seenVersion } }).then(() => {
         if (action === 'use') setFinding((f) => without(f, id));
         setStatus('');
         return own && regroup(id, own);
       }, (err) => {
         own?.none();
-        setStatus(` ${failText('Not saved', err)}`);
+        setStatus(notSavedText(err));
       });
     },
     neverMind(id, q) {

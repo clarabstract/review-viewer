@@ -91,3 +91,42 @@ test('a correction in the rating popup that leaves the level as it was says Save
   await expect(pop).toContainText('Saved.');
   await expect(pop).not.toContainText('Saving…', { timeout: 3000 });
 });
+
+test('a correction and a typed decision on a finding whose words changed under the page are refused with Reload; two corrections in a row are not', async ({ page }) => {
+  const doc = structuredClone(GROUPS);
+  const s = await serve(doc, { ...GROUP_RATINGS, watch: true });
+  await open(page, s);
+  const pop = page.locator('.rv-att-pop');
+  const factors = async () => (await gql(s, '{ review { answers { target factors decision { quote } } } }')).data.review.answers.find((a) => a.target === 'finding:look-one') ?? {};
+  // up to date: one correction moves the item, and another follows on the page as it then is
+  await item(page, 'finding:look-one').locator('.rv-att-pill').click();
+  await pop.getByLabel('Impact').selectOption('low');
+  await expect(item(page, 'finding:look-one').locator('.rv-att-pill')).toHaveText(/Maybe/);
+  await expect(pop).toHaveCount(0);
+  await item(page, 'finding:look-one').locator('.rv-att-pill').click();
+  await pop.getByLabel('Impact').selectOption('high');
+  await expect(item(page, 'finding:look-one').locator('.rv-att-pill')).toHaveText(/Look/);
+  expect((await factors()).factors ?? null).toBeNull();
+
+  const before = (await gql(s, '{ review { version } }')).data.review.version;
+  doc.sections[0].blocks[0].items[0].body = 'What look-one says now is something else.';
+  writeFileSync(path.join(s.dir, 'doc', 'notes.txt'), 'changed: since the page was drawn\n');
+  await expect.poll(async () => (await gql(s, '{ review { version } }')).data.review.version, { timeout: 15000 }).not.toBe(before);
+  if (!await pop.count()) await item(page, 'finding:look-one').locator('.rv-att-pill').click();
+  await pop.getByLabel('Reviewer leverage').selectOption('low');
+  await expect(pop).toContainText('Not saved: the findings have changed since this page was drawn. Reload to read them as they are now.');
+  await expect(pop.getByRole('button', { name: 'Reload' })).toHaveCount(1);
+  await expect(pop.getByLabel('Reviewer leverage')).toHaveValue('high');
+  await pop.getByLabel('Already decided').selectOption('yes');
+  await pop.getByLabel('The decision, in your words').fill('Do as it suggests');
+  await pop.getByRole('button', { name: 'Save as decided' }).click();
+  await expect(pop.locator('.rv-att-find')).toContainText('What you typed is kept.');
+  expect(await factors()).toEqual({});
+  await pop.locator('.rv-att-find').getByRole('button', { name: 'Reload' }).click();
+  await expect(item(page, 'finding:look-one')).toContainText('something else');
+  await ready(page);
+  await item(page, 'finding:look-one').locator('.rv-att-pill').click();
+  await expect(pop.getByLabel('The decision, in your words')).toHaveValue('Do as it suggests');
+  await pop.getByRole('button', { name: 'Save as decided' }).click();
+  await expect.poll(async () => (await factors()).decision?.quote).toBe('Do as it suggests');
+});

@@ -35,7 +35,8 @@ export function paragraphs(value, render = esc) {
 // A specialist as a profile, a rating or a decision names it, "Specialist
 // agent: security, then me": who it is, and the key two names are compared by.
 export const specialistName = (v) => String(v ?? '').replace(/^\s*specialist agent:\s*/i, '').split(',')[0].trim();
-export const specialistKey = (v) => specialistName(v).toLowerCase();
+// `test-adequacy`, as the rater writes it, is `test adequacy`.
+export const specialistKey = (v) => specialistName(v).toLowerCase().replace(/[-_\s]+/g, ' ').trim();
 
 export const isObject =(v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
