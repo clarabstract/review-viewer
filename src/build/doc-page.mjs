@@ -70,12 +70,34 @@ function holdersOf(document2) {
   }
   return holders;
 }
+function copiesOf(document2) {
+  const copies = /* @__PURE__ */ new Map();
+  const holders = holdersOf(document2);
+  const blocks = (list, section) => {
+    for (const block of list ?? []) {
+      if (block.block !== "items") continue;
+      for (const entry of block.items) {
+        if (isOwn(entry)) blocks(document2.items[entry].blocks, section);
+        else {
+          const dom = entryDom(entry);
+          if (holders.get(dom)?.section === section) continue;
+          const list2 = copies.get(dom) ?? [];
+          if (!list2.includes(section)) list2.push(section);
+          copies.set(dom, list2);
+        }
+      }
+    }
+  };
+  for (const s of document2.sections) blocks(s.blocks, s.dom);
+  return copies;
+}
+var sectionName = (s) => s.num != null ? `section ${s.num}` : s.group != null && s.group !== s.title ? `${s.group}: ${s.title}` : s.title;
 
 // src/doc/context.mjs
 var DocumentContext = createContext(null);
 var useDocument = () => useContext(DocumentContext).document;
 var usePlaces = () => useContext(DocumentContext).places;
-var documentValue = (document2) => ({ document: document2, places: placesOf(document2), holders: holdersOf(document2), nav: navOf(document2) });
+var documentValue = (document2) => ({ document: document2, places: placesOf(document2), holders: holdersOf(document2), copies: copiesOf(document2), nav: navOf(document2) });
 var ReviewContext = createContext(null);
 var ActionsContext = createContext(null);
 var OffContext = createContext("");
@@ -2576,6 +2598,28 @@ function ItemHead({ item, view, copy = false, onShow = null, collapsible = false
     }
   );
 }
+function AlsoIn({ item, copy }) {
+  const { document: document2, holders, copies } = useContext19(DocumentContext);
+  const place = usePlace();
+  const where = copies.get(item.dom);
+  if (place !== "page" || !where?.length) return null;
+  const section = (dom) => document2.sections.find((s) => s.dom === dom);
+  if (copy) {
+    const own = section(holders.get(item.dom)?.section);
+    if (!own) return null;
+    return /* @__PURE__ */ jsxs19("p", { className: "doc-also-in", children: [
+      "Full card in ",
+      /* @__PURE__ */ jsx26(ItemLink, { to: item.dom, preview: false, icon: false, children: sectionName(own) })
+    ] });
+  }
+  return /* @__PURE__ */ jsxs19("p", { className: "doc-also-in", children: [
+    "Also in ",
+    where.map((dom, i) => /* @__PURE__ */ jsxs19(Fragment15, { children: [
+      i > 0 && ", ",
+      /* @__PURE__ */ jsx26(ItemLink, { to: dom, preview: false, icon: false, children: sectionName(section(dom)) })
+    ] }, dom))
+  ] });
+}
 var SAID = { note: NoteBox, finding: FindingBox };
 function ItemControls({ item, view, copy }) {
   const inPreview = usePlace() === "preview";
@@ -2637,6 +2681,7 @@ var ItemCard = memo7(function ItemCard2({ item, compact, copy, grouped, tags, vi
   return /* @__PURE__ */ jsx26(AroundContext.Provider, { value: around, children: /* @__PURE__ */ jsx26(ScopeContext.Provider, { value: scope, children: /* @__PURE__ */ jsxs19(ItemElement, { item, view, copy, hidden, around, className, children: [
     /* @__PURE__ */ jsx26(ItemHead, { item, view, copy, collapsible: hasLevels && collapse && !grouped, onShow: folded ? () => setFold(shown2, true) : null, mark: mark.tag, tags }),
     mark.box,
+    /* @__PURE__ */ jsx26(AlsoIn, { item, copy }),
     copy && !inPreview ? /* @__PURE__ */ jsx26(PlaceContext.Provider, { value: "copy", children: body }) : body,
     /* @__PURE__ */ jsx26(ItemControls, { item, view, copy })
   ] }) }) });

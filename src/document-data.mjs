@@ -187,3 +187,31 @@ export function holdersOf(document) {
   }
   return holders;
 }
+
+// Where each item is shown again: its element id -> the element ids of the
+// sections its copies are in, in page order, each once (the section its own
+// entry is in left out).
+export function copiesOf(document) {
+  const copies = new Map();
+  const holders = holdersOf(document);
+  const blocks = (list, section) => {
+    for (const block of list ?? []) {
+      if (block.block !== 'items') continue;
+      for (const entry of block.items) {
+        if (isOwn(entry)) blocks(document.items[entry].blocks, section);
+        else {
+          const dom = entryDom(entry);
+          if (holders.get(dom)?.section === section) continue;
+          const list = copies.get(dom) ?? [];
+          if (!list.includes(section)) list.push(section);
+          copies.set(dom, list);
+        }
+      }
+    }
+  };
+  for (const s of document.sections) blocks(s.blocks, s.dom);
+  return copies;
+}
+
+// What a section is called where another part of the page points to it: "section 4", or its group and title
+export const sectionName = (s) => (s.num != null ? `section ${s.num}` : s.group != null && s.group !== s.title ? `${s.group}: ${s.title}` : s.title);

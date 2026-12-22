@@ -1,6 +1,6 @@
 // What the page's parts read from around them, instead of from the page:
 //
-//   DocumentContext   the document (document-data.mjs), what has each element id on it, what that is in, and its contents
+//   DocumentContext   the document (document-data.mjs), what has each element id on it, what that is in, where each item is shown again, and its contents
 //   ReviewContext     the review as it is now, null without one (on the server,
 //                     in a static copy, before the first review is in): see ReviewShared.jsx
 //   ActionsContext    what the controls on the items do; never changes while the page is open
@@ -37,12 +37,12 @@
 //   DraftsContext     what is typed and not saved (src/client/drafts.mjs), the same throughout; null without a server to save to
 
 import { createContext, useContext } from 'react';
-import { holdersOf, navOf, placesOf } from '../document-data.mjs';
+import { copiesOf, holdersOf, navOf, placesOf } from '../document-data.mjs';
 
 export const DocumentContext = createContext(null);
 export const useDocument = () => useContext(DocumentContext).document;
 export const usePlaces = () => useContext(DocumentContext).places;
-export const documentValue = (document) => ({ document, places: placesOf(document), holders: holdersOf(document), nav: navOf(document) });
+export const documentValue = (document) => ({ document, places: placesOf(document), holders: holdersOf(document), copies: copiesOf(document), nav: navOf(document) });
 
 export const ReviewContext = createContext(null);
 export const ActionsContext = createContext(null);

@@ -14,7 +14,7 @@
 
 import { EyeOff } from 'lucide-react';
 import { Fragment, memo, useContext, useMemo, useState } from 'react';
-import { casesCount, entryDom, isOwn } from '../document-data.mjs';
+import { casesCount, entryDom, isOwn, sectionName } from '../document-data.mjs';
 import { ReturnOffer } from '../client/ReturnOffer.jsx';
 import { Acts } from '../ui/Acts.jsx';
 import { CardState, LeftToDecide, OpenCount, StateIcon, SummaryLive, useStateOf } from '../ui/ItemState.jsx';
@@ -351,6 +351,38 @@ export function ItemHead({ item, view, copy = false, onShow = null, collapsible 
   );
 }
 
+// An item shown in more than one place says where else: its own entry names
+// the sections its copies are in, and a copy the section of the full card
+// (its title links there too). An item inside a copy is part of that copy, and says nothing.
+function AlsoIn({ item, copy }) {
+  const { document, holders, copies } = useContext(DocumentContext);
+  const place = usePlace();
+  const where = copies.get(item.dom);
+  if (place !== 'page' || !where?.length) return null;
+  const section = (dom) => document.sections.find((s) => s.dom === dom);
+  if (copy) {
+    const own = section(holders.get(item.dom)?.section);
+    if (!own) return null;
+    return (
+      <p className="doc-also-in">
+        {'Full card in '}
+        <ItemLink to={item.dom} preview={false} icon={false}>{sectionName(own)}</ItemLink>
+      </p>
+    );
+  }
+  return (
+    <p className="doc-also-in">
+      {'Also in '}
+      {where.map((dom, i) => (
+        <Fragment key={dom}>
+          {i > 0 && ', '}
+          <ItemLink to={dom} preview={false} icon={false}>{sectionName(section(dom))}</ItemLink>
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
 const SAID = { note: NoteBox, finding: FindingBox };
 
 // Under an item, what the reviewer says of it: a note's box wherever the
@@ -455,6 +487,7 @@ const ItemCard = memo(function ItemCard({ item, compact, copy, grouped, tags, vi
           {/* outside the level groups an item folds away to its head in the views that hide its level, unless the document says not to */}
           <ItemHead item={item} view={view} copy={copy} collapsible={hasLevels && collapse && !grouped} onShow={folded ? () => setFold(shown, true) : null} mark={mark.tag} tags={tags} />
           {mark.box}
+          <AlsoIn item={item} copy={copy} />
           {copy && !inPreview ? <PlaceContext.Provider value="copy">{body}</PlaceContext.Provider> : body}
           <ItemControls item={item} view={view} copy={copy} />
         </ItemElement>

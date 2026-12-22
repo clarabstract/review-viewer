@@ -514,6 +514,7 @@ button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid
 .doc-fold { margin-top: 0.6rem; }
 .doc-fold > .doc-items { margin-top: 0.6rem; }
 pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); padding: 0.5rem; margin: 0.4rem 0 0; font-size: 0.82rem; line-height: 1.45; }
+.doc-also-in { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8rem; }
 .doc-cites { display: grid; gap: 0.6rem; margin-top: 0.3rem; }
 .doc-open-in { display: inline-flex; align-items: center; gap: 0.15rem; justify-self: end; font-size: 0.78rem; color: var(--muted); }
 .doc-open-in > span { margin-right: 0.2rem; }
