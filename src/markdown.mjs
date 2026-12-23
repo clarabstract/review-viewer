@@ -54,17 +54,20 @@ const commits = (value, control) => (refsIn(value).length ? element('named-commi
 const HOLDS_BLOCKS = new Set(['ul', 'ol', 'blockquote']);
 
 // `value`: the Markdown. `linkOf(name, { code })`: what {name}, or with `code`
-// `name`, is on the page, { dom (its element id), label, code (false: its label is words) }, or null.
+// `name`, is on the page, { dom (its element id), label, code (false: its label is words) }, or null. With dom null it is
+// a reference to something this page doesn't have: shown by its label, not linked.
 export function markdown(value, linkOf = () => null) {
   const source = String(value ?? '');
   const typed = ({ position: p }) => source.slice(p.start.offset, p.end.offset);
 
   const linked = ({ dom, label, code = true }, name) => element('a', [code ? element('code', [commits(label ?? name, true)]) : commits(label ?? name, true)], { href: `#${dom}` });
+  const absent = ({ label }, name) => [element('code', [text(label ?? name)]), text(' (not on this page)')];
   // {names} in text: a link, and as typed when it is nothing on the page
-  const named = (s) => s.split(/(\{[^{}]+\})/).filter(Boolean).map((part) => {
+  const named = (s) => s.split(/(\{[^{}]+\})/).filter(Boolean).flatMap((part) => {
     const name = /^\{([^{}]+)\}$/.exec(part)?.[1];
     const to = name && linkOf(name, { code: false });
-    return to ? linked(to, name) : commits(part);
+    if (!to) return [commits(part)];
+    return to.dom == null ? absent(to, name) : [linked(to, name)];
   });
 
   // what is sent: new nodes, with nothing of the parser's on them
@@ -72,7 +75,7 @@ export function markdown(value, linkOf = () => null) {
     if (node.type === 'text') {
       if (inPre || inCode) return [commits(node.value, inLink)];
       const s = node.value.replace(/\s*\n\s*/g, ' ');
-      return inLink ? [commits(s, true)] : named(s);
+      return inLink ? [commits(s, true)] : joined(named(s));
     }
     if (node.type !== 'element') return [];
     const { tagName, properties } = node;
@@ -84,7 +87,7 @@ export function markdown(value, linkOf = () => null) {
     if (tagName === 'code' && !inPre && !inLink) {
       const name = node.children[0]?.value ?? '';
       const to = linkOf(name, { code: true });
-      if (to) return [linked({ ...to, label: name, code: true }, name)];
+      if (to && to.dom != null) return [linked({ ...to, label: name, code: true }, name)];
     }
     return [element(tagName, within(node, { inLink, inPre: inPre || tagName === 'pre', inCode: tagName === 'code' }), properties)];
   };
