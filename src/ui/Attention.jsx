@@ -48,6 +48,9 @@ function specialistText(ss) {
   }[ss.state] || '';
 }
 
+// a finding they haven't looked at yet takes no decision (notWithSpecialist in review-server.mjs)
+const withSpecialist = (id, v) => id.startsWith('finding:') && v.specialistState?.state === 'waiting';
+
 const qTarget = (q) => (q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`);
 // the latest find-decision question on the item (on any of its targets)
 function findQuestion(items, questions, id) {
@@ -66,7 +69,8 @@ function Factor({ f, id, v, editable, finding, act }) {
   const rated = v.factors[f.key] || {};
   let now = corr[f.key] || rated.value;
   if (f.key === 'decided' && finding && !v.decision) now = 'yes'; // looking for where they said it
-  const value = editable ? (
+  const locked = f.key === 'decided' && now !== 'yes' && withSpecialist(id, v); // a yes can still be taken back
+  const value = editable && !locked ? (
     <select
       aria-label={f.name}
       value={picked == null ? now : picked}
@@ -190,6 +194,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
   ) : null;
   if (!v) return markLine;
   const ss = v.specialistState;
+  const held = withSpecialist(id, v);
   const looking = !v.decision && Boolean(finding[id] || (fq && !putAside[fq.id]));
   const editable = att.canCorrect ? att.correctable || [] : [];
   return (
@@ -203,7 +208,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       </p>
       {ss ? (
         <>
-          <p className="rv-att-sr" data-specialist-state={ss.state}>{specialistText(ss)}</p>
+          <p className="rv-att-sr" data-specialist-state={ss.state}>{specialistText(ss)}{held ? ` You can decide it once they have, or dismiss it now.${unsaved ? ' The decision you typed is kept until then.' : ''}` : ''}</p>
           {ss.decision ? <p className="rv-att-sr"><Refs text={`Their decision: ${ss.decision}`} /></p> : null}
           {ss.why ? <p className="rv-att-sr rv-att-why"><Refs text={ss.why} /></p> : null}
         </>
@@ -211,7 +216,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       <dl className="rv-att-factors">
         {FACTORS.map((f) => <Fragment key={f.key}><Factor f={f} id={id} v={v} editable={editable.indexOf(f.key) >= 0} finding={finding[id]} act={act} /></Fragment>)}
       </dl>
-      {looking || unsaved ? <FindPanel id={id} q={fq} started={Boolean(finding[id])} decided={Boolean(v.decision)} act={act} /> : null}
+      {!held && (looking || unsaved) ? <FindPanel id={id} q={fq} started={Boolean(finding[id])} decided={Boolean(v.decision)} act={act} /> : null}
       {!att.canCorrect ? <p className="rv-att-note">Read-only: correcting a factor needs the attention-rater skill, which this server could not load.</p> : null}
     </>
   );

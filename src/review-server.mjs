@@ -303,6 +303,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     return staleConflict(OUT_OF_DATE);
   };
 
+  // A finding with a specialist who hasn't looked yet takes no decision of the
+  // reviewer's: it would be saved, and the finding would wait all the same.
+  const notWithSpecialist = (targets, target, not = 'Not saved') => {
+    const s = target.startsWith('finding:') ? attentionState(targets)?.items[target]?.specialistState : null;
+    if (s?.state === 'waiting') throw conflict(`${not}: the ${s.specialist} specialist hasn\u2019t reviewed this yet. You can decide it once they have, or dismiss it now`);
+  };
+
   // Records a told decision on a rated item: the `told` entry in the skill's
   // provenance record, then "already decided" corrected to yes (when the
   // rater is loaded) and the decision kept on the answer, so the popup shows
@@ -311,6 +318,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const recordDecision = (id, { quote, date, how, question = null, seen = null }) => {
     const { rated, target, targets } = ratedAt(id);
     const of = asShown(targets, target, seen);
+    notWithSpecialist(targets, target);
     loadAnswers();
     if (answersProblem) throw conflict(`Not saved: ${answersProblem}`);
     let decision;
@@ -1030,6 +1038,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
           if (e instanceof AttentionError) throw badInput(e.message);
           throw e;
         }
+        if (data.factor === 'decided' && factors.decided === 'yes') notWithSpecialist(targets, target);
         try {
           now = rerate(rated.item, factors, rater.rate);
         } catch (e) {
@@ -1091,6 +1100,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       if (typeof id !== 'string') throw badInput('target must be text');
       if (typeof hint !== 'string') throw badInput('text must be text');
       const { target, found, targets } = ratedAt(id);
+      notWithSpecialist(targets, target, 'Not asked');
       hint = hint.trim();
       const text = `I already decided this. Find where I said it.${hint ? `\n\nWhere I think I said it: ${hint}` : ''}`;
       let filed = null;

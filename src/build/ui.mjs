@@ -1397,9 +1397,9 @@ var when = (iso) => {
   return ` ${new Intl.DateTimeFormat(void 0, { dateStyle: "medium", timeStyle: "short" }).format(t)}`;
 };
 var findings = (n) => `${n} finding${n === 1 ? "" : "s"}`;
-function approval(a, { state, specialists }, withSpecialist) {
+function approval(a, { state, specialists }, withSpecialist2) {
   const accepted2 = a.verdict === "accept";
-  const missed = (a.outdated ?? []).filter((x) => !x.startsWith("unrecorded:") && !withSpecialist(x)).length;
+  const missed = (a.outdated ?? []).filter((x) => !x.startsWith("unrecorded:") && !withSpecialist2(x)).length;
   const others = specialists ? ` ${findings(specialists)} ${specialists === 1 ? "is" : "are"} with a specialist, so not yours to approve.` : "";
   if (accepted2 && state !== "open") {
     return { box: "true", said: `Approved${when(a.verdictAt)}, covering the findings listed then. A finding added or changed later needs a new approval.${others}` };
@@ -3994,6 +3994,7 @@ function specialistText(ss) {
     agreed: `${name} reviewed this${on} and agrees with your decision.`
   }[ss.state] || "";
 }
+var withSpecialist = (id, v) => id.startsWith("finding:") && v.specialistState?.state === "waiting";
 var qTarget = (q) => q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`;
 function findQuestion(items, questions, id) {
   const v = items[id];
@@ -4012,7 +4013,8 @@ function Factor({ f, id, v, editable, finding, act }) {
   const rated = v.factors[f.key] || {};
   let now = corr[f.key] || rated.value;
   if (f.key === "decided" && finding && !v.decision) now = "yes";
-  const value = editable ? /* @__PURE__ */ jsx32(
+  const locked = f.key === "decided" && now !== "yes" && withSpecialist(id, v);
+  const value = editable && !locked ? /* @__PURE__ */ jsx32(
     "select",
     {
       "aria-label": f.name,
@@ -4127,6 +4129,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
   const markLine = mark ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", children: v ? `${why} It is about ${id.slice(id.lastIndexOf(".") + 1).replace(/^on:/, "")}, rated below. Correcting a factor re-rates that.` : `${why} Nothing it is about has been rated, so there are no factors to show.` }) : null;
   if (!v) return markLine;
   const ss = v.specialistState;
+  const held = withSpecialist(id, v);
   const looking = !v.decision && Boolean(finding[id] || fq && !putAside[fq.id]);
   const editable = att.canCorrect ? att.correctable || [] : [];
   return /* @__PURE__ */ jsxs23(Fragment20, { children: [
@@ -4138,12 +4141,15 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       v.rated && v.rated.level !== v.level ? /* @__PURE__ */ jsx32("span", { className: "rv-att-was", children: ` rated ${levelText(v.rated.level)} before your corrections` }) : null
     ] }),
     ss ? /* @__PURE__ */ jsxs23(Fragment20, { children: [
-      /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: specialistText(ss) }),
+      /* @__PURE__ */ jsxs23("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: [
+        specialistText(ss),
+        held ? ` You can decide it once they have, or dismiss it now.${unsaved ? " The decision you typed is kept until then." : ""}` : ""
+      ] }),
       ss.decision ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", children: /* @__PURE__ */ jsx32(Refs, { text: `Their decision: ${ss.decision}` }) }) : null,
       ss.why ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr rv-att-why", children: /* @__PURE__ */ jsx32(Refs, { text: ss.why }) }) : null
     ] }) : null,
     /* @__PURE__ */ jsx32("dl", { className: "rv-att-factors", children: FACTORS.map((f) => /* @__PURE__ */ jsx32(Fragment19, { children: /* @__PURE__ */ jsx32(Factor, { f, id, v, editable: editable.indexOf(f.key) >= 0, finding: finding[id], act }) }, f.key)) }),
-    looking || unsaved ? /* @__PURE__ */ jsx32(FindPanel, { id, q: fq, started: Boolean(finding[id]), decided: Boolean(v.decision), act }) : null,
+    !held && (looking || unsaved) ? /* @__PURE__ */ jsx32(FindPanel, { id, q: fq, started: Boolean(finding[id]), decided: Boolean(v.decision), act }) : null,
     !att.canCorrect ? /* @__PURE__ */ jsx32("p", { className: "rv-att-note", children: "Read-only: correcting a factor needs the attention-rater skill, which this server could not load." }) : null
   ] });
 }

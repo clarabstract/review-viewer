@@ -533,6 +533,25 @@ test('a decision the reviewer types settles a specialist\u2019s that needed thei
   }
 });
 
+test('a finding its specialist hasn\u2019t looked at takes no decision of the reviewer\u2019s, and nothing is written', async () => {
+  const dir = folder({ now: ONE, rated: { a: item('look', security), b: 'look' } });
+  await serving(dir, async (s, save) => {
+    const files = () => ['review/answers.yaml', 'review/questions.yaml', OPEN_FILE].map((f) => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), 'utf8') : null));
+    const before = files();
+    const now = await versionOf(s);
+    for (const r of [await say(s, 'a', 'Do it', now), await correct(s, 'a', 'decided', 'yes', now), await query(s, 'mutation { findDecision(target: "finding:a") { on } }')]) {
+      assert.match(r.errors[0].message, /security specialist hasn\u2019t reviewed this yet/);
+    }
+    assert.deepEqual(files(), before);
+    // the other factors, and a finding that is the reviewer's, are as they were
+    assert.equal((await correct(s, 'a', 'impact', 'low', now)).errors ?? null, null);
+    assert.equal((await say(s, 'b', 'Do it', await versionOf(s))).errors ?? null, null);
+    // and it can still be dismissed
+    await save({ target: 'finding:a', verdict: 'overrule' }, await versionOf(s));
+  });
+  assert.deepEqual(await doesOf(dir), { a: 'dismissed', b: 'go' });
+});
+
 test('test-adequacy, as the rater writes it, is the specialist test adequacy', async () => {
   const r = await both(folder({ now: ONE, rated: { a: item('skip', { specialist: 'test-adequacy' }), b: 'look' }, open: block('needs-approval') }), 'kebab');
   assert.equal(r.does.a, 'wait');

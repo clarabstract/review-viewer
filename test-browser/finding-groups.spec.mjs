@@ -126,3 +126,18 @@ test('every finding rated Skip: nothing waits, and the page says so; a fixed one
   await item(page, 'code-look').getByRole('button', { name: 'Dismiss' }).click();
   await expect(item(page, 'code-look').locator('[data-rv-state]')).toHaveText('Dismissed');
 });
+
+test('a finding its specialist hasn\u2019t looked at can\u2019t be set to already decided, and its popup says why; the others can', async ({ page }) => {
+  const ratings = ratingsOf({ 'finding:look-one': 'review', 'finding:maybe-one': 'maybe' });
+  Object.assign(ratings.items['finding:look-one'], { specialist: 'security', route: 'specialist:security' });
+  await open(page, { ...GROUP_RATINGS, ratings });
+  const pop = page.locator('.rv-att-pop');
+  await item(page, 'look-one').locator('.rv-att-pill').click();
+  await expect(pop).toContainText('The security specialist hasn\u2019t reviewed this yet, or their review isn\u2019t recorded. You can decide it once they have, or dismiss it now.');
+  await expect(pop.getByLabel('Already decided')).toHaveCount(0);
+  await expect(pop.getByLabel('Impact')).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('held.png') });
+  await page.keyboard.press('Escape');
+  await item(page, 'maybe-one').locator('.rv-att-pill').click();
+  await expect(pop.getByLabel('Already decided')).toHaveCount(1);
+});
