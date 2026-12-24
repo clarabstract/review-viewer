@@ -89,7 +89,7 @@ test('answers: every kind of target round-trips through the file and survives a 
     // the same target again replaces the entry; an empty one removes it
     await ok({ target: 'note:first', verdict: 'accept' });
     await ok({ target: 'at:summary', comment: '' });
-    const expected = [{ note: 'first', verdict: 'accept' }, { note: 'second', verdict: 'accept' }, { on: 'doc', comment: 'Fine.' }];
+    const expected = [{ note: 'first', verdict: 'accept', 'verdict-of': 'ZKTWaG-Fyb0pw-0S' }, { note: 'second', verdict: 'accept', 'verdict-of': 'zoLi0x_A5sYErzZE' }, { on: 'doc', comment: 'Fine.' }];
     assert.deepEqual(yamlOf(answersFile(dir)).answers, expected);
     assert.deepEqual(entries(await state(s)), expected);
     await s.close();

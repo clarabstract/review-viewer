@@ -184,7 +184,7 @@ test('findings: one routed to a specialist waits for it, and what it decided goe
   const decided = { 'finding:shut': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-15', of: sumOf('shut') } };
   const there = folder({ over, provenance: decided });
   const r = await findingsNow(there, { adapter, ...people(there) });
-  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), finished: false, decision: null, ignored: null, unanswered: false, comment: null, commentSum: null, questions: [] });
+  assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), finished: false, logged: false, decision: null, ignored: null, unanswered: false, comment: null, commentSum: null, questions: [] });
   assert.deepEqual([r.waiting, r.specialists], [2, 1]);
   const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' }, of: sumOf('skip') } };
   assert.equal((await does(folder({ over, provenance: held }))).skip, 'wait');
