@@ -328,6 +328,7 @@ export function ItemHead({ item, view, copy = false, onShow = null, collapsible 
   const title = <Refs text={item.title} control={copy} />;
   const named = item.code ? <code>{title}</code> : title;
   return (
+    // eslint-disable-next-line jsx-a11y-x/click-events-have-key-events, jsx-a11y-x/no-static-element-interactions -- the mouse's way to open it; the keyboard's is the "show" button
     <div
       className={onShow ? 'doc-head doc-opens' : 'doc-head'}
       data-target-head="flex"
@@ -341,8 +342,9 @@ export function ItemHead({ item, view, copy = false, onShow = null, collapsible 
       <Tags tags={tags} />
       {item.levelMark && <LevelMark mark={item.levelMark} view={view} about={item.about} />}
       {item.where && <span className="doc-where"><Refs text={item.where} /></span>}
-      {collapsible && onShow && (
-        <button type="button" className="doc-show" onClick={onShow}>
+      {onShow && (
+        // where only the head is the mouse's way to open it (a finished finding in a group), the button shows on focus
+        <button type="button" className={collapsible ? 'doc-show' : 'doc-show doc-show-key'} onClick={onShow}>
           show
         </button>
       )}

@@ -32,6 +32,7 @@ export function ItemLink({ to, icon = true, preview = true, tap, onClick, classN
 export function GoneItem({ row, children }) {
   const handlers = usePreview({ gone: row }, { tap: 'only' });
   return (
+    // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex -- goes nowhere: focus is what shows its preview
     <span className="ref ref-gone" tabIndex={0} {...handlers}>
       <KindIcon kind={kindOfGone(row)} />
       {children}

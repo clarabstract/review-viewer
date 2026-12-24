@@ -4,6 +4,10 @@
 // that cleans up or useSyncExternalStore. A line that has to do otherwise
 // says why in the comment that lets it. The rules go by name: they catch the
 // usual ways to reach into the page, not every one.
+//
+// And the recommended accessibility rules for the JSX. The fork: the
+// original (eslint-plugin-jsx-a11y) doesn't declare ESLint 10.
+import a11y from 'eslint-plugin-jsx-a11y-x';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 const REACT = 'the page is drawn from state';
@@ -25,8 +29,9 @@ export default [
     files: ['src/{client,ui,doc,live}/**/*.{js,mjs,jsx}', 'src/{document-data,select-review,map-layout,diagrams}.mjs'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', parserOptions: { ecmaFeatures: { jsx: true } } },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
-    plugins: { 'react-hooks': reactHooks },
+    plugins: { 'react-hooks': reactHooks, ...a11y.configs.recommended.plugins },
     rules: {
+      ...a11y.configs.recommended.rules,
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
       'no-restricted-properties': ['error',

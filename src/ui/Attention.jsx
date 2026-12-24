@@ -6,7 +6,7 @@
 // decided" set to yes asks where it was said (findDecision), takes the
 // reviewer's pick (actOnProposal) or their own words (sayDecision).
 
-import { autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
+import { FloatingFocusManager, autoUpdate, flip, offset, shift, useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useMutation } from '@apollo/client/react';
 import { Fragment, useActionState, useContext, useEffect, useMemo, useOptimistic, useState } from 'react';
 import { doc } from '../client/apollo.mjs';
@@ -364,8 +364,11 @@ export function Attention() {
 
   if (!open || gone) return null;
   return (
-    <div className="rv-att-pop" role="dialog" aria-label="Why this level" ref={refs.setFloating} style={maxHeight === null ? floatingStyles : { ...floatingStyles, maxHeight, overflowY: 'auto' }} {...getFloatingProps()}>
-      <PopBody key={open.key} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
-    </div>
+    // focus goes into it, or it would be at the far end of the page from its pill for a keyboard; the page stays in use
+    <FloatingFocusManager context={context} modal={false} initialFocus={refs.floating} returnFocus={false} closeOnFocusOut={false}>
+      <div className="rv-att-pop" role="dialog" aria-label="Why this level" tabIndex={-1} ref={refs.setFloating} style={maxHeight === null ? floatingStyles : { ...floatingStyles, maxHeight, overflowY: 'auto' }} {...getFloatingProps()}>
+        <PopBody key={open.key} id={open.id} mark={open.mark} att={att} items={items} questions={questions} finding={finding} putAside={putAside} act={act} />
+      </div>
+    </FloatingFocusManager>
   );
 }

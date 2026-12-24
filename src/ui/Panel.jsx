@@ -531,8 +531,10 @@ export function Panel({ under = 0 }) {
         style={{ ...(moved ? { position: 'fixed', left: moved.x, top: moved.y } : floatingStyles), ...(inView ? { '--ia-vvh': `${inView}px` } : null) }}
         {...getFloatingProps()}
       >
+        {/* eslint-disable-next-line jsx-a11y-x/no-static-element-interactions -- a drag handle: no element or role is one, and the arrow keys move it */}
         <div
           className="ia-p-head"
+          // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex -- focused to be moved with the arrow keys
           tabIndex={0}
           title="Drag to move, or use the arrow keys"
           aria-roledescription="drag handle"

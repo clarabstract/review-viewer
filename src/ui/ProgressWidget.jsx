@@ -330,13 +330,14 @@ export function ProgressWidget() {
         {...panelProps.getFloatingProps({ onKeyDown: onPanelKey })}
       >
         <div className="pw-head">
+          {/* eslint-disable-next-line jsx-a11y-x/interactive-supports-focus -- focus is on the tabs (a roving tabindex); the list only hears their arrow keys */}
           <div className="pw-tabs" role="tablist" aria-label="Lists" onKeyDown={onTabsKey}>
             <button type="button" className="pw-tab" role="tab" id="pw-tab-notes" aria-controls="pw-pane-notes" aria-selected={q ? 'false' : 'true'} tabIndex={q ? -1 : 0} ref={tabNotes} onClick={() => selectTab('notes', true)}>
               {`To decide (${v.rows.length})`}
             </button>
             <button type="button" className="pw-tab" role="tab" id="pw-tab-qs" aria-controls="pw-pane-qs" aria-selected={q ? 'true' : 'false'} tabIndex={q ? 0 : -1} ref={tabQs} onClick={() => selectTab('qs', true)}>
               {`Questions (${v.qs.length})`}
-              {v.nFresh ? <span className="pw-dot" aria-label={[v.nNew ? plural(v.nNew, 'new reply', 'new replies') : '', v.outs.length ? plural(v.outs.length, 'new outcome') : ''].filter(Boolean).join(', ')} /> : null}
+              {v.nFresh ? <span className="pw-dot" role="img" aria-label={[v.nNew ? plural(v.nNew, 'new reply', 'new replies') : '', v.outs.length ? plural(v.outs.length, 'new outcome') : ''].filter(Boolean).join(', ')} /> : null}
             </button>
           </div>
           <button type="button" className="pw-more" aria-haspopup="menu" aria-expanded={menu ? 'true' : 'false'} aria-label="More" hidden={!v.canClear} ref={more.refs.setReference} onClick={() => showMenu(!menu)}>⋯</button>

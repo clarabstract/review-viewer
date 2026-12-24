@@ -40,7 +40,7 @@ export const REVIEWER_SETTINGS_CSS = [
   '.rv-rs-body h3 { font-size: 0.95rem; margin: 0.9rem 0 0.3rem; }',
   '.rv-rs-body p { margin: 0.25rem 0; }',
   '.rv-rs-note, .rv-rs-status { opacity: 0.75; }',
-  '.rv-rs-warn { color: #b45309; }',
+  '.rv-rs-warn { color: var(--warn, #b45309); }',
   '.rv-rs-profile { width: 100%; box-sizing: border-box; font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }',
   '.rv-rs-btn { font: inherit; font-size: 0.85rem; padding: 0.15rem 0.7rem; cursor: pointer; }',
   '.rv-rs-main { font-weight: 600; }',

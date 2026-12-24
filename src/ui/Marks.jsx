@@ -114,10 +114,10 @@ function Tag({ row, open, toggle, tagRef }) {
   const verdict = row.breaking && row.breaking.verdict !== 'minor' ? row.breaking : null;
   return (
     <span className="chg-host">
-      <button type="button" ref={tagRef} className={`chg-tag chg-tag-${row.change}`} aria-expanded={open} aria-label={`${row.change}: ${row.change === 'added' ? 'new since the comparison' : 'what changed?'}`} title={row.change === 'added' ? 'New since the comparison' : 'What changed?'} onClick={toggle}>
+      <button type="button" ref={tagRef} className={`chg-tag chg-tag-${row.change}`} aria-expanded={toggle ? open : undefined} aria-label={`${row.change}: ${row.change === 'added' ? 'new since the comparison' : 'what changed?'}`} title={row.change === 'added' ? 'New since the comparison' : 'What changed?'} onClick={toggle}>
         {`${SYMBOL[row.change]} ${row.change}`}
       </button>
-      {verdict ? <button type="button" className={`chg-tag chg-tag-${verdict.verdict}`} aria-expanded="false" title={verdict.why} onClick={toggle}>{VERDICT[verdict.verdict]}</button> : null}
+      {verdict ? <button type="button" className={`chg-tag chg-tag-${verdict.verdict}`} aria-expanded={toggle ? open : undefined} title={verdict.why} onClick={toggle}>{VERDICT[verdict.verdict]}</button> : null}
     </span>
   );
 }

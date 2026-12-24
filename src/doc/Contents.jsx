@@ -41,6 +41,7 @@ function ViewControl({ live, view }) {
     buttons.current[next].focus();
   };
   return (
+    // eslint-disable-next-line jsx-a11y-x/interactive-supports-focus -- focus is on the radios (a roving tabindex); the group only hears their arrow keys
     <div className="view-ctl" role="radiogroup" aria-label="Detail" hidden={!live} onKeyDown={onKeyDown}>
       {VIEWS.map(([v, label]) => (
         <button key={v} type="button" role="radio" aria-checked={String(v === view)} tabIndex={live ? (v === view ? 0 : -1) : undefined} data-view={v} ref={(el) => { buttons.current[v] = el; }} onClick={() => choose(v)}>

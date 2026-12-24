@@ -25,7 +25,7 @@ function Canvas({ className, label, width, height, size, children }) {
     ? { maxWidth: `${fmt(width)}px`, minWidth: `${fmt(width * MIN_SCALE)}px` }
     : { width: `${Math.round(width * size)}px` };
   return (
-    <svg className={className} role="img" aria-label={label} viewBox={`0 0 ${fmt(width)} ${fmt(height)}`} style={style}>
+    <svg className={className} role="group" aria-label={label} viewBox={`0 0 ${fmt(width)} ${fmt(height)}`} style={style}>
       {children}
     </svg>
   );

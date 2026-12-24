@@ -88,6 +88,7 @@ export function Menu({ inMenu = false, where = '', view = null, first = null, ch
       {/* the page behind it is still. Not html:has(dialog[open]): the browser would weigh that again each time anything opens */}
       {open && <style>{'html { overflow: hidden; scrollbar-gutter: stable; }'}</style>}
       {inMenu && (
+        // eslint-disable-next-line jsx-a11y-x/no-noninteractive-element-interactions -- a press on the backdrop closes it; the keyboard has Escape and the close button
         <dialog className="menu-dialog" aria-label="Contents" ref={setDlg} style={height ? { height } : undefined} onClick={onClick} onKeyDown={keepEscape} onClose={() => setOpen(false)}>
           <LayerContext.Provider value={dlg}>
             <div className="menu-head">

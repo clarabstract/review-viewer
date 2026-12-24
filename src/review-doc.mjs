@@ -531,6 +531,8 @@ button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid
 .doc-fold > .doc-items { margin-top: 0.6rem; }
 pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); padding: 0.5rem; margin: 0.4rem 0 0; font-size: 0.82rem; line-height: 1.45; }
 .doc-also-in { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8rem; }
+/* a link in muted text is underlined: its colour alone doesn't set it apart */
+.doc-also-in a.ref, .counts a.ref { text-decoration: underline; }
 .doc-cites { display: grid; gap: 0.6rem; margin-top: 0.3rem; }
 .doc-open-in { display: inline-flex; align-items: center; gap: 0.15rem; justify-self: end; font-size: 0.78rem; color: var(--muted); }
 .doc-open-in > span { margin-right: 0.2rem; }
@@ -579,6 +581,8 @@ svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-trans
 .doc-folded-view > :not(.doc-head), .doc-folded-done > :not(.doc-head):not(.ia-outcome):not(.rv) { display: none; }
 .doc-opens { cursor: pointer; }
 .doc-show { font: inherit; font-size: 0.8rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+/* for the keyboard alone: there once focus is on it */
+.doc-show-key:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .doc-level-mark { display: inline-block; font: 700 0.68rem/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent); color: var(--bg); padding: 0.22rem 0.4rem; border-radius: 2px; }
 .doc-cases > summary { cursor: pointer; color: var(--accent); font-size: 0.88rem; margin-top: 0.4rem; }
 .doc-cases[open] > summary { margin-bottom: 0.4rem; }
@@ -715,6 +719,6 @@ svg .badge text { font: 700 11px var(--sans); fill: var(--surface); }
 .doc-state:empty { display: none; }
 .doc-empty { color: var(--muted); margin: 0.4rem 0; }
 .doc-state[data-state="open"] { color: var(--accent); }
-li[data-state-row][data-state="decided"] > :not(.doc-state), li[data-state-row][data-state="fixed"] > :not(.doc-state), li[data-state-row][data-state="moot"] > :not(.doc-state), li[data-state-row][data-state="skip"] > :not(.doc-state) { opacity: 0.7; }
-[data-rv-done="decided"] { opacity: 0.75; }
+li[data-state-row][data-state="decided"] > :not(.doc-state), li[data-state-row][data-state="fixed"] > :not(.doc-state), li[data-state-row][data-state="moot"] > :not(.doc-state), li[data-state-row][data-state="skip"] > :not(.doc-state) { opacity: 0.9; }
+[data-rv-done="decided"] { opacity: 0.9; }
 `;

@@ -268,7 +268,7 @@ function Strip({ cfg }) {
         <ul>
           {rows.map((r, i) => (
             <li key={i}>
-              <span className={`chg-mark chg-mark-${r[0]}`} aria-label={r[0]}>{SYMBOL[r[0]]}</span>
+              <span className={`chg-mark chg-mark-${r[0]}`} role="img" aria-label={r[0]}>{SYMBOL[r[0]]}</span>
               {' '}
               {r[1]}
             </li>

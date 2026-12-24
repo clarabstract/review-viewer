@@ -74,6 +74,13 @@ test('lint: the usual direct DOM work is refused', async () => {
   ]) assert.notDeepEqual(await problems(code), [], code);
 });
 
+test('lint: JSX that shuts out a keyboard or a screen reader is refused', async () => {
+  for (const code of [
+    'const a = <img src="a.png" />;',
+    'const a = <div onClick={() => {}} />;',
+  ]) assert.notDeepEqual(await problems(code), [], code);
+});
+
 test('lint: focus, scrolling, measuring and window events are let through', async () => {
   for (const code of [
     'const f = (el) => el.focus({ preventScroll: true });',

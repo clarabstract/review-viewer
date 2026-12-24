@@ -225,7 +225,8 @@ function Menu({ inMenu = false, where = "", view = null, first = null, changes =
       /* @__PURE__ */ jsx("span", { className: "menu-where", "aria-hidden": "true", children: where })
     ] }),
     open && /* @__PURE__ */ jsx("style", { children: "html { overflow: hidden; scrollbar-gutter: stable; }" }),
-    inMenu && /* @__PURE__ */ jsx("dialog", { className: "menu-dialog", "aria-label": "Contents", ref: setDlg, style: height ? { height } : void 0, onClick, onKeyDown: keepEscape, onClose: () => setOpen(false), children: /* @__PURE__ */ jsxs(LayerContext.Provider, { value: dlg, children: [
+    inMenu && // eslint-disable-next-line jsx-a11y-x/no-noninteractive-element-interactions -- a press on the backdrop closes it; the keyboard has Escape and the close button
+    /* @__PURE__ */ jsx("dialog", { className: "menu-dialog", "aria-label": "Contents", ref: setDlg, style: height ? { height } : void 0, onClick, onKeyDown: keepEscape, onClose: () => setOpen(false), children: /* @__PURE__ */ jsxs(LayerContext.Provider, { value: dlg, children: [
       /* @__PURE__ */ jsxs("div", { className: "menu-head", children: [
         /* @__PURE__ */ jsx("span", { className: "menu-title", children: "Contents" }),
         /* @__PURE__ */ jsx("button", { type: "button", className: "menu-close", "aria-label": "Close menu", ref: closeBtn, onClick: close, children: "×" }),
@@ -549,9 +550,12 @@ function ViewControl({ live, view }) {
     choose(next);
     buttons.current[next].focus();
   };
-  return /* @__PURE__ */ jsx4("div", { className: "view-ctl", role: "radiogroup", "aria-label": "Detail", hidden: !live, onKeyDown, children: VIEWS.map(([v, label]) => /* @__PURE__ */ jsx4("button", { type: "button", role: "radio", "aria-checked": String(v === view), tabIndex: live ? v === view ? 0 : -1 : void 0, "data-view": v, ref: (el) => {
-    buttons.current[v] = el;
-  }, onClick: () => choose(v), children: label }, v)) });
+  return (
+    // eslint-disable-next-line jsx-a11y-x/interactive-supports-focus -- focus is on the radios (a roving tabindex); the group only hears their arrow keys
+    /* @__PURE__ */ jsx4("div", { className: "view-ctl", role: "radiogroup", "aria-label": "Detail", hidden: !live, onKeyDown, children: VIEWS.map(([v, label]) => /* @__PURE__ */ jsx4("button", { type: "button", role: "radio", "aria-checked": String(v === view), tabIndex: live ? v === view ? 0 : -1 : void 0, "data-view": v, ref: (el) => {
+      buttons.current[v] = el;
+    }, onClick: () => choose(v), children: label }, v)) })
+  );
 }
 var Title = ({ item }) => item.code ? /* @__PURE__ */ jsx4("code", { children: item.title }) : item.title;
 var Section = memo2(function Section2({ s, current, item, open, onToggle, inMenu, onGo, reading }) {
@@ -1624,8 +1628,8 @@ function ChangeBox({ row, open, close }) {
 function Tag({ row, open, toggle, tagRef }) {
   const verdict = row.breaking && row.breaking.verdict !== "minor" ? row.breaking : null;
   return /* @__PURE__ */ jsxs10("span", { className: "chg-host", children: [
-    /* @__PURE__ */ jsx14("button", { type: "button", ref: tagRef, className: `chg-tag chg-tag-${row.change}`, "aria-expanded": open, "aria-label": `${row.change}: ${row.change === "added" ? "new since the comparison" : "what changed?"}`, title: row.change === "added" ? "New since the comparison" : "What changed?", onClick: toggle, children: `${SYMBOL[row.change]} ${row.change}` }),
-    verdict ? /* @__PURE__ */ jsx14("button", { type: "button", className: `chg-tag chg-tag-${verdict.verdict}`, "aria-expanded": "false", title: verdict.why, onClick: toggle, children: VERDICT[verdict.verdict] }) : null
+    /* @__PURE__ */ jsx14("button", { type: "button", ref: tagRef, className: `chg-tag chg-tag-${row.change}`, "aria-expanded": toggle ? open : void 0, "aria-label": `${row.change}: ${row.change === "added" ? "new since the comparison" : "what changed?"}`, title: row.change === "added" ? "New since the comparison" : "What changed?", onClick: toggle, children: `${SYMBOL[row.change]} ${row.change}` }),
+    verdict ? /* @__PURE__ */ jsx14("button", { type: "button", className: `chg-tag chg-tag-${verdict.verdict}`, "aria-expanded": toggle ? open : void 0, title: verdict.why, onClick: toggle, children: VERDICT[verdict.verdict] }) : null
   ] });
 }
 var NO_MARK = { className: "", tag: null, box: null };
@@ -1999,7 +2003,7 @@ var MIN_SCALE = 0.82;
 var cls = (...names) => names.filter(Boolean).join(" ");
 function Canvas({ className, label, width, height, size, children }) {
   const style = size === "fit" ? { maxWidth: `${fmt(width)}px`, minWidth: `${fmt(width * MIN_SCALE)}px` } : { width: `${Math.round(width * size)}px` };
-  return /* @__PURE__ */ jsx20("svg", { className, role: "img", "aria-label": label, viewBox: `0 0 ${fmt(width)} ${fmt(height)}`, style, children });
+  return /* @__PURE__ */ jsx20("svg", { className, role: "group", "aria-label": label, viewBox: `0 0 ${fmt(width)} ${fmt(height)}`, style, children });
 }
 var Rect = ({ x, y, w, h, rx, className }) => /* @__PURE__ */ jsx20("rect", { className, x: fmt(x), y: fmt(y), width: fmt(w), height: fmt(h), rx });
 var Lines2 = ({ lines, step, x, y, className, textAnchor = "middle" }) => /* @__PURE__ */ jsx20("text", { className, x: fmt(x), y: fmt(y), textAnchor, children: lines.map((line, i) => i ? /* @__PURE__ */ jsx20("tspan", { x: fmt(x), dy: step, children: line }, i) : line) });
@@ -2615,26 +2619,30 @@ function ItemHead({ item, view, copy = false, onShow = null, collapsible = false
   const inPreview = usePlace() === "preview";
   const title = /* @__PURE__ */ jsx26(Refs, { text: item.title, control: copy });
   const named = item.code ? /* @__PURE__ */ jsx26("code", { children: title }) : title;
-  return /* @__PURE__ */ jsxs19(
-    "div",
-    {
-      className: onShow ? "doc-head doc-opens" : "doc-head",
-      "data-target-head": "flex",
-      onClick: onShow ? (e) => {
-        if (!e.target.closest("a, input, select, textarea, button")) onShow();
-      } : void 0,
-      children: [
-        view && /* @__PURE__ */ jsx26(Acts, { view, how: "flex" }),
-        view?.asks && !inPreview && /* @__PURE__ */ jsx26(CardState, { state: view.state }),
-        view?.rated && /* @__PURE__ */ jsx26(LevelPill, { target: item.target, level: view.rating }),
-        /* @__PURE__ */ jsx26("h4", { children: copy ? /* @__PURE__ */ jsx26(ItemLink, { to: item.dom, icon: !(tags ?? []).some((t) => t.icon), preview: false, children: named }) : named }),
-        /* @__PURE__ */ jsx26(Tags2, { tags }),
-        item.levelMark && /* @__PURE__ */ jsx26(LevelMark, { mark: item.levelMark, view, about: item.about }),
-        item.where && /* @__PURE__ */ jsx26("span", { className: "doc-where", children: /* @__PURE__ */ jsx26(Refs, { text: item.where }) }),
-        collapsible && onShow && /* @__PURE__ */ jsx26("button", { type: "button", className: "doc-show", onClick: onShow, children: "show" }),
-        mark
-      ]
-    }
+  return (
+    // eslint-disable-next-line jsx-a11y-x/click-events-have-key-events, jsx-a11y-x/no-static-element-interactions -- the mouse's way to open it; the keyboard's is the "show" button
+    /* @__PURE__ */ jsxs19(
+      "div",
+      {
+        className: onShow ? "doc-head doc-opens" : "doc-head",
+        "data-target-head": "flex",
+        onClick: onShow ? (e) => {
+          if (!e.target.closest("a, input, select, textarea, button")) onShow();
+        } : void 0,
+        children: [
+          view && /* @__PURE__ */ jsx26(Acts, { view, how: "flex" }),
+          view?.asks && !inPreview && /* @__PURE__ */ jsx26(CardState, { state: view.state }),
+          view?.rated && /* @__PURE__ */ jsx26(LevelPill, { target: item.target, level: view.rating }),
+          /* @__PURE__ */ jsx26("h4", { children: copy ? /* @__PURE__ */ jsx26(ItemLink, { to: item.dom, icon: !(tags ?? []).some((t) => t.icon), preview: false, children: named }) : named }),
+          /* @__PURE__ */ jsx26(Tags2, { tags }),
+          item.levelMark && /* @__PURE__ */ jsx26(LevelMark, { mark: item.levelMark, view, about: item.about }),
+          item.where && /* @__PURE__ */ jsx26("span", { className: "doc-where", children: /* @__PURE__ */ jsx26(Refs, { text: item.where }) }),
+          onShow && // where only the head is the mouse's way to open it (a finished finding in a group), the button shows on focus
+          /* @__PURE__ */ jsx26("button", { type: "button", className: collapsible ? "doc-show" : "doc-show doc-show-key", onClick: onShow, children: "show" }),
+          mark
+        ]
+      }
+    )
   );
 }
 function AlsoIn({ item, copy }) {
