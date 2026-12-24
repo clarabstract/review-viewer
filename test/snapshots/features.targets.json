@@ -85,6 +85,7 @@
    "info": {
     "kind": "finding"
    },
+   "severity": null,
    "wording": [
     "b",
     "",

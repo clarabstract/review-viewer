@@ -532,6 +532,7 @@
    "info": {
     "kind": "finding"
    },
+   "severity": null,
    "wording": [
     "confirm-cancelled",
     "a finding",
