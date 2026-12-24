@@ -132,7 +132,7 @@ function Form({ view, label, saved, carry, setCarry, onAsked, onSent, onClose, o
     const answered = (key) => (key === `${s.id}|${s.mode}|${s.text}` ? null : key); // another may be on its way by now
     try {
       if (s.mode === 'comment') {
-        const now = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict, outdated: [] } : { comment: s.text.trim() }, s.verdict && /^(finding|at):/.test(s.id) ? { seenVersion: s.seen } : {});
+        const now = await saveAnswer(s.id, s.verdict ? { comment: s.text.trim(), verdict: s.verdict, outdated: [] } : { comment: s.text.trim() }, s.verdict && /^(finding|at|note):/.test(s.id) ? { seenVersion: s.seen } : {});
         msg = now && now.comment ? 'Comment saved' : 'Comment removed';
         if (s.verdict) {
           msg = `${msg}, with the verdict ${s.verdict === 'accept' ? 'Accept' : 'Overrule'}`;

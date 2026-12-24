@@ -261,7 +261,7 @@ var forView = (folds) => Object.fromEntries(Object.entries(folds).filter(([id]) 
 // src/doc/hidden.mjs
 var useHidden = () => useContext3(HiddenContext);
 var leavesAccepted = (view) => view === "high" || view === "default";
-var accepted = (review, target) => Boolean(target?.startsWith("note:")) && review?.index.answer(target)?.verdict === "accept";
+var accepted = (review, target) => Boolean(target?.startsWith("note:")) && review?.index.answer(target)?.verdict === "accept" && review.selection.get(target).state !== "open";
 function pending(review, target) {
   if (!review || !target) return false;
   const { index, selection } = review;
@@ -1341,29 +1341,32 @@ function Sender({ why = "", title, ...props }) {
   return /* @__PURE__ */ jsx12("button", { type: "button", className: "rv-btn", disabled: off ? true : void 0, title: off || title, ...props });
 }
 function NoteBox({ view, answerable }) {
-  const { save } = useContext15(ActionsContext);
+  const { save, judge } = useContext15(ActionsContext);
   const { target: id } = view;
   const a = view.answer || {};
+  const reworded = view.because === "reworded";
+  const verdictNow = reworded ? null : a.verdict;
   const [asking, setAsking] = useState6(false);
   if (answerable) {
     return /* @__PURE__ */ jsx12(Wrap, { view, cls: "rv-note", children: /* @__PURE__ */ jsx12(TextBox, { view, label: "Your answer", button: "Save answer", answer: true, about: "Your answer to", spot: `answer:${id}`, savedIn: (x) => x.answer, draft: `${id}|answer`, change: (answer) => ({ answer }) }) });
   }
   const verdict = (v) => {
-    const same = a.verdict === v;
+    const same = verdictNow === v;
     if (v === "overrule" && !same && !a.comment) {
       setAsking(true);
       return;
     }
     setAsking(false);
-    save(id, { verdict: same ? "" : v });
+    if (v === "accept" && !same) judge(id, v);
+    else save(id, { verdict: same ? "" : v });
   };
   const skipped = view.state === "skip";
   return /* @__PURE__ */ jsxs9(Wrap, { view, cls: "rv-note", children: [
     skipped ? /* @__PURE__ */ jsx12("p", { className: "rv-skip", "data-rv-skip": "", children: "Rated Skip: goes ahead as chosen unless you overrule it" }) : null,
     /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "Verdict", children: [
-      /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(a.verdict === "accept"), onClick: () => verdict("accept"), children: "Accept" }),
-      /* @__PURE__ */ jsx12(Sender, { "data-verdict": "overrule", "aria-pressed": String(a.verdict === "overrule"), onClick: () => verdict("overrule"), children: "Overrule" }),
-      /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: a.verdict === "accept" ? "Accepted" : a.verdict === "overrule" ? "Overruled" : "Not decided" })
+      /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(verdictNow === "accept"), onClick: () => verdict("accept"), children: "Accept" }),
+      /* @__PURE__ */ jsx12(Sender, { "data-verdict": "overrule", "aria-pressed": String(verdictNow === "overrule"), onClick: () => verdict("overrule"), children: "Overrule" }),
+      /* @__PURE__ */ jsx12("span", { className: "rv-state", "data-rv-state": "", "aria-live": "polite", children: reworded ? "Changed since you accepted it: accept it again, or overrule it" : a.verdict === "accept" ? "Accepted" : a.verdict === "overrule" ? "Overruled" : "Not decided" })
     ] }),
     asking ? /* @__PURE__ */ jsxs9("div", { className: "rv-overrule", "data-rv-overrule": "", children: [
       /* @__PURE__ */ jsx12(

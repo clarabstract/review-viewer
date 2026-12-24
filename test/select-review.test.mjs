@@ -23,6 +23,14 @@ test('a note is decided by a verdict, an answer or an outcome; a comment leaves 
   for (const a of [{ verdict: 'accept' }, { verdict: 'overrule' }, { answer: 'yes' }, { outcome: 'done' }]) assert.equal(stateOf(d, 'note:n', [{ note: 'n', ...a }]), 'decided');
 });
 
+test('an accept on a note reworded since is open again while it is rated Look or Maybe, and stands when it is rated Skip', () => {
+  const at = (level, a) => { const t = select({ notes: [{ note: 'n', level }] }, [{ note: 'n', outdated: ['verdict'], ...a }]).get('note:n'); return [t.state, t.because]; };
+  for (const level of ['high', 'normal']) assert.deepEqual(at(level, { verdict: 'accept' }), ['open', 'reworded']);
+  assert.deepEqual(at('low', { verdict: 'accept' }), ['decided', undefined]);
+  assert.deepEqual(at('high', { verdict: 'overrule' }), ['decided', undefined], 'an overrule asked for the change');
+  assert.deepEqual(at('high', { verdict: 'accept', outcome: 'done as you said' }), ['decided', undefined]);
+});
+
 test('a note rated Skip and undecided is neither open nor left, nor counted; decided, it counts as decided', () => {
   const d = { notes: [{ note: 'a', level: 'low' }, { note: 'b', level: 'normal' }] };
   const before = select(d);

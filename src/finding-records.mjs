@@ -17,6 +17,9 @@
 //   back-of     the outcome that handed it back to the reviewer, kept while
 //               later ones only answer a comment
 //   factors-of  the wording the reviewer corrected the rating of
+//   verdict-of  on an accepted note (a choice): the sum of its wording then. A note
+//               reworded since is the reviewer's again if it is still rated Look or
+//               Maybe (select-review.mjs); an accept from before this was kept holds
 //   of          in the skill's provenance entry, and on a decision the reviewer
 //               typed or confirmed on the page: the wording it decided on
 //
@@ -47,6 +50,9 @@ const dismissalHolds = (entry, f) => entry['verdict-of'] === findingSum(f) || en
 const outcomeHolds = (entry, f) => entry['outcome-of'] === outcomeSum(f) || entry['outcome-of'] === contentHash([oldFindingSum(f), f.run ?? null]);
 // the sum of the reviewer's comment on an entry, which the thread that answers it gives back
 export const commentSum = (entry) => contentHash(entry.comment ?? null);
+// the sum of what a note says, or null when its page doesn't say what that is
+const noteSum = (n) => (n?.wording ? sumOf(n.wording) : null);
+const noteOf = (targets, entry) => (targets?.notes ?? []).find((n) => n.note === entry.note);
 const finishes = (status) => status === 'fixed' || status === 'moot';
 // the sum of what an outcome handed back to the reviewer, or null
 const handedBack = (a) => (a?.outcome && !finishes(a.status) && a.status !== ANSWERED ? a['back-of'] ?? contentHash(a.outcome) : null);
@@ -86,6 +92,14 @@ export function stamp(targets, before, after, { fresh = null, corrected = null, 
   const byId = new Map(findings.map((f) => [idOf(f), f]));
   const agreed = (f) => agreementSum(f, now.get(idOf(f)), items?.[idOf(f)]);
   return after.map((e) => {
+    if (isObject(e) && e.note != null) {
+      const { 'verdict-of': _was, ...rest } = e;
+      if (e.verdict !== 'accept') return rest;
+      const had = (before ?? []).find((x) => isObject(x) && x.note === e.note);
+      const n = noteOf(targets, e);
+      const sum = n && (fresh === `note:${e.note}` || had?.verdict !== 'accept') ? noteSum(n) : had?.['verdict-of'];
+      return sum == null ? rest : { ...rest, 'verdict-of': sum };
+    }
     if (!isObject(e) || (e.finding == null && e.at == null)) return e;
     const id = e.finding != null ? idOf(e) : `at:${e.at}`;
     const was = old.get(id) ?? {};
@@ -151,6 +165,10 @@ function outdatedOf(targets, entry, answers, items, dismissals) {
       ...(entry.comment && entry['comment-of'] !== commentSum(entry) ? ['comment'] : []),
     ];
   }
+  if (entry.note != null) {
+    const sum = noteSum(noteOf(targets, entry));
+    return entry.verdict === 'accept' && entry['verdict-of'] != null && sum != null && entry['verdict-of'] !== sum ? ['verdict'] : [];
+  }
   if (entry.at == null || entry.verdict !== 'accept') return [];
   const covers = isObject(entry['verdict-of']) ? entry['verdict-of'] : {};
   return [
@@ -159,7 +177,7 @@ function outdatedOf(targets, entry, answers, items, dismissals) {
   ];
 }
 
-// The answers with `outdated` on each one on a finding or a list: what of it doesn't hold, [] when all does.
+// The answers with `outdated` on each one on a finding, a list or a note: what of it doesn't hold, [] when all does.
 // `dismissals`: those the server kept; an approved list doesn't cover a finding whose dismissal was lost.
 export function markOutdated(targets, list, items = {}, dismissals = []) {
   const answers = entriesOf(list);
@@ -167,7 +185,7 @@ export function markOutdated(targets, list, items = {}, dismissals = []) {
     if (!isObject(e)) return e;
     const { outdated: _sent, ...entry } = e;
     const outdated = outdatedOf(targets, entry, answers, items, dismissals);
-    return entry.finding != null || entry.at != null ? { ...entry, outdated } : entry;
+    return entry.finding != null || entry.at != null || entry.note != null ? { ...entry, outdated } : entry;
   });
 }
 

@@ -39,6 +39,8 @@
 //             to decide, and not finished either
 //   answer    a finding on which the reviewer wrote a comment or a question that has no
 //             answer yet: nothing else is done on it until then, and it isn't finished
+//             a note accepted before it was reworded is open again (because: 'reworded')
+//             while it is rated Look or Maybe: a rewording rated Skip isn't put to them again
 //   skip      a note or a finding rated Skip that nobody has decided: it goes
 //             ahead as it is, so it isn't open (she can still decide it)
 // done: neither it nor anything it holds is open, so a page that shows only
@@ -144,8 +146,9 @@ export function selectReview(document, review) {
     const id = `note:${n.note}`;
     const a = answers.get(id);
     const level = rated.get(id) ?? n.level ?? null;
-    const decided = Boolean(a && (a.verdict || a.answer || a.outcome));
-    if (add(id, level, decided ? 'decided' : level === 'low' ? 'skip' : 'open').state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
+    const reworded = Boolean(a && a.verdict === 'accept' && a.outdated?.includes('verdict')) && level !== 'low';
+    const decided = Boolean(a && ((a.verdict && !reworded) || a.answer || a.outcome));
+    if (add(id, level, decided ? 'decided' : level === 'low' ? 'skip' : 'open', reworded && !decided ? { because: 'reworded' } : {}).state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
   }
   noteRows.sort((a, b) => rank(a.level) - rank(b.level)); // stable: in page order within a level
 

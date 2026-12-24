@@ -109,6 +109,17 @@ test('an overrule needs a comment: with none yet, nothing is saved until one is 
   assert.equal(wrap(q, 'note:A').querySelector('[data-rv-overrule]'), null);
 });
 
+test('a choice reworded since it was accepted says so, with neither button pressed; Accept accepts it as it reads now', async () => {
+  const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'accept', outdated: ['verdict'] }] } });
+  const w = () => wrap(p, 'note:A');
+  assert.match(w().querySelector('[data-rv-state]').textContent, /^Changed since you accepted it/);
+  assert.deepEqual([...w().querySelectorAll('[aria-pressed]')].map((b) => b.getAttribute('aria-pressed')), ['false', 'false']);
+  w().querySelector('[data-verdict="accept"]').click();
+  await p.waitFor(() => w().querySelector('[data-rv-state]').textContent === 'Accepted', 'the accept never showed');
+  assert.equal(posts(p).length, 1);
+  assert.equal(posts(p)[0].verdict, 'accept');
+});
+
 test('an answer: kept in the tab while typed, saved by Ctrl+Enter once; saved elsewhere meanwhile, it asks which to keep', async () => {
   const p = await page();
   const box = wrap(p, 'note:Q').querySelector('textarea[data-rv-answer]');

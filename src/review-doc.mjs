@@ -87,8 +87,9 @@ export const ownsElement = (b) => b.dom != null || b.target != null;
 // and fields. Its id always comes first. `oldWording` is what records made
 // before v0.28.0 covered: its id, kind and text only.
 const fieldText = (v) => (Array.isArray(v) ? v.map(fieldText).join('\n') : typeof v === 'string' ? v : JSON.stringify(v ?? ''));
+const fieldsSaid = (item) => (item.fields ?? []).filter(Boolean).map((f) => `${f.label ?? ''}: ${fieldText(f.value)}`);
 function findingWording(id, item) {
-  const said = Array.isArray(item.wording) ? item.wording : [item.what ?? '', item.body ?? '', ...(item.fields ?? []).filter(Boolean).map((f) => `${f.label ?? ''}: ${fieldText(f.value)}`)];
+  const said = Array.isArray(item.wording) ? item.wording : [item.what ?? '', item.body ?? '', ...fieldsSaid(item)];
   return [id, ...said.map((s) => String(s ?? ''))];
 }
 
@@ -109,7 +110,7 @@ export function docTargets(doc) {
       notes.push({
         note: t.note, kind: item.kind ?? 'choice', level: item.level ?? 'normal', on: t.of ?? null, name: item.title, dom,
         accepts: item.accepts ?? ACCEPTS_DEFAULT.note, what: item.what ?? 'a choice', info: { kind: item.kind ?? 'choice' },
-        wording: [item.title, item.body ?? ''],
+        wording: Array.isArray(item.wording) ? item.wording : [item.title, item.body ?? '', ...fieldsSaid(item), item.codeText ?? ''],
       });
     } else if (t.finding != null) {
       findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' }, wording: findingWording(t.finding, item), oldWording: [t.finding, item.what ?? '', item.body ?? ''], run: item.run ?? null });

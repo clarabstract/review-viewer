@@ -25,7 +25,7 @@ export const useHidden = () => useContext(HiddenContext);
 // a view that leaves accepted choices out: one the reader can leave for All
 const leavesAccepted = (view) => view === 'high' || view === 'default';
 // whether the reviewer accepted the choice with this target
-const accepted = (review, target) => Boolean(target?.startsWith('note:')) && review?.index.answer(target)?.verdict === 'accept';
+const accepted = (review, target) => Boolean(target?.startsWith('note:')) && review?.index.answer(target)?.verdict === 'accept' && review.selection.get(target).state !== 'open'; // open: reworded since
 // whether the item with this target has an outcome or a reply the reviewer hasn't read, or waits for an answer
 export function pending(review, target) {
   if (!review || !target) return false;

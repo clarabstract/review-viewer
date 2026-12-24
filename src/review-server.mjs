@@ -421,7 +421,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const next = fn(list);
         if (!next || next === list) return next;
         before = list;
-        return targets.findings?.length ? stamp(targets, list, next, { fresh, corrected, items: attentionState(targets)?.items }) : next;
+        return stamp(targets, list, next, { fresh, corrected, items: targets.findings?.length ? attentionState(targets)?.items : {} });
       });
       answersProblem = null;
       if (before && targets.findings?.length) keepDismissals(before);
@@ -971,6 +971,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         const withdrawal = (list) => onFindings && 'verdict' in data && !data.verdict && storedNow(list) === 'accept';
         const unchecked = judged && withdrawal(answers);
         if (judged && !unchecked && seenVersion !== versionNow(version, targets, attentionState(targets)?.items)) throw outOfDate();
+        // an accept of a note is of its wording as the page that sent it shows it
+        const accepts = isMapping(data) && data.note != null && data.verdict === 'accept' && seenVersion != null;
+        if (accepts && drawnOf(seenVersion) !== version) throw staleConflict('Not saved: the plan has changed since this page was drawn. Reload to read this as it is now.');
         let entry;
         changeAnswers((list) => {
           let sent = data;
@@ -982,7 +985,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
           }
           entry = stampReviewed(targets, list, carryProposedBy(list, carryOutcome(list, normalizeAnswer(targets, sent))), { fresh });
           return setAnswer(list, entry);
-        }, { fresh: judged && data.verdict ? targetIdOf(data) : null });
+        }, { fresh: accepts || (judged && data.verdict) ? targetIdOf(data) : null });
         pushState();
         return answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === targetIdOf(entry)) ?? entry;
       } catch (e) {
@@ -1150,7 +1153,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
               throw e;
             }
             return r.decision ? undefined : r.answers;
-          }, { fresh: judged });
+          }, { fresh: asked?.verdict ? targetIdOf(asked) : null });
           // a confirmed quote: the told decision is recorded before the proposal says it was used
           // (the decision first: the proposal's own record of its use only says so on the page)
           if (r.decision) recordDecision(targetIdOf(r.decision.target), { quote: r.decision.quote, date: r.decision.date, how: 'found', question: r.decision.question, seen: data.seen });

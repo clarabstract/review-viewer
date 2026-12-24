@@ -34,7 +34,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
-    "Replaces the answer on input.target. seenVersion is Review.version as the page had it; a cases tick needs it to match, and so does a verdict sent with it."
+    "Replaces the answer on input.target. seenVersion is Review.version as the page had it; a cases tick needs it to match, and so does a verdict sent with it. An accept on a note sent with it is of the note as it reads now."
     answer(input: AnswerInput!, seenVersion: String): Answer!
     "key is the page's for this send: the same key again returns the question already filed, without asking again."
     ask(target: ID!, text: String!, key: String): Question!
