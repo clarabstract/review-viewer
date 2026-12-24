@@ -142,7 +142,7 @@ export const typeDefs = /* GraphQL */ `
     outcome: String
     outcomeTree: JSON
     resolved: String
-    "fixed, moot, not-fixed, or answered (it only answers a comment): what an outcome on a finding says became of it."
+    "fixed, moot, logged, not-fixed, or answered (it only answers a comment): what an outcome on a finding says became of it."
     status: String
     "The question whose proposed answer this is, while unchanged."
     proposedBy: ID

@@ -28,7 +28,7 @@ const changedText = (a) => (a.casesChanged === 'unrecorded'
   ? 'Marked checked before the page recorded what was read. Read the cases again, then tick the box.'
   : 'Changed since you marked the cases checked. Read them again, then tick the box.');
 // what the box on a finding says, from where the selection says it stands
-const FINISHED = { moot: 'Moot: nothing to decide', fixed: 'Fixed: nothing to decide' };
+const FINISHED = { moot: 'Moot: nothing to decide', fixed: 'Fixed: nothing to decide', logged: 'Left as it is and logged: nothing to decide' };
 // a finished finding folds to its head, its outcome and its controls (Page.jsx)
 export const finishedState = (view) => (view?.target?.startsWith('finding:') && FINISHED[view.state] ? view.state : undefined);
 // why one that waits does, where its pill doesn't say it
@@ -50,7 +50,7 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
     comment: 'Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do',
     question: 'Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do',
   }[because];
-  const unused = ignored && !['approval', 'dismissed', 'fixed', 'moot'].includes(because) ? `. A decision on record isn’t used: ${ignored}` : '';
+  const unused = ignored && !['approval', 'dismissed', 'fixed', 'moot', 'logged'].includes(because) ? `. A decision on record isn’t used: ${ignored}` : '';
   if (says) return `${says}${FINISHED[because] && unanswered ? '. What you wrote has no answer yet' : ''}${unused}`;
   const lost = (what) => a.outdated?.includes(`unrecorded:${what}`);
   const again = !a.outdated?.includes('outcome') || !FINISHED[a.status] ? '' : lost('outcome') ? `The outcome below was ${UNRECORDED}. ` : 'Found again since the outcome below. ';

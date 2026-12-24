@@ -64,7 +64,7 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
   assert.equal(state(), 'Not decided');
   btn('accept').click();
   await p.waitFor(() => state() === 'Accepted', 'the verdict never showed');
-  assert.deepEqual(posts(p), [{ note: 'A', verdict: 'accept' }]);
+  assert.deepEqual(posts(p), [{ note: 'A', verdict: 'accept', seen: 'v1' }]);
   assert.equal(btn('accept').getAttribute('aria-pressed'), 'true');
   assert.equal(btn('overrule').getAttribute('aria-pressed'), 'false');
   assert.equal(state(), 'Accepted');
@@ -358,7 +358,7 @@ test('a choice rated Skip is not left to decide and does not block All decided, 
   // the Skip one is still decidable, and her answer is recorded
   wrap(p, 'note:A').querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => text('note:A') === 'Accepted', 'the accept never showed');
-  assert.deepEqual(posts(p).at(-1), { note: 'A', verdict: 'accept' });
+  assert.deepEqual(posts(p).at(-1), { note: 'A', verdict: 'accept', seen: 'v1' });
   assert.equal(wrap(p, 'note:A').querySelector('[data-rv-skip]'), null);
   assert.equal(pill(), '1 left to decide');
   // only the normal one stands between her and All decided
@@ -376,7 +376,7 @@ test('the line about choices still to make counts one whose key has a space, as 
   assert.equal(p.q('[data-live-left]').textContent, '1 choice was made here.');
   wrap(p, `note:${key}`).querySelector('[data-verdict="accept"]').click();
   await p.waitFor(() => p.q('[data-live-left]')?.hidden ?? true, 'the line never went');
-  assert.deepEqual(posts(p).at(-1), { note: key, verdict: 'accept' });
+  assert.deepEqual(posts(p).at(-1), { note: key, verdict: 'accept', seen: 'v1' });
 });
 
 // ---- A save that failed, and Retry ----

@@ -49,7 +49,7 @@ test('an outcome on a finding, and an answer whose finding is gone', () => {
   assert.equal(fixed.entry.status, 'fixed');
   assert.equal(setOutcome(fixed.entries, { finding: 'make-throws' }, 'Not fixed after all.', { targets }).entry.status, undefined);
   assert.equal(setOutcome([], { finding: 'make-throws' }, 'I disagree; you decide.', { targets, status: 'not-fixed' }).entry.status, 'not-fixed');
-  assert.throws(() => setOutcome([], { finding: 'make-throws' }, 'x', { targets, status: 'done' }), /--status must be one of fixed, moot, not-fixed/);
+  assert.throws(() => setOutcome([], { finding: 'make-throws' }, 'x', { targets, status: 'done' }), /--status must be one of fixed, moot, logged, not-fixed/);
   assert.throws(() => setOutcome([], { at: 'findings' }, 'x', { targets, status: 'fixed' }), /only for an outcome on a finding/);
   // a save from the page keeps it
   assert.equal(carryOutcome(fixed.entries, { finding: 'make-throws', comment: 'ok' }).status, 'fixed');

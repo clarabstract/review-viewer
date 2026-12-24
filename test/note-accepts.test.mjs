@@ -2,7 +2,7 @@
 // keeps the sum, and select-review.mjs opens the note again when it has been
 // reworded and still needs the reviewer. Asked of a served folder.
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -26,25 +26,37 @@ async function served(fn, answers = null) {
   const say = (text) => writeFileSync(path.join(dir, 'doc/notes.txt'), `size: ${text}\n`);
   say('ten rows a page');
   const file = path.join(dir, 'review/answers.yaml');
-  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: false });
-  if (answers) writeFileSync(file, JSON.stringify({ answers }));
+  if (answers) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ answers }));
+  }
+  const s = await startServer(dir, { adapter, out: () => {}, log: () => {}, watchFiles: true });
   const review = async () => (await query(s, REVIEW)).data.review;
+  // rewrites the note, and waits for the server to have it
+  const reword = async (text) => {
+    const { version } = await review();
+    say(text);
+    for (const end = Date.now() + 10000; (await review()).version === version;) {
+      assert.ok(Date.now() < end, 'the server never read the reworded note');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
   const state = async () => { const r = await review(); return selectReview(r, r).get('note:size').state; };
   const save = (input, seenVersion) => query(s, ANSWER, { input: { target: 'note:size', ...input }, seenVersion });
   const stored = () => parse(readFileSync(file, 'utf8')).answers.find((a) => a.note === 'size');
-  try { await fn({ say, review, state, save, stored }); } finally { await s.close(); }
+  try { await fn({ reword, review, state, save, stored }); } finally { await s.close(); }
 }
 
 test('an accept lasts until the note is reworded, a comment does not renew it, and accepting again does', async () => {
-  await served(async ({ say, review, state, save, stored }) => {
+  await served(async ({ reword, review, state, save, stored }) => {
     const { version } = await review();
     await save({ verdict: 'accept' }, version);
     assert.equal(await state(), 'decided');
     const first = stored()['verdict-of'];
     assert.match(first, /^[\w-]{16}$/);
-    say('ten  rows a page');
+    await reword('ten  rows a page');
     assert.equal(await state(), 'decided', 'spacing is no rewording');
-    say('fifty rows a page');
+    await reword('fifty rows a page');
     assert.equal(await state(), 'open');
     await save({ verdict: 'accept', comment: 'hm' });
     assert.deepEqual([await state(), stored()['verdict-of']], ['open', first], 'a comment is no new accept');

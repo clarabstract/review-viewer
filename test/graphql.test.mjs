@@ -89,7 +89,7 @@ test('graphql: answer writes answers.yaml, and the review shows it', async () =>
     const r = await query(s, `mutation($input: AnswerInput!) { answer(input: $input) { target note verdict comment } }`, { input: { target: 'note:first', verdict: 'accept', comment: 'Fine' } });
     assert.equal(r.errors, null);
     assert.deepEqual(r.data.answer, { target: 'note:first', note: 'first', verdict: 'accept', comment: 'Fine' });
-    assert.deepEqual(yamlIn(s, 'answers.yaml').answers, [{ note: 'first', verdict: 'accept', comment: 'Fine' }]);
+    assert.deepEqual(yamlIn(s, 'answers.yaml').answers, [{ note: 'first', verdict: 'accept', 'verdict-of': 'ZKTWaG-Fyb0pw-0S', comment: 'Fine' }]);
     const again = await query(s, '{ review { answers { target verdict } } }');
     assert.deepEqual(again.data.review.answers, [{ target: 'note:first', verdict: 'accept' }]);
     // an empty answer removes the entry
@@ -508,7 +508,7 @@ test('graphql: through the shared server, a Tailscale name on its https port is 
       const ok = await post('https://name.tailnet.ts.net:8443');
       assert.equal(ok.status, 200, ok.body);
       assert.deepEqual(JSON.parse(ok.body).data, { answer: { target: 'note:first' } });
-      assert.deepEqual(yamlIn(a, 'answers.yaml').answers, [{ note: 'first', verdict: 'accept' }]);
+      assert.deepEqual(yamlIn(a, 'answers.yaml').answers, [{ note: 'first', verdict: 'accept', 'verdict-of': 'ZKTWaG-Fyb0pw-0S' }]);
     } finally {
       await a.close();
     }

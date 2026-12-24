@@ -81,7 +81,7 @@ async function both(dir, name) {
     const { review } = (await query(s, REVIEW)).data;
     const page = selectReview(review, review);
     const states = Object.fromEntries(review.findings.map((f) => [f.finding, page.get(`finding:${f.finding}`)]));
-    const says = { go: ['skip', 'decided'], wait: ['open'], specialist: ['specialist'], answer: ['answer', 'fixed', 'moot'], done: ['fixed', 'moot'], undo: ['decided'], dismissed: ['decided'] };
+    const says = { go: ['skip', 'decided'], wait: ['open'], specialist: ['specialist'], answer: ['answer', 'fixed', 'moot', 'logged'], done: ['fixed', 'moot', 'logged'], undo: ['decided'], dismissed: ['decided'] };
     for (const f of cmd.findings) {
       assert.ok(says[f.does].includes(states[f.id].state), `${name}: ${f.id}: the command says ${f.does}, the page ${states[f.id].state}`);
       assert.equal(['undo', 'dismissed'].includes(f.does), states[f.id].because === 'dismissed', `${name}: ${f.id}`);
@@ -114,6 +114,14 @@ const CASES = [
   ['approved, then one changed', { now: CHANGED, was: ONE, rated: look, answers: APPROVED }, { a: 'wait', b: 'go' }],
   ['approved, then one more came', { now: textOf({ a: 'first', b: 'second', c: 'third' }), was: ONE, rated: { ...look, c: 'look' }, answers: APPROVED }, { a: 'go', b: 'go', c: 'wait' }],
   ['approved before sums were kept', { now: ONE, rated: look, files: { 'answers.yaml': { answers: APPROVED } } }, { a: 'wait', b: 'wait' }],
+  // logged: only a low one nobody else is on is left as it is
+  ['logged, one rated Skip and one rated Look', { now: ONE, rated: { a: 'skip', b: 'look' }, answers: ['a', 'b'].map((finding) => ({ finding, outcome: 'x', status: 'logged' })) }, { a: 'done', b: 'wait' }],
+  ['logged, in an approved list', { now: ONE, rated: skip, answers: [...APPROVED, { finding: 'a', outcome: 'x', status: 'logged' }] }, { a: 'done', b: 'go' }],
+  ['logged, but agreed to by itself', { now: ONE, rated: skip, answers: [{ finding: 'a', verdict: 'accept', outcome: 'x', status: 'logged' }] }, { a: 'go', b: 'go' }],
+  ['logged, but with a specialist', { now: ONE, rated: { a: item('skip', security), b: 'skip' }, answers: [{ finding: 'a', outcome: 'x', status: 'logged' }] }, { a: 'specialist', b: 'go' }],
+  ['logged, but a specialist decided it', { now: ONE, rated: { a: item('skip', security), b: 'skip' }, open: decided(sum(ONE, 'a')), answers: [{ finding: 'a', outcome: 'x', status: 'logged' }] }, { a: 'go', b: 'go' }],
+  ['logged, rated Skip though a mistake would cost', { now: ONE, rated: { a: item('skip', { factors: { ...item('skip').factors, impact: { value: 'medium', why: 'w' } } }), b: 'skip' }, answers: [{ finding: 'a', outcome: 'x', status: 'logged' }] }, { a: 'go', b: 'go' }],
+  ['logged, then found again', { now: RERUN, was: ONE, rated: skip, answers: [{ finding: 'a', outcome: 'x', status: 'logged' }] }, { a: 'go', b: 'go' }],
   // an outcome is of one run
   ['fixed', { now: ONE, rated: look, answers: [{ finding: 'a', outcome: 'x', status: 'fixed' }] }, { a: 'done', b: 'wait' }],
   ['fixed, then found again', { now: RERUN, was: ONE, rated: look, answers: [{ finding: 'a', outcome: 'x', status: 'fixed' }, { finding: 'b', outcome: 'x', status: 'moot' }] }, { a: 'wait', b: 'wait' }],
@@ -921,4 +929,19 @@ test('an emptied or damaged dismissals.yaml holds everything, says so, and is pu
   const never = folder({ now: ONE, rated: skip });
   assert.deepEqual((await both(never, 'never one')).does, { a: 'go', b: 'go' });
   assert.equal(existsSync(path.join(never, KEPT)), false);
+});
+
+test('a logged finding is written down with what it said, once, until it gets another outcome', async () => {
+  const dir = folder({ now: ONE, rated: skip });
+  const log = () => parse(readFileSync(path.join(dir, 'review/logged-findings.yaml'), 'utf8')).findings;
+  const say = (text, status) => outcome(dir, { finding: 'a' }, text, { adapter, status });
+  say('Not worth it.', 'logged');
+  say('Rare, and harmless.', 'logged');
+  assert.deepEqual(log().map(({ logged, ...e }) => e), [{ finding: 'a', why: 'Rare, and harmless.', said: ['a code finding', 'first'], of: sum(ONE, 'a') }]);
+  // the next run replaces the findings, not what was logged
+  writeFileSync(path.join(dir, FINDINGS), textOf({ b: 'second' }, 2));
+  assert.equal(log().length, 1);
+  writeFileSync(path.join(dir, FINDINGS), ONE);
+  say('Done after all.', 'fixed');
+  assert.deepEqual(log(), []);
 });

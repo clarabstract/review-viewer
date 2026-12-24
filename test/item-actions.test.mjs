@@ -285,7 +285,7 @@ test('a proposed answer: Use records it on the server; a refusal is said as it i
   // Save records the comment and the verdict together
   p2.panel().querySelector('.ia-submit').click();
   await p2.waitFor(() => /^Comment saved, with the verdict Overrule/.test(p2.panel().querySelector('.ia-done')?.textContent ?? ''), 'the save never said the verdict went with it');
-  assert.deepEqual(p2.server.posts.filter(([u]) => u !== 'markSeen').at(-1), ['answer', { note: 'A', comment: 'A template is enough.', verdict: 'overrule' }]);
+  assert.deepEqual(p2.server.posts.filter(([u]) => u !== 'markSeen').at(-1), ['answer', { note: 'A', comment: 'A template is enough.', verdict: 'overrule', seen: 'v1' }]);
 });
 
 test('the progress widget opens a question on something gone by its pill, to read only', async () => {

@@ -141,7 +141,7 @@ test('security: a cross-origin POST writes nothing', async () => {
     assert.equal(r.status, 403);
     // a same-origin one is fine
     assert.equal((await s.api('POST', '/graphql', { query: ANSWER, variables: { input: { target: 'note:first', verdict: 'accept' } } }, { Origin: `http://localhost:${s.port}` })).status, 200);
-    assert.deepEqual(yamlOf(answersFile(s)).answers, [{ note: 'first', verdict: 'accept' }]);
+    assert.deepEqual(yamlOf(answersFile(s)).answers, [{ note: 'first', verdict: 'accept', 'verdict-of': 'ZKTWaG-Fyb0pw-0S' }]);
   } finally {
     await s.close();
   }

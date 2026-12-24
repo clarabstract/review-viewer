@@ -17,7 +17,8 @@
    },
    "wording": [
     "scalars.room-code",
-    "{scalars.room-code}: A room's code as facilities label it: the floor number and the room number on that floor, separated by a dot."
+    "{scalars.room-code}: A room's code as facilities label it: the floor number and the room number on that floor, separated by a dot.",
+    ""
    ]
   },
   {
@@ -37,7 +38,8 @@
    },
    "wording": [
     "schema.Query.bookings",
-    "{schema.Query.bookings}: Lists a room's bookings for one day with their statuses: all of\nthem, or only those in the status asked for."
+    "{schema.Query.bookings}: Lists a room's bookings for one day with their statuses: all of\nthem, or only those in the status asked for.",
+    ""
    ]
   },
   {
@@ -57,7 +59,8 @@
    },
    "wording": [
     "schema.Mutation.confirmBooking",
-    "{schema.Mutation.confirmBooking}: Confirms a held booking, turning the hold into a firm booking."
+    "{schema.Mutation.confirmBooking}: Confirms a held booking, turning the hold into a firm booking.",
+    ""
    ]
   }
  ],

@@ -5,7 +5,7 @@
 // a link's says what is in no words there: the kind of thing it goes to (KindIcon).
 
 import {
-  AppWindow, BadgeCheck, Ban, Blocks, BookOpen, Braces, Cable, CheckCheck, Circle, CircleCheck, CircleDot, CircleSlash, Component, Database, Diamond,
+  AppWindow, Archive, BadgeCheck, Ban, Blocks, BookOpen, Braces, Cable, CheckCheck, Circle, CircleCheck, CircleDot, CircleSlash, Component, Database, Diamond,
   DoorOpen, ExternalLink, Eye, EyeOff, FileText, Flag, Gavel, Handshake, Hash, Heading, Info, ListChecks, Lock, LogIn, LogOut, MessageSquare, Network,
   OctagonAlert, Package, PencilLine, RefreshCw, Route, Scale, Send, Server, Settings, Shapes, Signpost, SquareTerminal, StickyNote, TextQuote,
   TriangleAlert, Type, Variable, Workflow, Zap,
@@ -68,6 +68,7 @@ export const ICONS = {
   decided: CircleCheck,
   fixed: CheckCheck,
   moot: CircleSlash,
+  logged: Archive,
   answer: MessageSquare,
   // page status
   approved: BadgeCheck,

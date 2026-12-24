@@ -7,7 +7,7 @@
 //   node review-server.mjs <solution folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>]
 //   node review-server.mjs watch <solution folder>
 //   node review-server.mjs reply <solution folder> <id> (--text "..." | --file <path>) [--propose-...]
-//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed] [--answers <sum>]
+//   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|logged|not-fixed] [--answers <sum>]
 //   node review-server.mjs revising <solution folder> [--minutes n]
 //   node review-server.mjs revised <solution folder>
 //
@@ -40,7 +40,7 @@ import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, w
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
-  DISMISSALS, TICKS, dropGoneTicks, moveTicks, readDismissals, readReview, updateDismissals, updateReview,
+  DISMISSALS, TICKS, logFinding, unlogFinding, dropGoneTicks, moveTicks, readDismissals, readReview, updateDismissals, updateReview,
 } from './review-files.mjs';
 import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConfig, writeTold, attentionView, correctableOf, decidedOn, correctedReader, correctionLines, ratedTargets, readAllRatings, decisionOn, findingDecisions, provenanceProblem, readProvenance, readRatings, rerate } from './attention.mjs';
 import { createElement } from 'react';
@@ -1703,6 +1703,12 @@ export function writeOutcome(dir, address, text, { adapter, status, answers = nu
     unanswered = entry.finding != null && (targets ? replyStatus(targets, entry) !== null : Boolean(entry.comment) && entry['comment-of'] !== commentSum(entry));
     return next;
   });
+  const found = entry.finding != null ? targets?.findings?.find((f) => f.finding === entry.finding) : null;
+  if (found) {
+    const of = findingSum(found);
+    if (entry.status === 'logged') logFinding(reviewDir, { finding: found.finding, of, said: (found.wording ?? []).slice(1).filter(Boolean), why: entry.outcome });
+    else unlogFinding(reviewDir, { finding: found.finding, of });
+  }
   return { entry, unanswered };
 }
 
@@ -1791,6 +1797,7 @@ const DOES = {
   dismissed: ['dismissed', () => 'the reviewer dismissed it: take back anything already done for it'],
   fixed: ['done', () => 'fixed'],
   moot: ['done', () => 'moot'],
+  logged: ['done', () => 'logged for later'],
   agreed: ['go', () => 'the reviewer agreed with it'],
   list: ['go', () => 'agreed with the list'],
   specialist: ['specialist', (t) => `for the ${t.specialist} specialist to decide`],
@@ -1817,8 +1824,8 @@ const DOES = {
 //       'specialist' it waits for a specialist (`specialists`: how many do)
 //       'undo'       dismissed after it was fixed: the fix is to be taken back
 //       'dismissed'  leave it, and take back what was begun
-//       'done'       fixed or moot
-// finished: fixed or moot, whether or not it needs an answer. ignored: why a decision on record for it isn't used.
+//       'done'       fixed, moot or logged for later
+// finished: fixed, moot or logged, whether or not it needs an answer. ignored: why a decision on record for it isn't used.
 // of: the sum of its wording, for the decision on record. comment and
 // questions: what the reviewer wrote there; commentSum: what an outcome that
 // answers the comment gives back (`answers`). `broken`: what is wrong with the
@@ -1853,7 +1860,7 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
     const id = `finding:${f.finding}`;
     const a = answers.find((e) => e && e.finding === f.finding) ?? { outdated: [] };
     const t = selection.get(id);
-    const finished = t.state === 'fixed' || t.state === 'moot';
+    const finished = ['fixed', 'moot', 'logged'].includes(t.state);
     const open = !finished && t.because !== 'dismissed';
     // records from before sums were kept, said where the finding's own line doesn't
     const lost = [['outcome', `the outcome on file (${a.status ?? 'no status'}) was`], ['verdict', 'the verdict on file was']]
@@ -1866,7 +1873,7 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
     const said = decision?.earlier === false && (does === 'go' || does === 'answer') ? [t.because === 'skip' ? DECIDED_GO : DECIDED_TOO] : [];
     const because = t.because === 'skip' && said.length ? said : [why(t, items[id], a), ...said];
     return {
-      id: f.finding, what: f.what, does, why: [...because, ...lost].join('. '), of: findingSum(f), finished, decision,
+      id: f.finding, what: f.what, does, why: [...because, ...lost].join('. '), of: findingSum(f), finished, logged: t.state === 'logged', decision,
       ignored: open ? ignored[id] ?? null : null, unanswered: t.unanswered,
       comment: a.comment ?? null, commentSum: a.comment ? commentSum(a) : null,
       questions: questions.filter((q) => q && q.finding === f.finding).map((q) => ({ id: q.id, text: q.text, answered: q.status === 'answered' })),
@@ -1935,7 +1942,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs <${folder}> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--wake-timeout <seconds>] [--session-id <id>] [--session-title <title>] [--reviewers-root <dir>] [--reviewer <name>] [--own-server]`,
     `  node review-server.mjs watch <${folder}>`,
     `  node review-server.mjs reply <${folder}> <id> (--text "..." | --file <path>) [--propose-verdict accept|overrule] [--propose-answer "..."] [--propose-comment "..."] [--propose-on-note <key>] [--propose-quote "..." [--propose-date YYYY-MM-DD]] [--drop-invalid-proposal]`,
-    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|not-fixed] [--answers <sum>]`,
+    `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|logged|not-fixed] [--answers <sum>]`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,

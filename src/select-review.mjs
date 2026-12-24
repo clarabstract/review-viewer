@@ -35,6 +35,8 @@
 //   decided   decided, or nothing to decide
 //   fixed     a finding whose outcome's status is fixed: nothing to decide
 //   moot      a finding whose outcome's status is moot: nothing to decide
+//   logged    a finding left as it is and written down (its outcome's status is logged): nothing to
+//             decide. Only one rated Skip with low impact that no specialist and no decision is on; any other stands as if it weren't logged
 //   specialist  a finding that waits for the specialist it is routed to: not the reviewer's
 //             to decide, and not finished either
 //   answer    a finding on which the reviewer wrote a comment or a question that has no
@@ -64,12 +66,13 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 // ahead without the reviewer only when it is rated Skip, or a specialist that
 // decides alone decided it, and they said nothing on it that is still unanswered.
 //
-//   because: 'dismissed', 'fixed', 'moot', 'agreed', 'list' (approved with it),
+//   because: 'dismissed', 'fixed', 'moot', 'logged', 'agreed', 'list' (approved with it),
 //   'specialist' (waits for one), 'decided' (a specialist did), 'skip', for one
 //   in state answer 'comment' or 'question', and for an open one 'broken',
 //   'handed-back', 'before' (dismissed in an earlier wording), 'unrated',
 //   'approval' (of a specialist's decision), 'undecided' (a specialist
 //   couldn't), 'doubt' (rating.holds) or 'level'
+const canLog = (r) => Boolean(r) && r.page === 'low' && !r.holds && !r.specialist && !r.specialistState && !r.decision && (r.corrections?.impact ?? r.factors?.impact?.value) === 'low';
 function standing(a, rating, { list, finding, asked, broken }) {
   const stale = (e, what) => !Array.isArray(e.outdated) || e.outdated.includes(what);
   const old = (what) => stale(a, what);
@@ -83,8 +86,9 @@ function standing(a, rating, { list, finding, asked, broken }) {
   if (asked) return at('answer', 'question');
   if (a.verdict === 'accept' && !old('verdict')) return at('decided', 'agreed');
   if (ss === 'waiting') return at('specialist', 'specialist');
+  if (a.outcome && a.status === 'logged' && !old('outcome') && canLog(rating)) return at('logged', 'logged');
   const listed = Boolean(list) && list.verdict === 'accept' && !stale(list, finding);
-  const handedBack = a.outcome && !finishes && a.status !== 'answered';
+  const handedBack = a.outcome && !finishes && a.status !== 'answered' && a.status !== 'logged';
   // what a specialist decided says what to do, so it shows through an approved list
   const decided = ss === 'decided' && !rating.holds && !Object.keys(rating.corrections || {}).length;
   if (decided && (listed || !(handedBack || a.verdict === 'overrule'))) return at('decided', 'decided');
@@ -99,7 +103,7 @@ function standing(a, rating, { list, finding, asked, broken }) {
 }
 const AHEAD = ['decided', 'skip'];
 
-export const STATE_LABEL = { open: 'Open', decided: 'Decided', fixed: 'Fixed', moot: 'Moot', skip: 'Rated Skip', specialist: 'With a specialist', answer: 'Needs an answer' };
+export const STATE_LABEL = { open: 'Open', decided: 'Decided', fixed: 'Fixed', moot: 'Moot', logged: 'Logged for later', skip: 'Rated Skip', specialist: 'With a specialist', answer: 'Needs an answer' };
 
 // said of a record on a finding from before its sum was kept, which `outdated` names as unrecorded:<record>
 export const UNRECORDED = 'recorded before findings\u2019 wording was kept, so it can\u2019t be matched';
@@ -181,7 +185,7 @@ export function selectReview(document, review) {
       unanswered: asked.has(id) || Boolean(a && a.comment && because !== 'dismissed' && (!Array.isArray(a.outdated) || a.outdated.includes('comment'))),
       specialist: because === 'specialist' || because === 'decided' ? rating.specialistState.specialist ?? '' : null,
     });
-    const waits = !['fixed', 'moot', 'specialist', 'comment', 'question', ...AHEAD].includes(because);
+    const waits = !['fixed', 'moot', 'logged', 'specialist', 'comment', 'question', ...AHEAD].includes(because);
     if (listId === null) {
       if (waits) waitingLoose += 1;
       if (t.state === 'open') loose.push({ kind: 'finding', id, finding: f });

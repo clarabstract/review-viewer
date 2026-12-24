@@ -329,10 +329,11 @@ const cleanText = (v, field) => {
 // not refused.
 export const PLANNER_FIELDS = ['outcome', 'resolved', 'outcomeTree', 'status'];
 // What an outcome on a finding says became of it (--status): fixed or moot
-// finish the finding; not-fixed, or no status, leaves it to the reviewer.
+// finish the finding; logged leaves it as it is, on record in logged-findings.yaml, and
+// finishes only one rated Skip for low impact (select-review.mjs); not-fixed, or no status, leaves it to the reviewer.
 // `answered` isn't given: it is stored for an outcome that only replies to what
 // the reviewer wrote there (see the outcome command), and leaves the finding as it stood.
-export const OUTCOME_STATUSES = ['fixed', 'moot', 'not-fixed'];
+export const OUTCOME_STATUSES = ['fixed', 'moot', 'logged', 'not-fixed'];
 export const ANSWERED = 'answered';
 // Written only by the server, when the reviewer records a proposed answer
 // (see recordProposal), or as what a record on a finding was made of (see
@@ -467,6 +468,23 @@ const dismissalsText = (reviewDir) => {
   const file = path.join(reviewDir, DISMISSALS);
   return existsSync(file) ? readFileSync(file, 'utf8') : null;
 };
+// ---- Logged findings --------------------------------------------------------------
+// review/logged-findings.yaml: what was found and left as it is (outcome
+// --status logged), since findings.yaml is replaced by the next review run.
+// Nobody is asked to read it. Never checked in: it says what is still wrong.
+export const LOGGED = 'logged-findings.yaml';
+HEADER[LOGGED] = ' Findings left as they are because they do little harm, written by the outcome\n command. Nothing waits on them. Never check it in.';
+// `said`: the finding's wording; `of`: its sum. One given again replaces the one there.
+export const logFinding = (reviewDir, { finding, of, said, why, now = new Date() }) => updateList(reviewDir, LOGGED, 'findings', (list) => [
+  ...list.filter((e) => !(isObject(e) && e.finding === finding && e.of === of)),
+  { finding, logged: now.toISOString(), why, said, of },
+]);
+// takes it out again: it was fixed after all, or handed to the reviewer
+export const unlogFinding = (reviewDir, { finding, of }) => (existsSync(path.join(reviewDir, LOGGED)) ? updateList(reviewDir, LOGGED, 'findings', (list) => {
+  const left = list.filter((e) => !(isObject(e) && e.finding === finding && e.of === of));
+  return left.length === list.length ? list : left;
+}) : undefined);
+
 export const readDismissals = (reviewDir) => parseDismissals(dismissalsText(reviewDir));
 // Changes the list under the file's lock: fn gets it as it is on disk, or as
 // rebuild(text) gives it when there is no file (text is null) or it is damaged. Returns the list as it now stands.

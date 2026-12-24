@@ -327,6 +327,7 @@ import { useContext as useContext5 } from "react";
 // src/doc/icons.jsx
 import {
   AppWindow,
+  Archive,
   BadgeCheck,
   Ban,
   Blocks,
@@ -436,6 +437,7 @@ var ICONS = {
   decided: CircleCheck,
   fixed: CheckCheck,
   moot: CircleSlash,
+  logged: Archive,
   answer: MessageSquare,
   // page status
   approved: BadgeCheck,
@@ -919,7 +921,7 @@ import { useContext as useContext10 } from "react";
 
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
 var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
 var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
 
@@ -1196,7 +1198,7 @@ function NewerSaved({ box, button = "rv-btn rv-small" }) {
 // src/ui/NoteControls.jsx
 import { jsx as jsx12, jsxs as jsxs9 } from "react/jsx-runtime";
 var changedText = (a) => a.casesChanged === "unrecorded" ? "Marked checked before the page recorded what was read. Read the cases again, then tick the box." : "Changed since you marked the cases checked. Read them again, then tick the box.";
-var FINISHED = { moot: "Moot: nothing to decide", fixed: "Fixed: nothing to decide" };
+var FINISHED = { moot: "Moot: nothing to decide", fixed: "Fixed: nothing to decide", logged: "Left as it is and logged: nothing to decide" };
 var finishedState = (view) => view?.target?.startsWith("finding:") && FINISHED[view.state] ? view.state : void 0;
 var WAITS = {
   broken: "The findings can’t all be read, so nothing goes ahead. ",
@@ -1219,7 +1221,7 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
     comment: "Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do",
     question: "Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do"
   }[because];
-  const unused = ignored && !["approval", "dismissed", "fixed", "moot"].includes(because) ? `. A decision on record isn’t used: ${ignored}` : "";
+  const unused = ignored && !["approval", "dismissed", "fixed", "moot", "logged"].includes(because) ? `. A decision on record isn’t used: ${ignored}` : "";
   if (says) return `${says}${FINISHED[because] && unanswered ? ". What you wrote has no answer yet" : ""}${unused}`;
   const lost = (what) => a.outdated?.includes(`unrecorded:${what}`);
   const again = !a.outdated?.includes("outcome") || !FINISHED[a.status] ? "" : lost("outcome") ? `The outcome below was ${UNRECORDED}. ` : "Found again since the outcome below. ";

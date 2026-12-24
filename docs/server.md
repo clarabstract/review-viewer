@@ -41,7 +41,7 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 | `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
 | `Subscription.events` | Over server-sent events (`graphql-sse`, one POST with `Accept: text/event-stream`). The first event is the review as it is (`StateChanged`) or `FilesChanged` with `unreadable` when the files can't be read; then each change, and a `Heartbeat` every 15 seconds so a silent connection shows |
 
-`answer` on a finding or a list takes a verdict only with `seenVersion`, the `version` it was given on, and refuses one from before something changed; without it the verdict has to be the one on file. A `verdict` left out stays as it is, and `null` takes it back: taking back an agreement (`accept`, on a finding or the list) agrees with nothing, so it is taken whatever version it was sent from. A refusal because the page is out of date carries `extensions.reload: true`, and the page then offers Reload, not Retry.
+`answer` on a finding or a list takes a verdict only with `seenVersion`, the `version` it was given on, and refuses one from before something changed; without it the verdict has to be the one on file. A `verdict` left out stays as it is, and `null` takes it back: taking back an agreement (`accept`, on a finding or the list) agrees with nothing, so it is taken whatever version it was sent from. An `accept` on a note is of its wording: sent with `seenVersion` it is refused when the page is out of date, and a note reworded since is open again (`outdated` holds `verdict`) while it is rated Look or Maybe. One rated Skip stays accepted, and so does an accept saved before v0.30.0, which has no wording on record. A refusal because the page is out of date carries `extensions.reload: true`, and the page then offers Reload, not Retry.
 
 `ask` and `findDecision` take an optional `key`, which the page makes when it first sends a question and sends again with it when it retries the same words after giving up waiting (20 seconds). The server keeps the keys of its last 1000 questions in memory; a repeated key gets back the question already filed, which is not written or announced again.
 
@@ -189,7 +189,7 @@ Says where each finding stands, from the page's own selection, for whoever works
 | `SPECIALIST` | It waits for the specialist it is routed to |
 | `UNDO` | The reviewer dismissed it after it was fixed: take the fix back, then write an outcome without a status |
 | `DISMISSED` | Don't work on it, and take back anything already done for it |
-| `DONE` | Fixed or moot |
+| `DONE` | Fixed, moot, or left as it is and logged. `--status logged` counts only on a finding rated Skip with low impact that no specialist and no decision of the reviewer's is on: any other stands as if it weren't logged. Each is kept in `review/logged-findings.yaml`, with what it said, because the next review run replaces the findings. A later outcome with another status takes it out again |
 
 When the findings can't all be read, or `review/provenance.yaml` or the file of open decisions (`attention.findingDecisions`) can't, the command says why on stderr, its last line says it can't tell, and it exits 1: nothing goes ahead on its rating.
 
