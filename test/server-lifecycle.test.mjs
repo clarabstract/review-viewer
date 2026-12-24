@@ -91,10 +91,10 @@ test('answers: every kind of target round-trips through the file and survives a 
     await ok({ target: 'at:summary', comment: '' });
     const expected = [{ note: 'first', verdict: 'accept', 'verdict-of': 'ZKTWaG-Fyb0pw-0S' }, { note: 'second', verdict: 'accept', 'verdict-of': 'zoLi0x_A5sYErzZE' }, { on: 'doc', comment: 'Fine.' }];
     assert.deepEqual(yamlOf(answersFile(dir)).answers, expected);
-    assert.deepEqual(entries(await state(s)), expected);
+    assert.deepEqual(entries(await state(s)), expected.map(({ 'verdict-of': _, ...said }) => said));
     await s.close();
     s = await serve(dir);
-    assert.deepEqual(entries(await state(s)), expected, 'loaded on start');
+    assert.deepEqual(entries(await state(s)), expected.map(({ 'verdict-of': _, ...said }) => said), 'loaded on start');
   } finally {
     await s.close();
   }
