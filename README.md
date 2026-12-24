@@ -32,7 +32,7 @@ node review-server.mjs findings <folder>
 node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]
 ```
 
-An outcome on a finding takes `--status`: `fixed` or `moot` finish it (nothing left to decide), `logged` leaves it as it is and writes it to `review/logged-findings.yaml` (it finishes only a finding rated Skip with low impact, that no specialist and no decision is on), `not-fixed` leaves it to the reviewer, and so does an outcome with no status. The page never reads the outcome's text to decide this. One that answers the reviewer's comment there also takes `--answers`, with the sum the `findings` command prints beside the comment; without it, or with another comment's, the outcome is saved and the comment still needs an answer.
+An outcome on a finding takes `--status`: `fixed` or `moot` finish it (nothing left to decide), `logged` leaves it as it is and writes it to `review/logged-findings.yaml` (it takes only a finding of low severity, rated Skip with low impact, that no specialist and no decision is on), `not-fixed` leaves it to the reviewer, and so does an outcome with no status. The page never reads the outcome's text to decide this. One that answers the reviewer's comment there also takes `--answers`, with the sum the `findings` command prints beside the comment; without it, or with another comment's, the outcome is saved and the comment still needs an answer.
 
 `runCli` takes extra subcommands as `commands: { name: { usage, valueFlags, boolFlags, run({ rest, flags, usage }) } }`. The functions behind the commands (`startServer`, `reply`, `outcome`, `calibrate`, `markRevising`, `markRevised`) are exported too and take `{ adapter }`.
 

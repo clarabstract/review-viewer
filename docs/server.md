@@ -189,7 +189,7 @@ Says where each finding stands, from the page's own selection, for whoever works
 | `SPECIALIST` | It waits for the specialist it is routed to |
 | `UNDO` | The reviewer dismissed it after it was fixed: take the fix back, then write an outcome without a status |
 | `DISMISSED` | Don't work on it, and take back anything already done for it |
-| `DONE` | Fixed, moot, or left as it is and logged. `--status logged` counts only on a finding rated Skip with low impact that no specialist and no decision of the reviewer's is on: any other stands as if it weren't logged. Each is kept in `review/logged-findings.yaml`, with what it said, because the next review run replaces the findings. A later outcome with another status takes it out again |
+| `DONE` | Fixed, moot, or left as it is and logged. `--status logged` is only for a finding of `severity: low`, and counts only on one rated Skip with low impact that no specialist and no decision of the reviewer's is on: any other stands as if it weren't logged. Each is kept in `review/logged-findings.yaml`, with what it said, because the next review run replaces the findings. A later outcome with another status takes it out again |
 
 When the findings can't all be read, or `review/provenance.yaml` or the file of open decisions (`attention.findingDecisions`) can't, the command says why on stderr, its last line says it can't tell, and it exits 1: nothing goes ahead on its rating.
 

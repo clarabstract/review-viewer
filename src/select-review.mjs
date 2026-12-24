@@ -151,7 +151,7 @@ export function selectReview(document, review) {
     const a = answers.get(id);
     const level = rated.get(id) ?? n.level ?? null;
     const reworded = Boolean(a && a.verdict === 'accept' && a.outdated?.includes('verdict')) && level !== 'low';
-    const decided = Boolean(a && ((a.verdict && !reworded) || a.answer || a.outcome));
+    const decided = Boolean(a && (a.answer || ((a.verdict || a.outcome) && !reworded)));
     if (add(id, level, decided ? 'decided' : level === 'low' ? 'skip' : 'open', reworded && !decided ? { because: 'reworded' } : {}).state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
   }
   noteRows.sort((a, b) => rank(a.level) - rank(b.level)); // stable: in page order within a level

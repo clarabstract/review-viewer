@@ -1688,6 +1688,11 @@ export function writeOutcome(dir, address, text, { adapter, status, answers = nu
       targets ??= adapter.targets(adapter.load(dir, reader).model);
     } catch {} // the plan can't be read: only an address in the file works
   }
+  if (status === 'logged') {
+    // the rating says how much the fix needs the reviewer, not what leaving it does: only the reviewer who found it says that
+    const f = address.finding == null ? null : targets?.findings?.find((x) => x.finding === address.finding);
+    if (f?.severity !== 'low') throw new FileError(`only a finding of low severity can be logged and left as it is${f?.severity ? `: ${f.finding} is ${f.severity}` : ''}`);
+  }
   let entry;
   let unanswered = false;
   updateAnswers(reviewDir, (entries) => { // as on disk, under its lock: the server may write it too
@@ -2048,6 +2053,13 @@ export async function runCli(argv, { adapter, commands = {} }) {
       const { entry: e, unanswered } = writeOutcome(dir, { [named[0]]: flags[named[0]] }, text, { adapter, status: flags.status, answers: flags.answers ?? null });
       console.error(`Wrote the outcome on ${e.note != null ? `note ${e.note}` : e.finding != null ? `finding ${e.finding}` : e.on ?? e.at}${e.status ? ` (${e.status})` : ''}.`);
       if (unanswered) console.error(`The reviewer\u2019s comment on finding ${e.finding} STILL HAS NO ANSWER: ${flags.answers === undefined ? 'this outcome doesn\u2019t say which comment it answers' : 'it isn\u2019t the one this outcome answers, so it was written or changed since'}. Run the findings command, read the comment, and answer it with --answers and the sum printed with it.`);
+      if (e.status === 'logged') {
+        const f = (await findingsNow(dir, { adapter, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null })).findings.find((x) => x.id === e.finding);
+        if (f && !f.logged) {
+          unlogFinding(path.join(path.resolve(dir), 'review'), { finding: f.id, of: f.of });
+          console.error(`Finding ${e.finding} IS NOT LOGGED: only one rated Skip with low impact, that no specialist and no decision of the reviewer\u2019s is on, can be left as it is. It still stands as ${f.does.toUpperCase()}: ${f.why}.`);
+        }
+      }
       return 0;
     } catch (e) {
       console.error(e instanceof FileError || e instanceof FileLockError ? e.message : `Failed: ${e.message}`);

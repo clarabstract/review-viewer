@@ -37,7 +37,7 @@ const docOf = (text) => {
   try { found = parse(text).findings; } catch { broken = ['findings.yaml can’t be read']; }
   if (!Array.isArray(found)) { found = []; broken = ['findings.yaml has no list of findings']; }
   return { title: 'T', sections: [
-    { key: 'findings', title: 'Findings', accepts: ['verdict', 'comment'], broken, blocks: [{ block: 'items', group: 'level', items: found.map((f) => ({ id: `finding:${f.id}`, kind: 'finding', what: `a ${f.kind ?? 'code'} finding`, title: f.id, body: f.text, run: textSum(text), target: { finding: f.id } })) }] },
+    { key: 'findings', title: 'Findings', accepts: ['verdict', 'comment'], broken, blocks: [{ block: 'items', group: 'level', items: found.map((f) => ({ id: `finding:${f.id}`, kind: 'finding', what: `a ${f.kind ?? 'code'} finding`, title: f.id, body: f.text, severity: f.severity ?? 'low', run: textSum(text), target: { finding: f.id } })) }] },
     { key: 'doc', title: 'Doc', blocks: [{ block: 'items', items: [{ id: 'doc', kind: 'file', title: 'doc', target: { on: 'doc' } }] }] },
   ] };
 };
@@ -938,10 +938,33 @@ test('a logged finding is written down with what it said, once, until it gets an
   say('Not worth it.', 'logged');
   say('Rare, and harmless.', 'logged');
   assert.deepEqual(log().map(({ logged, ...e }) => e), [{ finding: 'a', why: 'Rare, and harmless.', said: ['a code finding', 'first'], of: sum(ONE, 'a') }]);
+  // what was noted on it stays when it is logged again
+  const file = path.join(dir, 'review/logged-findings.yaml');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('- finding: a', '- offered: 2026-12-24\n    finding: a'));
+  say('Rare.', 'logged');
+  assert.deepEqual([log()[0].offered, log()[0].why], ['2026-12-24', 'Rare.']);
   // the next run replaces the findings, not what was logged
   writeFileSync(path.join(dir, FINDINGS), textOf({ b: 'second' }, 2));
   assert.equal(log().length, 1);
   writeFileSync(path.join(dir, FINDINGS), ONE);
   say('Done after all.', 'fixed');
   assert.deepEqual(log(), []);
+});
+
+test('only a finding of low severity can be logged, and one whose rating or specialist says otherwise is taken out again', async () => {
+  const bad = folder({ now: JSON.stringify({ findings: [{ id: 'a', text: 'first', severity: 'high' }] }), rated: { a: 'skip' } });
+  assert.throws(() => outcome(bad, { finding: 'a' }, 'Later.', { adapter, status: 'logged' }), /only a finding of low severity can be logged.*a is high/);
+  assert.equal(existsSync(path.join(bad, 'review/answers.yaml')), false);
+  const dir = folder({ now: ONE, rated: { a: 'look', b: 'skip' } });
+  const said = [];
+  const was = console.error;
+  console.error = (l) => said.push(l);
+  try {
+    for (const id of ['a', 'b']) assert.equal(await runCli(['node', 'cli', 'outcome', dir, '--finding', id, '--text', 'Later.', '--status', 'logged'], { adapter }), 0);
+  } finally {
+    console.error = was;
+  }
+  assert.equal(said.filter((l) => /IS NOT LOGGED/.test(l)).length, 1);
+  assert.match(said.join('\n'), /Finding a IS NOT LOGGED.*WAIT/);
+  assert.deepEqual(parse(readFileSync(path.join(dir, 'review/logged-findings.yaml'), 'utf8')).findings.map((e) => e.finding), ['b']);
 });

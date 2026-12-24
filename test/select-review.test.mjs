@@ -28,7 +28,8 @@ test('an accept on a note reworded since is open again while it is rated Look or
   for (const level of ['high', 'normal']) assert.deepEqual(at(level, { verdict: 'accept' }), ['open', 'reworded']);
   assert.deepEqual(at('low', { verdict: 'accept' }), ['decided', undefined]);
   assert.deepEqual(at('high', { verdict: 'overrule' }), ['decided', undefined], 'an overrule asked for the change');
-  assert.deepEqual(at('high', { verdict: 'accept', outcome: 'done as you said' }), ['decided', undefined]);
+  assert.deepEqual(at('high', { verdict: 'accept', outcome: 'done as you said' }), ['open', 'reworded'], 'what was done went further than what was accepted');
+  assert.deepEqual(at('high', { outcome: 'done', outdated: [] }), ['decided', undefined]);
 });
 
 test('a note rated Skip and undecided is neither open nor left, nor counted; decided, it counts as decided', () => {

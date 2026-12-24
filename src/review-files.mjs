@@ -475,10 +475,11 @@ const dismissalsText = (reviewDir) => {
 export const LOGGED = 'logged-findings.yaml';
 HEADER[LOGGED] = ' Findings left as they are because they do little harm, written by the outcome\n command. Nothing waits on them. Never check it in.';
 // `said`: the finding's wording; `of`: its sum. One given again replaces the one there.
-export const logFinding = (reviewDir, { finding, of, said, why, now = new Date() }) => updateList(reviewDir, LOGGED, 'findings', (list) => [
-  ...list.filter((e) => !(isObject(e) && e.finding === finding && e.of === of)),
-  { finding, logged: now.toISOString(), why, said, of },
-]);
+export const logFinding = (reviewDir, { finding, of, said, why, now = new Date() }) => updateList(reviewDir, LOGGED, 'findings', (list) => {
+  const isIt = (e) => isObject(e) && e.finding === finding && e.of === of;
+  // what else was written on it stays, such as when it was offered to the reviewer
+  return [...list.filter((e) => !isIt(e)), { ...list.find(isIt), finding, logged: now.toISOString(), why, said, of }];
+});
 // takes it out again: it was fixed after all, or handed to the reviewer
 export const unlogFinding = (reviewDir, { finding, of }) => (existsSync(path.join(reviewDir, LOGGED)) ? updateList(reviewDir, LOGGED, 'findings', (list) => {
   const left = list.filter((e) => !(isObject(e) && e.finding === finding && e.of === of));

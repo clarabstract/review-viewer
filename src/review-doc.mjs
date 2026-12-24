@@ -113,7 +113,7 @@ export function docTargets(doc) {
         wording: Array.isArray(item.wording) ? item.wording : [item.title, item.body ?? '', ...fieldsSaid(item), item.codeText ?? ''],
       });
     } else if (t.finding != null) {
-      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' }, wording: findingWording(t.finding, item), oldWording: [t.finding, item.what ?? '', item.body ?? ''], run: item.run ?? null });
+      findings.push({ finding: t.finding, name: item.title, dom, level: item.level ?? 'normal', listId, accepts: item.accepts ?? ACCEPTS_DEFAULT.finding, what: item.what ?? 'a finding', info: { kind: 'finding' }, severity: item.severity ?? null, wording: findingWording(t.finding, item), oldWording: [t.finding, item.what ?? '', item.body ?? ''], run: item.run ?? null });
     } else if (t.on != null) {
       const accepts = item.accepts ?? ACCEPTS_DEFAULT.on;
       items.push({ on: t.on, type: slug(item.kind ?? 'item'), name: item.title, dom, level: item.level ?? null, casesCount: item.cases && accepts.includes('cases') ? casesCount(item.cases) : null, accepts, what: item.what ?? `an item`, label: `${item.kind ?? 'item'} ${item.title}`, info: {} });
