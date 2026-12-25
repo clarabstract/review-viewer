@@ -2,7 +2,7 @@
 // reload, Back and Forward; one draft for everywhere a note is shown; what
 // another tab saved meanwhile; text typed while a save is on its way; and
 // what floats over the page staying with what it is about.
-import { expect, openAll, test } from './page.mjs';
+import { expect, openAll, openList, test } from './page.mjs';
 import { PLAN, gql, serve, serveKind, serveNotes } from './serve.mjs';
 
 const ANSWER = 'mutation($input: AnswerInput!) { answer(input: $input) { target } }';
@@ -251,7 +251,7 @@ test('a jump from the progress panel outlines the item it lands on, a copy too, 
   await ready(page);
   const outlined = () => page.locator('main .doc-target').evaluateAll((all) => all.map((n) => `${n.dataset.target}${n.classList.contains('doc-occurrence') ? ' copy' : ''}`));
   expect(await outlined()).toEqual([]);
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await page.locator('.pw-panel .pw-item', { hasText: 'Choice a' }).first().click();
   await expect.poll(outlined).toEqual(['note:a copy']);
   await page.reload();

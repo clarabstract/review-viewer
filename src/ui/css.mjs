@@ -195,6 +195,20 @@ export const PROGRESS_CSS = [
   '.pw-stale > summary, .pw-drafts > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }',
   '.pw-stale ul { margin: 0; padding-left: 1.2rem; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }',
   '.pw-problem { overflow-wrap: anywhere; }',
+  '.pw-next { box-sizing: border-box; width: 24rem; max-width: 100%; max-height: 60vh; overflow-y: auto; background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }',
+  '.pw-next:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }',
+  '.pw-next-head { display: flex; align-items: center; justify-content: space-between; }',
+  '.pw-next .pw-title { padding: 0 12px; font-weight: 600; }',
+  '.pw-next .pw-item { border-top: 1px solid var(--rule); padding: 8px 12px 10px; }',
+  '.pw-next .pw-item .pw-name { font-weight: 600; }',
+  '.pw-next-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 0 4px; }',
+  '.pw button.pw-link { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); text-decoration: underline; }',
+  '.pw-done { padding: 4px 12px 12px; }',
+  '.pw-done .pw-said { margin: 0 0 8px; }',
+  '.pw-done .pw-tell ~ .pw-said { margin: 8px 0 0; }',
+  '.pw-warn { color: var(--accent); }',
+  '.pw button.pw-tell { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent); color: var(--bg); font-weight: 600; }',
+  '.pw button.pw-tell[aria-disabled="true"] { opacity: 0.6; cursor: default; }',
   '@media (prefers-reduced-motion: reduce) { .pw, .pw-fill { transition: none; } }',
   '@media (max-width: 700px) {',
   '  .pw { left: calc(12px + env(safe-area-inset-left, 0px)); }',
@@ -208,6 +222,10 @@ export const PROGRESS_CSS = [
   '.menu-on ~ .pw .pw-bar { height: 2px; }',
   '.menu-on .menu-where { padding-right: 9.5rem; }',
   '.menu-on ~ .pw.pw-away { transform: translateY(-120%); }',
+  // the next item's box covers the top of the page: what is gone to lands below it (its usual height: a long name can take a line more)
+  '@media (min-height: 30rem) { html:has(.menu-on ~ .pw .pw-next) { scroll-padding-top: 11.5rem; } }',
+  // a phone on its side has no height to spare below it: the box goes to the corner, as on a desktop
+  '@media (max-height: 29.99rem) { .menu-on ~ .pw .pw-next { position: fixed; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); } }',
   '}',
 ].join('\n');
 

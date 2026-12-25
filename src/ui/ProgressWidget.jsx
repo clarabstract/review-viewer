@@ -1,9 +1,15 @@
 // The review server's progress widget: a pill pinned bottom right that says
-// how many are left to decide, and opens into two lists: what is still to
-// decide, and every question asked. On every page the server serves, never
-// in a static copy or on the error page.
+// how many are left to decide. On every page the server serves, never in a
+// static copy or on the error page.
 //
-// Its foot has the open-only filter, stale entries, problems, and text typed
+// The pill opens the next item to decide (NextUp.jsx), which stays while the
+// reader works through them: choosing it goes there, and once it is decided
+// the next one takes its place. After the last, it offers to tell the thread
+// that asked for the review, and goes away once that thread has acknowledged
+// it. From there, the whole panel: two lists, what is still to decide and
+// every question asked. While the panel is open the next item steps aside.
+//
+// The panel's foot has the open-only filter, stale entries, problems, and text typed
 // for what has gone from the page (DraftsLeft.jsx). What is left
 // to decide, and in what order, is the review's selection (select-review.mjs).
 //
@@ -19,12 +25,15 @@ import { useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
 import { memo, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { useLocation } from 'react-router';
+import useSessionStorageState from 'use-session-storage-state';
 import { FiltersContext, JumpContext, OpenThreadContext, OverlaysContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { foldId } from '../doc/folds.mjs';
 import { useViewport } from '../doc/hooks.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { DraftsLeft, useDraftsLeft } from './DraftsLeft.jsx';
 import { leftText } from './ItemState.jsx';
+import { NextUp, TellThread } from './NextUp.jsx';
 import { Refs } from './Refs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
@@ -90,8 +99,15 @@ function viewOf(index, selection, words, nDrafts) {
   const stale = (st.answers || []).length + (st.questions || []).length;
   const problems = state.problems || [];
   const pillText = leftText(selection);
+  // the next to decide: not one whose question is still waiting for an answer, unless they all are
+  const asked = new Set(qs.filter((x) => x.st === 'waiting').map((x) => x.target));
+  const next = rows.find((r) => !asked.has(r.id)) ?? rows[0] ?? null;
   return {
     rows,
+    next,
+    nextWaits: Boolean(next && asked.has(next.id)),
+    nWait,
+    completion: state.completion,
     pillText,
     fill: `${total ? Math.round(((total - left) / total) * 100) : 100}%`,
     title: left ? `${left} still to decide${first ? `, ${first} to review` : ''}` : 'Nothing left to decide',
@@ -113,13 +129,11 @@ function viewOf(index, selection, words, nDrafts) {
   };
 }
 
-// One thing left to decide: the selection's row.
-// `itemProps`: the button's, as a row of its list.
-function LeftRow({ row, onPick, itemProps }) {
+// One thing left to decide: the selection's row, as a button that goes to it.
+// `itemProps`: more for the button, such as what it has as a row of its list.
+function LeftItem({ row, onPick, itemProps }) {
   const button = (id, children) => (
-    <li>
-      <button type="button" className="pw-item" data-id={id} {...itemProps} onClick={() => onPick(row)}>{children}</button>
-    </li>
+    <button type="button" className="pw-item" data-id={id} {...itemProps} onClick={() => onPick(row)}>{children}</button>
   );
   if (row.kind === 'list') {
     return button(`approve:${row.list.at}`, (
@@ -168,7 +182,7 @@ const itemProps = (rows, setFocused, which, i) => ({
 
 // A long list, drawn again only when what is left changes: not as anything opens or closes.
 const LeftRows = memo(function LeftRows({ left, onPick, rows, setFocused }) {
-  return left.map((r, i) => <LeftRow key={r.id} row={r} onPick={onPick} itemProps={itemProps(rows, setFocused, 'notes', i)} />);
+  return left.map((r, i) => <li key={r.id}><LeftItem row={r} onPick={onPick} itemProps={itemProps(rows, setFocused, 'notes', i)} /></li>);
 });
 
 const PRESS = { outsidePress: false }; // heard where a dialog can keep it to itself (ReviewerSettings.jsx)
@@ -192,6 +206,9 @@ export function ProgressWidget() {
   const { open: { progress: open }, setOpen: setOverlays } = useContext(OverlaysContext);
   const { openThread } = useContext(OpenThreadContext);
   const setOpen = (on) => setOverlays((o) => ({ ...o, progress: on }));
+  // whether the next item shows: kept through a reload, which a changed plan asks for halfway through
+  const { pathname } = useLocation();
+  const [following, setFollowing] = useSessionStorageState(`review-next:${pathname}`, { defaultValue: false });
   const onTop = useContext(TopmostContext) === 'progress';
   const [tab, setTab] = useState('notes');
   const [menu, setMenu] = useState(false);
@@ -202,6 +219,9 @@ export function ProgressWidget() {
   const spots = useContext(SpotsContext);
   const [focused, setFocused] = useState(null); // the list a row had focus in, to keep it there across a redraw
   const closeBtn = useRef(null);
+  const nextBox = useRef(null);
+  const nextMain = useRef(null); // what there is to press in it: the next item, or telling the thread
+  const inNext = useRef(false); // whether focus was in it last
   const allRead = useRef(null);
   const tabNotes = useRef(null);
   const tabQs = useRef(null);
@@ -226,11 +246,10 @@ export function ProgressWidget() {
     flushSync(() => setTab(which));
     if (focus) (which === 'qs' ? tabQs : tabNotes).current.focus({ preventScroll: true });
   }
-  function openPanel() {
-    // an unread reply is what the reader most likely came for
-    const q = tab === 'qs' || Boolean(view && view.nFresh);
+  function openPanel(which) {
+    const q = which === 'qs';
     flushSync(() => {
-      if (q) setTab('qs');
+      setTab(which);
       setMenu(false); // left open when a bubble closed the panel
       setOpen(true);
     });
@@ -241,6 +260,27 @@ export function ProgressWidget() {
     flushSync(() => { setMenu(false); setOpen(false); });
     if (refocus) pill.focus({ preventScroll: true });
   }
+
+  function follow(on) {
+    flushSync(() => setFollowing(on));
+    if (on) (nextMain.current ?? nextBox.current).focus({ preventScroll: true });
+    else pill.focus({ preventScroll: true });
+  }
+  // the thread has it: nothing is left to say, so the box goes
+  const received = Boolean(view?.completion.received);
+  const isReceived = useEffectEvent(() => setFollowing(false));
+  const wasReceived = useRef(null); // acknowledged before the page loaded, it goes too, and says so when the reader opens it
+  useEffect(() => {
+    if (!view) return;
+    if (received && !wasReceived.current) isReceived();
+    wasReceived.current = received;
+  }, [received, view]);
+  // focus that was in the box when it went away by itself goes to the pill
+  useLayoutEffect(() => {
+    if (following || !inNext.current) return;
+    inNext.current = false;
+    if (!document.activeElement || document.activeElement === document.body) pill?.focus({ preventScroll: true });
+  }, [following, pill]);
 
   // nothing to clear: the menu goes
   if (view && !view.canClear && menu) setMenu(false);
@@ -320,6 +360,19 @@ export function ProgressWidget() {
   const cls = ['pw', open ? 'pw-is-open' : '', off ? 'pw-offline-on' : '', away ? 'pw-away' : ''].filter(Boolean).join(' ');
   return (
     <div className={cls} hidden={!view}>
+      {view && following && !open ? (
+        <NextUp
+          ref={nextBox}
+          view={v}
+          words={words}
+          item={v.next ? <LeftItem row={v.next} onPick={pick} itemProps={{ ref: nextMain }} /> : null}
+          tellRef={nextMain}
+          onFocusIn={(on) => { inNext.current = on; }}
+          onAll={() => openPanel('notes')}
+          onQuestions={() => openPanel('qs')}
+          onClose={() => follow(false)}
+        />
+      ) : null}
       <div
         className="pw-panel"
         id="pw-panel"
@@ -366,6 +419,7 @@ export function ProgressWidget() {
             <LeftRows left={v.rows} onPick={pick} rows={rows} setFocused={setFocused} />
           </ul>
           <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
+          {view && open && !v.rows.length ? <div className="pw-done"><TellThread view={v} words={words} onSent={() => closeBtn.current.focus({ preventScroll: true })} /></div> : null}
         </div>
         {/* the questions */}
         <div className="pw-pane" role="tabpanel" id="pw-pane-qs" aria-labelledby="pw-tab-qs" hidden={!q}>
@@ -419,7 +473,7 @@ export function ProgressWidget() {
           </div>
         </div>
       </div>
-      <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={v.pillLabel || undefined} ref={refs.setReference} onClick={() => { if (open) closePanel(true); else openPanel(); }}>
+      <button type="button" className="pw-pill" aria-expanded={open || following ? 'true' : 'false'} aria-label={v.pillLabel || undefined} ref={refs.setReference} onClick={() => { if (open) closePanel(true); else follow(!following); }} onKeyDown={(e) => { if (e.key === 'Escape' && following && !open) follow(false); }}>
         <span className="pw-pill-row">
           <span className="pw-pill-text">{v.pillText}</span>
           <span className="pw-new" hidden={!v.nFresh}>{v.nFresh ? `${v.nFresh} new` : ''}</span>

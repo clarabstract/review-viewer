@@ -2,7 +2,7 @@
 
 > **Status:** unreviewed. Written by an AI coding agent (see [AI-DECLARATION.md](AI-DECLARATION.md)); its author has not read the code. It was split out of [solution-planner](https://github.com/clarabstract/solution-planner)'s review page and is, for now, used by that skill alone.
 
-A local review server for a folder of files someone needs to review: it serves the folder's review page, keeps the reviewer's answers and questions in `review/answers.yaml` and `review/questions.yaml` and their "Cases checked" ticks in `review/ticks.yaml` (a record to commit with the review: [docs/server.md](docs/server.md#ticks)), pushes replies and outcomes to the open page, holds the last complete version while the files are being revised, and wakes an agent to answer a question when nobody is watching.
+A local review server for a folder of files someone needs to review: it serves the folder's review page, keeps the reviewer's answers and questions in `review/answers.yaml` and `review/questions.yaml` and their "Cases checked" ticks in `review/ticks.yaml` (a record to commit with the review: [docs/server.md](docs/server.md#ticks)), pushes replies and outcomes to the open page, holds the last complete version while the files are being revised, wakes an agent to answer a question when nobody is watching, and tells the agent that asked for the review when the reviewer is done ([docs/server.md](docs/server.md#when-the-review-is-complete)).
 
 It knows nothing about what it reviews. A skill hands it an **adapter** that reads, draws and compares the folder, and says what on the page can be answered and how.
 
@@ -23,6 +23,8 @@ runCli(process.argv, { adapter }).then((code) => { if (code !== null) process.ex
 ```
 node review-server.mjs <folder> [--port n] [--name <name>] [--allow-host <name>.ts.net]... [--wake-command "<command line>"] [--own-server]
 node review-server.mjs watch <folder>
+node review-server.mjs wait <folder>
+node review-server.mjs received <folder>
 node review-server.mjs reply <folder> <id> (--text "..." | --file <path>)
 node review-server.mjs outcome <folder> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|logged|not-fixed] [--answers <sum>]
 node review-server.mjs revising <folder> [--minutes n]

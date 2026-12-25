@@ -1,7 +1,7 @@
 // Hide approved, on a list of findings: what it leaves out, where it is
 // remembered, and where the reader is left when it hides what was pressed.
 
-import { expect, test } from './page.mjs';
+import { expect, openList, test } from './page.mjs';
 import { CONTRACT, FINDINGS, TWO_LISTS, serve } from './serve.mjs';
 
 const ready = (page) => expect(page.locator('.pw-pill')).toBeVisible();
@@ -70,7 +70,7 @@ test('it leaves out findings and nothing else; Hide finished items leaves out th
   await expect(item(page, 'finding:open-one')).toBeHidden();
   await expect(others).toHaveCount(before);
   const inPanel = page.getByRole('button', { name: 'Hide finished items' });
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await expect(inPanel).toHaveAttribute('aria-pressed', 'false');
   await inPanel.click();
   await expect.poll(() => others.count()).toBeLessThan(before);
@@ -79,7 +79,7 @@ test('it leaves out findings and nothing else; Hide finished items leaves out th
   await expect(others).toHaveCount(before);
   await expect(item(page, 'finding:open-one')).toBeHidden();
   // with both on, the list's own switch brings its findings back
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await inPanel.click();
   await page.keyboard.press('Escape');
   await toggle(page).click();

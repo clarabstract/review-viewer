@@ -1,7 +1,7 @@
 // What is typed and not saved, in a real browser: typing on while the reader's
 // own text is on its way, in every box; a browser that refuses to keep
 // drafts, is full, or fills up later; text whose box has gone from the page.
-import { expect, openAll, test } from './page.mjs';
+import { expect, openAll, openList, test } from './page.mjs';
 import { PLAN, gql, serve, serveKind, serveNotes } from './serve.mjs';
 
 const REVIEW = '{ review { answers { target verdict answer comment missing } questions { target text } } }';
@@ -171,7 +171,7 @@ test('text whose item has gone from the page is in the progress panel, to copy o
   });
   await page.reload();
   await expect(item(page, 'note:q').locator('[data-rv-answer]')).toHaveValue('Still here');
-  await page.locator('.pw-pill').click();
+  await openList(page);
   const left = page.locator('.pw-drafts');
   await expect(left.locator('summary')).toHaveText('1 unsaved text with no box on the page now');
   await left.locator('summary').click();
@@ -180,7 +180,7 @@ test('text whose item has gone from the page is in the progress panel, to copy o
   await left.getByRole('button', { name: 'Discard' }).click();
   await expect(left).toHaveCount(0);
   await page.reload();
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await expect(page.locator('.pw-drafts')).toHaveCount(0);
 });
 
@@ -209,12 +209,12 @@ test('text whose box goes while it is being typed is in the progress panel at on
   await open(page, s);
   await item(page, 'note:one').locator('[data-verdict="overrule"]').click();
   await item(page, 'note:one').locator('.rv-field textarea').fill('Half a reason');
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await expect(page.locator('.pw-drafts')).toHaveCount(0);
   await page.keyboard.press('Escape');
   s.write(['two: Stays.']);
   await expect(item(page, 'note:one').locator('.rv-field')).toHaveCount(0); // the item stays until the page is updated
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await page.locator('.pw-drafts summary').click();
   await expect(page.locator('.pw-drafts blockquote')).toHaveText('Half a reason');
 });
@@ -232,7 +232,7 @@ test('the detail view chosen in one tab leaves the others as they are, and is th
   await page.waitForTimeout(300);
   expect(await chosen(page)).toBe('default');
   // drawn again for something else, it still is
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await page.locator('.pw-filter').click();
   expect(await chosen(page)).toBe('default');
   await other.close();

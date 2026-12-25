@@ -2,7 +2,7 @@
 // ratings: what is on show and in what order, what goes ahead without the
 // reviewer, and that Hide approved and the contents follow the groups.
 
-import { expect, test } from './page.mjs';
+import { expect, openList, test } from './page.mjs';
 import { GROUPS, GROUP_RATINGS, ratingsOf, serve } from './serve.mjs';
 
 const list = (page) => page.locator('#section-findings');
@@ -69,7 +69,7 @@ test('the heading says the kind, so a card in its group doesn\'t; a preview else
 test('a finding\'s pill opens why it is rated so; corrected up it waits, corrected down it goes ahead', async ({ page }) => {
   await open(page);
   const row = async () => {
-    await page.locator('.pw-pill').click();
+    await openList(page);
     const text = await page.locator('.pw-list').first().innerText();
     await page.keyboard.press('Escape');
     return text;
@@ -118,7 +118,7 @@ test('every finding rated Skip: nothing waits, and the page says so; a fixed one
   await expect(list(page).locator('.rv-approve [data-rv-state]').first()).toHaveText('Not approved. Nothing here waits for you.');
   expect(await shown(list(page))).toEqual([]);
   await expect(page.locator('.pw-new')).toBeHidden();
-  await page.locator('.pw-pill').click();
+  await openList(page);
   await expect(page.locator('.pw-list').first()).not.toContainText('Findings');
   await page.keyboard.press('Escape');
   await group(page, 'About the code').locator('[data-fold="low"] > summary').click();

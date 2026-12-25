@@ -13,7 +13,7 @@ node review-server.mjs <folder> [--port n] [--name <name>] [--allow-host <name>.
 | Output | Holds |
 | --- | --- |
 | stdout, first line | `SERVING http://127.0.0.1:<port>/<name>/`. Open that URL; its path stays the same across restarts |
-| stdout, after that | One [`QUESTION` line](#the-question-line) per question asked, and nothing else |
+| stdout, after that | One [`QUESTION` line](#the-question-line) per question asked, one [`COMPLETE` line](#when-the-review-is-complete) when the reviewer says they're done, and nothing else |
 | stderr | Check results, entries that no longer fit the files, notices |
 
 It binds to `127.0.0.1` only. The shared server (below) listens on port 8787 unless another is configured; a server of the folder's own (`--own-server`) takes a free port unless `--port` names one; `--bind` takes only `127.0.0.1` or `localhost`, which change nothing, and any other address (the IPv6 loopback `::1` too) is refused. The folder is served at `/<name>/`: the folder's own name as a path segment (lowercase letters, digits and dashes, so `My Plan_v2` is `my-plan-v2`), or `--name <name>`; `api`, `graphql` and `hub` are the server's own and refused. A server of the folder's own serves it at `/` too. There is no token: see the README's "No token" section for what protects the server, and never forward the port beyond this machine. `--allow-host`, which can be repeated, names a Tailscale name (`<machine>.<tailnet>.ts.net`) that `tailscale serve` on this machine forwards to this port: a request with that `Host` (any port) passes the host check, and an `Origin` of `https://<name>`, or `https://<name>:<port>` when the request came in as `<name>:<port>` (`tailscale serve --https=<port>`), passes the origin check for writes. Any other name is refused at start. A link from before pages were reached by path (`/?token=<the folder's old token>`, from `review/server-token`) is sent on (302) to `/<name>/`, so open tabs keep working.
@@ -24,7 +24,7 @@ It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. Wh
 
 `server.json` is the only file that says a server is running, and `watch` ignores one whose `pid` is no longer alive.
 
-**From an agent session,** start it as a background process and read the `SERVING` line for the URL to give the person. Then run [`watch`](#watching) as a second background process and wait for its `QUESTION ` lines (tailing the server's own stdout still works, but the server can't tell anyone is reading it). Each one is a question to answer with [the reply command](#replying). Stop the server when the review is over.
+**From an agent session,** start it as a background process and read the `SERVING` line for the URL to give the person. Then run [`watch`](#watching) as a second background process and wait for its `QUESTION ` lines (tailing the server's own stdout still works, but the server can't tell anyone is reading it). Each one is a question to answer with [the reply command](#replying). Run [`wait`](#when-the-review-is-complete) as a background process too: it ends when the reviewer says on the page that they're done. Stop the server when the review is over.
 
 ## The GraphQL API
 
@@ -34,11 +34,11 @@ The schema, in short (the SDL is `typeDefs` in `src/review-graphql.mjs`):
 
 | | Holds |
 | --- | --- |
-| `Query.review` | Everything the page draws from: `version` (the document's, then, after a dot, what came back to the reviewer on its findings), `build`, `reviewer` (with its `seen` marks), `notes`, `items` (with `level` and `casesCount`), `walkthrough`, `findings` (with `listId`, and `ignored`: why a decision on record for it isn't used), `cards`, `lists`, `summaryLive`, `answers`, `questions`, `stale`, `attention`, `problems` |
+| `Query.review` | Everything the page draws from: `version` (the document's, then, after a dot, what came back to the reviewer on its findings), `build`, `reviewer` (with its `seen` marks), `notes`, `items` (with `level` and `casesCount`), `walkthrough`, `findings` (with `listId`, and `ignored`: why a decision on record for it isn't used), `cards`, `lists`, `summaryLive`, `answers`, `questions`, `stale`, `attention`, `completion` (`at`, `received`, and `listening`: whether anyone is there to hear it), `problems` |
 | `Query.document` | The document a ReviewDoc page is drawn from (`src/document-data.mjs`), or null; the page carries it already |
 | `Query.reviewerSettings`, `commits(refs)`, `changeSources`, `versions`, `changes(source, page)` | The settings box, commits named on the page, and the changes view's sources, commits to pick from and comparison |
 | `Mutation.visit(page)` | Records that the reviewer is here, for "Since my last visit"; answers `{ since, changed, first }` |
-| `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`. A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
+| `Mutation` | `answer`, `ask`, `markSeen`, `actOnProposal`, `setFactor`, `findDecision`, `sayDecision`, `chooseReviewer`, `saveProfile`, [`completeReview(seenVersion)`](#when-the-review-is-complete). A target is `note:<key>`, `on:<ref>`, `at:<address>` or `finding:<id>` |
 | `Subscription.events` | Over server-sent events (`graphql-sse`, one POST with `Accept: text/event-stream`). The first event is the review as it is (`StateChanged`) or `FilesChanged` with `unreadable` when the files can't be read; then each change, and a `Heartbeat` every 15 seconds so a silent connection shows |
 
 `answer` on a finding or a list takes a verdict only with `seenVersion`, the `version` it was given on, and refuses one from before something changed; without it the verdict has to be the one on file. A `verdict` left out stays as it is, and `null` takes it back: taking back an agreement (`accept`, on a finding or the list) agrees with nothing, so it is taken whatever version it was sent from. An `accept` on a note is of its wording: sent with `seenVersion` it is refused when the page is out of date, and a note reworded since is open again (`outdated` holds `verdict`) while it is rated Look or Maybe. One rated Skip stays accepted, and so does an accept saved before v0.30.0, which has no wording on record. A refusal because the page is out of date carries `extensions.reload: true`, and the page then offers Reload, not Retry.
@@ -99,9 +99,26 @@ Both are working files, never checked in, and not searched.
 node review-server.mjs watch <folder>
 ```
 
-It finds the running server through `review/server.json`, prints one `QUESTION` line for every question still open, then one for each new question, and nothing else on stdout. It sends a heartbeat every 20 seconds. The server counts a watcher as present while a heartbeat has come in the last 60 seconds and the watch's connection is open. `watch` exits 0 when the server stops, and 1 when there's no server to find.
+It finds the running server through `review/server.json`, prints one `QUESTION` line for every question still open, then one for each new question, a `COMPLETE` line when the review is complete and not yet acknowledged, and nothing else on stdout. It sends a heartbeat every 20 seconds. The server counts a watcher as present while a heartbeat has come in the last 60 seconds and the watch's connection is open. `watch` exits 0 when the server stops, and 1 when there's no server to find.
 
 `GET /<name>/api/watch/presence`, with the folder's secret in `X-Review-Secret` (as `watch` sends it on its own routes), answers `{ "present": true }` while a watcher is present and `false` otherwise. It's for a wake that stays up between questions, as the warm session below does.
+
+## When the review is complete
+
+```
+node review-server.mjs wait <folder>
+node review-server.mjs received <folder>
+```
+
+Once nothing is left to decide, the page offers "Tell the planner I'm done" (the adapter's `words.agent`), in the box the progress pill opens and in the whole panel. It takes three steps, and nobody has to be there when another acts:
+
+1. **The reviewer says it.** `completeReview` writes `review/completion/completion.json`: `{ at, reviewer, heard, received }`. It refuses while something is left to decide, and from a page that shows an earlier version of the files.
+2. **The agent hears it.** `wait` prints `COMPLETE {"at": ..., "reviewer": ...}` and exits 0, at once if it was said before `wait` started. Run it in the background, so its end wakes the session. It reads the file, not the server, so it goes on through a server restart. It isn't a watcher: questions still wake an answerer. Starting one asks for the review again: a completion acknowledged before is over, and the page offers to say it anew. While it runs or a `watch` does, and for ten minutes after it ended with the news, the page says the agent is being waited for; otherwise it says that nobody is listening and that it's saved.
+3. **The agent acknowledges it,** with `received`, before it acts on the answers. The page then puts the box away. `received` prints the same `COMPLETE` line and exits 0, and exits 1 when the review isn't complete.
+
+The server takes it back when it no longer holds: when something is left to decide again (not while a revision is in progress), or when the reviewer changes an answer after it was acknowledged. Only a running server notices that files changed, so have it running for `wait` and `received`. The page then offers it again, and a new `wait` hears it. Asking a question doesn't take it back.
+
+The `review/completion/` folder is working state and ignores itself in git.
 
 ## Waking
 

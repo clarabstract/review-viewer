@@ -10,6 +10,8 @@
 //   node review-server.mjs outcome <solution folder> (--note <key> | --on <ref> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|logged|not-fixed] [--answers <sum>]
 //   node review-server.mjs revising <solution folder> [--minutes n]
 //   node review-server.mjs revised <solution folder>
+//   node review-server.mjs wait <solution folder>
+//   node review-server.mjs received <solution folder>
 //
 // The first serves the review page, rendered fresh from the files on each
 // request, tells the page when spec/ or the presentation changes (the page
@@ -19,6 +21,8 @@
 //   SERVING http://127.0.0.1:<port>/<name>/
 // and then one line per question asked on the page:
 //   QUESTION {"id":"q1",...}
+// and one when the reviewer says the review is complete (review-completion.mjs):
+//   COMPLETE {"at":"...","reviewer":"..."}
 // Everything else (check results, notices) goes to stderr. The second writes
 // the planner's reply to a question, the third the planner's outcome on an
 // answer; a running server pushes either to the page. The last two mark a
@@ -50,6 +54,7 @@ import { changesTags } from './review-doc.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
+import { complete, completeLine, justHeard, readCompletion, receive, someoneWaits, waitForCompletion, withdraw } from './review-completion.mjs';
 import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, decidesAlone, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc, isObject } from './util.mjs';
@@ -517,6 +522,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     const msg = `event: question\ndata: ${JSON.stringify(info)}\n\n`;
     for (const res of watchStreams) writeOrDrop(res, msg);
   };
+  const completeEvent = ({ at, reviewer: by }) => `event: complete\ndata: ${JSON.stringify({ at, reviewer: by })}\n\n`;
 
   // A revision in progress (review-revision.mjs): while the mark holds, the
   // page, the state, the targets saves are checked against and the changes
@@ -590,6 +596,55 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     } catch (e) {
       log(`Couldn't keep the files of this version: ${e.message}`); // its visit goes unrecorded
     }
+  };
+
+  // What the reviewer said of the whole review (review-completion.mjs), and
+  // whether a thread is there to hear it. The thread's commands write these
+  // files too, so they are looked at every so often (completionCheck).
+  const completionNow = () => {
+    const c = readCompletion(reviewDir);
+    return { at: null, reviewer: null, received: null, ...c, listening: waker.present() || someoneWaits(reviewDir) || justHeard(c) };
+  };
+  let completion = completionNow();
+  const checkCompletion = () => {
+    const now = completionNow();
+    if (JSON.stringify(now) === JSON.stringify(completion)) return;
+    if (now.received && !completion.received) log('The thread acknowledged that the review is complete');
+    completion = now;
+    pushState();
+  };
+  const withdrawCompletion = (why) => {
+    if (!completion.at) return;
+    try {
+      withdraw(reviewDir, completion.at);
+      log(`The review no longer counts as complete: ${why}`);
+    } catch (e) {
+      log(`Couldn't take back that the review is complete: ${e.message}`);
+    }
+    completion = completionNow();
+  };
+  // Something is left to decide again, so it isn't complete. Not told from the
+  // copy a revision holds, unless the reviewer opened it again themselves
+  // (`own`): the thread may have applied the answers meanwhile.
+  const settleCompletion = ({ own = false } = {}) => {
+    if (!completion.at || (revision.status === 'holding' && !own)) return;
+    let left;
+    try {
+      const s = state();
+      left = selectReview(s, s).left;
+    } catch {
+      return; // the plan can't be read now
+    }
+    if (left) withdrawCompletion(`${left} left to decide`);
+  };
+  // The reviewer changed an answer: what the thread acknowledged isn't all of it any more.
+  // One it hasn't acknowledged yet stands, since it reads the answers only then.
+  // Read afresh: the acknowledgement may have come since the last look.
+  const answerChanged = () => {
+    completion = completionNow();
+    if (completion.received) withdrawCompletion('the reviewer changed an answer after the thread had it');
+    else settleCompletion({ own: true });
+    pushState();
   };
 
   // The plan, rendered once per change to the files.
@@ -810,6 +865,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention: attention.items ? attention : null,
+      completion: { at: completion.at, received: completion.received, listening: completion.listening },
       problems: [...new Set([...walkthrough.flatMap((w) => w.broken ?? []), ...unread]), answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
     };
   }
@@ -986,7 +1042,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
           entry = stampReviewed(targets, list, carryProposedBy(list, carryOutcome(list, normalizeAnswer(targets, sent))), { fresh });
           return setAnswer(list, entry);
         }, { fresh: accepts || (judged && data.verdict) ? targetIdOf(data) : null });
-        pushState();
+        answerChanged();
         return answers.find((e) => e && typeof e === 'object' && targetIdOf(e) === targetIdOf(entry)) ?? entry;
       } catch (e) {
         if (e instanceof FileError) throw badInput(e.message);
@@ -1058,7 +1114,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         }
         return next;
       }, { corrected: target });
-      pushState();
+      answerChanged();
       return { entry, attention: { ...now, page: PAGE_LEVEL[now.level] ?? null } };
     },
     // "Already decided" set to yes in the attention popup, the decision in
@@ -1091,7 +1147,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         // the decision is recorded; a question left open is only extra work for the answerer
         log(`Couldn't close the find-decision question on ${on}: ${e.message}`);
       }
-      pushState();
+      answerChanged();
       return entry;
     },
     // "Already decided" set to yes, asking the skill's answerer where the
@@ -1163,9 +1219,40 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         if (e instanceof FileError && e.unreadable) throw conflict(`Not saved: ${e.message}`);
         throw e;
       }
-      pushState();
+      if (r.entry || r.decision) answerChanged();
+      else pushState();
       const q = r.questions.find((x) => x && x.id === data.question);
       return { ...(r.entry ? { entry: r.entry } : {}), question: questionState(c, q) };
+    },
+    // The reviewer says the review is complete. `seen`: the version of the page
+    // they said it on, so that what they haven't been shown isn't counted in.
+    // Said again, it is what it was. Returns the completion.
+    completeReview(seen = null) {
+      const { version } = plan();
+      if (seen !== null && drawnOf(seen) !== version) throw staleConflict('Not sent: the files have changed since this page was drawn. Reload to see whether anything new needs you.');
+      loadAnswers();
+      if (answersProblem) throw conflict(`Not sent: ${answersProblem}`);
+      const s = state();
+      const { left } = selectReview(s, s);
+      if (left) {
+        pushState();
+        throw conflict(`Not sent: ${left} still left to decide`);
+      }
+      const had = readCompletion(reviewDir);
+      try {
+        complete(reviewDir, s.reviewer);
+      } catch (e) {
+        if (e instanceof FileLockError) throw conflict(`Not sent: ${e.message}`);
+        throw e;
+      }
+      completion = completionNow();
+      if (!had) {
+        out(completeLine(completion));
+        for (const res of watchStreams) writeOrDrop(res, completeEvent(completion));
+        log('The reviewer says the review is complete');
+      }
+      pushState();
+      return state().completion;
     },
     // Picks (or adds) who the review is for. Returns the reviewer settings.
     chooseReviewer(name) {
@@ -1226,7 +1313,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       return { kind: 'files', unreadable: unreadable(e) }; // the page reloads into the error page
     }
   };
-  const pushState = () => publish(stateEvent());
+  const pushState = () => {
+    settleCompletion();
+    publish(stateEvent());
+  };
   const filesChanged = () => publish({ kind: 'files', unreadable: null });
   // a listener on the events from now on, starting with the review as it is;
   // one that falls behind loses its oldest events, never the server its memory
@@ -1248,6 +1338,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // the mark can come, go or expire without a file event the watcher sees
   const revisionCheck = setInterval(checkRevision, revisionPollMs);
   revisionCheck.unref();
+  // the thread's `wait` and `received` write their files whenever they like
+  const completionCheck = setInterval(checkCompletion, revisionPollMs);
+  completionCheck.unref();
 
   // ---- Watching the files ----
   const watchers = [];
@@ -1260,6 +1353,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (checkRevision().status === 'holding') return; // the page shows the copy; the files are mid-edit
     cache = null;
     report();
+    settleCompletion();
     filesChanged();
   });
   const questionsChanged = () => soon('questions', () => {
@@ -1485,6 +1579,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         waker.heartbeat(); // questions still queued for a wake are now the watcher's
         const waking = waker.runningId();
         for (const q of loadQuestions()) if (q && typeof q === 'object' && q.status !== 'answered' && q.id !== waking) res.write(`event: question\ndata: ${JSON.stringify(infoOf(q))}\n\n`);
+        checkCompletion();
+        if (completion.at && !completion.received) res.write(completeEvent(completion));
         return;
       }
       // whether a watcher is present now, for a wake that stays up between questions
@@ -1553,6 +1649,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const url = `http://127.0.0.1:${actual}${base}`;
   Object.assign(liveWakeEnv, { REVIEW_SERVER_URL: url, REVIEW_SERVER_SECRET: secret, REVIEW_SERVER_PID: String(process.pid) });
   report();
+  settleCompletion(); // the files may have changed while no server ran
   if (revision.status === 'holding') log(`Revision in progress: showing the plan as it was at ${revision.started} until it ends`);
   else if (revision.status === 'unfinished') log(`A revision didn't finish cleanly (${revision.reason}): showing the files as they are`);
   if (extraHosts.length) log(`Also answering to ${extraHosts.join(', ')} (through tailscale serve on this machine; never forward this port any other way, nor with Tailscale Funnel)`);
@@ -1577,6 +1674,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       if (serverFile) removeServerFile(reviewDir, secret);
       clearInterval(presenceCheck);
       clearInterval(revisionCheck);
+      clearInterval(completionCheck);
       for (const res of watchStreams) res.end();
       watchStreams.clear();
       clearInterval(heartbeat);
@@ -1950,6 +2048,8 @@ function usage(folder, extra = []) {
     `  node review-server.mjs outcome <${folder}> (--note <key> | --on <reference> | --at <address> | --finding <id>) (--text "..." | --file <path>) [--status fixed|moot|logged|not-fixed] [--answers <sum>]`,
     `  node review-server.mjs revising <${folder}> [--minutes n]`,
     `  node review-server.mjs revised <${folder}>`,
+    `  node review-server.mjs wait <${folder}>`,
+    `  node review-server.mjs received <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     `  node review-server.mjs findings <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     '  node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]',
@@ -2134,6 +2234,42 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return cmd === 'revising' ? markRevising(dir, flags.minutes, { adapter }) : markRevised(dir, { adapter });
     } catch (e) {
       console.error(e instanceof RevisionError ? e.message : `Failed: ${e.message}`);
+      return 1;
+    }
+  }
+  // ends once the reviewer has said the review is complete: run in the background, it wakes the session that asked for it
+  if (rest[0] === 'wait' || rest[0] === 'received') {
+    const [cmd, dir] = rest;
+    if (!dir || rest.length > 2) {
+      console.error(usageText());
+      return 2;
+    }
+    const wrong = !existsSync(dir) ? `${dir} doesn't exist` : adapter.check?.(path.resolve(dir));
+    if (wrong) {
+      console.error(wrong);
+      return 1;
+    }
+    const reviewDir = path.join(path.resolve(dir), 'review');
+    try {
+      if (cmd === 'wait') {
+        const stop = new AbortController();
+        for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => stop.abort());
+        const c = await waitForCompletion(reviewDir, { signal: stop.signal });
+        if (!c) return 1;
+        console.log(completeLine(c));
+        console.error('The reviewer says the review is complete. Run the received command to acknowledge it, then apply their answers.');
+        return 0;
+      }
+      const c = receive(reviewDir);
+      if (!c) {
+        console.error('Nothing to acknowledge: the reviewer hasn\u2019t said the review is complete, or changed something since.');
+        return 1;
+      }
+      console.log(completeLine(c));
+      console.error(c.fresh ? 'Acknowledged: the review page stops asking.' : `Already acknowledged, at ${c.received}.`);
+      return 0;
+    } catch (e) {
+      console.error(e instanceof FileLockError ? e.message : `Failed: ${e.message}`);
       return 1;
     }
   }

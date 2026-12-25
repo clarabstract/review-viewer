@@ -21,12 +21,15 @@
 //                     have been filed; sent again with its key, the server
 //                     returns what it filed instead of asking twice.
 //   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
+//   useCompleteReview()  [send, { loading, error }]: tells the thread that asked for the review that it is
+//                     complete, as this page shows it. `send` never rejects: the reason is in `error`
 
 import { useCallback, useContext, useMemo, useState } from 'react';
 import { useApolloClient, useMutation } from '@apollo/client/react';
 import { doc } from '../client/apollo.mjs';
-import { ACT_ON_PROPOSAL, ANSWER, ASK, MARK_SEEN, REVIEW as REVIEW_QUERY } from '../client/documents.mjs';
+import { ACT_ON_PROPOSAL, ANSWER, ASK, COMPLETE_REVIEW, MARK_SEEN, REVIEW as REVIEW_QUERY } from '../client/documents.mjs';
 import { ActionsContext } from '../doc/context.mjs';
+import { useLive } from '../live/live-context.mjs';
 import { entryWith, targetOf } from './review-index.mjs';
 
 const REVIEW = { __typename: 'Review' };
@@ -156,4 +159,14 @@ export function useActOnProposal() {
     variables: { question, action, fp, seenVersion },
     update: (cache, { data }) => putAnswer(cache, data && data.actOnProposal.answer),
   }).then((r) => r.data.actOnProposal);
+}
+
+export function useCompleteReview() {
+  const { pageVersion } = useLive();
+  const [mutate, { loading, error }] = useMutation(doc(COMPLETE_REVIEW), {
+    update: (cache, { data }) => {
+      if (data) cache.modify({ id: cache.identify(REVIEW), fields: { completion: () => data.completeReview } });
+    },
+  });
+  return [() => mutate({ variables: { seenVersion: pageVersion } }).catch(() => null), { loading, error }];
 }

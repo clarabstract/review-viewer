@@ -46,6 +46,7 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     stale { answers { entry reason } questions { id reason } }
     attention { canCorrect correctable items { ...RatingFields } }
     problems
+    completion { at received listening }
   }
 `;
 
@@ -88,6 +89,10 @@ export const VISIT = /* GraphQL */ `mutation Visit($page: String) { visit(page: 
 export const MARK_SEEN = /* GraphQL */ `
   mutation MarkSeen($marks: [SeenMarkInput!]!) { markSeen(marks: $marks) { ...ReviewerFields } }
   fragment ReviewerFields on Reviewer { id name seen { id value } }
+`;
+
+export const COMPLETE_REVIEW = /* GraphQL */ `
+  mutation CompleteReview($seenVersion: String) { completeReview(seenVersion: $seenVersion) { at received listening } }
 `;
 
 // ---- The attention pills and the reviewer settings ----

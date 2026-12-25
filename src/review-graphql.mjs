@@ -50,6 +50,8 @@ export const typeDefs = /* GraphQL */ `
     findDecision(target: ID!, hint: String, key: String): DecisionAsked!
     "Records the decision on target in the reviewer's own words. One on a finding needs seenVersion, as actOnProposal does."
     sayDecision(target: ID!, text: String!, seenVersion: String): RatedAnswer!
+    "The reviewer says the review is complete, for the thread that asked for it. Refused while anything is left to decide, or when seenVersion (Review.version as the page had it) is out of date."
+    completeReview(seenVersion: String): Completion!
     chooseReviewer(name: String!): ReviewerSettings!
     "hash is ReviewerSettings.profile.hash as the page read it."
     saveProfile(text: String!, hash: String!): ReviewerSettings!
@@ -89,7 +91,11 @@ export const typeDefs = /* GraphQL */ `
     stale: Stale!
     attention: Attention
     problems: [String!]!
+    completion: Completion!
   }
+
+  "What the reviewer said of the whole review. at: when they said it is complete, null when they haven't, or something changed since. received: when the thread that asked for the review acknowledged it. listening: whether a thread is waiting to hear it now."
+  type Completion { at: String, received: String, listening: Boolean! }
 
   type Revision {
     "holding, unfinished or finished"
@@ -326,6 +332,7 @@ const resolvers = {
       const entry = review.commands.sayDecision(target, text, seenVersion ?? null);
       return { answer: review.views.answer(entry), rating: ratingOf(review.queries.state(), target) };
     }),
+    completeReview: (_, { seenVersion }, { review }) => run(() => review.commands.completeReview(seenVersion ?? null)),
     chooseReviewer: (_, { name }, { review }) => run(() => review.commands.chooseReviewer(name)),
     saveProfile: (_, { text, hash }, { review }) => run(() => review.commands.saveProfile(text, hash)),
   },
@@ -341,6 +348,7 @@ const resolvers = {
   Review: {
     cards: (s) => s.cards ?? [],
     lists: (s) => s.lists ?? [],
+    completion: (s) => s.completion ?? { at: null, received: null, listening: false },
     reviewer: (s) => ({ id: s.reviewer ?? '_', name: s.reviewer, seen: s.seen }),
     answers: (s) => s.answers.filter(isObject),
     questions: (s) => s.questions.filter(isObject),

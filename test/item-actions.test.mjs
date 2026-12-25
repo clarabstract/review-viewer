@@ -292,6 +292,7 @@ test('the progress widget opens a question on something gone by its pill, to rea
   const q = { id: 'q9', note: 'gone', text: 'Old?', status: 'answered', replied: 'r9', replyTree: markdown('Was.') };
   const p = await page({ state: { ...STATE, seen: { q9: 'r9' }, questions: [q], stale: { questions: [{ id: 'q9', reason: 'its note is gone' }] } } });
   p.q('.pw-pill').click();
+  p.q('.pw-to-qs').click();
   p.q('#pw-tab-qs').click();
   p.q('[data-id="q9"]').click();
   const panel = p.panel();

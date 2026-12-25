@@ -55,7 +55,7 @@ export function removeServerFile(reviewDir, secret) {
   } catch {}
 }
 
-const alive = (pid) => {
+export const alive = (pid) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -80,7 +80,7 @@ export function readServerFile(dir) {
 }
 
 // Watches until the server stops or `signal` aborts. `out` gets the QUESTION
-// lines, `log` notices. Resolves when the stream ends; rejects if it can't
+// lines, and a COMPLETE line when the reviewer says the review is complete, `log` notices. Resolves when the stream ends; rejects if it can't
 // connect.
 export function watchServer(dir, { out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), heartbeatMs = HEARTBEAT_EVERY_MS, signal } = {}) {
   const { port, secret, base } = readServerFile(dir);
@@ -111,6 +111,13 @@ export function watchServer(dir, { out = (l) => process.stdout.write(`${l}\n`), 
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const chunk = buf.slice(0, i);
           buf = buf.slice(i + 2);
+          if (/^event: complete$/m.test(chunk)) {
+            const data = /^data: (.*)$/m.exec(chunk)?.[1];
+            if (data && !seen.has(data)) {
+              seen.add(data);
+              out(`COMPLETE ${data}`);
+            }
+          }
           if (/^event: question$/m.test(chunk)) {
             const data = /^data: (.*)$/m.exec(chunk)?.[1];
             let id = null;

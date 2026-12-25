@@ -105,6 +105,12 @@ async function widget({ state = STATE, notes = STATE.notes.slice(0, 1) } = {}) {
   return { ...p, posts: p.server.posts, key: (n, key) => n.dispatchEvent(new p.w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) };
 }
 
+// the whole panel, from the pill: through the next item, unless that shows already
+const openList = (p, which = '.pw-to-qs') => {
+  if (!p.q('.pw-next')) p.q('.pw-pill').click();
+  p.q(which).click();
+};
+
 test('the pill says how many are left, not which one this is, and what is new or waiting', async () => {
   const p = await widget();
   assert.deepEqual(p.errors, []);
@@ -119,7 +125,7 @@ test('the pill says how many are left, not which one this is, and what is new or
   assert.equal(done.q('#pw-title').textContent, 'Nothing left to decide');
 });
 
-test('the tabs: an unread reply opens the questions; arrows, Home and End move between the tabs', async () => {
+test('the tabs: the new replies open the questions; arrows, Home and End move between the tabs', async () => {
   const p = await widget();
   assert.deepEqual([...p.q('.pw-head').children].map((n) => n.className), ['pw-tabs', 'pw-more', 'pw-close', 'pw-menu'], 'the menu sits in the head, beside close');
   assert.equal(p.q('#pw-tab-notes').textContent, 'To decide (2)');
@@ -127,7 +133,7 @@ test('the tabs: an unread reply opens the questions; arrows, Home and End move b
   assert.equal(p.q('#pw-tab-qs .pw-dot').getAttribute('aria-label'), '1 new reply');
   assert.equal(p.q('#pw-title').textContent, '2 still to decide, 1 to review');
   assert.equal(p.q('#pw-qtitle').textContent, '1 waiting · 1 new reply · 1 answered');
-  p.q('.pw-pill').click();
+  openList(p);
   assert.equal(p.q('.pw-panel').hidden, false);
   assert.equal(p.q('.pw-pill').getAttribute('aria-expanded'), 'true');
   assert.equal(p.q('#pw-tab-qs').getAttribute('aria-selected'), 'true');
@@ -154,7 +160,7 @@ test('"Mark all as read" is under the panel\'s menu only while something is new,
   const more = p.q('.pw-more');
   assert.equal(more.hidden, false);
   assert.equal(p.q('.pw-menu').hidden, true);
-  p.q('.pw-pill').click();
+  openList(p);
   more.click();
   assert.equal(p.q('.pw-menu').hidden, false);
   assert.equal(more.getAttribute('aria-expanded'), 'true');
@@ -186,7 +192,7 @@ test('a question on something gone says so, and opens by the widget, to read onl
   const row = p.q('[data-id="q2"]');
   assert.match(row.textContent, /on something no longer in the plan/);
   assert.equal(p.q('.pw-stale > summary').textContent, '1 saved entry points at things no longer in the plan');
-  p.q('.pw-pill').click();
+  openList(p);
   row.click();
   assert.equal(p.q('.pw-panel').hidden, true);
   assert.equal(p.q('.ia-panel').hidden, false, 'its thread opens');
@@ -196,7 +202,7 @@ test('a question on something gone says so, and opens by the widget, to read onl
 
 test('a question row on something on the page opens its thread there', async () => {
   const p = await widget();
-  p.q('.pw-pill').click();
+  openList(p);
   p.q('[data-id="q1"]').click();
   assert.equal(p.w.location.hash, '#note-a', 'a jump to its actions');
   assert.equal(p.q('.ia-panel').hidden, false);
@@ -208,12 +214,12 @@ test('a question row on something on the page opens its thread there', async () 
 
 test('a note row jumps to its card; the filter button hides what is finished', async () => {
   const p = await widget({ notes: STATE.notes.slice(0, 2) });
-  p.q('.pw-pill').click();
+  openList(p);
   p.q('#pw-tab-notes').click();
   p.q('#pw-pane-notes [data-id="A"]').click();
   assert.equal(p.w.location.hash, '#note-a');
   assert.ok(p.q('#note-a').classList.contains('doc-target'));
-  p.q('.pw-pill').click();
+  openList(p);
   const filter = p.q('.pw-filter');
   assert.equal(filter.getAttribute('aria-pressed'), 'false');
   filter.click();

@@ -47,3 +47,11 @@ export async function openAll(page) {
     });
   }
 }
+
+// The progress widget's whole panel, from its pill: through the next item, unless that shows already.
+export async function openList(page) {
+  const all = page.locator('.pw-all');
+  await page.locator('.pw-pill').waitFor(); // with it, the box if it was open before a reload
+  if (!(await all.isVisible())) await page.locator('.pw-pill').click();
+  await all.click();
+}
