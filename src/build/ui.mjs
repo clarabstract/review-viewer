@@ -373,6 +373,7 @@ import {
   Settings,
   Shapes,
   Signpost,
+  Smartphone,
   SquareTerminal,
   StickyNote,
   TextQuote,
@@ -393,6 +394,7 @@ var ICONS = {
   script: SquareTerminal,
   skill: Blocks,
   ui: AppWindow,
+  mobile: Smartphone,
   workflow: Workflow,
   external: ExternalLink,
   component: Component,
@@ -468,6 +470,7 @@ var KindIcons = memo(function KindIcons2() {
 
 // src/doc/kinds.mjs
 var WORDS = {
+  mobile: "mobile app",
   provisional: "provisional choice",
   argument: "argument or option",
   variable: "environment variable",

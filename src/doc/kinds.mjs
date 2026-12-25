@@ -4,6 +4,7 @@
 
 // kinds whose name doesn't say it
 const WORDS = {
+  mobile: 'mobile app',
   provisional: 'provisional choice',
   argument: 'argument or option',
   variable: 'environment variable',

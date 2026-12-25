@@ -14,7 +14,7 @@ after(() => { closeDocPages(); closeReviewPages(); });
 
 // every kind the two skills' pages have
 const KINDS = ['finding', 'provisional', 'export', 'requirement', 'operation', 'entity', 'lifecycle', 'rule', 'definition', 'scalar', 'value-type', 'argument', 'variable', 'input', 'output', 'exit-code', 'call', 'promise', 'note', 'connection', 'constraint', 'no-go', 'error', 'type', 'flow'];
-const COMPONENTS = ['service', 'script', 'skill', 'library', 'ui', 'workflow'];
+const COMPONENTS = ['service', 'script', 'skill', 'library', 'ui', 'mobile', 'workflow'];
 
 const item = (kind, id, over = {}) => ({ kind, id, title: id, code: true, dom: `${kind}-${id}`, body: `About ${id}.`, ...over });
 const page = (items, text = '') => ({ title: 'Links', sections: [{ key: 'all', title: 'All of it', text, blocks: [{ block: 'items', items }] }] });
@@ -68,6 +68,7 @@ test('every kind has an icon of its own, said in words; a kind nobody knows has 
   assert.equal(words['provisional-x'], 'provisional choice');
   assert.equal(words['exit-code-x'], 'exit code');
   assert.equal(words['component-service'], 'service component');
+  assert.equal(words['component-mobile'], 'mobile app component');
   assert.equal(words['gizmo-x'], 'gizmo');
   assert.ok(links.every((a) => iconOf(a).getAttribute('role') === 'img'));
   links[0].focus();

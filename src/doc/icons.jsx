@@ -7,7 +7,7 @@
 import {
   AppWindow, Archive, BadgeCheck, Ban, Blocks, BookOpen, Braces, Cable, CheckCheck, Circle, CircleCheck, CircleDot, CircleSlash, Component, Database, Diamond,
   DoorOpen, ExternalLink, Eye, EyeOff, FileText, Flag, Gavel, Handshake, Hash, Heading, Info, ListChecks, Lock, LogIn, LogOut, MessageSquare, Network,
-  OctagonAlert, Package, PencilLine, PenLine, RefreshCw, Repeat, Route, Scale, Search, Send, Server, Settings, Shapes, Signpost, SquareTerminal, StickyNote, TextQuote,
+  OctagonAlert, Package, PencilLine, PenLine, RefreshCw, Repeat, Route, Scale, Search, Send, Server, Settings, Shapes, Signpost, Smartphone, SquareTerminal, StickyNote, TextQuote,
   TriangleAlert, Type, Variable, Workflow, Zap,
 } from 'lucide-react';
 import { memo } from 'react';
@@ -21,6 +21,7 @@ export const ICONS = {
   script: SquareTerminal,
   skill: Blocks,
   ui: AppWindow,
+  mobile: Smartphone,
   workflow: Workflow,
   external: ExternalLink,
   component: Component,
