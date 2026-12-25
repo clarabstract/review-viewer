@@ -17,6 +17,8 @@ function kindOfItem({ kindSlug, tags }) {
   const tag = (tags ?? []).find((t) => t.icon);
   if (kindSlug === 'component') return tag ? { icon: tag.icon, words: `${wordsOf(tag.icon)} component` } : { icon: 'component', words: 'component' };
   if (kindSlug === 'note' && tag?.icon === 'note' && tag.text && !/note/i.test(tag.text)) return { icon: 'note', words: `${tag.text.toLowerCase()} note` };
+  // an operation's link says which it is, as its card does
+  if (kindSlug === 'operation' && (tag?.icon === 'query' || tag?.icon === 'command')) return { icon: tag.icon, words: tag.icon };
   return { icon: kindSlug, words: wordsOf(kindSlug) };
 }
 

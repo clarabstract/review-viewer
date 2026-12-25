@@ -491,6 +491,8 @@ button.doc-kind { border: 0; padding: 0.05rem 0; }
 button.doc-tag:hover, button.doc-kind:hover { color: var(--fg); } button.doc-tag:hover { border-color: var(--muted); }
 button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doc-kind + .doc-kind { margin-left: -0.2rem; }
+.doc-kind.doc-tag-ok { color: var(--ok); } .doc-kind.doc-tag-danger { color: var(--danger); }
+.doc-kind.doc-tag-command .rv-icon { color: var(--accent); }
 /* one with a dot states a fact (a severity): plain text, so that the pill beside it is the rating's alone */
 .doc-tag-dotted, button.doc-tag-dotted { border: 0; padding: 0.05rem 0; }
 .doc-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); }

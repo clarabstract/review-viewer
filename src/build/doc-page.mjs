@@ -362,9 +362,12 @@ import {
   OctagonAlert,
   Package,
   PencilLine,
+  PenLine,
   RefreshCw,
+  Repeat,
   Route,
   Scale,
+  Search,
   Send,
   Server,
   Settings,
@@ -422,6 +425,11 @@ var ICONS = {
   "exit-code": DoorOpen,
   promise: Handshake,
   document: FileText,
+  // an operation's kind and marks, as the admin page (graphql-admin-ui) draws them
+  query: Search,
+  command: PenLine,
+  idempotent: Repeat,
+  destructive: TriangleAlert,
   // parts of the page
   section: Heading,
   diagram: Network,
@@ -470,6 +478,7 @@ function kindOfItem({ kindSlug, tags }) {
   const tag = (tags ?? []).find((t) => t.icon);
   if (kindSlug === "component") return tag ? { icon: tag.icon, words: `${wordsOf(tag.icon)} component` } : { icon: "component", words: "component" };
   if (kindSlug === "note" && tag?.icon === "note" && tag.text && !/note/i.test(tag.text)) return { icon: "note", words: `${tag.text.toLowerCase()} note` };
+  if (kindSlug === "operation" && (tag?.icon === "query" || tag?.icon === "command")) return { icon: tag.icon, words: tag.icon };
   return { icon: kindSlug, words: wordsOf(kindSlug) };
 }
 function kindOf2(what) {
