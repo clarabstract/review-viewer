@@ -9,7 +9,12 @@
 // files, while "left to decide" follows the reviewer's clicks. So a review
 // can be all decided and still Draft, for as long as the agent takes to act
 // on the answers; the chip says so instead of looking stuck.
+//
+// What is listed first, and how it is grouped, is the reader's choice
+// (listing.mjs), kept in this browser.
 import { BadgeCheck, Package, PencilLine, Server, Workflow } from 'lucide-react';
+import useLocalStorageState from 'use-local-storage-state';
+import { VIEWS, viewOf } from './listing.mjs';
 
 const ICON = { size: 15, 'aria-hidden': 'true', focusable: 'false' };
 const KindIcon = ({ kind }) => {
@@ -31,7 +36,7 @@ function Card({ card }) {
   const status = statusOf(card);
   const { left, open } = card;
   return (
-    <li className="card" title={card.dir ?? ''}>
+    <div className="card" title={card.dir ?? ''}>
       <a className="card-link" href={`/${encodeURIComponent(card.name)}/`}>
         <span className="kind">
           <KindIcon kind={kind} />
@@ -53,28 +58,77 @@ function Card({ card }) {
         {card.updated ? `Updated ${card.updated}` : ''}
         <span className="dir">{card.dir ?? ''}</span>
       </span>
-    </li>
+    </div>
+  );
+}
+
+const Cards = ({ cards, className }) => (
+  <ul className={className}>
+    {cards.map((c) => (
+      <li key={c.name}>
+        <Card card={c} />
+      </li>
+    ))}
+  </ul>
+);
+
+// a solution's own card, with those of its components indented under it
+function Whole({ group }) {
+  return (
+    <section aria-label={group.title}>
+      <h2>{group.title}</h2>
+      {group.whole && <Card card={group.whole} />}
+      {group.cards.length > 0 && <Cards cards={group.cards} className="parts" />}
+    </section>
+  );
+}
+
+function Group({ group }) {
+  if ('whole' in group) return <Whole group={group} />;
+  if (!group.title) return <Cards cards={group.cards} />;
+  return (
+    <section aria-label={group.title}>
+      <h2>{group.title}</h2>
+      <Cards cards={group.cards} />
+    </section>
+  );
+}
+
+function Views({ view, choose }) {
+  return (
+    <fieldset className="views">
+      <legend>List by</legend>
+      {VIEWS.map((v) => (
+        <label key={v.key} className="view">
+          <input type="radio" name="view" value={v.key} checked={v === view} onChange={() => choose(v.key)} />
+          {v.label}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
 // `live`: what the page knows of its connection to the server, said only when it is lost
 export function ReviewList({ cards, live = null }) {
+  const [kept, keep] = useLocalStorageState('review-index-view', { defaultValue: VIEWS[0].key });
+  const view = viewOf(kept);
   return (
     <main>
-      <h1>Reviews</h1>
+      <h1>Specs and reviews</h1>
       {live && (
         <p className="live" role="status">
           {live}
         </p>
       )}
       {cards.length ? (
-        <ul>
-          {cards.map((c) => (
-            <Card key={c.name} card={c} />
+        <>
+          <Views view={view} choose={keep} />
+          {view.list(cards).map((g) => (
+            <Group key={g.key} group={g} />
           ))}
-        </ul>
+        </>
       ) : (
-        <p>No folder is being reviewed.</p>
+        <p>No spec was found, and no folder is being reviewed.</p>
       )}
     </main>
   );

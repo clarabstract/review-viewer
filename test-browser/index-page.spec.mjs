@@ -49,3 +49,25 @@ test('the index: a decision and a new review show without a reload, and a lost s
   await expect(cards.first()).toContainText('third-review');
   expect(await page.evaluate(() => window.sameDocument)).toBe(true);
 });
+
+test('the index lists by what the reader picks, and remembers it', async ({ page }) => {
+  const h = await hub();
+  const mount = (name, kind, left, part) => h.api.mount(name, () => {}, { dir: path.join(dir, name), title: () => name, open: () => 0, summary: () => ({ kind, status: { text: 'Approved', draft: false }, left }), part: () => part });
+  mount('plan', 'Solution plan', 0, { whole: true });
+  mount('shared', 'Library contract', 0, { partOf: ['plan', 'other-plan'] });
+  mount('own', 'Service contract', 2, { partOf: ['plan'] });
+  await page.goto(h.url);
+  const titles = page.locator('.card .title');
+  await expect(page.getByRole('region', { name: 'Needs your review' }).locator('.title')).toHaveText(['own']);
+  await page.getByRole('radio', { name: 'By solution' }).check();
+  await expect(titles, 'a plan that isn\u2019t served heads its parts too').toHaveText(['shared', 'plan', 'own', 'shared']);
+  const inPlan = page.getByRole('region', { name: 'plan', exact: true });
+  const x = async (l) => (await l.boundingBox()).x;
+  expect(await x(inPlan.locator('.parts .card').first())).toBeGreaterThan(await x(inPlan.locator('.card').first()));
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'By solution' })).toBeChecked();
+  await expect(titles).toHaveCount(4);
+  await page.getByRole('radio', { name: 'By type' }).check();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Library contract', 'Service contract', 'Solution plan']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

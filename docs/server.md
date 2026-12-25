@@ -26,6 +26,40 @@ It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. Wh
 
 **From an agent session,** start it as a background process and read the `SERVING` line for the URL to give the person. Then run [`watch`](#watching) as a second background process and wait for its `QUESTION ` lines (tailing the server's own stdout still works, but the server can't tell anyone is reading it). Each one is a question to answer with [the reply command](#replying). Run [`wait`](#when-the-review-is-complete) as a background process too: it ends when the reviewer says on the page that they're done. Stop the server when the review is over.
 
+## Every spec, always served
+
+The shared server is also the spec viewer: besides the folders registered with it, it serves every spec it finds in the folders the [settings file](#reviewer-settings) names, for as long as it runs, whether or not anyone is running a review of it.
+
+```json
+{
+  "specFolders": [
+    { "in": "C:/work/packages",
+      "adapter": "C:/work/skills/spec-component/scripts/review-adapter.mjs",
+      "wakeCommand": "node C:/work/skills/spec-component/scripts/wake-claude-code.mjs",
+      "except": ["scratch"] },
+    { "in": "C:/work/solutions",
+      "adapter": "C:/work/skills/solution-planner/scripts/review-adapter.mjs" }
+  ],
+  "allowHosts": ["my-pc.example.ts.net"]
+}
+```
+
+| Setting | Means |
+| --- | --- |
+| `specFolders[].in` | A folder of folders. Each one directly inside it that holds a spec the adapter can show is served at `/<its name>/`. Names starting with a dot, and `node_modules`, are passed over |
+| `specFolders[].adapter` | The skill's `review-adapter.mjs`, which reads and draws them |
+| `specFolders[].wakeCommand` | Optional: what answers a question asked on one of them, as `--wake-command`. No session is behind these pages, so without it a question waits until someone runs `watch` |
+| `specFolders[].except` | Optional: names in the folder to leave out |
+| `allowHosts` | The Tailscale names these pages answer to, as `--allow-host` |
+
+There is no default: without `specFolders`, only folders a review is started on are served. The server looks through the folders, and reads the settings, every 10 seconds, so a new spec or a changed setting needs no restart; a change to a skill's code does. A folder that can't be served is said once on stderr. The files of these specs are looked at every 3 seconds instead of watched, because on Windows a watched folder can't be renamed or moved.
+
+A review someone starts always wins. Starting one on a folder that is served this way takes it over at once, with the command's own wake command and session, and also takes a name that such a folder has (that one then waits for the name). When the review's process ends, for whatever reason, the page stays: the shared server serves the folder itself again.
+
+`node review-server.mjs hub` starts the shared server with no folder of its own. When one is already running it says so and exits with 0, so it can be run at any time, by a scheduled task for example, to make sure one is. Any other command that becomes the shared server serves the specs too, and so does the one that takes over when it stops.
+
+Only the shared server whose `hub.json` is beside the settings file does this. One started with `REVIEW_VIEWER_HUB` elsewhere, as tests do, serves only what registers.
+
 ## The GraphQL API
 
 The page reads and saves through GraphQL, and so can anything else on this machine. Each folder has its own endpoint, `/<name>/graphql` (`/graphql` on a server of the folder's own, which also serves it under `/<name>/`). Every operation, a subscription's event stream included, is a `POST` of `application/json`; any other method is 405. There is no token. What protects it is in the README's [No token](../README.md#no-token-what-protects-the-server) section: the host and origin checks, JSON only, CORS off, and a server that listens on this machine only. Never forward the port, and never point Tailscale Funnel at it. GraphiQL, the landing page, batching and multipart uploads are off; a body over 1 MB is refused (413).
@@ -55,8 +89,17 @@ The shared server's root, `/`, lists every review it serves: what kind it is, it
 
 | Operation | What it does |
 | --- | --- |
-| `Query.reviews` | The list now: `[ReviewCard!]!`, one per folder, with `name` (the path), `title`, `kind`, `dir`, `status { text draft }`, `left`, `open` and `updated` |
+| `Query.reviews` | The list now: `[ReviewCard!]!`, one per folder, with `name` (the path), `title`, `kind`, `dir`, `status { text draft }`, `left`, `open`, `updated`, `waitingSince`, `whole` and `partOf` |
 | `Subscription.reviews` | Over server-sent events, as a folder's `events`. The list at once, then again whenever a folder's review changes (any event but a heartbeat, a quarter second later so that a burst goes once), comes or goes, and every 20 seconds besides |
+
+The reader picks how the list is ordered (`src/client/hub/listing.mjs`), and the browser keeps the choice:
+
+| View | Lists |
+| --- | --- |
+| Latest to need review | What has something left to decide, the one that came to need it last first; then the rest, latest modified first. The time is when the number left to decide last went up, which the server keeps in `waiting.json` beside `hub.json`; for a rise while no server ran, when the files last changed |
+| Latest modified | Everything, by when the files its page is made of (the adapter's `files.watch`) last changed |
+| By type | Under each kind of document |
+| By solution | Each whole (`adapter.whole`, a solution's plan), with its parts (`adapter.partOf`) indented under it. A part of several is listed under each |
 
 Nothing in it writes. It takes what a folder's API takes: POST only, `application/json`, no other `Origin`, a body up to 64 KB. A page shown again from the back-forward cache, back in view or back online asks for the list at once and starts the subscription again; while the stream is down the page says the list may be out of date and tries again every 5 seconds. Without scripts the page is the list as drawn, and reloads itself every 15 seconds.
 

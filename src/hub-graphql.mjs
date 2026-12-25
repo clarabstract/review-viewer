@@ -33,6 +33,12 @@ const typeDefs = /* GraphQL */ `
     open: Int!
     "When the folder's files last changed, as the server's local time."
     updated: String
+    "Since when there has been something left to decide, as the server's local time; null when nothing is."
+    waitingSince: String
+    "A whole that others are parts of, such as a solution's plan."
+    whole: Boolean!
+    "The names of the wholes it is part of, served or not."
+    partOf: [String!]!
   }
   type ReviewStatus {
     text: String!

@@ -9,6 +9,9 @@ const CARD = /* GraphQL */ `
     left
     open
     updated
+    waitingSince
+    whole
+    partOf
   }
 `;
 export const REVIEWS = /* GraphQL */ `

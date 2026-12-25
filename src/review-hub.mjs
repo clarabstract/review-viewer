@@ -19,6 +19,13 @@
 // the folders registered with it take over: one becomes the shared server,
 // on the same port if it can, and the others register with it.
 //
+// Besides the folders registered with it, the shared server serves every spec
+// it finds in the folders the settings file names (spec-folders.mjs), for as
+// long as it runs. A review someone starts always wins: registering a folder
+// that is served that way takes it over, name included, with the options the
+// command gave, and when the review's process ends the folder is served the
+// other way again.
+//
 // The shared server's own page, at /, lists every folder it serves, with a
 // link to each, and keeps the list up to date in the browser from the hub's
 // GraphQL API at /hub/graphql (src/hub-graphql.mjs, src/client/hub). Registering needs the secret in the hub file. A link from
@@ -26,13 +33,15 @@
 // on to that folder's path.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { readdirSync, statSync } from 'node:fs';
 import { modulesHash } from './build-id.mjs';
-import { settingsFile } from './reviewer.mjs';
-import { SECRET_HEADER } from './review-watch.mjs';
+import { readSettings, settingsFile } from './reviewer.mjs';
+import { specFolders, specsIn } from './spec-folders.mjs';
+import { waitingSince } from './waiting-since.mjs';
+import { SECRET_HEADER, SERVER_FILE } from './review-watch.mjs';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { ReviewList } from './build/hub-page.mjs';
@@ -44,9 +53,19 @@ const hubBundle = () => readFileSync(new URL('./build/hub.js', import.meta.url),
 const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
 // how long after a folder's change the list goes out, so that a burst of changes sends it once
 const CHANGE_DELAY_MS = 250;
+// how often the settings' folders are looked through for specs
+const SPECS_EVERY_MS = 10000;
+// how often the files of a spec served that way are looked at; a review's own are watched
+const SPEC_POLL_MS = 3000;
 
-// When a folder's files last changed: the newest of the folder's own files
-// and those one level down (spec/, review/...), as a short local time.
+// a time as the list shows it: this machine's local time, which also sorts as text
+const shortTime = (t = new Date()) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+};
+
+// When a folder's files last changed, for one that doesn't say itself
+// (info.modified): the newest of its own files and those one level down.
 function updatedAt(dir) {
   if (!dir) return '';
   let newest = 0;
@@ -62,9 +81,7 @@ function updatedAt(dir) {
   };
   look(dir, true);
   if (!newest) return '';
-  const t = new Date(newest);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+  return shortTime(new Date(newest));
 }
 
 export const HUB_ENV = 'REVIEW_VIEWER_HUB';
@@ -138,6 +155,23 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
   const folders = new Map(); // folder name -> { serve, info }
   let extra = new Set(); // the allowed Tailscale names of the folders served now
   const adapters = new Map(); // adapter url -> { adapter, hash }
+  const found = new Map(); // folder name -> { dir, close, announce, how, missed }: the specs served because the settings name their folder
+  let closed = false;
+  const since = waitingSince(path.join(path.dirname(file), 'waiting.json'), { now: shortTime, log });
+  // one folder starts at a time, so that two can't both take a name or a folder
+  let turn = Promise.resolve();
+  const inTurn = (fn) => {
+    const r = turn.then(fn);
+    turn = r.catch(() => {});
+    return r;
+  };
+  const sameDir = (a, b) => Boolean(a && b) && path.relative(a, b) === '';
+  const servedAt = (dir) => [...folders].find(([, f]) => sameDir(f.info.dir, dir))?.[0] ?? null;
+  const letGo = (name) => {
+    const f = found.get(name);
+    found.delete(name);
+    f?.close(); // takes it off at once; only its loose ends finish later
+  };
   const leases = new Set(); // open registrations
   let actual = 0;
   let hosts = [];
@@ -210,6 +244,18 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
       req.on('error', reject);
     });
 
+  // The skill's adapter, loaded once; { stale: true } when its code has changed since.
+  async function adapterAt(adapterUrl) {
+    const hash = modulesHash([new URL('.', adapterUrl)]);
+    const loaded = adapters.get(adapterUrl);
+    if (loaded) return { ...loaded, stale: loaded.hash !== hash };
+    const mod = await importAdapter(adapterUrl);
+    const adapter = mod.default ?? mod.adapter;
+    if (!adapter) throw new Error(`${adapterUrl} has no default export`);
+    adapters.set(adapterUrl, { adapter, hash });
+    return { adapter, hash, stale: false };
+  }
+
   // A folder registering: { dir, adapterUrl, version, env, options }. Answers
   // 409 { error, fallback: true } when this server can't serve it as it is,
   // or else a stream of JSON lines ({ out } | { log } | { error }) for as long
@@ -226,20 +272,15 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     if (!compatible(version, VERSION)) return json(res, 409, { fallback: true, error: `the shared review server runs review-viewer ${VERSION}, and this skill has ${version}` });
     if ((env.ATTENTION_RATER_DIR || '') !== (process.env.ATTENTION_RATER_DIR || '')) return json(res, 409, { fallback: true, error: 'the shared review server was started with another ATTENTION_RATER_DIR' });
     const resolved = path.resolve(dir);
-    for (const f of folders.values()) if (f.info.dir && path.relative(f.info.dir, resolved) === '') return json(res, 409, { error: `${dir} is already being reviewed on the shared review server` });
-    let entry = adapters.get(adapterUrl);
-    const hashNow = modulesHash([new URL('.', adapterUrl)]);
-    if (entry && entry.hash !== hashNow) return json(res, 409, { fallback: true, error: "this skill's code has changed since the shared review server loaded it (stop the shared server to pick the change up)" });
-    if (!entry) {
-      try {
-        const mod = await importAdapter(adapterUrl);
-        entry = { adapter: mod.default ?? mod.adapter, hash: hashNow };
-      } catch (e) {
-        return json(res, 409, { fallback: true, error: `the shared review server could not load this skill's adapter: ${e.message}` });
-      }
-      if (!entry.adapter) return json(res, 409, { fallback: true, error: `${adapterUrl} has no default export` });
-      adapters.set(adapterUrl, entry);
+    const already = servedAt(resolved);
+    if (already && !found.has(already)) return json(res, 409, { error: `${dir} is already being reviewed on the shared review server` });
+    let entry;
+    try {
+      entry = await adapterAt(adapterUrl);
+    } catch (e) {
+      return json(res, 409, { fallback: true, error: `the shared review server could not load this skill's adapter: ${e.message}` });
     }
+    if (entry.stale) return json(res, 409, { fallback: true, error: "this skill's code has changed since the shared review server loaded it (stop the shared server to pick the change up)" });
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     const send = (o) => {
       if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`);
@@ -251,24 +292,32 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
       gone = true;
       leases.delete(res);
       folder?.close();
+      look(); // a spec the settings name is served again, without the review's options
     });
+    // a spec served because the settings name its folder makes way, for the folder and for the name
+    const host = Object.create(api, { taken: { value: (name) => { letGo(name); return api.taken(name); } } });
     try {
-      folder = await start(resolved, {
-        adapter: entry.adapter,
-        host: api,
-        allowHosts: options.allowHosts ?? [],
-        wakeCommand: options.wakeCommand ?? null,
-        wakeEnv: env,
-        ...(options.wakeTimeoutMs ? { wakeTimeoutMs: options.wakeTimeoutMs } : {}),
-        name: typeof options.name === 'string' ? options.name : null,
-        serverFile: true,
-        reviewersRoot: options.reviewersRoot ?? null,
-        reviewer: options.reviewer ?? null,
-        reviewerEnv: env,
-        out: (l) => send({ out: l }),
-        log: (l) => send({ log: l }),
+      folder = await inTurn(() => {
+        if (gone) return null;
+        const at = servedAt(resolved);
+        if (at) letGo(at);
+        return start(resolved, {
+          adapter: entry.adapter,
+          host,
+          allowHosts: options.allowHosts ?? [],
+          wakeCommand: options.wakeCommand ?? null,
+          wakeEnv: env,
+          ...(options.wakeTimeoutMs ? { wakeTimeoutMs: options.wakeTimeoutMs } : {}),
+          name: typeof options.name === 'string' ? options.name : null,
+          serverFile: true,
+          reviewersRoot: options.reviewersRoot ?? null,
+          reviewer: options.reviewer ?? null,
+          reviewerEnv: env,
+          out: (l) => send({ out: l }),
+          log: (l) => send({ log: l }),
+        });
       });
-      if (gone) folder.close();
+      if (gone) folder?.close();
     } catch (e) {
       send({ error: e.message, start: e.constructor?.name === 'StartError' || e.constructor?.name === 'FileError' });
       leases.delete(res);
@@ -276,17 +325,143 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     }
   }
 
+  // ---- The specs the settings name (spec-folders.mjs) ----
+  let looking = null; // the look going on
+  let lookAgain = false;
+  let lookTimer = null;
+  const told = new Map(); // what went wrong, by where: each is logged once, until it changes
+  const tell = (where, problem) => {
+    if (told.get(where) === problem) return;
+    if (problem === null) told.delete(where);
+    else {
+      told.set(where, problem);
+      log(`${where}: ${problem}`);
+    }
+  };
+
+  async function lookForSpecs(settings) {
+    let set;
+    try {
+      set = specFolders(settings());
+    } catch (e) {
+      return tell('Settings', e.message); // half-written, say: what is served stays
+    }
+    tell('Settings', set.problems.join('; ') || null);
+    const wanted = [];
+    for (const entry of set.folders) {
+      try {
+        const { adapter } = await adapterAt(entry.adapterUrl);
+        for (const dir of specsIn(entry, adapter)) wanted.push({ dir, adapter, wakeCommand: entry.wakeCommand, how: JSON.stringify([entry.adapterUrl, entry.wakeCommand, set.allowHosts]) });
+        tell(entry.in, null);
+      } catch (e) {
+        tell(entry.in, `can't be looked through for specs: ${e.message}`);
+        // it may be back in a moment: what is served from it stays, unless the folder itself is gone
+        if (e.code !== 'ENOENT') for (const f of found.values()) if (sameDir(path.dirname(f.dir), entry.in)) wanted.push({ dir: f.dir });
+      }
+    }
+    for (const [name, f] of [...found]) {
+      const w = wanted.find((x) => sameDir(x.dir, f.dir));
+      if (w) {
+        f.missed = 0;
+        if (w.how && w.how !== f.how) letGo(name); // the settings changed: served again below, the new way
+        else await announce(f);
+      } else if (++f.missed > 1 || !existsSync(f.dir) || !set.folders.some((x) => sameDir(x.in, path.dirname(f.dir)))) letGo(name); // one look without its spec may be an edit half done
+    }
+    for (const { dir, adapter, wakeCommand, how } of wanted) {
+      if (closed) return undefined;
+      await inTurn(async () => {
+        if (closed || servedAt(dir)) return;
+        try {
+          const s = await start(dir, {
+            adapter,
+            host: api,
+            allowHosts: set.allowHosts,
+            wakeCommand,
+            // no session started this one, so a question goes to none in particular
+            wakeEnv: { REVIEW_ORIGIN_CWD: dir, CLAUDE_CODE_SESSION_ID: '' },
+            pollMs: SPEC_POLL_MS,
+            out: () => {},
+            log: () => {}, // its check results are for whoever runs a review of it
+          });
+          if (closed) return void s.close();
+          const f = { dir, close: s.close, announce: s.announce, how, missed: 0 };
+          found.set(s.name, f);
+          await announce(f);
+          tell(dir, null);
+        } catch (e) {
+          tell(dir, `can't be served: ${e.message}`);
+        }
+      });
+    }
+    cards(); // notes since when each has waited, whether or not anyone has the list open
+    return undefined;
+  }
+
+  // Writes the folder's review/server.json, by which `watch` finds this
+  // server, unless there is no review/ yet or a server of the folder's own
+  // (--own-server, or one that couldn't join this one) is running and has it.
+  async function announce(f) {
+    const review = path.join(f.dir, 'review');
+    if (!existsSync(review)) return;
+    let info = null;
+    try {
+      info = JSON.parse(readFileSync(path.join(review, SERVER_FILE), 'utf8'));
+    } catch {}
+    if (info?.pid === process.pid && info.port === actual) return;
+    if (info && alive(info.pid) && typeof info.url === 'string' && typeof info.secret === 'string') {
+      const there = await fetch(new URL('api/watch/presence', info.url), { headers: { [SECRET_HEADER]: info.secret }, signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false);
+      if (there) return;
+    }
+    if (!closed && [...found.values()].includes(f)) f.announce();
+  }
+
+  let settingsNow = null;
+  const look = () => {
+    if (closed || !settingsNow) return Promise.resolve();
+    if (looking) {
+      lookAgain = true;
+      return looking;
+    }
+    clearTimeout(lookTimer);
+    looking = (async () => {
+      do {
+        lookAgain = false;
+        await lookForSpecs(settingsNow);
+      } while (lookAgain && !closed);
+    })().catch((e) => log(`Looking for specs failed: ${e.stack ?? e}`)).finally(() => {
+      looking = null;
+      if (closed) return;
+      lookTimer = setTimeout(look, SPECS_EVERY_MS);
+      lookTimer.unref?.();
+    });
+    return looking;
+  };
+  // Serves the specs the settings file names from now on, once whatever the
+  // command itself serves is up. Only the shared server whose hub file is
+  // beside the settings file does: one started elsewhere, as a test's is,
+  // must not serve this person's folders a second time. Resolves after the
+  // first look.
+  const serveSpecs = ({ settings = null } = {}) => {
+    if (!settings && !sameDir(path.dirname(path.resolve(file)), path.dirname(path.resolve(settingsFile())))) return Promise.resolve();
+    settingsNow = settings ?? (() => readSettings());
+    return look();
+  };
+
   // One card per review, as the index page and the hub's API have it (src/hub-graphql.mjs)
   const cards = () => [...folders.entries()].map(([name, f]) => {
     let title = path.basename(f.info.dir ?? '');
     let open = 0;
     let sum = null;
+    let part = {};
     try {
       title = f.info.title?.() ?? title;
       open = f.info.open?.() ?? 0;
       sum = f.info.summary?.() ?? null;
+      part = f.info.part?.() ?? {};
     } catch {}
-    return { name, title: String(title), kind: sum?.kind ?? null, dir: f.info.dir ?? null, status: sum?.status ? { text: String(sum.status.text), draft: Boolean(sum.status.draft) } : null, left: sum?.left ?? null, open, updated: updatedAt(f.info.dir) || null };
+    const updated = f.info.modified ? shortTime(new Date(f.info.modified())) : updatedAt(f.info.dir) || null;
+    const left = sum?.left ?? null;
+    return { name, title: String(title), kind: sum?.kind ?? null, dir: f.info.dir ?? null, status: sum?.status ? { text: String(sum.status.text), draft: Boolean(sum.status.draft) } : null, left, open, updated, waitingSince: since(f.info.dir, left, updated), whole: Boolean(part.whole), partOf: part.partOf ?? [] };
   });
   const graphql = createHubGraphql({ cards, listen: (f) => { listeners.add(f); return () => listeners.delete(f); } });
   const streams = new Set(); // the subscriptions' responses, ended when the server closes
@@ -298,8 +473,8 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     const list = cards();
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><noscript><meta http-equiv="refresh" content="15"></noscript>
-<title>Reviews</title>
-<style>:root{color-scheme:light dark;--bg:#faf9fc;--surface:#fff;--fg:#1e1c24;--muted:#6b6478;--rule:#d9d5e0;--accent:#5b3fb5;--warn:#9a5b00}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--surface:#1f1c25;--fg:#e6e3ec;--muted:#9a93a8;--rule:#3a3544;--accent:#b7a3f0;--warn:#e0a84a}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}ul{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.card{position:relative;display:grid;gap:.35rem;padding:.8rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:8px}.card:hover{border-color:var(--accent)}.card-link{display:grid;gap:.1rem;color:var(--fg);text-decoration:none}.card-link::after{content:"";position:absolute;inset:0}.card-link:focus-visible{outline:none}.card:focus-within{outline:2px solid var(--accent);outline-offset:2px}.kind{display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.85rem}.title{font:600 1.15rem/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:.4rem}.chip{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--rule);color:var(--muted)}.chip:not(.draft):first-child,.chip.left{border-color:var(--accent);color:var(--accent)}.meta{color:var(--muted);font-size:.8rem}.dir{display:block;overflow-wrap:anywhere}.live{color:var(--warn);font-size:.9rem}svg{flex:none}</style>
+<title>Specs and reviews</title>
+<style>:root{color-scheme:light dark;--bg:#faf9fc;--surface:#fff;--fg:#1e1c24;--muted:#6b6478;--rule:#d9d5e0;--accent:#5b3fb5;--warn:#9a5b00}@media (prefers-color-scheme:dark){:root{--bg:#16141a;--surface:#1f1c25;--fg:#e6e3ec;--muted:#9a93a8;--rule:#3a3544;--accent:#b7a3f0;--warn:#e0a84a}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:50rem;margin:2rem auto;padding:0 1rem}ul,.views{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.parts{margin:.75rem 0 0 1rem;padding-left:1rem;border-left:2px solid var(--rule)}h2{font-size:1.05rem;margin:1.5rem 0 .6rem;overflow-wrap:anywhere}.views{display:flex;flex-wrap:wrap;gap:.4rem;border:0;margin:0 0 1rem}.views legend{padding:0;margin-bottom:.35rem;color:var(--muted);font-size:.85rem}.view{position:relative;display:inline-flex;align-items:center;min-height:2.25rem;padding:0 .8rem;border:1px solid var(--rule);border-radius:999px;background:var(--surface);font-size:.9rem;cursor:pointer}.view input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.view:has(input:checked){border-color:var(--accent);color:var(--accent);font-weight:600}.view:focus-within{outline:2px solid var(--accent);outline-offset:2px}.card{position:relative;display:grid;gap:.35rem;padding:.8rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:8px}.card:hover{border-color:var(--accent)}.card-link{display:grid;gap:.1rem;color:var(--fg);text-decoration:none}.card-link::after{content:"";position:absolute;inset:0}.card-link:focus-visible{outline:none}.card:focus-within{outline:2px solid var(--accent);outline-offset:2px}.kind{display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.85rem}.title{font:600 1.15rem/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:.4rem}.chip{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--rule);color:var(--muted)}.chip:not(.draft):first-child,.chip.left{border-color:var(--accent);color:var(--accent)}.meta{color:var(--muted);font-size:.8rem}.dir{display:block;overflow-wrap:anywhere}.live{color:var(--warn);font-size:.9rem}svg{flex:none}</style>
 </head><body><div id="root">${renderToString(createElement(ReviewList, { cards: list }))}</div><script type="application/json" id="hub-data">${scriptJson(list)}</script><script>${hubBundle().replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
   };
 
@@ -430,7 +605,6 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     writeFileSync(file, `${JSON.stringify(info, null, 2)}\n`);
   }
 
-  let closed = false;
   const close = async () => {
     if (closed) return;
     closed = true;
@@ -440,6 +614,8 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
         unlinkSync(file);
       } catch {}
     }
+    clearTimeout(lookTimer);
+    for (const name of [...found.keys()]) letGo(name);
     for (const res of leases) res.end(); // registrants take over
     leases.clear();
     for (const stop of streams) stop();
@@ -447,7 +623,7 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     clearTimeout(changeTimer);
     await closeServer();
   };
-  return { port: actual, url, secret, api, close, folders: () => folders.size };
+  return { port: actual, url, secret, api, serveSpecs, close, folders: () => folders.size };
 }
 
 // Registers `dir` with the shared server in `hub` ({ port, secret }). Resolves

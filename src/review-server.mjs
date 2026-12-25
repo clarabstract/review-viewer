@@ -37,7 +37,7 @@ import path from 'node:path';
 import { SourceError, describeRefs, listCommits, listSources, readerAtRef } from './diff-sources.mjs';
 
 export { SourceError };
-import { globBases, globsMatch, deepGlob } from './globs.mjs';
+import { globBases, globsMatch, deepGlob, filesStamp, lastModified } from './globs.mjs';
 import { addressOf, findTarget } from './review-address.mjs';
 import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker } from './review-wake.mjs';
 import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, watchServer, writeServerFile } from './review-watch.mjs';
@@ -221,7 +221,9 @@ const staleConflict = (message) => new CommandError('CONFLICT', message, { reloa
 // port of its own: { port, hostAllowed(host), originAllowed(origin, host),
 // taken(name), mount(name, serve, info), unmount(name) }. Requests reach
 // the folder by its path, /<name>/, which the shared server strips.
-export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = SCRIPTS_DIR } = {}) {
+// `pollMs` looks at the files that often instead of watching them: on Windows
+// a watched folder can't be renamed or moved, and a watch dies with its folder.
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, pollMs = null, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = SCRIPTS_DIR } = {}) {
   const { markdown, splitReplyMeta } = await import('./markdown.mjs'); // here, so that the other commands, which draw nothing, don't wait for its parser
   dir = path.resolve(dir);
   checkBind(bind);
@@ -1349,7 +1351,9 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     clearTimeout(timers[what]);
     timers[what] = setTimeout(fn, DEBOUNCE_MS);
   };
+  let modifiedAt = null; // when the files the page is made of last changed (the index page), read again after each change
   const planChanged = () => soon('plan', () => {
+    modifiedAt = null;
     if (checkRevision().status === 'holding') return; // the page shows the copy; the files are mid-edit
     cache = null;
     report();
@@ -1364,7 +1368,22 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     loadAnswers();
     pushState();
   });
-  if (watchFiles) {
+  let pollTimer = null;
+  if (pollMs) {
+    const planNow = () => filesStamp(dir, adapter.files.watch);
+    const saidNow = () => filesStamp(reviewDir, ['*.yaml']);
+    let [planWas, saidWas] = [planNow(), saidNow()];
+    pollTimer = setInterval(() => {
+      const [plan_, said] = [planNow(), saidNow()];
+      if (plan_ !== planWas) planChanged();
+      if (said !== saidWas) {
+        questionsChanged();
+        answersChanged();
+      }
+      [planWas, saidWas] = [plan_, said];
+    }, pollMs);
+    pollTimer.unref?.();
+  } else if (watchFiles) {
     const w = (target, opts, fn) => {
       try {
         const watcher = watch(target, opts, fn);
@@ -1633,6 +1652,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       },
       open: () => loadQuestions().filter((x) => x && typeof x === 'object' && x.status !== 'answered').length,
       summary: () => pageSummary(),
+      modified: () => (modifiedAt ??= lastModified(dir, adapter.files.watch)),
+      part: () => ({ whole: Boolean(adapter.whole), partOf: adapter.partOf?.(plan().model) ?? [] }),
     });
   } else {
     server = http.createServer(serve);
@@ -1654,14 +1675,17 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   else if (revision.status === 'unfinished') log(`A revision didn't finish cleanly (${revision.reason}): showing the files as they are`);
   if (extraHosts.length) log(`Also answering to ${extraHosts.join(', ')} (through tailscale serve on this machine; never forward this port any other way, nor with Tailscale Funnel)`);
   if (waker.enabled) log(`Questions asked while nobody watches go to: ${wakeCommand}`);
-  if (serverFile) {
+  let announced = false; // whether review/server.json has been this server's
+  const announceServer = () => {
     try {
       mkdirSync(reviewDir, { recursive: true });
+      announced = true;
       writeServerFile(reviewDir, { port: actual, base, secret, pid: process.pid, url, started: new Date().toISOString() });
     } catch (e) {
       log(`Cannot write review/server.json, so watch can't find this server: ${e.message}`);
     }
-  }
+  };
+  if (serverFile) announceServer();
   out(`SERVING ${url}`);
 
   let closed = false;
@@ -1671,7 +1695,8 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       closed = true;
       closedFlag = true;
       waker.close();
-      if (serverFile) removeServerFile(reviewDir, secret);
+      if (announced) removeServerFile(reviewDir, secret);
+      clearInterval(pollTimer);
       clearInterval(presenceCheck);
       clearInterval(revisionCheck);
       clearInterval(completionCheck);
@@ -1690,7 +1715,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         server.closeAllConnections();
       }
     });
-  return { url, port: actual, name, secret, close, reviewDir };
+  return { url, port: actual, name, secret, close, reviewDir, announce: announceServer };
 }
 
 // The server's settings for the browser bundle go into the served page only,
@@ -2052,6 +2077,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs received <${folder}>`,
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     `  node review-server.mjs findings <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
+    '  node review-server.mjs hub [--port n]',
     '  node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]',
     ...extra.map((l) => `  node review-server.mjs ${l}`),
   ].join('\n');
@@ -2273,6 +2299,19 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 1;
     }
   }
+  // the shared server alone, for the specs the settings file names
+  if (rest[0] === 'hub') {
+    if (rest.length > 1) {
+      console.error(usageText());
+      return 2;
+    }
+    try {
+      return await serveHub(resolveSharedPort({ flag: flags.port }));
+    } catch (e) {
+      console.error(e.message);
+      return 1;
+    }
+  }
   if (rest[0] === 'watch') {
     const [, dir] = rest;
     if (!dir || rest.length > 2) {
@@ -2440,6 +2479,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
         await h.close();
       };
       watchStop();
+      h.serveSpecs();
       return null;
     } catch (e) {
       await h.close();
@@ -2448,5 +2488,39 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
     }
   }
   console.error(`Could not reach or start the shared review server on port ${preferPort ?? wantPort}. Choose another port with --port, ${PORT_ENV}, or "port" in ${settingsFile()}, or use --own-server.`);
+  return 1;
+}
+
+// The shared server with no folder of its own: it serves the specs the
+// settings file names (spec-folders.mjs) and whatever registers. With one
+// already running there is nothing to do, so this can be run again at any
+// time to make sure of it. Resolves to null while serving, or an exit code.
+async function serveHub(port, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`) } = {}) {
+  let hub = null;
+  for (let attempt = 0; attempt < BUSY_TRIES; attempt++) {
+    hub = readHub(file);
+    if (hub && alive(hub.pid)) {
+      const there = await fetch(`http://127.0.0.1:${hub.port}/`, { signal: AbortSignal.timeout(5000) }).then((r) => r.body?.cancel().then(() => r.ok) ?? r.ok, () => false);
+      if (there) {
+        log(`The shared review server is already running, at http://127.0.0.1:${hub.port}/`);
+        return 0;
+      }
+    }
+    let h;
+    try {
+      h = await startHub({ start: startServer, port, file, log });
+    } catch (e) {
+      if (e.code !== 'EADDRINUSE' && !(e instanceof HubTakenError)) throw e;
+      // the port was free, so the file is left from a server that is gone, and its pid is some other program's now
+      if (e instanceof HubTakenError && hub && attempt >= 5 && readHub(file)?.secret === hub.secret) unlinkSync(file);
+      await sleep(200 + Math.random() * 200); // starting, or just gone: look again
+      continue;
+    }
+    stopOn(h.close);
+    log(`Shared review server: every folder it serves is listed at ${h.url}`);
+    await h.serveSpecs();
+    return null;
+  }
+  console.error(`Port ${port} is in use by something other than a shared review server, so the shared review server can't start. Free it, or choose another port with --port, ${PORT_ENV}, or "port" in ${settingsFile()}.`);
   return 1;
 }
