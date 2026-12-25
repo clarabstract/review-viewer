@@ -4,7 +4,7 @@
 // on it can be answered. Every page is drawn here; docAdapter() makes an
 // adapter of one.
 
-import { mapDiagram } from './diagrams.mjs';
+import { decisionDiagram, mapDiagram } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
 import { CODE_CSS, HIGHLIGHT_CSS, highlightLines } from './highlight.mjs';
@@ -164,9 +164,12 @@ const STATES_LEGEND = [['states', 'a state'], ['arrows', 'can change to'], ['bot
 // outside, states, high, low, notes, dim, key? }; the key lists those used.
 // A `flow` diagram: { kind: 'flow', steps: [{ from, to, label }], peek?,
 // label?, caption }, each end { ref } (an item) or { name, peek? }.
+// A `decision` chart: { kind: 'decision', questions: [{ id, ask, yes, no }],
+// outcomes: [{ id, text }], label?, caption }, `yes` and `no` each the id of
+// the question or outcome that answer leads to; the first question is the start.
 //
 // This is what the page carries of one and draws (src/doc/Diagram.jsx): a map
-// as mapDiagram gives it, or { kind: 'flow', label, steps }, each end
+// as mapDiagram gives it, a decision chart as decisionDiagram does, or { kind: 'flow', label, steps }, each end
 // { component, href, peek? } or { name }. A map can have a `legend`, the
 // [encoding, label]s of which the page lists those the map uses, and, with
 // doc-supplied labels, `key`, the summary of the key's fold. `links` maps
@@ -184,6 +187,7 @@ export function diagramData(diagram, id = 'diagram', { links = new Map(), levelO
     };
     return { kind: 'flow', label: diagram.label ?? 'Sequence diagram', steps: steps.map((s) => ({ from: end(s.from), to: end(s.to), label: s.label ?? '' })) };
   }
+  if (diagram.kind === 'decision') return decisionDiagram(diagram);
   const states = diagram.kind === 'states';
   const cells = (diagram.layers ?? []).flat().filter((c) => c && !c.empty && c.id != null);
   const boxes = new Map(cells.filter((c) => c.shape != null).map((c) => [c.id, c]));
@@ -687,7 +691,7 @@ svg .shape-modify { stroke-width: 2; fill: var(--accent-tint); }
 svg .shape-inner { fill: none; stroke: currentColor; stroke-width: 1; }
 svg .shape-reuse { stroke-width: 1; }
 svg .shape-external { stroke-dasharray: 6 4; }
-svg .shape-head { fill: var(--accent-tint); }
+svg .shape-head, svg .shape-question { fill: var(--accent-tint); }
 svg .box { cursor: pointer; }
 svg .box:hover .shape, svg .box:focus .shape { stroke: var(--accent); }
 svg .box-key { font: 600 13px var(--mono); fill: var(--accent); }

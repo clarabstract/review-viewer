@@ -175,8 +175,9 @@ export function spreadVerticals(items, edgesOf) {
 }
 
 // connsIn: {key, from, to, label?} between box ids.
-// options: {groups: [{title, items}], subtitles: Map id -> text, boxW}
-export function layoutGrid(rowsIn, connsIn, { groups: groupsIn = [], subtitles = new Map(), boxW } = {}) {
+// options: {groups: [{title, items}], subtitles: Map id -> text, boxW, rowGap}.
+// A cell can have its name already on lines (nameLines).
+export function layoutGrid(rowsIn, connsIn, { groups: groupsIn = [], subtitles = new Map(), boxW, rowGap = ROW_GAP } = {}) {
   // what's wrong with a map's cells or groups is reported by resolve.mjs's
   // checks; here it is only drawn as well as it can be
   const seen = new Set();
@@ -218,7 +219,7 @@ export function layoutGrid(rowsIn, connsIn, { groups: groupsIn = [], subtitles =
       if (!c.empty) {
         const w = boxWidth(c.span);
         p.lines = wrap(subtitles.get(c.id), Math.floor((w - 20) / SUB_CHAR_W));
-        p.nameLines = nameLines(display(c), w);
+        p.nameLines = c.nameLines ?? nameLines(display(c), w);
       }
       return p;
     });
@@ -228,9 +229,9 @@ export function layoutGrid(rowsIn, connsIn, { groups: groupsIn = [], subtitles =
   let yy = TOP_PAD;
   for (let r = 0; r < L; r++) {
     rowY.push(yy);
-    yy += rowH[r] + ROW_GAP;
+    yy += rowH[r] + rowGap;
   }
-  const height = (L ? yy - ROW_GAP : TOP_PAD) + BOTTOM_PAD;
+  const height = (L ? yy - rowGap : TOP_PAD) + BOTTOM_PAD;
 
   const boxes = new Map();
   for (const row of info) {

@@ -1,6 +1,8 @@
-// The component map and the sequence flow, as SVG elements. Each is drawn
-// from its props alone: a map from its layout and its cells (mapDiagram in
-// src/diagrams.mjs), a flow from its steps. Both take
+// The component map, the decision chart and the sequence flow, as SVG
+// elements. Each is drawn from its props alone: a map from its layout and its
+// cells (mapDiagram in src/diagrams.mjs), a chart from its layout
+// (decisionDiagram), a flow from its steps. All take `size`, and the map and
+// the flow, whose boxes are links, the rest:
 //
 //   size      'fit' (its own width at most, scaled down to its container), or
 //             a number: that many times its own width
@@ -202,6 +204,29 @@ export function ComponentMap({ layout, cells, highlight = [], states = false, la
           </Fragment>
         );
       })}
+    </Canvas>
+  );
+}
+
+// ---- Decision chart --------------------------------------------------------
+
+// `questions`: the ids of the boxes that ask something; the rest are what it can end in.
+export function DecisionChart({ layout: { width, height, boxes, routes }, questions, label, size = 'fit' }) {
+  if (!boxes.length) return <p className="empty">This chart has no questions.</p>;
+  const nameOf = new Map(boxes.map((b) => [b.id, b.name]));
+  return (
+    <Canvas className="decision" label={label} width={width} height={height} size={size}>
+      {routes.map((r) => <Edge key={r.keys[0]} route={r} title={`${nameOf.get(r.from)} ${r.label}: ${nameOf.get(r.to)}`} />)}
+      {boxes.map(({ id, name, names = [name], x, y, w, h }) => {
+        const asks = questions.includes(id);
+        return (
+          <g key={id}>
+            <Rect x={x} y={y} w={w} h={h} rx={asks ? 3 : Math.min(20, h / 2)} className={asks ? 'shape shape-question' : 'shape'} />
+            <Lines className="plain-name" lines={names} step={NAME_LINE} x={x + w / 2} y={y + h / 2 + 4.5 - ((names.length - 1) * NAME_LINE) / 2} />
+          </g>
+        );
+      })}
+      {routes.map((r) => <EdgeLabel key={r.keys[0]} text={r.label} at={r.labelAt} />)}
     </Canvas>
   );
 }

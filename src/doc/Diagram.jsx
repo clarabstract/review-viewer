@@ -5,7 +5,7 @@
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ComparisonContext, DiagramContext, ReviewContext, useDocument, usePlace } from './context.mjs';
-import { ComponentMap, SequenceFlow } from './Diagrams.jsx';
+import { ComponentMap, DecisionChart, SequenceFlow } from './Diagrams.jsx';
 import { Fold } from './Fold.jsx';
 import { useHydrated, useNarrow } from './hooks.mjs';
 import { Legend, encodingsIn } from './Legend.jsx';
@@ -26,8 +26,9 @@ function useCells({ cells = NONE }) {
 // The diagram itself; `size`, `previews` and `onFollow` are Diagrams.jsx's.
 export function Drawing({ diagram, ...shown }) {
   const cells = useCells(diagram);
-  const { kind, label, steps, layout, highlight, states } = diagram;
+  const { kind, label, steps, layout, highlight, states, questions } = diagram;
   if (kind === 'flow') return <SequenceFlow steps={steps} label={label} {...shown} />;
+  if (kind === 'decision') return <DecisionChart layout={layout} questions={questions} label={label} size={shown.size} />;
   return <ComponentMap layout={layout} cells={cells} highlight={highlight} states={states} label={label} {...shown} />;
 }
 

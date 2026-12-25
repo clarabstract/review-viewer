@@ -26,7 +26,7 @@ export default [
   { ignores: ['src/build/'] },
   {
     // the page's own folders, and what else is in its bundle (test/lint.test.mjs checks that none is missing)
-    files: ['src/{client,ui,doc,live}/**/*.{js,mjs,jsx}', 'src/{document-data,select-review,map-layout,diagrams}.mjs'],
+    files: ['src/{client,ui,doc,live}/**/*.{js,mjs,jsx}', 'src/{document-data,select-review,map-layout,decision-layout,diagrams}.mjs'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', parserOptions: { ecmaFeatures: { jsx: true } } },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     plugins: { 'react-hooks': reactHooks, ...a11y.configs.recommended.plugins },

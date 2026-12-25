@@ -2180,6 +2180,21 @@ function ComponentMap({ layout, cells, highlight = [], states = false, label, si
     })
   ] });
 }
+function DecisionChart({ layout: { width, height, boxes, routes }, questions, label, size: size2 = "fit" }) {
+  if (!boxes.length) return /* @__PURE__ */ jsx20("p", { className: "empty", children: "This chart has no questions." });
+  const nameOf2 = new Map(boxes.map((b) => [b.id, b.name]));
+  return /* @__PURE__ */ jsxs14(Canvas, { className: "decision", label, width, height, size: size2, children: [
+    routes.map((r) => /* @__PURE__ */ jsx20(Edge, { route: r, title: `${nameOf2.get(r.from)} ${r.label}: ${nameOf2.get(r.to)}` }, r.keys[0])),
+    boxes.map(({ id, name, names = [name], x, y, w, h }) => {
+      const asks = questions.includes(id);
+      return /* @__PURE__ */ jsxs14("g", { children: [
+        /* @__PURE__ */ jsx20(Rect, { x, y, w, h, rx: asks ? 3 : Math.min(20, h / 2), className: asks ? "shape shape-question" : "shape" }),
+        /* @__PURE__ */ jsx20(Lines2, { className: "plain-name", lines: names, step: NAME_LINE, x: x + w / 2, y: y + h / 2 + 4.5 - (names.length - 1) * NAME_LINE / 2 })
+      ] }, id);
+    }),
+    routes.map((r) => /* @__PURE__ */ jsx20(EdgeLabel, { text: r.label, at: r.labelAt }, r.keys[0]))
+  ] });
+}
 function Head({ party: { component, href, peek }, lines, x, width, rowHeight, previews, onFollow }) {
   const preview = useBoxPreview({ peek, href, previews, onFollow });
   const h = 32 + HEAD_LINE * (lines.length - 1);
@@ -2312,8 +2327,9 @@ function useCells({ cells = NONE2 }) {
 }
 function Drawing({ diagram, ...shown2 }) {
   const cells = useCells(diagram);
-  const { kind, label, steps, layout, highlight, states } = diagram;
+  const { kind, label, steps, layout, highlight, states, questions } = diagram;
   if (kind === "flow") return /* @__PURE__ */ jsx23(SequenceFlow, { steps, label, ...shown2 });
+  if (kind === "decision") return /* @__PURE__ */ jsx23(DecisionChart, { layout, questions, label, size: shown2.size });
   return /* @__PURE__ */ jsx23(ComponentMap, { layout, cells, highlight, states, label, ...shown2 });
 }
 function Key({ map: map2, narrow }) {

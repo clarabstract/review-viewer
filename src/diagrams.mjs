@@ -1,8 +1,10 @@
-// What a component map and a sequence flow are drawn from, as plain data: the
-// page carries it, and ComponentMap and SequenceFlow (src/doc/Diagrams.jsx)
-// draw it. Where things go on a map is decided in map-layout.mjs, on the
-// server; a flow is laid out from its steps where it is drawn.
+// What a component map, a decision chart and a sequence flow are drawn from,
+// as plain data: the page carries it, and ComponentMap, DecisionChart and
+// SequenceFlow (src/doc/Diagrams.jsx) draw it. Where things go on a map or a
+// chart is decided in map-layout.mjs and decision-layout.mjs, on the server; a
+// flow is laid out from its steps where it is drawn.
 
+import { layoutDecision } from './decision-layout.mjs';
 import { layoutGrid, segmentCrossesBox, spreadVerticals } from './map-layout.mjs';
 
 export { layoutGrid, segmentCrossesBox, spreadVerticals };
@@ -50,6 +52,17 @@ export function mapDiagram(layout, ctx) {
     };
   }
   return { kind: 'map', label: ctx.label ?? 'Component map', ...(ctx.states ? { states: true } : {}), highlight: [...(ctx.highlight ?? [])], layout: plainLayout(layout), cells };
+}
+
+// ---- Decision chart ------------------------------------------------------
+
+// A decision chart as data, laid out (layoutDecision says what `questions` and
+// `outcomes` are): { kind: 'decision', label, layout, questions: [box id] },
+// the other boxes being outcomes.
+export function decisionDiagram({ questions = [], outcomes = [], label }) {
+  const layout = plainLayout(layoutDecision({ questions, outcomes }));
+  const drawn = new Set(layout.boxes.map((b) => b.id));
+  return { kind: 'decision', label: label ?? 'Decision chart', layout, questions: questions.map((q) => q.id).filter((id) => drawn.has(id)) };
 }
 
 // ---- Flow ----------------------------------------------------------------
