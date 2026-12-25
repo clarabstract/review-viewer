@@ -3685,9 +3685,22 @@ var PROGRESS_CSS = [
   ".pw.pw-away { transform: translateY(calc(100% + 24px)); opacity: 0; visibility: hidden; pointer-events: none; }",
   ".pw button { font: inherit; color: var(--fg); cursor: pointer; }",
   ".pw button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
-  ".pw-pill { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 44px; min-width: 44px; padding: 6px 14px; border: 1px solid var(--accent); border-radius: 22px; background: var(--surface); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); }",
-  ".pw-pill:hover { background: var(--accent-tint); }",
-  '.pw-pill[aria-expanded="true"] { background: var(--accent-tint); }',
+  ".pw-box { display: flex; align-items: stretch; max-width: 100%; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 22px; background: var(--surface); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); }",
+  ".pw-box > button { min-height: 42px; border: 0; background: none; }",
+  ".pw .pw-box > button:focus-visible { outline-offset: -3px; }",
+  ".pw-box > button:first-child { border-radius: 21px 0 0 21px; }",
+  ".pw-box > button:hover { background: var(--accent-tint); }",
+  ".pw-go { flex: 0 1 15rem; min-width: 0; padding: 0 6px 0 14px; text-align: left; }",
+  ".pw button.pw-go { color: var(--accent); font-weight: 600; }",
+  ".pw-go-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".pw-turn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; padding: 0; }",
+  ".pw button.pw-turn { color: var(--accent); }",
+  ".pw-pill { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 40px; padding: 5px 14px 5px 6px; border-radius: 0 21px 21px 0; }",
+  '.pw-box > .pw-pill[aria-expanded="true"] { background: var(--accent-tint); }',
+  ".pw-following .pw-box { max-width: min(100%, 22rem); }",
+  // open, there is room for a dot only: the count's name says how many are new
+  ".pw-following .pw-new { width: 8px; height: 8px; padding: 0; overflow: hidden; text-indent: 2rem; }",
+  ".pw-following .pw-pill-row { justify-content: center; }",
   ".pw-pill-row { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }",
   ".pw-flag { display: inline-flex; align-items: center; justify-content: center; width: 1.2em; height: 1.2em; border-radius: 50%; background: var(--accent); color: var(--bg); font-size: 0.8em; }",
   ".pw-bar { display: block; height: 3px; border-radius: 2px; background: var(--rule); overflow: hidden; }",
@@ -3737,14 +3750,6 @@ var PROGRESS_CSS = [
   ".pw-stale > summary, .pw-drafts > summary { cursor: pointer; color: var(--accent); min-height: 44px; display: flex; align-items: center; }",
   ".pw-stale ul { margin: 0; padding-left: 1.2rem; max-height: 8rem; overflow-y: auto; overflow-wrap: anywhere; }",
   ".pw-problem { overflow-wrap: anywhere; }",
-  ".pw-next { box-sizing: border-box; width: 24rem; max-width: 100%; max-height: 60vh; overflow-y: auto; background: var(--surface); color: var(--fg); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }",
-  ".pw-next:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
-  ".pw-next-head { display: flex; align-items: center; justify-content: space-between; }",
-  ".pw-next .pw-title { padding: 0 12px; font-weight: 600; }",
-  ".pw-next .pw-item { border-top: 1px solid var(--rule); padding: 8px 12px 10px; }",
-  ".pw-next .pw-item .pw-name { font-weight: 600; }",
-  ".pw-next-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 0 4px; }",
-  ".pw button.pw-link { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); text-decoration: underline; }",
   ".pw-done { padding: 4px 12px 12px; }",
   ".pw-done .pw-said { margin: 0 0 8px; }",
   ".pw-done .pw-tell ~ .pw-said { margin: 8px 0 0; }",
@@ -3759,15 +3764,19 @@ var PROGRESS_CSS = [
   // with the phone menu's bar, the count sits in the bar, at its right, and the panel opens below it: nothing on the page is covered
   "@media not all and (min-width: 61em) {",
   ".menu-on ~ .pw { top: calc(var(--conn-h, 0px) + 4px); bottom: auto; flex-direction: column-reverse; z-index: 6; }",
-  ".menu-on ~ .pw .pw-pill { min-height: 36px; padding: 2px 10px; gap: 2px; box-shadow: none; border-radius: 18px; }",
+  ".menu-on ~ .pw .pw-box { box-shadow: none; border-radius: 18px; }",
+  ".menu-on ~ .pw .pw-box > button { min-height: 34px; }",
+  ".menu-on ~ .pw .pw-pill { padding: 1px 10px 1px 4px; gap: 2px; }",
+  ".menu-on ~ .pw .pw-go { font-size: 0.85rem; }",
   ".menu-on ~ .pw .pw-pill-row { font-size: 0.8rem; }",
   ".menu-on ~ .pw .pw-bar { height: 2px; }",
-  ".menu-on .menu-where { padding-right: 9.5rem; }",
-  ".menu-on ~ .pw.pw-away { transform: translateY(-120%); }",
-  // the next item's box covers the top of the page: what is gone to lands below it (its usual height: a long name can take a line more)
-  "@media (min-height: 30rem) { html:has(.menu-on ~ .pw .pw-next) { scroll-padding-top: 11.5rem; } }",
-  // a phone on its side has no height to spare below it: the box goes to the corner, as on a desktop
-  "@media (max-height: 29.99rem) { .menu-on ~ .pw .pw-next { position: fixed; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); } }",
+  ".menu-on .menu-where { padding-right: 10.5rem; }",
+  ".menu-on:has(~ .pw.pw-following) .menu-where { padding-right: 0.8rem; }",
+  ".menu-on ~ .pw.pw-away { transform: translateY(calc(-100% - 6rem)); }",
+  // open, it is too wide for the bar, which has the section's name: it goes below, and what it goes to lands below that
+  ".menu-on ~ .pw.pw-following { top: calc(var(--conn-h, 0px) + 50px); }",
+  ".menu-on ~ .pw.pw-following .pw-box { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); }",
+  "html:has(.menu-on ~ .pw.pw-following) { scroll-padding-top: 2.8rem; }",
   "}"
 ].join("\n");
 var THREAD_CSS = [
@@ -3997,12 +4006,12 @@ function useSendKeys() {
 }
 function useCompleteReview() {
   const { pageVersion } = useLive();
-  const [mutate, { loading, error }] = useMutation(doc(COMPLETE_REVIEW), {
+  const [mutate, { loading, error, reset }] = useMutation(doc(COMPLETE_REVIEW), {
     update: (cache, { data }) => {
       if (data) cache.modify({ id: cache.identify(REVIEW2), fields: { completion: () => data.completeReview } });
     }
   });
-  return [() => mutate({ variables: { seenVersion: pageVersion } }).catch(() => null), { loading, error }];
+  return [() => mutate({ variables: { seenVersion: pageVersion } }).catch(() => null), { loading, error, reset }];
 }
 
 // src/ui/room.mjs
@@ -4337,7 +4346,8 @@ function Attention() {
 // src/ui/ProgressWidget.jsx
 import { useDismiss as useDismiss2, useFloating as useFloating2, useInteractions as useInteractions2 } from "@floating-ui/react";
 import { useEffectEvent as useHandler } from "@floating-ui/react/utils";
-import { memo as memo8, useContext as useContext28, useEffect as useEffect11, useEffectEvent as useEffectEvent6, useLayoutEffect as useLayoutEffect5, useMemo as useMemo16, useRef as useRef9, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { memo as memo8, useContext as useContext28, useEffect as useEffect12, useEffectEvent as useEffectEvent6, useLayoutEffect as useLayoutEffect5, useMemo as useMemo16, useRef as useRef9, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { flushSync as flushSync3 } from "react-dom";
 import { useLocation as useLocation3 } from "react-router";
 import useSessionStorageState2 from "use-session-storage-state";
@@ -4409,19 +4419,23 @@ function DraftsLeft({ keys }) {
 }
 
 // src/ui/NextUp.jsx
-import { useContext as useContext26 } from "react";
+import { useContext as useContext26, useEffect as useEffect11 } from "react";
 import { Fragment as Fragment21, jsx as jsx34, jsxs as jsxs25 } from "react/jsx-runtime";
 var count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-function useUnsaved() {
-  const drafts = useContext26(DraftsContext);
-  return drafts.useHeld().filter((key) => drafts.now(key)?.text.trim()).length;
-}
-function TellThread({ view, words, tellRef, onSent }) {
-  const { at, received, listening } = view.completion;
-  const [send, { loading, error }] = useCompleteReview();
+function useTell(left) {
+  const [send, { loading, error, reset }] = useCompleteReview();
+  useEffect11(() => {
+    if (left && error) reset();
+  }, [left, error, reset]);
   const off = useContext26(OffContext);
+  const drafts = useContext26(DraftsContext);
+  const unsaved = drafts.useHeld().filter((key) => drafts.now(key)?.text.trim()).length;
+  return { send, loading, error: loading ? null : error, off, unsaved };
+}
+function TellThread({ view, words, tell, onSent }) {
+  const { at, received, listening } = view.completion;
+  const { send, loading, error, off, unsaved } = tell;
   const { reload } = useLive();
-  const unsaved = useUnsaved();
   if (received) return /* @__PURE__ */ jsx34("p", { className: "pw-said", role: "status", children: `The ${words.agent} has your review.` });
   if (at) {
     return /* @__PURE__ */ jsxs25("p", { className: "pw-said", role: "status", children: [
@@ -4432,13 +4446,13 @@ function TellThread({ view, words, tellRef, onSent }) {
   return /* @__PURE__ */ jsxs25(Fragment21, { children: [
     view.nWait ? /* @__PURE__ */ jsx34("p", { className: "pw-said", children: `${count(view.nWait, "question is", "questions are")} still waiting for an answer.` }) : null,
     unsaved ? /* @__PURE__ */ jsx34("p", { className: "pw-said pw-warn", children: `${count(unsaved, "text")} you typed ${unsaved === 1 ? "isn’t" : "aren’t"} saved, so the ${words.agent} won’t get ${unsaved === 1 ? "it" : "them"}.` }) : null,
-    /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-tell", "aria-disabled": loading || off ? "true" : void 0, ref: tellRef, onClick: () => {
+    /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-tell", "aria-disabled": loading || off ? "true" : void 0, onClick: () => {
       if (!loading && !off) send().then((r) => {
         if (r) onSent();
       });
     }, children: loading ? "Sending…" : `Tell the ${words.agent} I’m done` }),
     off ? /* @__PURE__ */ jsx34("p", { className: "pw-said", children: `${off}.` }) : null,
-    error && !loading ? /* @__PURE__ */ jsxs25("p", { className: "pw-said pw-warn", role: "alert", children: [
+    error ? /* @__PURE__ */ jsxs25("p", { className: "pw-said pw-warn", role: "alert", children: [
       failText("Not sent", error),
       needsReload(error) ? /* @__PURE__ */ jsxs25(Fragment21, { children: [
         " ",
@@ -4447,30 +4461,20 @@ function TellThread({ view, words, tellRef, onSent }) {
     ] }) : null
   ] });
 }
-function NextUp({ ref, view, words, item, tellRef, onFocusIn, onAll, onQuestions, onClose }) {
-  const n = view.rows.length;
-  const { nFresh } = view;
-  return (
-    // eslint-disable-next-line jsx-a11y-x/no-noninteractive-element-interactions -- Escape closes it from anything in it
-    /* @__PURE__ */ jsxs25("section", { className: "pw-next", "aria-label": "Next to decide", tabIndex: -1, ref, onFocus: () => onFocusIn(true), onBlur: (e) => {
-      if (e.relatedTarget) onFocusIn(e.currentTarget.contains(e.relatedTarget));
-    }, onKeyDown: (e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    }, children: [
-      /* @__PURE__ */ jsxs25("div", { className: "pw-next-head", children: [
-        /* @__PURE__ */ jsx34("p", { className: "pw-title", role: "status", children: n ? `Next to decide${view.nextWaits ? ", once your question is answered" : ""}` : "Everything is decided" }),
-        /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-close", "aria-label": "Close", onClick: onClose, children: "×" })
-      ] }),
-      item ?? /* @__PURE__ */ jsx34("div", { className: "pw-done", children: /* @__PURE__ */ jsx34(TellThread, { view, words, tellRef, onSent: () => ref.current?.focus({ preventScroll: true }) }) }),
-      /* @__PURE__ */ jsxs25("div", { className: "pw-next-foot", children: [
-        /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-link pw-all", onClick: onAll, children: n > 1 ? `See all ${n}` : "See the list" }),
-        view.qs.length || view.outs.length ? /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-link pw-to-qs", onClick: onQuestions, children: nFresh ? `${nFresh} new` : `Questions (${view.qs.length})` }) : null
-      ] })
-    ] })
-  );
+function NextUp({ ref, view, words, tell, item, onItem, onAll }) {
+  const { at, received, listening } = view.completion;
+  const line = (text, onClick, more) => /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-go", ref, onClick, ...more, children: /* @__PURE__ */ jsx34("span", { className: "pw-go-text", "aria-live": "polite", children: text }) });
+  if (item) return line(/* @__PURE__ */ jsxs25(Fragment21, { children: [
+    view.nextWaits ? "Once answered: " : /* @__PURE__ */ jsx34("span", { className: "doc-sr-only", children: "Next: " }),
+    item.name
+  ] }), onItem, { "data-id": item.id, title: view.nextWaits ? `Your question on it isn’t answered yet: ${item.title}` : item.title });
+  if (received) return line(`The ${words.agent} has your review`, onAll);
+  if (at) return line(listening ? `Sent to the ${words.agent}…` : `Saved for the ${words.agent}`, onAll, { title: listening ? `Waiting for the ${words.agent} to pick it up` : `The ${words.agent} isn’t listening right now, and gets it when it next looks at this review` });
+  if (tell.error) return line("Not sent. See why", onAll);
+  const ask = view.nWait || tell.unsaved || tell.off;
+  return line(tell.loading ? "Sending…" : `Tell the ${words.agent} I’m done${ask ? "…" : ""}`, ask ? onAll : () => {
+    if (!tell.loading) tell.send();
+  }, { "data-tell": "" });
 }
 
 // src/ui/ReviewShared.jsx
@@ -4548,6 +4552,7 @@ function viewOf2(index, selection, words, nDrafts) {
     nWait,
     completion: state.completion,
     pillText,
+    left,
     fill: `${total ? Math.round((total - left) / total * 100) : 100}%`,
     title: left ? `${left} still to decide${first ? `, ${first} to review` : ""}` : "Nothing left to decide",
     qs,
@@ -4563,36 +4568,34 @@ function viewOf2(index, selection, words, nDrafts) {
     pillLabel: pillText + (nNew ? `, ${plural2(nNew, "new reply", "new replies")}` : "") + (nOut ? `, ${plural2(nOut, "new outcome")}` : "") + (nWait ? `, ${plural2(nWait, "question")} waiting` : "") + (problems.length + nDrafts ? `, ${plural2(problems.length + nDrafts, "notice")}` : "")
   };
 }
-function LeftItem({ row, onPick, itemProps: itemProps2 }) {
-  const button = (id, children) => /* @__PURE__ */ jsx36("button", { type: "button", className: "pw-item", "data-id": id, ...itemProps2, onClick: () => onPick(row), children });
+function leftOf(row) {
   if (row.kind === "list") {
-    return button(`approve:${row.list.at}`, /* @__PURE__ */ jsxs27(Fragment22, { children: [
-      /* @__PURE__ */ jsx36("span", { className: "pw-meta", children: /* @__PURE__ */ jsx36("span", { className: "pw-kind", children: "Findings" }) }),
-      /* @__PURE__ */ jsx36("span", { className: "pw-name", children: row.list.broken ? "The findings can’t all be read" : `Dismiss what isn’t a problem, then approve the list (${plural2(row.findings, "finding")})` })
-    ] }));
+    const name = row.list.broken ? "The findings can’t all be read" : `Dismiss what isn’t a problem, then approve the list (${plural2(row.findings, "finding")})`;
+    return { id: `approve:${row.list.at}`, kind: "Findings", name, title: name, short: row.list.broken ? name : `Approve ${plural2(row.findings, "finding")}` };
   }
   if (row.kind === "finding") {
-    return button(row.id, /* @__PURE__ */ jsxs27(Fragment22, { children: [
-      /* @__PURE__ */ jsx36("span", { className: "pw-meta", children: /* @__PURE__ */ jsx36("span", { className: "pw-kind", children: "Finding" }) }),
-      /* @__PURE__ */ jsx36("span", { className: "pw-name", children: /* @__PURE__ */ jsx36(Refs, { text: row.finding.name || row.finding.finding, control: true }) })
-    ] }));
+    const title2 = row.finding.name || row.finding.finding;
+    return { id: row.id, kind: "Finding", name: /* @__PURE__ */ jsx36(Refs, { text: title2, control: true }), title: title2 };
   }
   if (row.kind === "cases") {
     const key = row.item.dom.replace(/^requirement-/, "");
-    return button(`cases:${key}`, /* @__PURE__ */ jsxs27(Fragment22, { children: [
-      /* @__PURE__ */ jsx36("span", { className: "pw-meta", children: /* @__PURE__ */ jsx36("span", { className: "pw-high", children: "Look" }) }),
-      /* @__PURE__ */ jsx36("span", { className: "pw-name", children: `Read the ${plural2(row.item.casesCount, "test case")} of ${key}${row.again ? " again: changed since checked" : ""}` })
-    ] }));
+    const name = `Read the ${plural2(row.item.casesCount, "test case")} of ${key}${row.again ? " again: changed since checked" : ""}`;
+    return { id: `cases:${key}`, high: true, name, title: name };
   }
   const n = row.note;
-  return button(n.note, /* @__PURE__ */ jsxs27(Fragment22, { children: [
+  const title = n.name || n.note;
+  return { id: n.note, kind: KIND[n.kind] || n.kind, high: row.level === "high", on: n.on && `on ${shortOn(n.on)}`, name: /* @__PURE__ */ jsx36(Refs, { text: title, control: true }), title };
+}
+function LeftItem({ row, onPick, itemProps: itemProps2 }) {
+  const { id, kind, high, on, name } = leftOf(row);
+  return /* @__PURE__ */ jsxs27("button", { type: "button", className: "pw-item", "data-id": id, ...itemProps2, onClick: () => onPick(row), children: [
     /* @__PURE__ */ jsxs27("span", { className: "pw-meta", children: [
-      /* @__PURE__ */ jsx36("span", { className: "pw-kind", children: KIND[n.kind] || n.kind }),
-      row.level === "high" ? /* @__PURE__ */ jsx36("span", { className: "pw-high", children: "Look" }) : null,
-      n.on ? /* @__PURE__ */ jsx36("span", { className: "pw-on", children: `on ${shortOn(n.on)}` }) : null
+      kind ? /* @__PURE__ */ jsx36("span", { className: "pw-kind", children: kind }) : null,
+      high ? /* @__PURE__ */ jsx36("span", { className: "pw-high", children: "Look" }) : null,
+      on ? /* @__PURE__ */ jsx36("span", { className: "pw-on", children: on }) : null
     ] }),
-    /* @__PURE__ */ jsx36("span", { className: "pw-name", children: /* @__PURE__ */ jsx36(Refs, { text: n.name || n.note, control: true }) })
-  ] }));
+    /* @__PURE__ */ jsx36("span", { className: "pw-name", children: name })
+  ] });
 }
 var itemProps = (rows, setFocused, which, i) => ({
   ref: (el) => {
@@ -4636,9 +4639,8 @@ function ProgressWidget() {
   const spots = useContext28(SpotsContext);
   const [focused, setFocused] = useState20(null);
   const closeBtn = useRef9(null);
-  const nextBox = useRef9(null);
-  const nextMain = useRef9(null);
-  const inNext = useRef9(false);
+  const turn = useRef9(null);
+  const next = useRef9(null);
   const allRead = useRef9(null);
   const tabNotes = useRef9(null);
   const tabQs = useRef9(null);
@@ -4650,6 +4652,7 @@ function ProgressWidget() {
   const menuProps = useInteractions2([useDismiss2(more.context, { escapeKey: onTop })]);
   const draftsLeft = useDraftsLeft();
   const { selection } = shared;
+  const tell = useTell(selection?.left);
   const view = useMemo16(() => index?.review ? viewOf2(index, selection, index.words, draftsLeft.length) : null, [index, selection, draftsLeft.length]);
   function showMenu(on, refocus) {
     flushSync3(() => setMenu(on));
@@ -4660,7 +4663,7 @@ function ProgressWidget() {
     flushSync3(() => setTab(which));
     if (focus) (which === "qs" ? tabQs : tabNotes).current.focus({ preventScroll: true });
   }
-  function openPanel(which) {
+  function openPanel(which = tab === "qs" || view?.nFresh ? "qs" : "notes") {
     const q2 = which === "qs";
     flushSync3(() => {
       setTab(which);
@@ -4677,24 +4680,17 @@ function ProgressWidget() {
     });
     if (refocus) pill.focus({ preventScroll: true });
   }
-  function follow(on) {
-    flushSync3(() => setFollowing(on));
-    if (on) (nextMain.current ?? nextBox.current).focus({ preventScroll: true });
-    else pill.focus({ preventScroll: true });
-  }
   const received = Boolean(view?.completion.received);
-  const isReceived = useEffectEvent6(() => setFollowing(false));
+  const isReceived = useEffectEvent6(() => {
+    if (following && document.activeElement === next.current) turn.current.focus({ preventScroll: true });
+    setFollowing(false);
+  });
   const wasReceived = useRef9(null);
-  useEffect11(() => {
+  useEffect12(() => {
     if (!view) return;
     if (received && !wasReceived.current) isReceived();
     wasReceived.current = received;
   }, [received, view]);
-  useLayoutEffect5(() => {
-    if (following || !inNext.current) return;
-    inNext.current = false;
-    if (!document.activeElement || document.activeElement === document.body) pill?.focus({ preventScroll: true });
-  }, [following, pill]);
   if (view && !view.canClear && menu) setMenu(false);
   useLayoutEffect5(() => {
     if (!focused) return;
@@ -4712,7 +4708,7 @@ function ProgressWidget() {
   }, () => false);
   const away = typing && width === tallest.width && tallest.height - height > 120;
   const steppedAside = useEffectEvent6(() => closePanel(false));
-  useEffect11(() => {
+  useEffect12(() => {
     if (away) steppedAside();
   }, [away]);
   const filteredOut = (target) => leaves(target) && !target.startsWith("at:") && shared.selection.get(target).done;
@@ -4738,8 +4734,8 @@ function ProgressWidget() {
     const i = items.indexOf(document.activeElement);
     if (i < 0) return;
     e.preventDefault();
-    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : Math.max(0, Math.min(items.length - 1, i + step));
-    items[next].focus();
+    const next2 = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : Math.max(0, Math.min(items.length - 1, i + step));
+    items[next2].focus();
   };
   const onTabsKey = (e) => {
     if (["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(e.key) < 0) return;
@@ -4749,25 +4745,11 @@ function ProgressWidget() {
   };
   const off = conn.status !== "connected";
   const q = tab === "qs";
-  const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", pillLabel: "", fill: "0%", title: "", qTitle: "" };
-  const cls2 = ["pw", open ? "pw-is-open" : "", off ? "pw-offline-on" : "", away ? "pw-away" : ""].filter(Boolean).join(" ");
+  const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: "", left: 0, pillLabel: "", fill: "0%", title: "", qTitle: "" };
+  const left = following && v.next ? leftOf(v.next) : null;
+  const nextItem = left && { ...left, name: left.short ?? left.name };
+  const cls2 = ["pw", open ? "pw-is-open" : "", following ? "pw-following" : "", off ? "pw-offline-on" : "", away ? "pw-away" : ""].filter(Boolean).join(" ");
   return /* @__PURE__ */ jsxs27("div", { className: cls2, hidden: !view, children: [
-    view && following && !open ? /* @__PURE__ */ jsx36(
-      NextUp,
-      {
-        ref: nextBox,
-        view: v,
-        words,
-        item: v.next ? /* @__PURE__ */ jsx36(LeftItem, { row: v.next, onPick: pick, itemProps: { ref: nextMain } }) : null,
-        tellRef: nextMain,
-        onFocusIn: (on) => {
-          inNext.current = on;
-        },
-        onAll: () => openPanel("notes"),
-        onQuestions: () => openPanel("qs"),
-        onClose: () => follow(false)
-      }
-    ) : null,
     /* @__PURE__ */ jsxs27(
       "div",
       {
@@ -4808,7 +4790,7 @@ function ProgressWidget() {
             /* @__PURE__ */ jsx36("p", { className: "pw-title", id: "pw-title", children: v.title }),
             /* @__PURE__ */ jsx36("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, children: /* @__PURE__ */ jsx36(LeftRows, { left: v.rows, onPick: pick, rows, setFocused }) }),
             /* @__PURE__ */ jsx36("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." }),
-            view && open && !v.rows.length ? /* @__PURE__ */ jsx36("div", { className: "pw-done", children: /* @__PURE__ */ jsx36(TellThread, { view: v, words, onSent: () => closeBtn.current.focus({ preventScroll: true }) }) }) : null
+            view && open && !v.rows.length ? /* @__PURE__ */ jsx36("div", { className: "pw-done", children: /* @__PURE__ */ jsx36(TellThread, { view: v, words, tell, onSent: () => closeBtn.current.focus({ preventScroll: true }) }) }) : null
           ] }),
           /* @__PURE__ */ jsxs27("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [
             v.outs.length ? /* @__PURE__ */ jsxs27(Fragment22, { children: [
@@ -4846,19 +4828,27 @@ function ProgressWidget() {
         ]
       }
     ),
-    /* @__PURE__ */ jsxs27("button", { type: "button", className: "pw-pill", "aria-expanded": open || following ? "true" : "false", "aria-label": v.pillLabel || void 0, ref: refs.setReference, onClick: () => {
-      if (open) closePanel(true);
-      else follow(!following);
-    }, onKeyDown: (e) => {
-      if (e.key === "Escape" && following && !open) follow(false);
+    /* @__PURE__ */ jsxs27("div", { className: "pw-box", onKeyDown: (e) => {
+      if (e.key === "Escape" && following && !open) {
+        e.stopPropagation();
+        setFollowing(false);
+        turn.current.focus({ preventScroll: true });
+      }
     }, children: [
-      /* @__PURE__ */ jsxs27("span", { className: "pw-pill-row", children: [
-        /* @__PURE__ */ jsx36("span", { className: "pw-pill-text", children: v.pillText }),
-        /* @__PURE__ */ jsx36("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
-        /* @__PURE__ */ jsx36("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
-        /* @__PURE__ */ jsx36("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
-      ] }),
-      /* @__PURE__ */ jsx36("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx36("span", { className: "pw-fill", style: { width: v.fill } }) })
+      view && following ? /* @__PURE__ */ jsx36(NextUp, { ref: next, view: v, words, tell, item: nextItem, onItem: () => pick(v.next), onAll: () => openPanel("notes") }) : null,
+      /* @__PURE__ */ jsx36("button", { type: "button", className: "pw-turn", "aria-expanded": following ? "true" : "false", "aria-label": "Next to decide", title: following ? "Hide the next to decide" : "Show the next to decide", ref: turn, onClick: () => setFollowing(!following), children: following ? /* @__PURE__ */ jsx36(ChevronRight, { size: 18, "aria-hidden": "true" }) : /* @__PURE__ */ jsx36(ChevronLeft, { size: 18, "aria-hidden": "true" }) }),
+      /* @__PURE__ */ jsxs27("button", { type: "button", className: "pw-pill", "aria-expanded": open ? "true" : "false", "aria-controls": "pw-panel", "aria-label": following && !v.left ? `0: ${v.pillLabel}` : v.pillLabel || void 0, ref: refs.setReference, onClick: () => {
+        if (open) closePanel(true);
+        else openPanel();
+      }, children: [
+        /* @__PURE__ */ jsxs27("span", { className: "pw-pill-row", children: [
+          /* @__PURE__ */ jsx36("span", { className: "pw-pill-text", children: following ? v.left : v.pillText }),
+          /* @__PURE__ */ jsx36("span", { className: "pw-new", hidden: !v.nFresh, children: v.nFresh ? `${v.nFresh} new` : "" }),
+          /* @__PURE__ */ jsx36("span", { className: "pw-flag", hidden: !v.notices, children: v.notices ? "!" : "" }),
+          /* @__PURE__ */ jsx36("span", { className: "pw-offline", hidden: !off, children: conn.status === "expired" ? "Link expired" : "Offline" })
+        ] }),
+        /* @__PURE__ */ jsx36("span", { className: "pw-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx36("span", { className: "pw-fill", style: { width: v.fill } }) })
+      ] })
     ] })
   ] });
 }

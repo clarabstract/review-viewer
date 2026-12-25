@@ -302,7 +302,6 @@ test('over the progress panel, Escape closes the settings first and then the pan
   const panel = () => p.d.querySelector('.pw-panel');
   const pill = p.d.querySelector('.pw-pill');
   await click(pill);
-  await click(p.d.querySelector('.pw-all'));
   assert.equal(panel().hidden, false);
   const btn = p.d.querySelector('.rv-rs-gear');
   btn.focus();

@@ -21,7 +21,7 @@
 //                     have been filed; sent again with its key, the server
 //                     returns what it filed instead of asking twice.
 //   useActOnProposal()  act(question, action, fp) -> Promise of { question, answer }
-//   useCompleteReview()  [send, { loading, error }]: tells the thread that asked for the review that it is
+//   useCompleteReview()  [send, { loading, error, reset }]: tells the thread that asked for the review that it is
 //                     complete, as this page shows it. `send` never rejects: the reason is in `error`
 
 import { useCallback, useContext, useMemo, useState } from 'react';
@@ -163,10 +163,10 @@ export function useActOnProposal() {
 
 export function useCompleteReview() {
   const { pageVersion } = useLive();
-  const [mutate, { loading, error }] = useMutation(doc(COMPLETE_REVIEW), {
+  const [mutate, { loading, error, reset }] = useMutation(doc(COMPLETE_REVIEW), {
     update: (cache, { data }) => {
       if (data) cache.modify({ id: cache.identify(REVIEW), fields: { completion: () => data.completeReview } });
     },
   });
-  return [() => mutate({ variables: { seenVersion: pageVersion } }).catch(() => null), { loading, error }];
+  return [() => mutate({ variables: { seenVersion: pageVersion } }).catch(() => null), { loading, error, reset }];
 }

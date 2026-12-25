@@ -107,7 +107,7 @@ export function ReaderPlace({ children }) {
       if (moves) go(`#${encodeURI(spot.at)}`);
     });
     // one too tall to centre goes by its start, or its heading would be out of the window
-    const room = window.innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0);
+    const room = window.innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) - (parseFloat(getComputedStyle(spot.el).scrollMarginTop) || 0);
     spot.el.scrollIntoView({ block: block === 'center' && spot.el.getBoundingClientRect().height > room ? 'start' : block });
     // the same address again, but from somewhere else: an entry to come back to
     if (!moves && (viewer || closed.length || Math.abs(window.scrollY - from.y) > 2)) flushSync(() => go(location.hash));

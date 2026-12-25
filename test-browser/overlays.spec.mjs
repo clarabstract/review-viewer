@@ -1,6 +1,6 @@
 // What floats over the page, in a real browser: what closes it, where focus
 // goes, what Tab reaches, and the page staying where it is.
-import { expect, openList, test } from './page.mjs';
+import { expect, test } from './page.mjs';
 import { PLAN, serve, serveChanged, serveKind } from './serve.mjs';
 
 const phone = (info) => info.project.name === 'phone';
@@ -162,7 +162,7 @@ test('the progress panel: Escape closes the menu in it, then it, with focus back
   const from = await y(page);
   const pill = page.locator('.pw-pill');
   const panel = page.locator('.pw-panel');
-  await openList(page);
+  await pill.click();
   await expect(panel).toBeVisible();
   const more = panel.locator('.pw-more');
   if (await more.isVisible()) {
@@ -176,7 +176,7 @@ test('the progress panel: Escape closes the menu in it, then it, with focus back
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(pill).toBeFocused();
-  await openList(page);
+  await pill.click();
   await page.locator('main h2').first().dispatchEvent('pointerdown', { bubbles: true });
   await expect(panel).toBeHidden();
   expect(await y(page)).toBe(from);
@@ -190,7 +190,7 @@ test('Escape closes one thing at a time: the rating, the thread panel, the progr
   await item(page, 'on:doc').locator('.ia-bubble').first().click();
   const panel = page.locator('.ia-panel');
   await panel.locator('.ia-p-acts [data-mode="comment"]').click();
-  await openList(page);
+  await page.locator('.pw-pill').click();
   const progress = page.locator('.pw-panel');
   await expect(progress).toBeVisible();
   const why = page.locator('.rv-att-pop');
@@ -211,7 +211,7 @@ test('Reviewer settings: the page behind is out of reach, and Escape gives focus
   const s = await serve(LONG);
   await page.goto(s.url);
   await ready(page);
-  await openList(page);
+  await page.locator('.pw-pill').click();
   const gear = page.locator('.rv-rs-gear');
   await gear.evaluate((el) => { el.focus(); el.click(); });
   const dialog = page.locator('dialog.rv-rs');
@@ -313,7 +313,7 @@ test('a bubble pressed with the progress panel open closes that, and one Escape 
   await ready(page);
   const bubble = item(page, 'on:x5').locator('.ia-bubble').first();
   await bubble.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  await openList(page);
+  await page.locator('.pw-pill').click();
   await expect(page.locator('.pw-panel')).toBeVisible();
   // on a phone the progress panel may be over it
   await bubble.dispatchEvent('pointerdown', { bubbles: true });
@@ -336,7 +336,7 @@ test('a press on plain text leaves focus where a key outlines nothing; a jump st
     await page.keyboard.press('Shift');
     expect(await focused()).toBe(false);
   }
-  await openList(page);
+  await page.locator('.pw-pill').click();
   await page.locator('.pw-panel .pw-item', { hasText: 'Choice a' }).first().click();
   const landed = item(page, 'note:a');
   await expect(landed).toBeFocused();

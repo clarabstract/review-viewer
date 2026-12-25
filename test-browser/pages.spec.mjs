@@ -1,7 +1,7 @@
 // Both page kinds in a real browser: the Must look / Normal / All
 // filter, a rating correction taking effect, and the counts of what is left
 // to decide (header, Look at these first), which follow the open items only.
-import { expect, openList, test } from './page.mjs';
+import { expect, test } from './page.mjs';
 import { CONTRACT, NESTED, PLAN, TWO_LISTS, gql, serve } from './serve.mjs';
 
 // the detail control: in the sidebar, or on a phone in the menu
@@ -190,7 +190,7 @@ test('Hide finished items keeps only what is open, and what holds something open
   const s = await serve(NESTED, { answers: [{ note: 'settled', verdict: 'accept' }] });
   await page.goto(s.url);
   await expect(page.locator('[data-left-count]')).toHaveText('2 left to decide');
-  await openList(page);
+  await page.locator('.pw-pill').click();
   await page.locator('.pw-filter').click();
   const onShow = () => page.locator('.doc-item').evaluateAll((all) => all.filter((n) => n.getClientRects().length).map((n) => n.getAttribute('data-target') || n.id));
   await expect.poll(onShow).toEqual(['note:waiting', 'on:holder', 'on:inside']);

@@ -2,12 +2,12 @@
 // how many are left to decide. On every page the server serves, never in a
 // static copy or on the error page.
 //
-// The pill opens the next item to decide (NextUp.jsx), which stays while the
-// reader works through them: choosing it goes there, and once it is decided
-// the next one takes its place. After the last, it offers to tell the thread
-// that asked for the review, and goes away once that thread has acknowledged
-// it. From there, the whole panel: two lists, what is still to decide and
-// every question asked. While the panel is open the next item steps aside.
+// The pill's count opens the panel: two lists, what is still to decide and
+// every question asked. The arrow at its left opens the next item to decide in
+// the pill itself (NextUp.jsx), which stays while the reader works through
+// them: choosing it goes there, and once it is decided the next one takes its
+// place. After the last, it offers to tell the thread that asked for the
+// review, and closes once that thread has acknowledged it.
 //
 // The panel's foot has the open-only filter, stale entries, problems, and text typed
 // for what has gone from the page (DraftsLeft.jsx). What is left
@@ -24,6 +24,7 @@
 import { useDismiss, useFloating, useInteractions } from '@floating-ui/react';
 import { useEffectEvent as useHandler } from '@floating-ui/react/utils'; // the same function throughout, with the state as it is when called
 import { memo, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { useLocation } from 'react-router';
 import useSessionStorageState from 'use-session-storage-state';
@@ -33,7 +34,7 @@ import { useViewport } from '../doc/hooks.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { DraftsLeft, useDraftsLeft } from './DraftsLeft.jsx';
 import { leftText } from './ItemState.jsx';
-import { NextUp, TellThread } from './NextUp.jsx';
+import { NextUp, TellThread, useTell } from './NextUp.jsx';
 import { Refs } from './Refs.jsx';
 import { allMarks } from './review-index.mjs';
 import { useReviewShared } from './ReviewShared.jsx';
@@ -109,6 +110,7 @@ function viewOf(index, selection, words, nDrafts) {
     nWait,
     completion: state.completion,
     pillText,
+    left,
     fill: `${total ? Math.round(((total - left) / total) * 100) : 100}%`,
     title: left ? `${left} still to decide${first ? `, ${first} to review` : ''}` : 'Nothing left to decide',
     qs,
@@ -129,48 +131,40 @@ function viewOf(index, selection, words, nDrafts) {
   };
 }
 
-// One thing left to decide: the selection's row, as a button that goes to it.
-// `itemProps`: more for the button, such as what it has as a row of its list.
-function LeftItem({ row, onPick, itemProps }) {
-  const button = (id, children) => (
-    <button type="button" className="pw-item" data-id={id} {...itemProps} onClick={() => onPick(row)}>{children}</button>
-  );
+// One thing left to decide, in words: { id, kind, high, on, name, title, short }.
+// name as drawn, title as plain text, short for the pill where the name is too long for it.
+function leftOf(row) {
   if (row.kind === 'list') {
-    return button(`approve:${row.list.at}`, (
-      <>
-        <span className="pw-meta"><span className="pw-kind">Findings</span></span>
-        <span className="pw-name">{row.list.broken ? 'The findings can’t all be read' : `Dismiss what isn’t a problem, then approve the list (${plural(row.findings, 'finding')})`}</span>
-      </>
-    ));
+    const name = row.list.broken ? 'The findings can’t all be read' : `Dismiss what isn’t a problem, then approve the list (${plural(row.findings, 'finding')})`;
+    return { id: `approve:${row.list.at}`, kind: 'Findings', name, title: name, short: row.list.broken ? name : `Approve ${plural(row.findings, 'finding')}` };
   }
   if (row.kind === 'finding') {
-    return button(row.id, (
-      <>
-        <span className="pw-meta"><span className="pw-kind">Finding</span></span>
-        <span className="pw-name"><Refs text={row.finding.name || row.finding.finding} control /></span>
-      </>
-    ));
+    const title = row.finding.name || row.finding.finding;
+    return { id: row.id, kind: 'Finding', name: <Refs text={title} control />, title };
   }
   if (row.kind === 'cases') {
     const key = row.item.dom.replace(/^requirement-/, '');
-    return button(`cases:${key}`, (
-      <>
-        <span className="pw-meta"><span className="pw-high">Look</span></span>
-        <span className="pw-name">{`Read the ${plural(row.item.casesCount, 'test case')} of ${key}${row.again ? ' again: changed since checked' : ''}`}</span>
-      </>
-    ));
+    const name = `Read the ${plural(row.item.casesCount, 'test case')} of ${key}${row.again ? ' again: changed since checked' : ''}`;
+    return { id: `cases:${key}`, high: true, name, title: name };
   }
   const n = row.note;
-  return button(n.note, (
-    <>
+  const title = n.name || n.note;
+  return { id: n.note, kind: KIND[n.kind] || n.kind, high: row.level === 'high', on: n.on && `on ${shortOn(n.on)}`, name: <Refs text={title} control />, title };
+}
+
+// The selection's row, as a button that goes to it. `itemProps`: what it has as a row of its list.
+function LeftItem({ row, onPick, itemProps }) {
+  const { id, kind, high, on, name } = leftOf(row);
+  return (
+    <button type="button" className="pw-item" data-id={id} {...itemProps} onClick={() => onPick(row)}>
       <span className="pw-meta">
-        <span className="pw-kind">{KIND[n.kind] || n.kind}</span>
-        {row.level === 'high' ? <span className="pw-high">Look</span> : null}
-        {n.on ? <span className="pw-on">{`on ${shortOn(n.on)}`}</span> : null}
+        {kind ? <span className="pw-kind">{kind}</span> : null}
+        {high ? <span className="pw-high">Look</span> : null}
+        {on ? <span className="pw-on">{on}</span> : null}
       </span>
-      <span className="pw-name"><Refs text={n.name || n.note} control /></span>
-    </>
-  ));
+      <span className="pw-name">{name}</span>
+    </button>
+  );
 }
 
 // what each row's button has: `rows` is the widget's ref to them
@@ -219,9 +213,8 @@ export function ProgressWidget() {
   const spots = useContext(SpotsContext);
   const [focused, setFocused] = useState(null); // the list a row had focus in, to keep it there across a redraw
   const closeBtn = useRef(null);
-  const nextBox = useRef(null);
-  const nextMain = useRef(null); // what there is to press in it: the next item, or telling the thread
-  const inNext = useRef(false); // whether focus was in it last
+  const turn = useRef(null); // the arrow that opens and closes the next item
+  const next = useRef(null);
   const allRead = useRef(null);
   const tabNotes = useRef(null);
   const tabQs = useRef(null);
@@ -235,6 +228,7 @@ export function ProgressWidget() {
 
   const draftsLeft = useDraftsLeft();
   const { selection } = shared;
+  const tell = useTell(selection?.left);
   const view = useMemo(() => (index?.review ? viewOf(index, selection, index.words, draftsLeft.length) : null), [index, selection, draftsLeft.length]);
 
   function showMenu(on, refocus) {
@@ -246,7 +240,8 @@ export function ProgressWidget() {
     flushSync(() => setTab(which));
     if (focus) (which === 'qs' ? tabQs : tabNotes).current.focus({ preventScroll: true });
   }
-  function openPanel(which) {
+  // `which`: the list to open; without one, the questions when a reply there is new, which is what the reader most likely came for
+  function openPanel(which = tab === 'qs' || view?.nFresh ? 'qs' : 'notes') {
     const q = which === 'qs';
     flushSync(() => {
       setTab(which);
@@ -261,26 +256,18 @@ export function ProgressWidget() {
     if (refocus) pill.focus({ preventScroll: true });
   }
 
-  function follow(on) {
-    flushSync(() => setFollowing(on));
-    if (on) (nextMain.current ?? nextBox.current).focus({ preventScroll: true });
-    else pill.focus({ preventScroll: true });
-  }
-  // the thread has it: nothing is left to say, so the box goes
+  // the thread has it: nothing is left to say, so the line goes, and focus that was on it goes to the arrow
   const received = Boolean(view?.completion.received);
-  const isReceived = useEffectEvent(() => setFollowing(false));
+  const isReceived = useEffectEvent(() => {
+    if (following && document.activeElement === next.current) turn.current.focus({ preventScroll: true });
+    setFollowing(false);
+  });
   const wasReceived = useRef(null); // acknowledged before the page loaded, it goes too, and says so when the reader opens it
   useEffect(() => {
     if (!view) return;
     if (received && !wasReceived.current) isReceived();
     wasReceived.current = received;
   }, [received, view]);
-  // focus that was in the box when it went away by itself goes to the pill
-  useLayoutEffect(() => {
-    if (following || !inNext.current) return;
-    inNext.current = false;
-    if (!document.activeElement || document.activeElement === document.body) pill?.focus({ preventScroll: true });
-  }, [following, pill]);
 
   // nothing to clear: the menu goes
   if (view && !view.canClear && menu) setMenu(false);
@@ -356,23 +343,12 @@ export function ProgressWidget() {
   // a small indicator while the server can't be reached
   const off = conn.status !== 'connected';
   const q = tab === 'qs';
-  const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: '', pillLabel: '', fill: '0%', title: '', qTitle: '' };
-  const cls = ['pw', open ? 'pw-is-open' : '', off ? 'pw-offline-on' : '', away ? 'pw-away' : ''].filter(Boolean).join(' ');
+  const v = view || { rows: [], qs: [], outs: [], stale: null, problems: [], notices: 0, nNew: 0, nFresh: 0, canClear: false, pillText: '', left: 0, pillLabel: '', fill: '0%', title: '', qTitle: '' };
+  const left = following && v.next ? leftOf(v.next) : null;
+  const nextItem = left && { ...left, name: left.short ?? left.name };
+  const cls = ['pw', open ? 'pw-is-open' : '', following ? 'pw-following' : '', off ? 'pw-offline-on' : '', away ? 'pw-away' : ''].filter(Boolean).join(' ');
   return (
     <div className={cls} hidden={!view}>
-      {view && following && !open ? (
-        <NextUp
-          ref={nextBox}
-          view={v}
-          words={words}
-          item={v.next ? <LeftItem row={v.next} onPick={pick} itemProps={{ ref: nextMain }} /> : null}
-          tellRef={nextMain}
-          onFocusIn={(on) => { inNext.current = on; }}
-          onAll={() => openPanel('notes')}
-          onQuestions={() => openPanel('qs')}
-          onClose={() => follow(false)}
-        />
-      ) : null}
       <div
         className="pw-panel"
         id="pw-panel"
@@ -419,7 +395,7 @@ export function ProgressWidget() {
             <LeftRows left={v.rows} onPick={pick} rows={rows} setFocused={setFocused} />
           </ul>
           <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
-          {view && open && !v.rows.length ? <div className="pw-done"><TellThread view={v} words={words} onSent={() => closeBtn.current.focus({ preventScroll: true })} /></div> : null}
+          {view && open && !v.rows.length ? <div className="pw-done"><TellThread view={v} words={words} tell={tell} onSent={() => closeBtn.current.focus({ preventScroll: true })} /></div> : null}
         </div>
         {/* the questions */}
         <div className="pw-pane" role="tabpanel" id="pw-pane-qs" aria-labelledby="pw-tab-qs" hidden={!q}>
@@ -473,15 +449,22 @@ export function ProgressWidget() {
           </div>
         </div>
       </div>
-      <button type="button" className="pw-pill" aria-expanded={open || following ? 'true' : 'false'} aria-label={v.pillLabel || undefined} ref={refs.setReference} onClick={() => { if (open) closePanel(true); else follow(!following); }} onKeyDown={(e) => { if (e.key === 'Escape' && following && !open) follow(false); }}>
-        <span className="pw-pill-row">
-          <span className="pw-pill-text">{v.pillText}</span>
-          <span className="pw-new" hidden={!v.nFresh}>{v.nFresh ? `${v.nFresh} new` : ''}</span>
-          <span className="pw-flag" hidden={!v.notices}>{v.notices ? '!' : ''}</span>
-          <span className="pw-offline" hidden={!off}>{conn.status === 'expired' ? 'Link expired' : 'Offline'}</span>
-        </span>
-        <span className="pw-bar" aria-hidden="true"><span className="pw-fill" style={{ width: v.fill }} /></span>
-      </button>
+      {/* eslint-disable-next-line jsx-a11y-x/no-static-element-interactions -- Escape closes the next item from anything in the pill */}
+      <div className="pw-box" onKeyDown={(e) => { if (e.key === 'Escape' && following && !open) { e.stopPropagation(); setFollowing(false); turn.current.focus({ preventScroll: true }); } }}>
+        {view && following ? <NextUp ref={next} view={v} words={words} tell={tell} item={nextItem} onItem={() => pick(v.next)} onAll={() => openPanel('notes')} /> : null}
+        <button type="button" className="pw-turn" aria-expanded={following ? 'true' : 'false'} aria-label="Next to decide" title={following ? 'Hide the next to decide' : 'Show the next to decide'} ref={turn} onClick={() => setFollowing(!following)}>
+          {following ? <ChevronRight size={18} aria-hidden="true" /> : <ChevronLeft size={18} aria-hidden="true" />}
+        </button>
+        <button type="button" className="pw-pill" aria-expanded={open ? 'true' : 'false'} aria-controls="pw-panel" aria-label={following && !v.left ? `0: ${v.pillLabel}` : v.pillLabel || undefined} ref={refs.setReference} onClick={() => { if (open) closePanel(true); else openPanel(); }}>
+          <span className="pw-pill-row">
+            <span className="pw-pill-text">{following ? v.left : v.pillText}</span>
+            <span className="pw-new" hidden={!v.nFresh}>{v.nFresh ? `${v.nFresh} new` : ''}</span>
+            <span className="pw-flag" hidden={!v.notices}>{v.notices ? '!' : ''}</span>
+            <span className="pw-offline" hidden={!off}>{conn.status === 'expired' ? 'Link expired' : 'Offline'}</span>
+          </span>
+          <span className="pw-bar" aria-hidden="true"><span className="pw-fill" style={{ width: v.fill }} /></span>
+        </button>
+      </div>
     </div>
   );
 }

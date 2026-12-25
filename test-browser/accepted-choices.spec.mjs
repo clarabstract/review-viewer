@@ -3,7 +3,7 @@
 // A switch the reader pressed (Hide approved, Hide finished items) holds in
 // every view; the view decides only what has no switch of its own.
 
-import { expect, openList, test } from './page.mjs';
+import { expect, test } from './page.mjs';
 import { NESTED, serve } from './serve.mjs';
 
 const ready = (page) => expect(page.locator('.pw-pill')).toBeVisible();
@@ -80,7 +80,7 @@ test('while Hide finished items is on, the section doesn\'t promise the accepted
   await page.goto(s.url);
   await ready(page);
   await expect(line(page)).toContainText('1 accepted choice hidden');
-  await openList(page);
+  await page.locator('.pw-pill').click();
   await page.locator('.pw-filter').click();
   await page.keyboard.press('Escape');
   await expect(line(page)).toHaveCount(0);

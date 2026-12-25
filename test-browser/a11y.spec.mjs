@@ -8,7 +8,7 @@ import path from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test as plain } from '@playwright/test';
 import { startHub } from '../src/review-hub.mjs';
-import { openAll, openList, test } from './page.mjs';
+import { openAll, test } from './page.mjs';
 import { GROUPS, GROUP_RATINGS, serve, serveKind } from './serve.mjs';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -47,15 +47,13 @@ test('axe: a plan, its thread panel, progress panel, contents and reviewer setti
   await check(page, 'thread panel');
   await page.keyboard.press('Escape');
 
+  await page.locator('.pw-turn').click();
+  await expect(page.locator('.pw-go')).toBeVisible();
+  await check(page, 'next item in the pill');
   await page.locator('.pw-pill').click();
-  await expect(page.locator('.pw-next')).toBeVisible();
-  await check(page, 'next item');
-  await page.locator('.pw-all').click();
   await expect(page.locator('#pw-panel')).toBeVisible();
   await check(page, 'progress panel');
   await page.keyboard.press('Escape');
-  await page.locator('.pw-pill').click(); // and the box, which is over the page's top on a phone
-  await expect(page.locator('.pw-next')).toHaveCount(0);
 
   if (info.project.name === 'phone') {
     await page.getByRole('button', { name: 'Menu', exact: true }).click();

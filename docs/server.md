@@ -110,11 +110,11 @@ node review-server.mjs wait <folder>
 node review-server.mjs received <folder>
 ```
 
-Once nothing is left to decide, the page offers "Tell the planner I'm done" (the adapter's `words.agent`), in the box the progress pill opens and in the whole panel. It takes three steps, and nobody has to be there when another acts:
+Once nothing is left to decide, the page offers "Tell the planner I'm done" (the adapter's `words.agent`), in the progress pill, once its arrow is open, and in the panel its count opens. It takes three steps, and nobody has to be there when another acts:
 
 1. **The reviewer says it.** `completeReview` writes `review/completion/completion.json`: `{ at, reviewer, heard, received }`. It refuses while something is left to decide, and from a page that shows an earlier version of the files.
 2. **The agent hears it.** `wait` prints `COMPLETE {"at": ..., "reviewer": ...}` and exits 0, at once if it was said before `wait` started. Run it in the background, so its end wakes the session. It reads the file, not the server, so it goes on through a server restart. It isn't a watcher: questions still wake an answerer. Starting one asks for the review again: a completion acknowledged before is over, and the page offers to say it anew. While it runs or a `watch` does, and for ten minutes after it ended with the news, the page says the agent is being waited for; otherwise it says that nobody is listening and that it's saved.
-3. **The agent acknowledges it,** with `received`, before it acts on the answers. The page then puts the box away. `received` prints the same `COMPLETE` line and exits 0, and exits 1 when the review isn't complete.
+3. **The agent acknowledges it,** with `received`, before it acts on the answers. The pill then closes. `received` prints the same `COMPLETE` line and exits 0, and exits 1 when the review isn't complete.
 
 The server takes it back when it no longer holds: when something is left to decide again (not while a revision is in progress), or when the reviewer changes an answer after it was acknowledged. Only a running server notices that files changed, so have it running for `wait` and `received`. The page then offers it again, and a new `wait` hears it. Asking a question doesn't take it back.
 
