@@ -50,8 +50,8 @@ import { AttentionError, LEVEL_LABEL, PAGE_LEVEL, applyCorrection, attentionConf
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { ErrorPage } from './build/error-page.mjs';
-import { changesTags } from './review-doc.mjs';
-import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
+import { changesTags, docAdapter } from './review-doc.mjs';
+import { STYLE_FILES, buildOf, modulesHash, readClient, readClientOnce } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
 import { attend, claimTelling, complete, completeLine, hear, justHeard, justTold, overdue, readCompletion, receive, someoneWaits, tellingFailed, waitForCompletion, whoAsked, withdraw } from './review-completion.mjs';
@@ -67,10 +67,12 @@ import { comeBack, commentSum, findingJudge, findingSum, keptDismissals, markOut
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
 import { GRAPHQL_PATH, createGraphql } from './review-graphql.mjs';
+import { text as textOf } from 'node:stream/consumers';
 import { Repeater, SlidingBuffer, createPubSub } from 'graphql-yoga';
 
 export { CommandError, STATUS_OF };
-import { HubTakenError, alive, hubFile, joinHub, readHub, startHub } from './review-hub.mjs';
+import { HubTakenError, alive, hubBundle, hubFile, installedVersion, joinHub, readHub, startHub } from './review-hub.mjs';
+import { createRestarter, launchHub, restartCommand, selfCheck } from './hub-restart.mjs';
 
 const OUT_OF_DATE = 'Not saved: the findings have changed since this page was drawn. Reload to read them as they are now.';
 
@@ -225,7 +227,7 @@ const staleConflict = (message) => new CommandError('CONFLICT', message, { reloa
 // the folder by its path, /<name>/, which the shared server strips.
 // `pollMs` looks at the files that often instead of watching them: on Windows
 // a watched folder can't be renamed or moved, and a watch dies with its folder.
-export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, pollMs = null, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = SCRIPTS_DIR, tell = null } = {}) {
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, pollMs = null, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = null, tell = null } = {}) {
   const { markdown, splitReplyMeta } = await import('./markdown.mjs'); // here, so that the other commands, which draw nothing, don't wait for its parser
   dir = path.resolve(dir);
   checkBind(bind);
@@ -241,9 +243,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const reviewDir = path.join(dir, 'review');
   const wrong = adapter.check ? adapter.check(dir) : null;
   if (wrong) throw new StartError(wrong);
-  const readClientNow = () => readClient(clientDir);
+  const readClientNow = clientDir ? () => readClient(clientDir) : readClientOnce;
+  readClientNow();
   // the code that is running, as it was at start-up: the viewer's and the adapter's
-  const modules = modulesHash([SCRIPTS_DIR, new URL('.', adapter.url)], [...STYLE_FILES, ...(adapter.codeFiles ?? [])]);
+  const modules = `${viewerHash()} ${modulesHash([new URL('.', adapter.url)], adapter.codeFiles ?? [])}`;
   const serverTag = (files, version) => serverTagFor({ error: false, build: buildOf(modules, files), version, ...(adapter.words ? { words: adapter.words } : {}), ...(host ? { hub: true } : {}) });
   // the page's token from before pages were reached by path: a link with it is sent on to /<name>/
   const oldToken = readOldToken(reviewDir);
@@ -625,6 +628,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   };
   // Nobody is there to hear it, or whoever was let it pass: the session that
   // asked for the review is sent a message, once, which starts it again.
+  let tellingNow = false; // while the message is on its way, which ends with this process
   const tellAsker = () => {
     const { at, received, listening, told } = completion;
     if (!tell || !at || received || listening || told || revision.status === 'holding') return;
@@ -638,11 +642,15 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     log('Nobody was listening, so the session that asked for the review is sent a message');
     const text = `The reviewer finished the review of ${name} and said so on the review page. Run this first, which acknowledges it, then apply their answers as your skill says:\nnode ${arg(adapter.cli)} received ${arg(dir)}\nIf it says "Already acknowledged", you have dealt with this review, so do nothing. If it exits 1, they changed something since, and there is nothing to do yet.`;
     const sending = plain(name) && plain(dir) && plain(adapter.cli) ? tell(session, text) : Promise.resolve('the folder has characters in its name that can\u2019t go in a message');
+    tellingNow = true;
     sending.then((problem) => {
       if (!problem) return;
       log(`The session couldn't be told: ${problem}`);
       tellingFailed(reviewDir, at, problem);
-    }).catch((e) => log(`The session couldn't be told: ${e.message}`)).finally(() => { if (!closedFlag) checkCompletion(); });
+    }).catch((e) => log(`The session couldn't be told: ${e.message}`)).finally(() => {
+      tellingNow = false;
+      if (!closedFlag) checkCompletion();
+    });
     checkCompletion();
   };
   const withdrawCompletion = (why) => {
@@ -1683,6 +1691,10 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       },
       open: () => loadQuestions().filter((x) => x && typeof x === 'object' && x.status !== 'answered').length,
       summary: () => pageSummary(),
+      cli: adapter.cli ?? null,
+      adapterUrl: adapter.url,
+      draws: () => !current().error,
+      answering: () => waker.busy() || tellingNow,
       modified: () => (modifiedAt ??= lastModified(dir, adapter.files.watch)),
       part: () => ({ whole: Boolean(adapter.whole), partOf: adapter.partOf?.(plan().model) ?? [] }),
     });
@@ -2109,6 +2121,7 @@ function usage(folder, extra = []) {
     `  node review-server.mjs calibrate <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     `  node review-server.mjs findings <${folder}> [--reviewers-root <dir>] [--reviewer <name>]`,
     '  node review-server.mjs hub [--port n]',
+    '  node review-server.mjs restart [--port n]',
     '  node review-server.mjs reviewer [--reviewers-root <dir>] [--reviewer <name>]',
     ...extra.map((l) => `  node review-server.mjs ${l}`),
   ].join('\n');
@@ -2128,7 +2141,7 @@ function parseArgs(argv, commands = {}) {
     } else if (['--port', '--text', '--file', '--note', '--on', '--at', '--finding', '--wake-command', '--wake-timeout', '--session-id', '--session-title', '--name', '--bind', '--minutes', '--reviewers-root', '--reviewer', '--status', '--answers', ...valueFlags, ...Object.keys(PROPOSE_FLAGS).map((f) => `--${f}`)].includes(a)) {
       if (i + 1 >= args.length) throw new Error(`${a} needs a value`);
       flags[a.slice(2)] = args[++i];
-    } else if (a === '--drop-invalid-proposal' || a === '--own-server' || boolFlags.includes(a)) flags[a.slice(2)] = true;
+    } else if (a === '--drop-invalid-proposal' || a === '--own-server' || a === '--check' || boolFlags.includes(a)) flags[a.slice(2)] = true;
     else if (a.startsWith('--')) throw new Error(`Unknown option ${a}`);
     else rest.push(a);
   }
@@ -2341,7 +2354,26 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 2;
     }
     try {
+      if (flags.check) {
+        const folders = JSON.parse(await textOf(process.stdin));
+        console.log(`CHECKED ${JSON.stringify(await selfCheck(folders, { startServer, docAdapter }))}`);
+        process.exit(0); // whatever an adapter left running
+      }
       return await serveHub(resolveSharedPort({ flag: flags.port }));
+    } catch (e) {
+      console.error(flags.check ? e.stack ?? e : e.message);
+      if (flags.check) process.exit(1);
+      return 1;
+    }
+  }
+  // the running shared server, on the code as it is now: for after an update
+  if (rest[0] === 'restart') {
+    if (rest.length > 1) {
+      console.error(usageText());
+      return 2;
+    }
+    try {
+      return await restartCommand({ port: resolveSharedPort({ flag: flags.port }), cli: adapter.cli ?? process.argv[1], file: hubFile() });
     } catch (e) {
       console.error(e.message);
       return 1;
@@ -2446,14 +2478,33 @@ export function resolveSharedPort({ flag, env = process.env, settings = null } =
   if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${where} must be a port number from 1 to 65535 for the shared review server (got ${JSON.stringify(v)})`);
   return n;
 }
+// The viewer's modules, as they were when this process first served anything.
+let viewer = null;
+const viewerHash = () => viewer ??= modulesHash([SCRIPTS_DIR], STYLE_FILES);
+// Reads now what a server needs of the installed files later, when an update may be replacing them.
+const readAhead = () => {
+  viewerHash();
+  readClientOnce();
+  hubBundle();
+  return import('./markdown.mjs');
+};
+// the viewer's code on disk, to tell when it isn't what this process began with
+const codeNow = () => {
+  try {
+    return `${installedVersion()} ${modulesHash([SCRIPTS_DIR])}`;
+  } catch {
+    return null; // being replaced
+  }
+};
 const BUSY_TRIES = 15; // about three seconds for a just-stopped server to let go of its port
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Serves `dir` on the shared server: registers with a running one, or becomes
 // it. `own` starts a server of the folder's own instead, as the fallback.
 // Resolves to null while serving, or an exit code.
-async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), preferPort = null, lease = { stopping: false, stop: null, watched: false } } = {}) {
+async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), preferPort = null, lease = { stopping: false, stop: null, watched: false, code: codeNow() } } = {}) {
   dir = path.resolve(dir);
+  await readAhead();
   const { adapter, tell, port, sharedPort, flagPort, ...rest } = opts;
   const wantPort = sharedPort ?? DEFAULT_SHARED_PORT;
   let busy = 0;
@@ -2500,9 +2551,29 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
         if (readHub(file)?.secret === hub.secret) unlinkSync(file);
       } catch {}
     }
+    // this process has been here since before an update: the code on disk takes over, not the one it began with
+    if (lease.code !== codeNow() && adapter.cli && attempt < 20) {
+      const { problem } = await launchHub({ cli: adapter.cli, port: preferPort ?? wantPort, file });
+      if (!problem) continue;
+      log(`The shared review server didn't start on the updated code: ${problem}. Going on with the code from before.`);
+      lease.code = codeNow();
+    }
     let h;
+    let s = null;
+    const onRestart = createRestarter({
+      hub: () => h, cli: process.argv[1], file, log,
+      // the new one is up: this process goes on as a folder registered with it
+      leave: async () => {
+        await s?.close();
+        await h.close();
+        lease.stop = null;
+        if (lease.stopping) return;
+        const code = await serveShared(dir, opts, own, { file, log, preferPort: h.port, lease });
+        if (code !== null) process.exit(code);
+      },
+    });
     try {
-      h = await startHub({ start: startTelling, port: preferPort ?? wantPort, file, log });
+      h = await startHub({ start: startTelling, onRestart, port: preferPort ?? wantPort, file, log });
     } catch (e) {
       if (e.code === 'EADDRINUSE' && ++busy > BUSY_TRIES) {
         console.error(`Port ${preferPort ?? wantPort} is in use by something other than a shared review server, so the shared review server can't start. Free it, or choose another port with --port, ${PORT_ENV}, or "port" in ${settingsFile()}.`);
@@ -2515,7 +2586,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
       throw e;
     }
     try {
-      const s = await startServer(dir, { ...opts, host: h.api });
+      s = await startServer(dir, { ...opts, host: h.api });
       log(`Shared review server: every folder it serves is listed at ${h.url}`);
       lease.stop = async () => {
         await s.close();
@@ -2540,6 +2611,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
 // time to make sure of it. Resolves to null while serving, or an exit code.
 async function serveHub(port, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`) } = {}) {
   let hub = null;
+  await readAhead();
   for (let attempt = 0; attempt < BUSY_TRIES; attempt++) {
     hub = readHub(file);
     if (hub && alive(hub.pid)) {
@@ -2551,7 +2623,8 @@ async function serveHub(port, { file = hubFile(), log = (l) => process.stderr.wr
     }
     let h;
     try {
-      h = await startHub({ start: startTelling, port, file, log });
+      const onRestart = createRestarter({ hub: () => h, cli: process.argv[1], file, log, leave: () => h.close().then(() => process.exit(0)) });
+      h = await startHub({ start: startTelling, onRestart, port, file, log });
     } catch (e) {
       if (e.code !== 'EADDRINUSE' && !(e instanceof HubTakenError)) throw e;
       // the port was free, so the file is left from a server that is gone, and its pid is some other program's now

@@ -249,12 +249,14 @@ export function createWaker({ dir, reviewDir, cli, command = null, env = {}, tim
 
   function close() {
     closed = true;
+    // whatever serves the folder next doesn't know these were never answered
+    for (const id of [running?.id, ...queue.map((q) => q.id)]) if (id && isOpen(id)) recordFailure(id, { reason: 'the review server stopped before it was answered' });
     queue = [];
     if (running) killTree(running.child);
     running = null;
   }
 
-  return { heartbeat, gone, check, asked, answering, present, close, runningId: () => running?.id ?? null, enabled: Boolean(argv) };
+  return { heartbeat, gone, check, asked, answering, present, close, runningId: () => running?.id ?? null, busy: () => Boolean(running) || queue.length > 0, enabled: Boolean(argv) };
 }
 
 export const WAKE_ENV = 'REVIEW_WAKE_COMMAND';

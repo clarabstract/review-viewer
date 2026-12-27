@@ -2,10 +2,11 @@
 // out. The server's modules (the viewer's and the adapter's, and any file the
 // adapter's renderer reads once) are
 // hashed when the server starts, so it names the code that is running. The
-// client scripts are read again for every page and every state, and the hash
-// is taken over exactly the texts that were read: the page that inlines them
-// and the state that reports the value use the same function, so a page and a
-// state fetched one after the other agree.
+// client scripts are read once too (readClientOnce), so a running server never
+// serves a page's half of an update without its own, nor needs files that an
+// update is replacing. The hash is taken over exactly the texts that were
+// read: the page that inlines them and the state that reports the value use
+// the same function, so a page and a state fetched one after the other agree.
 
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -46,6 +47,10 @@ export function readClient(dir) {
   dir = asPath(dir);
   return Object.fromEntries(CLIENT_FILES.map((name) => [name, readFileSync(path.join(dir, name), 'utf8')]));
 }
+
+// The viewer's own, as they were when first asked for in this process.
+let own = null;
+export const readClientOnce = () => own ??= readClient(new URL('.', import.meta.url));
 
 // The build of a page made from `files` (what readClient returned).
 export function buildOf(startup, files) {

@@ -172,7 +172,7 @@ test('state reports the build next to the version, and the page carries the same
   }
 });
 
-test('a client file edited while the server runs: the next page and the next state carry the same build', async () => {
+test('a client file edited while the server runs: the page and the state stay the code the server began with', async () => {
   // a copy of src beside it (so node_modules still resolves), so no real file is touched
   const copy = temp('.build-tmp-', path.join(HERE, '..'));
   cpSync(SRC, copy, { recursive: true });
@@ -188,9 +188,9 @@ test('a client file edited while the server runs: the next page and the next sta
     assert.equal(one.page, one.state);
     appendFileSync(path.join(copy, 'build', 'client.js'), '//edited while the server runs');
     const two = await pair();
-    assert.notEqual(two.state, one.state, 'the edit changes the build');
-    assert.equal(two.page, two.state, 'and the page served next carries that build');
-    assert.ok(two.html.includes('edited while the server runs'), 'the page inlines the edited file');
+    assert.equal(two.state, one.state, 'no half of an update is served');
+    assert.equal(two.page, two.state, 'and the page says the same');
+    assert.ok(!two.html.includes('edited while the server runs'), 'the edited file waits for a restart');
   } finally {
     await s.close();
   }

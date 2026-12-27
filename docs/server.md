@@ -18,7 +18,7 @@ node review-server.mjs <folder> [--port n] [--name <name>] [--allow-host <name>.
 
 It binds to `127.0.0.1` only. The shared server (below) listens on port 8787 unless another is configured; a server of the folder's own (`--own-server`) takes a free port unless `--port` names one; `--bind` takes only `127.0.0.1` or `localhost`, which change nothing, and any other address (the IPv6 loopback `::1` too) is refused. The folder is served at `/<name>/`: the folder's own name as a path segment (lowercase letters, digits and dashes, so `My Plan_v2` is `my-plan-v2`), or `--name <name>`; `api`, `graphql` and `hub` are the server's own and refused. A server of the folder's own serves it at `/` too. There is no token: see the README's "No token" section for what protects the server, and never forward the port beyond this machine. `--allow-host`, which can be repeated, names a Tailscale name (`<machine>.<tailnet>.ts.net`) that `tailscale serve` on this machine forwards to this port: a request with that `Host` (any port) passes the host check, and an `Origin` of `https://<name>`, or `https://<name>:<port>` when the request came in as `<name>:<port>` (`tailscale serve --https=<port>`), passes the origin check for writes. Any other name is refused at start. A link from before pages were reached by path (`/?token=<the folder's old token>`, from `review/server-token`) is sent on (302) to `/<name>/`, so open tabs keep working.
 
-**It shares one server with other folders, on one fixed port.** The shared server always listens on port 8787 unless you configure another, first found of: the `--port` flag, the `REVIEW_VIEWER_PORT` environment variable, the `port` field of the settings file. It is never a random port. If that port is held by something that isn't a shared review server, the command retries for about three seconds (a server that has just stopped may still be releasing it), then exits with status 1 and a message naming the port; it does not start on another one. A `--port` that differs from the running shared server's is ignored, with a line on stderr, and the folder joins it. Unless `--own-server` is given (or `REVIEW_VIEWER_OWN_SERVER=1` is set), the command serves its folder on the shared server: the first one to start becomes it and listens; each later one, from any skill, registers its folder there and keeps running. Its output is the same either way: the `SERVING` line (with the shared port and the folder's path), its `QUESTION` lines on stdout, the rest on stderr. stderr also says where the list of every folder on the shared server is (its root, `/`). The shared server's place is `hub.json` beside the [settings file](#reviewer-settings), or the file `REVIEW_VIEWER_HUB` names. A folder gets a server of its own, and stderr says why, when the shared one runs a review-viewer of another major version (another minor before 1.0), was started with another `ATTENTION_RATER_DIR`, or loaded the skill's code before it last changed. The same folder can't be on the shared server twice, nor two folders with the same name: the second is refused, and needs `--name`. Wake commands for a registered folder run from the shared server's process, with the environment of the command that registered it. When the shared server stops, a folder still registered takes over, on the same port when it's free, and the others register with it; names don't change, so open pages reconnect.
+**It shares one server with other folders, on one fixed port.** The shared server always listens on port 8787 unless you configure another, first found of: the `--port` flag, the `REVIEW_VIEWER_PORT` environment variable, the `port` field of the settings file. It is never a random port. If that port is held by something that isn't a shared review server, the command retries for about three seconds (a server that has just stopped may still be releasing it), then exits with status 1 and a message naming the port; it does not start on another one. A `--port` that differs from the running shared server's is ignored, with a line on stderr, and the folder joins it. Unless `--own-server` is given (or `REVIEW_VIEWER_OWN_SERVER=1` is set), the command serves its folder on the shared server: the first one to start becomes it and listens; each later one, from any skill, registers its folder there and keeps running. Its output is the same either way: the `SERVING` line (with the shared port and the folder's path), its `QUESTION` lines on stdout, the rest on stderr. stderr also says where the list of every folder on the shared server is (its root, `/`). The shared server's place is `hub.json` beside the [settings file](#reviewer-settings), or the file `REVIEW_VIEWER_HUB` names. A folder gets a server of its own, and stderr says why, when the shared one runs a review-viewer of another major version (another minor before 1.0), was started with another `ATTENTION_RATER_DIR`, or loaded the skill's code before it last changed (then run [`restart`](#after-an-update), and the command again). The same folder can't be on the shared server twice, nor two folders with the same name: the second is refused, and needs `--name`. Wake commands for a registered folder run from the shared server's process, with the environment of the command that registered it. When the shared server stops, a folder still registered takes over, on the same port when it's free, and the others register with it; names don't change, so open pages reconnect.
 
 It stops on Ctrl+C, SIGTERM, or when its stdin is a pipe and the pipe closes. While it runs it keeps `review/server.json`, holding its `port`, the folder's path (`base`, `/<name>/`), the `secret` of the agent-side routes (new each start), `pid`, `url` and start time, so [`watch`](#watching) can find it, and removes the file when it stops. It's a working file, never checked in.
 
@@ -52,13 +52,42 @@ The shared server is also the spec viewer: besides the folders registered with i
 | `specFolders[].except` | Optional: names in the folder to leave out |
 | `allowHosts` | The Tailscale names these pages answer to, as `--allow-host` |
 
-There is no default: without `specFolders`, only folders a review is started on are served. The server looks through the folders, and reads the settings, every 10 seconds, so a new spec or a changed setting needs no restart; a change to a skill's code does. A folder that can't be served is said once on stderr. The files of these specs are looked at every 3 seconds instead of watched, because on Windows a watched folder can't be renamed or moved.
+There is no default: without `specFolders`, only folders a review is started on are served. The server looks through the folders, and reads the settings, every 10 seconds, so a new spec or a changed setting needs no restart; a change to a skill's code does ([`restart`](#after-an-update)). A folder that can't be served is said once on stderr. The files of these specs are looked at every 3 seconds instead of watched, because on Windows a watched folder can't be renamed or moved.
 
 A review someone starts always wins. Starting one on a folder that is served this way takes it over at once, with the command's own wake command and session, and also takes a name that such a folder has (that one then waits for the name). When the review's process ends, for whatever reason, the page stays: the shared server serves the folder itself again.
 
 `node review-server.mjs hub` starts the shared server with no folder of its own. When one is already running it says so and exits with 0, so it can be run at any time, by a scheduled task for example, to make sure one is. Any other command that becomes the shared server serves the specs too, and so does the one that takes over when it stops.
 
-Only the shared server whose `hub.json` is beside the settings file does this. One started with `REVIEW_VIEWER_HUB` elsewhere, as tests do, serves only what registers.
+### After an update
+
+After changing a skill's scripts, or installing another review-viewer in one, run:
+
+```
+node review-server.mjs restart
+```
+
+It sends `POST http://127.0.0.1:<port>/hub/restart`, which can be sent any other way too, and the running server does the rest, however it was started. It takes the port as `hub` does.
+
+1. The server picks what to start: the script it was started with, or that of a skill it serves whose review-viewer is newer.
+2. That script checks itself (`hub --check`) in a process of its own: it starts a server on a free port, and loads and draws every folder that can be drawn now. Code that fails is not switched to.
+3. The server waits until no question is being answered, and no session is being told of a finished review, for up to three minutes.
+4. It lets go of the port and starts the new server, which says what it has to say in `hub.log` beside `hub.json`. If that one doesn't answer within 30 seconds, the old one takes the port back.
+5. It ends. A folder's own command that was the shared server goes on, registered with the new one, and so do the other registered folders. Open pages reconnect, and offer a reload if the code or the plan is another.
+
+| Outcome | stdout or stderr | Exit | HTTP |
+| --- | --- | --- | --- |
+| Restarted | `RESTARTED {"from", "version", "url", "pid"}`, and on stderr each folder the new code can't read and the old one could | 0 | 200, with `unreadable` |
+| None was running, so one was started | `STARTED {"version", "url", "pid"}` | 0 | |
+| The new code failed its check, or didn't start: the old server still serves everything | `NOT RESTARTED: <why>` | 1 | 500 |
+| A question was still being answered after three minutes | `NOT RESTARTED: <why>` | 1 | 503 |
+| A folder's own command is from a skill whose review-viewer the newer one can't serve (another minor before 1.0): update that skill too, then ask again | `NOT RESTARTED: <why>` | 1 | 409 |
+| A restart is going on already: the command waits, then asks again | | | 409 |
+
+Only a program on this machine can ask: a request with an `Origin`, as a browser sends, or one that came through `tailscale serve`, is refused. It needs no secret, since it can't say what to run. A folder on a server of its own (`--own-server`) isn't restarted.
+
+Until it is restarted, a running server goes on with the code it began with, and needs none of the installed files: replacing them (`npm ci`) doesn't disturb its pages. If it dies after an update, a registered folder's command starts a new shared server from the code on disk, and doesn't take over itself.
+
+Only the shared server whose `hub.json` is beside the settings file serves these specs. One started with `REVIEW_VIEWER_HUB` elsewhere, as tests do, serves only what registers.
 
 ## The GraphQL API
 

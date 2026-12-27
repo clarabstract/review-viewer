@@ -15,7 +15,8 @@
 // A folder falls back to a server of its own when the shared one can't serve
 // it as it is: another review-viewer version (another major, or another
 // minor before 1.0), another ATTENTION_RATER_DIR, or a skill whose code has
-// changed since the shared server loaded it. When the shared server stops,
+// changed since the shared server loaded it. After an update, a restart
+// (hub-restart.mjs) puts the shared server on the new code. When it stops,
 // the folders registered with it take over: one becomes the shared server,
 // on the same port if it can, and the others register with it.
 //
@@ -47,8 +48,10 @@ import { renderToString } from 'react-dom/server';
 import { ReviewList } from './build/hub-page.mjs';
 import { HUB_GRAPHQL_PATH, createHubGraphql } from './hub-graphql.mjs';
 
-// the index page's browser bundle (src/build/hub.js), read every time, so a rebuilt one is served without a restart
-const hubBundle = () => readFileSync(new URL('./build/hub.js', import.meta.url), 'utf8');
+// the index page's browser bundle (src/build/hub.js), read once, as the server
+// starts: an update replaces the installed files under a running server
+let bundleText = null;
+export const hubBundle = () => bundleText ??= readFileSync(new URL('./build/hub.js', import.meta.url), 'utf8');
 // JSON inside a <script> element: nothing in it may close the element
 const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
 // how long after a folder's change the list goes out, so that a burst of changes sends it once
@@ -86,15 +89,17 @@ function updatedAt(dir) {
 
 export const HUB_ENV = 'REVIEW_VIEWER_HUB';
 export const hubFile = (env = process.env) => env[HUB_ENV] || path.join(path.dirname(settingsFile(env)), 'hub.json');
-// this copy's version; null when its package.json can't be read (a copy of
-// the modules alone), which no folder is compatible with
-export const VERSION = (() => {
+// this copy's version, as it is on disk now; null when its package.json can't
+// be read (a copy of the modules alone), which no folder is compatible with
+export const installedVersion = () => {
   try {
     return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   } catch {
     return null;
   }
-})();
+};
+// ...and as it was when this process loaded it
+export const VERSION = installedVersion();
 
 const MAX_REGISTRATION = 1024 * 1024; // the registrant's environment rides along
 const SECURITY_HEADERS = {
@@ -149,8 +154,10 @@ const same = (a, b) => {
 // in, so neither module imports the other). Resolves once listening and the
 // hub file is written, with { port, url, secret, api, close }; `api` is what
 // startServer takes as `host`. Rejects with EADDRINUSE, or HubTakenError when
-// a live shared server wrote the hub file first.
-export async function startHub({ start, port = 0, file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), importAdapter = (url) => import(url) } = {}) {
+// a live shared server wrote the hub file first. `onRestart()` answers a
+// restart request (hub-restart.mjs).
+export async function startHub({ start, onRestart = null, port = 0, file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), importAdapter = (url) => import(url) } = {}) {
+  hubBundle();
   const secret = randomBytes(24).toString('base64url');
   const folders = new Map(); // folder name -> { serve, info }
   let extra = new Set(); // the allowed Tailscale names of the folders served now
@@ -280,7 +287,7 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     } catch (e) {
       return json(res, 409, { fallback: true, error: `the shared review server could not load this skill's adapter: ${e.message}` });
     }
-    if (entry.stale) return json(res, 409, { fallback: true, error: "this skill's code has changed since the shared review server loaded it (stop the shared server to pick the change up)" });
+    if (entry.stale) return json(res, 409, { fallback: true, error: "this skill's code has changed since the shared review server loaded it (run the restart command, then this one again)" });
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     const send = (o) => {
       if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`);
@@ -542,6 +549,24 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
         else res.end();
       });
     }
+    // Any program on this machine may ask, with no secret: it says nothing about
+    // what to run, and one that asks may not see the hub file (on Windows an app
+    // from the Store has an AppData of its own). A browser always sends Origin
+    // with a POST, and another device comes in through
+    // tailscale serve, by its Tailscale name and with X-Forwarded-For.
+    if (pathname === '/hub/restart' && onRestart) {
+      if (req.method !== 'POST') return fail(405, 'Method not allowed');
+      if (req.headers.origin !== undefined || req.headers['x-forwarded-for'] !== undefined || !hosts.includes(req.headers.host)) return fail(403, 'Only a program on this machine can restart the server');
+      req.resume();
+      return onRestart().then(({ status, body, after }) => {
+        if (after && res.destroyed) return after(); // whoever asked has gone
+        if (after) res.once('close', () => setTimeout(after, 50)); // once they have the answer
+        json(res, status, body);
+      }).catch((e) => {
+        log(`Restart failed: ${e.stack ?? e}`);
+        if (!res.headersSent) fail(500, 'Internal error');
+      });
+    }
     if (pathname === HUB_GRAPHQL_PATH) {
       return serveGraphql(req, res).catch((e) => {
         log(`Hub API request failed: ${e.stack ?? e}`);
@@ -574,10 +599,14 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
   server.headersTimeout = 10000;
   server.requestTimeout = 30000; // receiving a request; a registration's answer stays open
 
-  await new Promise((resolve, reject) => {
+  const listen = (at) => new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
+    server.listen(at, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
   });
+  await listen(port);
   actual = server.address().port;
   hosts = [`127.0.0.1:${actual}`, `localhost:${actual}`];
   const url = `http://127.0.0.1:${actual}/`;
@@ -605,15 +634,36 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     writeFileSync(file, `${JSON.stringify(info, null, 2)}\n`);
   }
 
+  const dropFile = () => {
+    if (readHub(file)?.secret !== secret) return;
+    try {
+      unlinkSync(file);
+    } catch {}
+  };
+  // Lets go of the port and the hub file, for another process to take them,
+  // while what is connected already goes on being served; resume() takes both back.
+  const pause = () => {
+    dropFile();
+    server.close();
+  };
+  const resume = async () => {
+    if (closed || server.listening) return;
+    for (let i = 0; ; i++) {
+      try {
+        await listen(actual);
+        break;
+      } catch (e) {
+        if (i >= 25) throw e; // a server just stopped may still be releasing it
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    writeFileSync(file, `${JSON.stringify(info, null, 2)}\n`);
+  };
+
   const close = async () => {
     if (closed) return;
     closed = true;
-    const there = readHub(file);
-    if (there && there.secret === secret) {
-      try {
-        unlinkSync(file);
-      } catch {}
-    }
+    dropFile();
     clearTimeout(lookTimer);
     for (const name of [...found.keys()]) letGo(name);
     for (const res of leases) res.end(); // registrants take over
@@ -623,7 +673,16 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
     clearTimeout(changeTimer);
     await closeServer();
   };
-  return { port: actual, url, secret, api, serveSpecs, close, folders: () => folders.size };
+  const each = (get) => [...folders.values()].map((f) => get(f.info)).filter(Boolean);
+  return {
+    port: actual, url, secret, api, version: VERSION, serveSpecs, close, pause, resume,
+    folders: () => folders.size,
+    // for a restart (hub-restart.mjs): the skills' scripts, the folders that can be drawn now, and those with a question being answered
+    clis: () => each((i) => i.cli),
+    registered: () => [...folders].filter(([name]) => !found.has(name)).map(([, f]) => ({ dir: f.info.dir, cli: f.info.cli })),
+    drawn: () => each((i) => (i.dir && i.adapterUrl && i.draws?.() ? { dir: i.dir, adapterUrl: i.adapterUrl } : null)),
+    answering: () => each((i) => (i.answering?.() ? i.dir : null)),
+  };
 }
 
 // Registers `dir` with the shared server in `hub` ({ port, secret }). Resolves
@@ -631,7 +690,9 @@ export async function startHub({ start, port = 0, file = hubFile(), log = (l) =>
 // resolves with true when the shared server went away, false after leave()),
 // { status: 'fallback', reason }, { status: 'refused', reason }, or
 // { status: 'unreachable', reason }. `out` and `log` get the folder's lines.
-export function joinHub(hub, { dir, adapterUrl, version = VERSION, env = process.env, options = {}, out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`) }) {
+// The version sent is the one on disk, which is the one the server loads the
+// adapter with, and not the one this process began with.
+export function joinHub(hub, { dir, adapterUrl, version = installedVersion(), env = process.env, options = {}, out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`) }) {
   const body = JSON.stringify({ dir: path.resolve(dir), adapterUrl, version, env, options });
   return new Promise((resolve) => {
     let settled = false;
