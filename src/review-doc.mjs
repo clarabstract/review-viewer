@@ -696,6 +696,7 @@ svg .box { cursor: pointer; }
 svg .box:hover .shape, svg .box:focus .shape { stroke: var(--accent); }
 svg .box-key { font: 600 13px var(--mono); fill: var(--accent); }
 svg .box-kind { font: 11px var(--sans); fill: var(--muted); }
+svg .box-icon { color: var(--muted); }
 svg .step-no { font: 11px var(--mono); fill: var(--muted); }
 svg .lifeline { stroke: var(--muted); stroke-dasharray: 4 4; }
 svg.flow .edge-label { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }

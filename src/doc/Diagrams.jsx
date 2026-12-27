@@ -11,9 +11,11 @@
 
 import { EyeOff } from 'lucide-react';
 import { Fragment, useMemo } from 'react';
-import { HEAD_LINE, LABEL_LINE, layoutFlow } from '../diagrams.mjs';
+import { HEAD_ICON, HEAD_LINE, HEAD_W, LABEL_LINE, layoutFlow } from '../diagrams.mjs';
 import { NAME_LINE, fmt } from '../map-layout.mjs';
-import { usePlaces } from './context.mjs';
+import { useDocument, usePlaces } from './context.mjs';
+import { ICONS, Icon } from './icons.jsx';
+import { kindOf } from './kinds.mjs';
 import { usePreview } from './previews.mjs';
 
 // A diagram scales down with its container until its text would drop below
@@ -100,6 +102,23 @@ const PlainBox = ({ box, states, dim }) => (
   </g>
 );
 
+// A box's kind of component under its name: its icon, then the words.
+const KIND_CHAR_W = 5.6; // about, for the 11px sans, to centre the pair
+const KIND_ICONS = { 'mobile app': 'mobile' }; // kinds whose words aren't the icon's name
+function KindLine({ box, kind, shape }) {
+  const words = [kind, shape].filter(Boolean).join(' · ');
+  const y = box.y + box.h - 10;
+  const name = KIND_ICONS[kind] ?? kind;
+  if (!Object.hasOwn(ICONS, name ?? '')) return <Lines className="box-kind" lines={[words]} x={box.x + box.w / 2} y={y} />;
+  const left = box.x + box.w / 2 - (17 + words.length * KIND_CHAR_W) / 2;
+  return (
+    <>
+      <svg x={fmt(left)} y={fmt(y - 10.5)} width="13" height="13"><Icon name={name} size={13} className="box-icon" /></svg>
+      <Lines className="box-kind" lines={[words]} x={left + 17} y={y} textAnchor="start" />
+    </>
+  );
+}
+
 // A box for an item: a link to it.
 function ItemBox({ box, cell, dim, previews, onFollow }) {
   const { shape = '', kind, about, level = 'normal', href, peek } = cell;
@@ -109,7 +128,7 @@ function ItemBox({ box, cell, dim, previews, onFollow }) {
       <title>{about ? `${box.id}: ${about}` : box.id}</title>
       <Shape box={box} shape={shape} />
       <BoxText box={box} className="box-key" nameY={23} />
-      <Lines className="box-kind" lines={[[kind, shape].filter(Boolean).join(' · ')]} x={box.x + box.w / 2} y={box.y + box.h - 10} />
+      <KindLine box={box} kind={kind} shape={shape} />
     </a>
   );
 }
@@ -238,10 +257,20 @@ function Head({ party: { component, href, peek }, lines, x, width, rowHeight, pr
   const preview = useBoxPreview({ peek, href, previews, onFollow });
   const h = 32 + HEAD_LINE * (lines.length - 1);
   const y = 8 + (rowHeight - h) / 2;
+  // a component's icon, as its links have it, left of its name
+  const item = useDocument().items[idIn(href)];
+  const icon = component ? (item ? kindOf({ item }).icon : 'component') : null;
+  const nameX = icon ? x + HEAD_ICON / 2 : x;
+  const nameLeft = nameX - (Math.max(...lines.map((l) => l.length)) * HEAD_W) / 2;
   const drawn = (
     <>
       <Rect className={component ? 'shape shape-head' : 'shape shape-plain'} x={x - width / 2} y={y} w={width} h={h} rx={component ? 4 : 16} />
-      <Lines className={component ? 'box-key' : 'plain-name'} lines={lines} step={HEAD_LINE} x={x} y={y + 21} />
+      {icon && (
+        <svg x={fmt(nameLeft - HEAD_ICON)} y={fmt(y + h / 2 - 7)} width="14" height="14">
+          <Icon name={icon} className="box-icon" />
+        </svg>
+      )}
+      <Lines className={component ? 'box-key' : 'plain-name'} lines={lines} step={HEAD_LINE} x={nameX} y={y + 21} />
     </>
   );
   if (!component) return <g>{drawn}</g>;

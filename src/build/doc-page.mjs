@@ -1945,8 +1945,9 @@ function layoutFlow(steps) {
     }
   }
   const title = (p) => p.component ?? p.name;
-  const heads = order.map((p) => title(p).length * HEAD_W + 24 > HEAD_MAX ? splitInTwo(title(p), true) : [title(p)]);
-  const hw = heads.map((ls) => Math.max(110, Math.max(...ls.map((l) => l.length)) * HEAD_W + 24));
+  const iconW = (p) => p.component ? HEAD_ICON : 0;
+  const heads = order.map((p) => title(p).length * HEAD_W + iconW(p) + 24 > HEAD_MAX ? splitInTwo(title(p), true) : [title(p)]);
+  const hw = heads.map((ls, i) => Math.max(110, Math.max(...ls.map((l) => l.length)) * HEAD_W + iconW(order[i]) + 24));
   const headH = heads.some((ls) => ls.length > 1) ? 32 + HEAD_LINE : 32;
   const labels = steps.map((s) => wrapLabel(s.label));
   const gaps = order.slice(1).map((_, i) => Math.max(120, hw[i] / 2 + hw[i + 1] / 2 + 20));
@@ -1980,7 +1981,8 @@ function layoutFlow(steps) {
   const height = y - 46 + 60;
   return { order, xs, hw, heads, headH, labels, ys, width, height, top, index, key, title };
 }
-var HEAD_W = 7.6;
+var HEAD_W = 7.8;
+var HEAD_ICON = 19;
 var HEAD_MAX = 150;
 var HEAD_LINE = 15;
 var LABEL_MAX = 20;
@@ -2062,6 +2064,19 @@ var PlainBox = ({ box, states, dim }) => /* @__PURE__ */ jsxs14("g", { className
   /* @__PURE__ */ jsx20(Rect, { x: box.x, y: box.y, w: box.w, h: box.h, rx: Math.min(20, box.h / 2), className: cls("shape shape-plain", states && "shape-state") }),
   /* @__PURE__ */ jsx20(BoxText, { box, className: "plain-name", nameY: 24 })
 ] });
+var KIND_CHAR_W = 5.6;
+var KIND_ICONS = { "mobile app": "mobile" };
+function KindLine({ box, kind, shape }) {
+  const words = [kind, shape].filter(Boolean).join(" · ");
+  const y = box.y + box.h - 10;
+  const name = KIND_ICONS[kind] ?? kind;
+  if (!Object.hasOwn(ICONS, name ?? "")) return /* @__PURE__ */ jsx20(Lines2, { className: "box-kind", lines: [words], x: box.x + box.w / 2, y });
+  const left = box.x + box.w / 2 - (17 + words.length * KIND_CHAR_W) / 2;
+  return /* @__PURE__ */ jsxs14(Fragment11, { children: [
+    /* @__PURE__ */ jsx20("svg", { x: fmt(left), y: fmt(y - 10.5), width: "13", height: "13", children: /* @__PURE__ */ jsx20(Icon, { name, size: 13, className: "box-icon" }) }),
+    /* @__PURE__ */ jsx20(Lines2, { className: "box-kind", lines: [words], x: left + 17, y, textAnchor: "start" })
+  ] });
+}
 function ItemBox({ box, cell, dim, previews, onFollow }) {
   const { shape = "", kind, about, level = "normal", href, peek } = cell;
   const preview = useBoxPreview({ peek, href, previews, onFollow });
@@ -2069,7 +2084,7 @@ function ItemBox({ box, cell, dim, previews, onFollow }) {
     /* @__PURE__ */ jsx20("title", { children: about ? `${box.id}: ${about}` : box.id }),
     /* @__PURE__ */ jsx20(Shape, { box, shape }),
     /* @__PURE__ */ jsx20(BoxText, { box, className: "box-key", nameY: 23 }),
-    /* @__PURE__ */ jsx20(Lines2, { className: "box-kind", lines: [[kind, shape].filter(Boolean).join(" · ")], x: box.x + box.w / 2, y: box.y + box.h - 10 })
+    /* @__PURE__ */ jsx20(KindLine, { box, kind, shape })
   ] });
 }
 function LevelBadge({ box, level }) {
@@ -2149,9 +2164,14 @@ function Head({ party: { component, href, peek }, lines, x, width, rowHeight, pr
   const preview = useBoxPreview({ peek, href, previews, onFollow });
   const h = 32 + HEAD_LINE * (lines.length - 1);
   const y = 8 + (rowHeight - h) / 2;
+  const item = useDocument().items[idIn(href)];
+  const icon = component ? item ? kindOf2({ item }).icon : "component" : null;
+  const nameX = icon ? x + HEAD_ICON / 2 : x;
+  const nameLeft = nameX - Math.max(...lines.map((l) => l.length)) * HEAD_W / 2;
   const drawn = /* @__PURE__ */ jsxs14(Fragment11, { children: [
     /* @__PURE__ */ jsx20(Rect, { className: component ? "shape shape-head" : "shape shape-plain", x: x - width / 2, y, w: width, h, rx: component ? 4 : 16 }),
-    /* @__PURE__ */ jsx20(Lines2, { className: component ? "box-key" : "plain-name", lines, step: HEAD_LINE, x, y: y + 21 })
+    icon && /* @__PURE__ */ jsx20("svg", { x: fmt(nameLeft - HEAD_ICON), y: fmt(y + h / 2 - 7), width: "14", height: "14", children: /* @__PURE__ */ jsx20(Icon, { name: icon, className: "box-icon" }) }),
+    /* @__PURE__ */ jsx20(Lines2, { className: component ? "box-key" : "plain-name", lines, step: HEAD_LINE, x: nameX, y: y + 21 })
   ] });
   if (!component) return /* @__PURE__ */ jsx20("g", { children: drawn });
   return /* @__PURE__ */ jsxs14("a", { href, className: "box", ...preview, children: [

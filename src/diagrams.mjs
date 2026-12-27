@@ -84,8 +84,9 @@ export function layoutFlow(steps) {
   }
   const title = (p) => p.component ?? p.name;
   // a long head or label goes on two lines, so the flow stays narrow enough to read
-  const heads = order.map((p) => (title(p).length * HEAD_W + 24 > HEAD_MAX ? splitInTwo(title(p), true) : [title(p)]));
-  const hw = heads.map((ls) => Math.max(110, Math.max(...ls.map((l) => l.length)) * HEAD_W + 24));
+  const iconW = (p) => (p.component ? HEAD_ICON : 0);
+  const heads = order.map((p) => (title(p).length * HEAD_W + iconW(p) + 24 > HEAD_MAX ? splitInTwo(title(p), true) : [title(p)]));
+  const hw = heads.map((ls, i) => Math.max(110, Math.max(...ls.map((l) => l.length)) * HEAD_W + iconW(order[i]) + 24));
   const headH = heads.some((ls) => ls.length > 1) ? 32 + HEAD_LINE : 32;
   const labels = steps.map((s) => wrapLabel(s.label));
   const gaps = order.slice(1).map((_, i) => Math.max(120, hw[i] / 2 + hw[i + 1] / 2 + 20));
@@ -121,7 +122,8 @@ export function layoutFlow(steps) {
   return { order, xs, hw, heads, headH, labels, ys, width, height, top, index, key, title };
 }
 
-const HEAD_W = 7.6;
+export const HEAD_W = 7.8;
+export const HEAD_ICON = 19; // a component head's icon and the space after it
 const HEAD_MAX = 150; // a head wider than this goes on two lines
 export const HEAD_LINE = 15;
 const LABEL_MAX = 20; // characters; a longer step label goes on two lines
