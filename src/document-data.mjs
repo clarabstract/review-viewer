@@ -4,7 +4,7 @@
 // it (Query.document), and the browser puts the page's copy in the Apollo
 // cache. Its hash is the version of the review. Nothing here reads the markup.
 //
-//   { title, pageTitle, titleCode, kicker, kindIcon, status, lines, summary,
+//   { title, pageTitle, titleCode, kicker, kindIcon, status, purpose, lines, summary,
 //     summaryTarget, summaryLive: { targets: [target], one, many },
 //     counts, countsLink, hasLevels, collapse,
 //     links: { [name]: element id },      what {references} and `code` link to
@@ -16,7 +16,8 @@
 // `items` block lists what it shows: an element id for an item's own entry, or
 // { ref: <element id>, compact, shown } for the item shown again. A block's
 // own element, when it has one, is `own` ({ dom, at }). Code is highlighted
-// already, as tokens (`lines`, an item's `codeLines`: highlight.mjs), and a
+// already, as tokens (`lines`, an item's `codeLines`: highlight.mjs, or its
+// `codeParts`: doc-comments.mjs), and a
 // map is laid out (`drawn`: diagramData in review-doc.mjs).
 
 import { noteAsks } from './select-review.mjs';

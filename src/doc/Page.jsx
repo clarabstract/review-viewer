@@ -23,6 +23,7 @@ import { LevelMark, LevelPill } from '../ui/LevelPill.jsx';
 import { ApproveBox, FindingBox, NoteBox, ReqBox, finishedState } from '../ui/NoteControls.jsx';
 import { useMark } from '../ui/Marks.jsx';
 import { OutcomeBlock } from '../ui/OutcomeBlock.jsx';
+import { Markdown } from '../ui/Markdown.jsx';
 import { Code, Refs } from '../ui/Refs.jsx';
 import { AroundContext, ChangesContext, ComparisonContext, DocumentContext, FiltersContext, FoldActionsContext, FoldsContext, LandedContext, PlaceContext, ReviewContext, ScopeContext, TargetContext, ViewContext, useDocument, usePlace } from './context.mjs';
 import { CitedCode } from './CitedCode.jsx';
@@ -262,15 +263,34 @@ const Brief = memo(function Brief({ brief }) {
   );
 });
 
+// A declaration with its doc comments drawn as the Markdown they are, each where it is written.
+const CodeWithDocs = memo(function CodeWithDocs({ parts }) {
+  return (
+    <div className="doc-code-parts">
+      {parts.map((p, i) => (p.doc ? (
+        <div key={i} className="doc-comment" style={p.indent ? { '--i': p.indent } : undefined}>
+          <Markdown tree={p.doc} />
+        </div>
+      ) : (
+        <pre key={i} className="wrap">
+          <Code lines={p.lines} />
+        </pre>
+      )))}
+    </div>
+  );
+});
+
 // An item's declaration, or the code it cites. Drawn open, it is folded on a narrow screen.
 function CodeFold({ item }) {
   const narrow = useNarrow();
-  if (!item.codeLines && !item.codeCites) return null;
+  if (!item.codeLines && !item.codeCites && !item.codeParts) return null;
   return (
     <Fold kind="code" className="doc-code" drawn={Boolean(item.codeOpen) && !narrow}>
       <summary>{item.codeLabel ?? 'Declaration'}</summary>
       {item.codeCites ? (
         <CitedCode cites={item.codeCites} />
+      ) : item.codeParts ? (
+        <CodeWithDocs parts={item.codeParts} />
       ) : (
         <pre className="wrap">
           <Code lines={item.codeLines} />
@@ -1023,6 +1043,7 @@ export const Header = memo(function Header({ tools = null }) {
         <LeftToDecide />
         <span className="doc-tools" data-head-tools="">{tools}</span>
       </div>
+      {doc.purpose && <div className="doc-purpose"><Prose text={doc.purpose} /></div>}
       {(doc.lines ?? []).map((l, i) => (
         <p key={i} className="doc-line">
           {l.label != null && <strong>{l.label}</strong>}

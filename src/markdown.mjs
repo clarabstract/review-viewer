@@ -1,4 +1,4 @@
-// A reply or an outcome, which is Markdown, as elements: a tree the page
+// A reply, an outcome or a doc comment (doc-comments.mjs), which is Markdown, as elements: a tree the page
 // draws with its own components (src/ui/Markdown.jsx), never as HTML. (The
 // document's prose is not Markdown, and neither is the reviewer's own text.)
 //
@@ -15,11 +15,13 @@
 
 import { sanitize } from 'hast-util-sanitize';
 import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
 import { toHast } from 'mdast-util-to-hast';
+import { gfmTable } from 'micromark-extension-gfm-table';
 import { refsIn } from './ui/git-refs.mjs';
 
 const ALLOWED = {
-  tagNames: ['p', 'strong', 'em', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a', 'br', 'hr'],
+  tagNames: ['p', 'strong', 'em', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a', 'br', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
   attributes: { a: ['href'], ol: ['start'] },
   protocols: { href: ['http', 'https'] },
 };
@@ -34,7 +36,7 @@ function plainer(node, typed, inline = false) {
   if (node.type === 'html') return inline ? text(node.value) : { type: 'paragraph', children: [text(node.value)] };
   if (node.type === 'image' || node.type === 'imageReference') return text(typed(node));
   if (!node.children) return node;
-  const holdsText = ['paragraph', 'heading', 'emphasis', 'strong', 'link', 'linkReference'].includes(node.type);
+  const holdsText = ['paragraph', 'heading', 'emphasis', 'strong', 'link', 'linkReference', 'tableCell'].includes(node.type);
   const children = node.children.map((c) => plainer(c, typed, holdsText));
   return node.type === 'heading' ? { ...node, type: 'paragraph', depth: undefined, children: [{ type: 'strong', children }] } : { ...node, children };
 }
@@ -51,12 +53,13 @@ function joined(nodes) {
 }
 
 const commits = (value, control) => (refsIn(value).length ? element('named-commits', [text(value)], control ? { control: true } : {}) : text(value));
-const HOLDS_BLOCKS = new Set(['ul', 'ol', 'blockquote']);
+const HOLDS_BLOCKS = new Set(['ul', 'ol', 'blockquote', 'table', 'thead', 'tbody', 'tr']);
 
 // `value`: the Markdown. `linkOf(name, { code })`: what {name}, or with `code`
 // `name`, is on the page, { dom (its element id), label, code (false: its label is words) }, or null. With dom null it is
 // a reference to something this page doesn't have: shown by its label, not linked.
-export function markdown(value, linkOf = () => null) {
+// `tables`: draw them too. A row's cells past its header's are lost, so only for a caller that checks (doc-comments.mjs).
+export function markdown(value, linkOf = () => null, { tables = false } = {}) {
   const source = String(value ?? '');
   const typed = ({ position: p }) => source.slice(p.start.offset, p.end.offset);
 
@@ -96,7 +99,7 @@ export function markdown(value, linkOf = () => null) {
     .flatMap((c) => finish(c, where));
 
   try {
-    return { type: 'root', children: within(sanitize(toHast(plainer(fromMarkdown(source), typed)), ALLOWED)) };
+    return { type: 'root', children: within(sanitize(toHast(plainer(fromMarkdown(source, tables ? { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] } : {}), typed)), ALLOWED)) };
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return { type: 'root', children: [element('p', [text(source)])] }; // nested past what can be drawn: as it was typed

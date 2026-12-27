@@ -1,4 +1,4 @@
-// A reply or an outcome: the tree the server makes of its Markdown
+// A reply, an outcome or a doc comment: the tree the server makes of its Markdown
 // (src/markdown.mjs), drawn as elements. Its links to things on the page are
 // the page's own (ItemLink.jsx), and so are the commits named in it (Refs.jsx).
 
@@ -13,7 +13,9 @@ function Link({ href = '', children }) {
   // the server lets no other address through
   return /^https?:/i.test(href) ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : children;
 }
-const components = { a: Link, 'named-commits': ({ control = false, children }) => <Refs text={children} control={Boolean(control)} /> };
+// one too wide for its place scrolls on its own
+const Table = ({ children }) => <div className="md-table"><table>{children}</table></div>;
+const components = { a: Link, table: Table, 'named-commits': ({ control = false, children }) => <Refs text={children} control={Boolean(control)} /> };
 
 export const Markdown = memo(function Markdown({ tree, className }) {
   return <div className={className}>{tree && toJsxRuntime(tree, { Fragment, jsx, jsxs, components })}</div>;

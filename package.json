@@ -1,6 +1,6 @@
 {
   "name": "review-viewer",
-  "version": "0.40.1",
+  "version": "0.41.0",
   "description": "A local review page server: serves a folder's review page, keeps the reviewer's answers and questions, and wakes an agent to answer them. The page and what it reviews come from an adapter.",
   "type": "module",
   "license": "MIT",
@@ -33,7 +33,9 @@
     "lowlight": "3.3.0",
     "lucide-react": "1.91.0",
     "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm-table": "2.0.1",
     "mdast-util-to-hast": "13.2.2",
+    "micromark-extension-gfm-table": "2.1.2",
     "proper-lockfile": "4.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",

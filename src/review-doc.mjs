@@ -7,6 +7,7 @@
 import { decisionDiagram, mapDiagram } from './diagrams.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
+import { codeParts } from './doc-comments.mjs';
 import { CODE_CSS, HIGHLIGHT_CSS, highlightLines } from './highlight.mjs';
 import { MENU_CSS } from './menu.mjs';
 import { createElement } from 'react';
@@ -215,7 +216,7 @@ export function diagramData(diagram, id = 'diagram', { links = new Map(), levelO
 // What an item keeps of what the adapter wrote: what the page draws. (Its
 // declaration is highlighted, its blocks and its address are made ready.)
 const ITEM_FIELDS = ['id', 'title', 'tags', 'levelMark', 'where', 'body', 'brief', 'why', 'fields', 'cases', 'peek', 'codeLabel', 'codeOpen', 'edge', 'level', 'shown'];
-const PAGE_FIELDS = ['title', 'pageTitle', 'titleCode', 'kicker', 'kindIcon', 'status', 'lines', 'summary', 'summaryTarget', 'counts', 'countsLink'];
+const PAGE_FIELDS = ['title', 'pageTitle', 'titleCode', 'kicker', 'kindIcon', 'status', 'purpose', 'lines', 'summary', 'summaryTarget', 'counts', 'countsLink'];
 const pick = (from, keys) => Object.fromEntries(keys.filter((k) => from[k] != null).map((k) => [k, from[k]]));
 
 // The document as data (document-data.mjs says its shape): each item once, by
@@ -256,6 +257,12 @@ export function documentOf(doc) {
     }
     return out;
   };
+  // an item's code; its doc comments as Markdown when it says they are, where a name in backticks links to its item, but never to the item it is in ({braces} are the comment's own)
+  const codeOf = (item, dom) => {
+    const linkOf = (name, { code }) => (code && links.has(name) && links.get(name).dom !== dom ? links.get(name) : null);
+    const parts = item.docComments ? codeParts(item.codeText, item.codeLanguage, linkOf) : null;
+    return parts ? { codeParts: parts } : { codeLines: highlightLines(item.codeText, item.codeLanguage) };
+  };
   // an item, made ready once, when first listed; returns its element id
   const ready = new Map();
   const itemOf = ({ item, dom, listId }) => {
@@ -271,7 +278,7 @@ export function documentOf(doc) {
       ...(kind ? { target: `${kind}:${t[kind]}`, accepts: item.accepts ?? ACCEPTS_DEFAULT[kind] } : {}),
       ...(kind === 'finding' && listId ? { listId } : {}),
       ...(item.about != null ? { about: `on:${item.about}` } : {}),
-      ...(item.codeCites ? { codeCites: item.codeCites.map(({ text, language, ...c }) => ({ ...c, lines: text == null ? null : highlightLines(text, language) })) } : item.codeText ? { codeLines: highlightLines(item.codeText, item.codeLanguage) } : {}),
+      ...(item.codeCites ? { codeCites: item.codeCites.map(({ text, language, ...c }) => ({ ...c, lines: text == null ? null : highlightLines(text, language) })) } : item.codeText ? codeOf(item, dom) : {}),
       blocks: (item.blocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${dom}-d${i + 1}`)),
     });
     return dom;
@@ -537,6 +544,20 @@ button.doc-tag:focus-visible, button.doc-kind:focus-visible { outline: 2px solid
 .doc-fold { margin-top: 0.6rem; }
 .doc-fold > .doc-items { margin-top: 0.6rem; }
 pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--rule); padding: 0.5rem; margin: 0.4rem 0 0; font-size: 0.82rem; line-height: 1.45; }
+/* a declaration's doc comments as text, each at the indentation it is written at */
+.doc-code-parts { background: var(--bg); border: 1px solid var(--rule); padding: 0.5rem; margin: 0.4rem 0 0; }
+.doc-code-parts > pre { border: 0; padding: 0; margin: 0; }
+.doc-comment { margin: 0.7rem 0 0.2rem calc(var(--i, 0) * 0.5rem); padding-left: 0.7rem; border-left: 2px solid var(--rule); font-size: 0.92rem; overflow-wrap: anywhere; }
+.doc-code-parts > :first-child { margin-top: 0; }
+.doc-comment p, .doc-comment ul, .doc-comment ol, .doc-comment blockquote { margin: 0 0 0.5rem; max-width: 75ch; }
+.doc-comment li > p, .doc-comment li > ul, .doc-comment li > ol { margin: 0 0 0.2rem; }
+.doc-comment ul, .doc-comment ol { padding-left: 1.3rem; }
+.doc-comment pre { margin: 0 0 0.5rem; white-space: pre-wrap; background: var(--surface); }
+.doc-comment > div > :last-child { margin-bottom: 0; }
+.md-table { overflow-x: auto; margin: 0 0 0.6rem; }
+.md-table table { border-collapse: collapse; font-size: 0.95em; }
+.md-table th, .md-table td { border: 1px solid var(--rule); padding: 0.2rem 0.6rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.md-table th { background: var(--accent-tint); }
 .doc-also-in { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8rem; }
 /* a link in muted text is underlined: its colour alone doesn't set it apart */
 .doc-also-in a.ref, .counts a.ref { text-decoration: underline; }
@@ -606,6 +627,8 @@ svg .frame text { font: 600 11px var(--sans); letter-spacing: 0.05em; text-trans
 .doc-tools:empty { display: none; }
 .kicker { display: flex; align-items: center; gap: 0.35rem; }
 h1 code { font-size: 0.85em; }
+.doc-purpose { font-size: 1.2rem; line-height: 1.4; max-width: 60ch; }
+.doc-purpose p { margin: 0.2rem 0 0.6rem; }
 .doc-line { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
 .num { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 0.1rem; }
 .toc-group { margin: 0.7rem 0 0; padding-left: 0.5rem; color: var(--muted); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }

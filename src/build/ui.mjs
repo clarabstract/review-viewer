@@ -1701,7 +1701,8 @@ function Link({ href = "", children }) {
   if (href.startsWith("#")) return /* @__PURE__ */ jsx16(ItemLink, { to: href.slice(1), children });
   return /^https?:/i.test(href) ? /* @__PURE__ */ jsx16("a", { href, target: "_blank", rel: "noopener noreferrer", children }) : children;
 }
-var components = { a: Link, "named-commits": ({ control = false, children }) => /* @__PURE__ */ jsx16(Refs, { text: children, control: Boolean(control) }) };
+var Table = ({ children }) => /* @__PURE__ */ jsx16("div", { className: "md-table", children: /* @__PURE__ */ jsx16("table", { children }) });
+var components = { a: Link, table: Table, "named-commits": ({ control = false, children }) => /* @__PURE__ */ jsx16(Refs, { text: children, control: Boolean(control) }) };
 var Markdown = memo4(function Markdown2({ tree, className }) {
   return /* @__PURE__ */ jsx16("div", { className, children: tree && toJsxRuntime(tree, { Fragment: Fragment8, jsx: jsx15, jsxs: jsxs11, components }) });
 });
@@ -2685,12 +2686,15 @@ var Brief = memo7(function Brief2({ brief }) {
     ] })
   ] });
 });
+var CodeWithDocs = memo7(function CodeWithDocs2({ parts }) {
+  return /* @__PURE__ */ jsx26("div", { className: "doc-code-parts", children: parts.map((p, i) => p.doc ? /* @__PURE__ */ jsx26("div", { className: "doc-comment", style: p.indent ? { "--i": p.indent } : void 0, children: /* @__PURE__ */ jsx26(Markdown, { tree: p.doc }) }, i) : /* @__PURE__ */ jsx26("pre", { className: "wrap", children: /* @__PURE__ */ jsx26(Code, { lines: p.lines }) }, i)) });
+});
 function CodeFold({ item }) {
   const narrow = useNarrow();
-  if (!item.codeLines && !item.codeCites) return null;
+  if (!item.codeLines && !item.codeCites && !item.codeParts) return null;
   return /* @__PURE__ */ jsxs19(Fold, { kind: "code", className: "doc-code", drawn: Boolean(item.codeOpen) && !narrow, children: [
     /* @__PURE__ */ jsx26("summary", { children: item.codeLabel ?? "Declaration" }),
-    item.codeCites ? /* @__PURE__ */ jsx26(CitedCode, { cites: item.codeCites }) : /* @__PURE__ */ jsx26("pre", { className: "wrap", children: /* @__PURE__ */ jsx26(Code, { lines: item.codeLines }) })
+    item.codeCites ? /* @__PURE__ */ jsx26(CitedCode, { cites: item.codeCites }) : item.codeParts ? /* @__PURE__ */ jsx26(CodeWithDocs, { parts: item.codeParts }) : /* @__PURE__ */ jsx26("pre", { className: "wrap", children: /* @__PURE__ */ jsx26(Code, { lines: item.codeLines }) })
   ] });
 }
 var Blocks2 = ({ blocks, list = "b" }) => blocks.map((b, i) => /* @__PURE__ */ jsx26(Block, { block: b, at: `${list}${i}` }, i));
@@ -3187,6 +3191,7 @@ var Header = memo7(function Header2({ tools = null }) {
       /* @__PURE__ */ jsx26(LeftToDecide, {}),
       /* @__PURE__ */ jsx26("span", { className: "doc-tools", "data-head-tools": "", children: tools })
     ] }),
+    doc2.purpose && /* @__PURE__ */ jsx26("div", { className: "doc-purpose", children: /* @__PURE__ */ jsx26(Prose, { text: doc2.purpose }) }),
     (doc2.lines ?? []).map((l, i) => /* @__PURE__ */ jsxs19("p", { className: "doc-line", children: [
       l.label != null && /* @__PURE__ */ jsx26("strong", { children: l.label }),
       l.label != null && l.text ? " " : null,
