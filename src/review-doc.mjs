@@ -229,6 +229,8 @@ export function documentOf(doc) {
   for (const e of entries) if (!byId.has(e.item.id)) byId.set(e.item.id, e);
   // {references} in prose link to the items they name
   const links = linkMap(entries);
+  // what a name in code links to: its item, but never the item it is in
+  const codeLinks = (dom) => (name) => (links.has(name) && links.get(name).dom !== dom ? links.get(name) : null);
   const levelOf = (k) => byId.get(k)?.item.level ?? null;
   // the first diagram's key is open; later ones keep theirs folded, a click away
   let firstKey = true;
@@ -237,14 +239,14 @@ export function documentOf(doc) {
     const of = byId.get(i.ref);
     return of ? { ref: itemOf(of), ...(i.compact ? { compact: true } : {}), ...(i.shown ? { shown: true } : {}) } : null;
   };
-  // a block ready to draw: the items it lists, code highlighted, a diagram laid out
-  const blockOf = (b, own, id) => {
+  // a block ready to draw: the items it lists, code highlighted, a diagram laid out; `holder`: the element id of the item it is in
+  const blockOf = (b, own, id, holder = null) => {
     const { dom: _dom, target: _target, ...rest } = b;
     const out = own ? { ...rest, own } : rest;
     if (b.block === 'items') return { ...out, items: (b.items ?? []).map(entryOf).filter(Boolean) };
     if (b.block === 'code') {
       const { text, language, ...block } = out;
-      return { ...block, lines: highlightLines(text, language) };
+      return { ...block, lines: highlightLines(text, language, codeLinks(holder)) };
     }
     if (b.block === 'diagram') {
       const { diagram, ...block } = out;
@@ -259,9 +261,9 @@ export function documentOf(doc) {
   };
   // an item's code; its doc comments as Markdown when it says they are, where a name in backticks links to its item, but never to the item it is in ({braces} are the comment's own)
   const codeOf = (item, dom) => {
-    const linkOf = (name, { code }) => (code && links.has(name) && links.get(name).dom !== dom ? links.get(name) : null);
+    const linkOf = (name, { code }) => (code ? codeLinks(dom)(name) : null);
     const parts = item.docComments ? codeParts(item.codeText, item.codeLanguage, linkOf) : null;
-    return parts ? { codeParts: parts } : { codeLines: highlightLines(item.codeText, item.codeLanguage) };
+    return parts ? { codeParts: parts } : { codeLines: highlightLines(item.codeText, item.codeLanguage, codeLinks(dom)) };
   };
   // an item, made ready once, when first listed; returns its element id
   const ready = new Map();
@@ -278,8 +280,8 @@ export function documentOf(doc) {
       ...(kind ? { target: `${kind}:${t[kind]}`, accepts: item.accepts ?? ACCEPTS_DEFAULT[kind] } : {}),
       ...(kind === 'finding' && listId ? { listId } : {}),
       ...(item.about != null ? { about: `on:${item.about}` } : {}),
-      ...(item.codeCites ? { codeCites: item.codeCites.map(({ text, language, ...c }) => ({ ...c, lines: text == null ? null : highlightLines(text, language) })) } : item.codeText ? codeOf(item, dom) : {}),
-      blocks: (item.blocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${dom}-d${i + 1}`)),
+      ...(item.codeCites ? { codeCites: item.codeCites.map(({ text, language, ...c }) => ({ ...c, lines: text == null ? null : highlightLines(text, language, codeLinks(dom)) })) } : item.codeText ? codeOf(item, dom) : {}),
+      blocks: (item.blocks ?? []).map((b, i) => blockOf(b, b.dom != null ? { dom: b.dom, at: b.target ?? null } : null, `${dom}-d${i + 1}`, dom)),
     });
     return dom;
   };
@@ -427,6 +429,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(-
 code, pre { font-family: var(--mono); font-size: 0.9em; }
 a { color: var(--accent); text-underline-offset: 2px; }
 a.ref { text-decoration: none; } a.ref:hover { text-decoration: underline; } a.ref code { color: inherit; }
+.spec-annotation { padding: 0.1em 0.35em; border-radius: 4px; background: var(--accent-tint); color: var(--fg); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.spec-annotation a.ref { text-decoration: underline; }
 /* the icon of the kind of thing a link goes to; it keeps to the line of the first word, by the word joiner after it. In the flow, not positioned: a page has thousands */
 .kind-icon svg { width: 1em; height: 1em; margin-right: 0.2em; vertical-align: -0.125em; }
 .kind-icon { white-space: nowrap; }

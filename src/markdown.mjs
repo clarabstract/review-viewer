@@ -8,6 +8,7 @@
 // anywhere else are shown as they were typed. Two things are the page's:
 //   a with an href of "#<element id>"   what {name}, or `name`, names on the page
 //   named-commits                       text that may name commits (Refs.jsx)
+//   spec-annotation                     an @spec(...), in text or as code of its own (spec-annotations.mjs)
 //
 // splitReplyMeta takes the parenthesised first and last paragraphs of a reply
 // ("(Forked from the planning session.)", "(Answered by sonnet.)") apart from
@@ -18,6 +19,7 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
 import { toHast } from 'mdast-util-to-hast';
 import { gfmTable } from 'micromark-extension-gfm-table';
+import { annotationsIn } from './spec-annotations.mjs';
 import { refsIn } from './ui/git-refs.mjs';
 
 const ALLOWED = {
@@ -65,6 +67,15 @@ export function markdown(value, linkOf = () => null, { tables = false } = {}) {
 
   const linked = ({ dom, label, code = true }, name) => element('a', [code ? element('code', [commits(label ?? name, true)]) : commits(label ?? name, true)], { href: `#${dom}` });
   const absent = ({ label }, name) => [element('code', [text(label ?? name)]), text(' (not on this page)')];
+  const annotation = (s, refs) => {
+    let next = 0;
+    const children = refs.flatMap(({ from, to, dom }) => {
+      const before = text(s.slice(next, from));
+      next = to;
+      return [before, element('a', [text(s.slice(from, to))], { href: `#${dom}` })];
+    });
+    return element('spec-annotation', [...children, text(s.slice(next))]);
+  };
   // {names} in text: a link, and as typed when it is nothing on the page
   const named = (s) => s.split(/(\{[^{}]+\})/).filter(Boolean).flatMap((part) => {
     const name = /^\{([^{}]+)\}$/.exec(part)?.[1];
@@ -73,12 +84,23 @@ export function markdown(value, linkOf = () => null, { tables = false } = {}) {
     return to.dom == null ? absent(to, name) : [linked(to, name)];
   });
 
+  // text, its annotations as they are in code
+  const said = (s) => {
+    let next = 0;
+    const out = annotationsIn(s, (n) => linkOf(n, { code: true })).flatMap(({ from, to, refs }) => {
+      const before = named(s.slice(next, from));
+      next = to;
+      return [...before, annotation(s.slice(from, to), refs.map((r) => ({ ...r, from: r.from - from, to: r.to - from })))];
+    });
+    return [...out, ...named(s.slice(next))];
+  };
+
   // what is sent: new nodes, with nothing of the parser's on them
   const finish = (node, { inLink = false, inPre = false, inCode = false } = {}) => {
     if (node.type === 'text') {
       if (inPre || inCode) return [commits(node.value, inLink)];
       const s = node.value.replace(/\s*\n\s*/g, ' ');
-      return inLink ? [commits(s, true)] : joined(named(s));
+      return inLink ? [commits(s, true)] : joined(said(s));
     }
     if (node.type !== 'element') return [];
     const { tagName, properties } = node;
@@ -91,6 +113,8 @@ export function markdown(value, linkOf = () => null, { tables = false } = {}) {
       const name = node.children[0]?.value ?? '';
       const to = linkOf(name, { code: true });
       if (to && to.dom != null) return [linked({ ...to, label: name, code: true }, name)];
+      const [spec] = annotationsIn(name, (n) => linkOf(n, { code: true }));
+      if (spec?.from === 0 && spec.to === name.length) return [annotation(name, spec.refs)];
     }
     return [element(tagName, within(node, { inLink, inPre: inPre || tagName === 'pre', inCode: tagName === 'code' }), properties)];
   };

@@ -1574,12 +1574,13 @@ var Refs = memo3(function Refs2({ text, compared = false, control = false }) {
 });
 var drawTokens = (tokens, draw) => tokens.map((token, i) => {
   if (typeof token === "string") return /* @__PURE__ */ jsx13(Fragment5, { children: draw(token) }, i);
+  if (!Array.isArray(token)) return /* @__PURE__ */ jsx13(ItemLink, { to: token.to, children: token.text }, i);
   const [className, ...inside] = token;
   return /* @__PURE__ */ jsx13("span", { className, children: drawTokens(inside, draw) }, i);
 });
 var asText = (text) => text;
 var CodeLines = ({ lines, draw = asText }) => /* @__PURE__ */ jsx13("code", { children: lines.map(({ tokens, indent, mark }, i) => /* @__PURE__ */ jsx13("span", { className: mark ? "cl cl-mark" : "cl", style: indent ? { "--i": indent } : void 0, children: drawTokens(tokens, draw) }, i)) });
-var refsInTokens = (tokens) => tokens.flatMap((t) => typeof t === "string" ? refsIn(t) : refsInTokens(t.slice(1)));
+var refsInTokens = (tokens) => tokens.flatMap((t) => typeof t === "string" ? refsIn(t) : Array.isArray(t) ? refsInTokens(t.slice(1)) : []);
 function MarkedCode({ lines, refs }) {
   const { useCommits, CommitRef } = useContext16(CommitsContext);
   const commitOf = useCommits(refs);
@@ -1702,7 +1703,8 @@ function Link({ href = "", children }) {
   return /^https?:/i.test(href) ? /* @__PURE__ */ jsx16("a", { href, target: "_blank", rel: "noopener noreferrer", children }) : children;
 }
 var Table = ({ children }) => /* @__PURE__ */ jsx16("div", { className: "md-table", children: /* @__PURE__ */ jsx16("table", { children }) });
-var components = { a: Link, table: Table, "named-commits": ({ control = false, children }) => /* @__PURE__ */ jsx16(Refs, { text: children, control: Boolean(control) }) };
+var SpecAnnotation = ({ children }) => /* @__PURE__ */ jsx16("code", { className: "spec-annotation", children });
+var components = { a: Link, table: Table, "spec-annotation": SpecAnnotation, "named-commits": ({ control = false, children }) => /* @__PURE__ */ jsx16(Refs, { text: children, control: Boolean(control) }) };
 var Markdown = memo4(function Markdown2({ tree, className }) {
   return /* @__PURE__ */ jsx16("div", { className, children: tree && toJsxRuntime(tree, { Fragment: Fragment8, jsx: jsx15, jsxs: jsxs11, components }) });
 });

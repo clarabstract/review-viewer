@@ -4,6 +4,7 @@
 // message on hover, focus or tap.
 
 import { createContext, Fragment, memo, useContext, useMemo } from 'react';
+import { ItemLink } from '../doc/ItemLink.jsx';
 import { refsIn, segments } from './git-refs.mjs';
 
 // { useCommits, CommitRef }: the hook that finds a commit (src/client/commits.mjs)
@@ -34,6 +35,7 @@ export const Refs = memo(function Refs({ text, compared = false, control = false
 // token, its text as `draw` gives it.
 const drawTokens = (tokens, draw) => tokens.map((token, i) => {
   if (typeof token === 'string') return <Fragment key={i}>{draw(token)}</Fragment>;
+  if (!Array.isArray(token)) return <ItemLink key={i} to={token.to}>{token.text}</ItemLink>;
   const [className, ...inside] = token;
   return <span key={i} className={className}>{drawTokens(inside, draw)}</span>;
 });
@@ -46,7 +48,7 @@ const CodeLines = ({ lines, draw = asText }) => (
   </code>
 );
 
-const refsInTokens = (tokens) => tokens.flatMap((t) => (typeof t === 'string' ? refsIn(t) : refsInTokens(t.slice(1))));
+const refsInTokens = (tokens) => tokens.flatMap((t) => (typeof t === 'string' ? refsIn(t) : Array.isArray(t) ? refsInTokens(t.slice(1)) : []));
 
 function MarkedCode({ lines, refs }) {
   const { useCommits, CommitRef } = useContext(CommitsContext);

@@ -5,7 +5,7 @@ import { HIGHLIGHT_CSS, highlightLines } from '../src/highlight.mjs';
 const tokens = (text, language) => highlightLines(text, language).flatMap((l) => l.tokens);
 
 test('highlights with highlight.js, as tokens: text stays text', () => {
-  const [comment, ...rest] = tokens('/** @spec(x) */\nexport declare const A: { s: "<x>" };', 'typescript');
+  const [comment, ...rest] = tokens('/** its x */\nexport declare const A: { s: "<x>" };', 'typescript');
   assert.equal(comment[0], 'hljs-comment');
   assert.deepEqual(rest[0], ['hljs-keyword', 'export']);
   assert.ok(rest.some((t) => t[0] === 'hljs-string' && t[1] === '"<x>"'));

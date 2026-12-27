@@ -15,7 +15,8 @@ function Link({ href = '', children }) {
 }
 // one too wide for its place scrolls on its own
 const Table = ({ children }) => <div className="md-table"><table>{children}</table></div>;
-const components = { a: Link, table: Table, 'named-commits': ({ control = false, children }) => <Refs text={children} control={Boolean(control)} /> };
+const SpecAnnotation = ({ children }) => <code className="spec-annotation">{children}</code>;
+const components = { a: Link, table: Table, 'spec-annotation': SpecAnnotation, 'named-commits': ({ control = false, children }) => <Refs text={children} control={Boolean(control)} /> };
 
 export const Markdown = memo(function Markdown({ tree, className }) {
   return <div className={className}>{tree && toJsxRuntime(tree, { Fragment, jsx, jsxs, components })}</div>;

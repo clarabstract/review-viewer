@@ -16,7 +16,7 @@ import { markdown } from './markdown.mjs';
 const COMMENT = /^([ \t]*)\/\*\*(?![*/])((?:(?!\*\/)[\s\S])*)\*\/[ \t]*$/gm;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 // @throws, @spec(<reference>), also when what is in the parentheses runs over a line
-const TAG = /^@[a-zA-Z]\w*(?:\([^()]*\))?/;
+const TAG = /^@[a-zA-Z]\w*(?:\((?:"[^"]*"|[^()"])*\))?/;
 
 // The comment's text as Markdown: without its stars, and with a paragraph of
 // its own for each tag, the tag itself as code.
@@ -71,7 +71,7 @@ export function codeParts(text, language, linkOf) {
   const source = String(text ?? '').replace(/\r\n?/g, '\n').replace(/\n$/, '');
   const comments = [...source.matchAll(COMMENT)];
   if (!comments.length) return null;
-  const lines = highlightLines(source, language);
+  const lines = highlightLines(source, language, (name) => linkOf?.(name, { code: true }) ?? null);
   const parts = [];
   let next = 0; // the first line not yet in a part
   const code = (to) => {
