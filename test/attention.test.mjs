@@ -318,6 +318,10 @@ test('a told decision never guesses at an entry it does not understand', async (
   writeFileSync(file, 'a:\n  origin: built-on\n  on: b\n  added: more\n  note: keep me\n  specialist-review:\n    specialist: security\n    outcome: needs-approval\n    decision: d\n');
   writeTold(dir, 'p.yaml', 'a', { quote: 'q', date: '2026-12-14' });
   assert.deepEqual(parse(readFileSync(file, 'utf8')).a, { origin: 'told', quote: 'q', date: '2026-12-14', note: 'keep me', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' } });
+  // what a test specialist checked on a specialist's decision stays where a skill looks for it
+  writeFileSync(file, 'a:\n  origin: specialist\n  specialist: security\n  decision: d\n  cases-checked:\n    by: test-adequacy\n    outcome: adequate\n');
+  writeTold(dir, 'p.yaml', 'a', { quote: 'q', date: '2026-12-14' });
+  assert.deepEqual(parse(readFileSync(file, 'utf8')).a, { origin: 'told', quote: 'q', date: '2026-12-14', 'specialist-review': { specialist: 'security', outcome: 'decided', decision: 'd' }, 'cases-checked': { by: 'test-adequacy', outcome: 'adequate' } });
   // a flow-style file, or none, still gets the entry
   writeFileSync(file, '{b: {origin: own}}\n');
   writeTold(dir, 'p.yaml', 'a', { quote: 'q', date: '2026-12-14' });

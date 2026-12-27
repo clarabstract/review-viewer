@@ -33,6 +33,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, fstatSync, mkdirSync, readFileSync, unlinkSync, watch } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { SourceError, describeRefs, listCommits, listSources, readerAtRef } from './diff-sources.mjs';
 
@@ -2572,6 +2573,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
         if (code !== null) process.exit(code);
       },
     });
+    answerFirst();
     try {
       h = await startHub({ start: startTelling, onRestart, port: preferPort ?? wantPort, file, log });
     } catch (e) {
@@ -2605,12 +2607,23 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
   return 1;
 }
 
+// A process started by an agent's session gets that session's low priority, and
+// with the processor full of test runs its pages then take half a minute. The
+// shared server does little, and someone is waiting for it. Where raising the
+// priority isn't allowed (most Linux and macOS accounts) it stays as it was.
+function answerFirst() {
+  try {
+    os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL);
+  } catch {}
+}
+
 // The shared server with no folder of its own: it serves the specs the
 // settings file names (spec-folders.mjs) and whatever registers. With one
 // already running there is nothing to do, so this can be run again at any
 // time to make sure of it. Resolves to null while serving, or an exit code.
 async function serveHub(port, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`) } = {}) {
   let hub = null;
+  answerFirst();
   await readAhead();
   for (let attempt = 0; attempt < BUSY_TRIES; attempt++) {
     hub = readHub(file);

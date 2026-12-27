@@ -451,8 +451,9 @@ export function toldEntry(old, { quote, date, of = null }, ref = 'the item') {
   }
   if (origin === 'specialist') {
     if (sr !== undefined) throw new AttentionError(`${ref} holds a specialist's decision and a specialist-review block, so it was left as it is`);
-    const { specialist, ...fields } = { ...rest, ...(_d !== undefined ? { date: _d } : {}), ...(_q !== undefined ? { quote: _q } : {}) };
-    return { entry: { ...told, 'specialist-review': { ...(specialist !== undefined ? { specialist } : {}), outcome: 'decided', ...fields } }, changed: true };
+    // what a test specialist checked is about the item, not part of the first specialist's decision
+    const { specialist, 'cases-checked': checked, ...fields } = { ...rest, ...(_d !== undefined ? { date: _d } : {}), ...(_q !== undefined ? { quote: _q } : {}) };
+    return { entry: { ...told, 'specialist-review': { ...(specialist !== undefined ? { specialist } : {}), outcome: 'decided', ...fields }, ...(checked !== undefined ? { 'cases-checked': checked } : {}) }, changed: true };
   }
   if (!Object.hasOwn(AGENT_ORIGINS, origin)) throw new AttentionError(`${ref} has origin ${origin === undefined ? 'missing' : JSON.stringify(origin)}, which the review page doesn't know, so it was left as it is`);
   for (const k of AGENT_ORIGINS[origin]) delete rest[k];

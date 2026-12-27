@@ -99,7 +99,7 @@ async function place() {
     if (h) pids.add(h.pid);
     return h;
   };
-  const up = () => until('the shared server', async () => hub() && (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) && hub());
+  const up = (ms) => until('the shared server', async () => hub() && (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) && hub(), ms);
   const restart = async (init = {}) => {
     const r = await fetch(`http://127.0.0.1:${port}/hub/restart`, { method: 'POST', ...init });
     hub();
@@ -322,6 +322,27 @@ test('the restart command with no server running starts one', async () => {
   assert.equal(cmd.code, 0, cmd.err);
   assert.match(cmd.out, /^STARTED /);
   assert.ok(alive((await p.up()).pid));
+});
+
+test('the shared server answers ahead of batch work, however low the priority it was started with', { skip: process.platform !== 'win32' }, async () => {
+  const { PRIORITY_ABOVE_NORMAL, PRIORITY_BELOW_NORMAL } = os.constants.priority;
+  const s = skill();
+  const mine = os.getPriority();
+  for (const args of [['hub'], [folder()]]) {
+    const p = await place();
+    os.setPriority(PRIORITY_BELOW_NORMAL); // a child gets it from this process
+    try {
+      p.start(s.cli, args);
+    } finally {
+      os.setPriority(mine);
+    }
+    const before = await p.up(60000); // it loads its code at the low priority
+    assert.equal(os.getPriority(before.pid), PRIORITY_ABOVE_NORMAL, args[0]);
+    const r = await p.restart();
+    assert.equal(r.status, 200, JSON.stringify(r));
+    const next = await until('the new server', async () => { const h = await p.up(); return h.pid !== before.pid && h; });
+    assert.equal(os.getPriority(next.pid), PRIORITY_ABOVE_NORMAL, `${args[0]}, restarted`);
+  }
 });
 
 test('the script to start: another skill\'s only when its review-viewer is newer', () => {

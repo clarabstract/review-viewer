@@ -56,7 +56,7 @@ There is no default: without `specFolders`, only folders a review is started on 
 
 A review someone starts always wins. Starting one on a folder that is served this way takes it over at once, with the command's own wake command and session, and also takes a name that such a folder has (that one then waits for the name). When the review's process ends, for whatever reason, the page stays: the shared server serves the folder itself again.
 
-`node review-server.mjs hub` starts the shared server with no folder of its own. When one is already running it says so and exits with 0, so it can be run at any time, by a scheduled task for example, to make sure one is. Any other command that becomes the shared server serves the specs too, and so does the one that takes over when it stops.
+`node review-server.mjs hub` starts the shared server with no folder of its own. When one is already running it says so and exits with 0, so it can be run at any time, by a scheduled task for example, to make sure one is. The shared server gives itself above-normal priority where the system allows it (on Windows it does), so its pages still open while tests or builds fill the processor. Any other command that becomes the shared server serves the specs too, and so does the one that takes over when it stops.
 
 ### After an update
 
