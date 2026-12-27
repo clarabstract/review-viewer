@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HEARD_MS, justHeard } from '../src/review-completion.mjs';
+import { HEARD_MS, TOLD_MS, justHeard, justTold, overdue, someoneWaits, attend, whoAsked } from '../src/review-completion.mjs';
 import { startServer } from '../src/review-server.mjs';
 import { watchServer } from '../src/review-watch.mjs';
 import { query } from './gql.mjs';
@@ -48,8 +48,8 @@ const now = async (s) => (await query(s, '{ review { version completion { at rec
 const accept = (s, note) => query(s, 'mutation($i: AnswerInput!) { answer(input: $i) { target } }', { i: { target: `note:${note}`, verdict: 'accept' } });
 const complete = async (s, seenVersion) => query(s, 'mutation($v: String) { completeReview(seenVersion: $v) { at received listening } }', { v: seenVersion ?? (await now(s)).version });
 const received = (dir) => spawnSync(process.execPath, [CLI, 'received', dir], { encoding: 'utf8' });
-function wait(dir) {
-  const child = spawn(process.execPath, [CLI, 'wait', dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+function wait(dir, env = {}) {
+  const child = spawn(process.execPath, [CLI, 'wait', dir], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLAUDE_PID: '', REVIEW_VIEWER_NO_TELL: '1', ...env } });
   let stdout = '';
   child.stdout.on('data', (c) => { stdout += c; });
   open.push(() => { child.kill(); });
@@ -218,9 +218,151 @@ test('a new wait asks again: one acknowledged before is over', async () => {
 });
 
 test('a thread that heard it long ago and never acknowledged it counts as gone', () => {
-  const c = { at: 'x', heard: new Date(1000).toISOString(), received: null };
+  const c = { at: new Date(1000).toISOString(), heard: { at: new Date(1000).toISOString(), pid: null }, received: null };
   assert.equal(justHeard(c, 1000 + HEARD_MS - 1), true);
   assert.equal(justHeard(c, 1000 + HEARD_MS), false);
   assert.equal(justHeard({ ...c, received: 'y' }, 1001), false);
   assert.equal(justHeard(null), false);
+  assert.equal(justHeard({ ...c, heard: { ...c.heard, pid: gonePid() } }, 1001), false, 'its session has gone');
+  assert.equal(overdue(c, 1000 + HEARD_MS - 1), false);
+  assert.equal(overdue(c, 1000 + HEARD_MS), true);
+  assert.equal(overdue({ ...c, received: 'y' }, 1000 + HEARD_MS), false);
+  const told = { ...c, told: { at: new Date(1000).toISOString(), problem: null } };
+  assert.equal(justTold(told, 1000 + TOLD_MS - 1), true);
+  assert.equal(justTold(told, 1000 + TOLD_MS), false);
+  assert.equal(justTold({ ...told, told: { ...told.told, problem: 'no' } }, 1001), false);
+});
+
+// ---- A session whose process has gone ----
+
+const gonePid = () => spawnSync(process.execPath, ['-e', '']).pid;
+// a stand-in for a session's process, with the file Claude Code keeps for it
+function session(address = 'session_0123456789abcdef') {
+  const config = mkdtempSync(path.join(os.tmpdir(), 'review-viewer-config-'));
+  temps.push(config);
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  open.push(() => { child.kill(); });
+  mkdirSync(path.join(config, 'sessions'));
+  writeFileSync(path.join(config, 'sessions', `${child.pid}.json`), JSON.stringify({ pid: child.pid, sessionId: 'me', bridgeSessionId: address }));
+  return { child, env: { CLAUDE_PID: String(child.pid), CLAUDE_CODE_SESSION_ID: 'me', CLAUDE_CONFIG_DIR: config } };
+}
+const FULL = '{ review { completion { at received listening telling link } } }';
+const full = async (s) => (await query(s, FULL)).data.review.completion;
+
+test('a wait ends with the session it was started from, and the session is sent a message instead', async () => {
+  const told = [];
+  let answer;
+  const s = await serve(folder(), { tell: (who, text) => { told.push({ who, text }); return new Promise((r) => { answer = r; }); } });
+  const { child, env } = session();
+  const w = wait(s.dir, env);
+  await until(async () => (await full(s)).listening, 'it listens');
+  child.kill();
+  const { code, stdout } = await w.done;
+  assert.equal(code, 1);
+  assert.equal(stdout, '', 'nothing is told to nobody');
+  await until(async () => !(await full(s)).listening, 'the page knows');
+  assert.equal(told.length, 0, 'nothing to tell yet');
+  await both(s);
+  await complete(s);
+  await until(() => told.length, 'the session is told');
+  assert.equal(told[0].who.address, 'session_0123456789abcdef');
+  assert.match(told[0].text, /stub-cli\.mjs"? received /);
+  const c = await until(async () => { const x = await full(s); return x.telling && x; }, 'the page says so');
+  assert.equal(c.listening, false);
+  assert.equal(c.received, null, 'telling it is not hearing from it');
+  assert.equal(c.link, 'https://claude.ai/code/session_0123456789abcdef');
+  answer(null);
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.equal(told.length, 1, 'once');
+  assert.equal(received(s.dir).status, 0);
+  await until(async () => (await full(s)).received, 'acknowledged');
+});
+
+test('a message that could not be sent leaves the page saying that nobody has it, and is not sent again', async () => {
+  let n = 0;
+  const s = await serve(folder(), { tell: async () => { n += 1; return 'no network'; } });
+  const { child, env } = session();
+  const w = wait(s.dir, env);
+  await until(async () => (await full(s)).listening, 'it listens');
+  child.kill();
+  await w.done;
+  await both(s);
+  await complete(s);
+  await until(async () => n && !(await full(s)).telling, 'given up');
+  await new Promise((r) => { setTimeout(r, 300); });
+  const c = await full(s);
+  assert.deepEqual([n, c.listening, c.telling, c.received], [1, false, false, null]);
+  assert.ok(c.at && c.link);
+});
+
+test('a session that is there hears it as before and is sent nothing; one without an address can not be', async () => {
+  let n = 0;
+  const s = await serve(folder(), { tell: async () => { n += 1; return null; } });
+  const { env } = session(null);
+  const w = wait(s.dir, env);
+  await until(async () => (await full(s)).listening, 'it listens');
+  await both(s);
+  await complete(s);
+  assert.equal((await w.done).code, 0);
+  assert.equal((await full(s)).listening, true);
+  assert.equal((await full(s)).link, null);
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.equal(n, 0);
+});
+
+test('a waiting file left by a version that did not note the session counts for nothing', () => {
+  const dir = path.join(folder(), 'review');
+  mkdirSync(path.join(dir, 'completion'), { recursive: true });
+  const file = path.join(dir, 'completion', `waiting-${process.pid}.json`);
+  writeFileSync(file, JSON.stringify({ pid: process.pid }));
+  assert.equal(someoneWaits(dir), false);
+  writeFileSync(file, JSON.stringify({ pid: process.pid, owner: null }));
+  assert.equal(someoneWaits(dir), true);
+  writeFileSync(file, JSON.stringify({ pid: process.pid, owner: gonePid() }));
+  assert.equal(someoneWaits(dir), false);
+});
+
+test('who is told: the session last there, a wait outside any session changing nothing, and what it already heard is not sent', async () => {
+  let n = 0;
+  const s = await serve(folder(), { tell: async () => { n += 1; return null; } });
+  const dir = path.join(s.dir, 'review');
+  const at = (address) => ({ pid: process.pid, started: null, address });
+  attend(dir, at('session_aaaaaaaaaaaa'));
+  attend(dir, at('session_bbbbbbbbbbbb'));
+  attend(dir, null);
+  assert.equal(whoAsked(dir).address, 'session_bbbbbbbbbbbb');
+  await both(s);
+  // said long ago, when there was no one to tell
+  mkdirSync(path.join(dir, 'completion'), { recursive: true });
+  writeFileSync(path.join(dir, 'completion', 'asked.json'), 'null');
+  writeFileSync(path.join(dir, 'completion', 'completion.json'), JSON.stringify({ at: new Date(Date.now() - 2 * HEARD_MS).toISOString(), reviewer: null }));
+  await until(async () => (await full(s)).at, 'the server sees it');
+  attend(dir, at('session_bbbbbbbbbbbb'));
+  await until(async () => (await full(s)).listening, 'it has just heard it');
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.equal(n, 0);
+});
+
+test('a folder whose name could run something in a shell is not put in a message', async () => {
+  let n = 0;
+  const dir = folder();
+  const odd = path.join(dir, 'a$(x)');
+  cpSync(path.join(HERE, 'fixture'), odd, { recursive: true });
+  const s = await serve(odd, { tell: async () => { n += 1; return null; }, name: 'odd' });
+  attend(path.join(odd, 'review'), { pid: process.pid, started: null, address: 'session_aaaaaaaaaaaa' });
+  await both(s);
+  await complete(s);
+  await until(() => JSON.parse(readFileSync(path.join(odd, 'review', 'completion', 'completion.json'), 'utf8')).told?.problem, 'refused');
+  assert.equal(n, 0);
+  assert.equal((await full(s)).telling, false);
+});
+
+test('a watch ends with its session too', async () => {
+  const s = await serve(folder(), { serverFile: true });
+  const { child } = session();
+  const watching = watchServer(s.dir, { out: () => {}, log: () => {}, heartbeatMs: 50, session: { pid: child.pid } });
+  await until(async () => (await full(s)).listening, 'it listens');
+  child.kill();
+  await watching;
+  await until(async () => !(await full(s)).listening, 'the page knows');
 });

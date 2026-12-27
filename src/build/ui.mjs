@@ -3325,7 +3325,7 @@ var REVIEW_FIELDS = (
     stale { answers { entry reason } questions { id reason } }
     attention { canCorrect correctable items { ...RatingFields } }
     problems
-    completion { at received listening }
+    completion { at received listening telling link }
   }
 `
 );
@@ -3365,7 +3365,7 @@ var CHANGE_SOURCES = (
 var COMPLETE_REVIEW = (
   /* GraphQL */
   `
-  mutation CompleteReview($seenVersion: String) { completeReview(seenVersion: $seenVersion) { at received listening } }
+  mutation CompleteReview($seenVersion: String) { completeReview(seenVersion: $seenVersion) { at received listening telling link } }
 `
 );
 var RATED_ANSWER = (
@@ -4461,14 +4461,20 @@ function useTell(left) {
   return { send, loading, error: loading ? null : error, off, unsaved };
 }
 function TellThread({ view, words, tell, onSent }) {
-  const { at, received, listening } = view.completion;
+  const { at, received, listening, telling, link } = view.completion;
   const { send, loading, error, off, unsaved } = tell;
   const { reload } = useLive();
   if (received) return /* @__PURE__ */ jsx34("p", { className: "pw-said", role: "status", children: `The ${words.agent} has your review.` });
   if (at) {
     return /* @__PURE__ */ jsxs25("p", { className: "pw-said", role: "status", children: [
-      /* @__PURE__ */ jsx34("strong", { children: "Sent." }),
-      listening ? ` Waiting for the ${words.agent} to pick it up…` : ` The ${words.agent} isn’t listening right now. It’s saved, and it gets it when it next looks at this review.`
+      /* @__PURE__ */ jsx34("strong", { children: "Saved." }),
+      listening ? ` Waiting for the ${words.agent} to pick it up…` : telling ? ` The ${words.agent} didn’t pick it up, so its session is being sent a message to wake it…` : /* @__PURE__ */ jsxs25(Fragment21, { children: [
+        ` The ${words.agent} hasn’t picked it up, and nothing is listening. `,
+        link ? /* @__PURE__ */ jsxs25(Fragment21, { children: [
+          /* @__PURE__ */ jsx34("a", { href: link, target: "_blank", rel: "noreferrer", children: `Open the ${words.agent}’s session` }),
+          " and say you’re done."
+        ] }) : `Tell the ${words.agent} yourself that you’re done.`
+      ] })
     ] });
   }
   return /* @__PURE__ */ jsxs25(Fragment21, { children: [
@@ -4490,14 +4496,14 @@ function TellThread({ view, words, tell, onSent }) {
   ] });
 }
 function NextUp({ ref, view, words, tell, item, onItem, onAll }) {
-  const { at, received, listening } = view.completion;
+  const { at, received, listening, telling } = view.completion;
   const line = (text, onClick, more) => /* @__PURE__ */ jsx34("button", { type: "button", className: "pw-go", ref, onClick, ...more, children: /* @__PURE__ */ jsx34("span", { className: "pw-go-text", "aria-live": "polite", children: text }) });
   if (item) return line(/* @__PURE__ */ jsxs25(Fragment21, { children: [
     view.nextWaits ? "Once answered: " : /* @__PURE__ */ jsx34("span", { className: "doc-sr-only", children: "Next: " }),
     item.name
   ] }), onItem, { "data-id": item.id, title: view.nextWaits ? `Your question on it isn’t answered yet: ${item.title}` : item.title });
   if (received) return line(`The ${words.agent} has your review`, onAll);
-  if (at) return line(listening ? `Sent to the ${words.agent}…` : `Saved for the ${words.agent}`, onAll, { title: listening ? `Waiting for the ${words.agent} to pick it up` : `The ${words.agent} isn’t listening right now, and gets it when it next looks at this review` });
+  if (at) return line(listening ? `Waiting for the ${words.agent}…` : telling ? `Waking the ${words.agent}…` : "Not picked up. What to do", onAll);
   if (tell.error) return line("Not sent. See why", onAll);
   const ask = view.nWait || tell.unsaved || tell.off;
   return line(tell.loading ? "Sending…" : `Tell the ${words.agent} I’m done${ask ? "…" : ""}`, ask ? onAll : () => {

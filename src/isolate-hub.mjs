@@ -10,6 +10,11 @@ import path from 'node:path';
 
 process.env.REVIEW_VIEWER_HUB = path.join(mkdtempSync(path.join(os.tmpdir(), 'review-viewer-tests-')), 'hub.json');
 
+// ...and no tie to the Claude session that runs the tests, which a review
+// server would otherwise send a message when a test finishes a review.
+process.env.REVIEW_VIEWER_NO_TELL = '1';
+delete process.env.CLAUDE_PID;
+
 // ...and a free port of its own as the shared server's port, so a server it
 // starts without --port never takes the real default (8787).
 if (!process.env.REVIEW_VIEWER_PORT) {

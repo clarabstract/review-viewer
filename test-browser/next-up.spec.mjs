@@ -48,10 +48,10 @@ test('one item after the other, then telling the thread, until it has it', async
     if (after) await expect(go(page)).toContainText(`Choice ${after}`);
   }
   await page.getByRole('button', { name: 'Tell the planner I’m done' }).and(go(page)).click();
-  await expect(go(page)).toHaveText('Saved for the planner');
+  await expect(go(page)).toHaveText('Not picked up. What to do');
   await expect(go(page)).toBeFocused();
   await go(page).click();
-  await expect(panel(page)).toContainText('isn’t listening right now');
+  await expect(panel(page)).toContainText('hasn’t picked it up, and nothing is listening');
   await page.keyboard.press('Escape');
   await go(page).focus();
   expect(received(s).status).toBe(0);
@@ -67,7 +67,7 @@ test('the count opens the whole list, which offers it too when nothing is left',
   await start(page, s);
   await count(page).click();
   await panel(page).locator('.pw-tell').click();
-  await expect(panel(page)).toContainText('Sent.');
+  await expect(panel(page)).toContainText('Saved.');
   // taken back by opening one again: it isn't complete any more
   await gql(s, 'mutation { answer(input: { target: "note:b" }) { target } }');
   await expect(panel(page).locator('.pw-item')).toHaveCount(1);
@@ -126,7 +126,7 @@ test('with a question still waiting, it says so in the list before anything is s
   await expect(panel(page)).toContainText('1 question is still waiting for an answer.');
   expect(received(s).status, 'not sent yet').toBe(1);
   await panel(page).locator('.pw-tell').click();
-  await expect(panel(page)).toContainText('Sent.');
+  await expect(panel(page)).toContainText('Saved.');
 });
 
 test('a refusal is said in the pill, with why and Reload in the list; focus stays', async ({ page }) => {

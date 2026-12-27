@@ -57,7 +57,7 @@ export function splitCommandLine(line) {
 
 // One argument for a command line a person or an agent will paste: forward
 // slashes, and quotes only when it needs them.
-const arg = (s) => {
+export const arg = (s) => {
   const t = String(s).replace(/\\/g, '/');
   return /^[\w@%+=:,./-]+$/.test(t) ? t : `"${t.replace(/"/g, '\\"')}"`;
 };

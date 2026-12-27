@@ -12,6 +12,7 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { atomicWrite } from './review-files.mjs';
+import { sessionGone, sessionOf } from './tell-claude-code.mjs';
 
 export const SERVER_FILE = 'server.json';
 // Before pages were reached by path, review/server-token held the page's
@@ -80,9 +81,10 @@ export function readServerFile(dir) {
 }
 
 // Watches until the server stops or `signal` aborts. `out` gets the QUESTION
-// lines, and a COMPLETE line when the reviewer says the review is complete, `log` notices. Resolves when the stream ends; rejects if it can't
-// connect.
-export function watchServer(dir, { out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), heartbeatMs = HEARTBEAT_EVERY_MS, signal } = {}) {
+// lines, and a COMPLETE line when the reviewer says the review is complete,
+// `log` notices. Resolves when the stream ends, or when `session`, the one
+// it was started from, has gone; rejects if it can't connect.
+export function watchServer(dir, { out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), heartbeatMs = HEARTBEAT_EVERY_MS, signal, session = sessionOf(), onComplete = () => {} } = {}) {
   const { port, secret, base } = readServerFile(dir);
   const headers = { [SECRET_HEADER]: secret };
   const seen = new Set();
@@ -99,9 +101,14 @@ export function watchServer(dir, { out = (l) => process.stdout.write(`${l}\n`), 
       }
       log(`Watching the review server on port ${port}.`);
       beat = setInterval(() => {
+        if (sessionGone(session)) { // the session that would hear it has gone: say so by leaving
+          log('The session this watch was started from has gone.');
+          return req.destroy();
+        }
         const r = http.request({ host: '127.0.0.1', port, method: 'POST', path: `${base}api/watch/heartbeat`, headers: { ...headers, 'Content-Type': 'application/json' } }, (x) => x.resume());
         r.on('error', () => {}); // the stream ending says the server has gone
         r.end('{}');
+        return undefined;
       }, heartbeatMs);
       res.setEncoding('utf8');
       let buf = '';
@@ -116,6 +123,7 @@ export function watchServer(dir, { out = (l) => process.stdout.write(`${l}\n`), 
             if (data && !seen.has(data)) {
               seen.add(data);
               out(`COMPLETE ${data}`);
+              onComplete();
             }
           }
           if (/^event: question$/m.test(chunk)) {

@@ -94,8 +94,8 @@ export const typeDefs = /* GraphQL */ `
     completion: Completion!
   }
 
-  "What the reviewer said of the whole review. at: when they said it is complete, null when they haven't, or something changed since. received: when the thread that asked for the review acknowledged it. listening: whether a thread is waiting to hear it now."
-  type Completion { at: String, received: String, listening: Boolean! }
+  "What the reviewer said of the whole review. at: when they said it is complete, null when they haven't, or something changed since. received: when the thread that asked for the review acknowledged it. listening: whether a thread is there to hear it. telling: whether its session has just been sent a message about it, since it wasn't. link: where the reviewer can open that session."
+  type Completion { at: String, received: String, listening: Boolean!, telling: Boolean!, link: String }
 
   type Revision {
     "holding, unfinished or finished"
@@ -348,7 +348,7 @@ const resolvers = {
   Review: {
     cards: (s) => s.cards ?? [],
     lists: (s) => s.lists ?? [],
-    completion: (s) => s.completion ?? { at: null, received: null, listening: false },
+    completion: (s) => s.completion ?? { at: null, received: null, listening: false, telling: false, link: null },
     reviewer: (s) => ({ id: s.reviewer ?? '_', name: s.reviewer, seen: s.seen }),
     answers: (s) => s.answers.filter(isObject),
     questions: (s) => s.questions.filter(isObject),

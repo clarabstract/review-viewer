@@ -26,15 +26,17 @@ export function useTell(left) {
 
 // `onSent`: once it is sent, and the button that had focus has gone
 export function TellThread({ view, words, tell, onSent }) {
-  const { at, received, listening } = view.completion;
+  const { at, received, listening, telling, link } = view.completion;
   const { send, loading, error, off, unsaved } = tell;
   const { reload } = useLive();
   if (received) return <p className="pw-said" role="status">{`The ${words.agent} has your review.`}</p>;
   if (at) {
     return (
       <p className="pw-said" role="status">
-        <strong>Sent.</strong>
-        {listening ? ` Waiting for the ${words.agent} to pick it up…` : ` The ${words.agent} isn’t listening right now. It’s saved, and it gets it when it next looks at this review.`}
+        <strong>Saved.</strong>
+        {listening ? ` Waiting for the ${words.agent} to pick it up…`
+          : telling ? ` The ${words.agent} didn’t pick it up, so its session is being sent a message to wake it…`
+            : <>{` The ${words.agent} hasn’t picked it up, and nothing is listening. `}{link ? <><a href={link} target="_blank" rel="noreferrer">{`Open the ${words.agent}’s session`}</a> and say you’re done.</> : `Tell the ${words.agent} yourself that you’re done.`}</>}
       </p>
     );
   }
@@ -57,7 +59,7 @@ export function TellThread({ view, words, tell, onSent }) {
 
 // The line. `item`: what is next, { id, name, title } (name as drawn, title in full), or null when nothing is left.
 export function NextUp({ ref, view, words, tell, item, onItem, onAll }) {
-  const { at, received, listening } = view.completion;
+  const { at, received, listening, telling } = view.completion;
   const line = (text, onClick, more) => (
     <button type="button" className="pw-go" ref={ref} onClick={onClick} {...more}>
       <span className="pw-go-text" aria-live="polite">{text}</span>
@@ -65,7 +67,8 @@ export function NextUp({ ref, view, words, tell, item, onItem, onAll }) {
   );
   if (item) return line(<>{view.nextWaits ? 'Once answered: ' : <span className="doc-sr-only">Next: </span>}{item.name}</>, onItem, { 'data-id': item.id, title: view.nextWaits ? `Your question on it isn’t answered yet: ${item.title}` : item.title });
   if (received) return line(`The ${words.agent} has your review`, onAll);
-  if (at) return line(listening ? `Sent to the ${words.agent}…` : `Saved for the ${words.agent}`, onAll, { title: listening ? `Waiting for the ${words.agent} to pick it up` : `The ${words.agent} isn’t listening right now, and gets it when it next looks at this review` });
+  // never that it has it, or was sent it, until it says so
+  if (at) return line(listening ? `Waiting for the ${words.agent}…` : telling ? `Waking the ${words.agent}…` : 'Not picked up. What to do', onAll);
   if (tell.error) return line('Not sent. See why', onAll);
   // something to know first: the panel says it, above the same button
   const ask = view.nWait || tell.unsaved || tell.off;

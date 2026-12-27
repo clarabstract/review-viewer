@@ -46,7 +46,7 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     stale { answers { entry reason } questions { id reason } }
     attention { canCorrect correctable items { ...RatingFields } }
     problems
-    completion { at received listening }
+    completion { at received listening telling link }
   }
 `;
 
@@ -92,7 +92,7 @@ export const MARK_SEEN = /* GraphQL */ `
 `;
 
 export const COMPLETE_REVIEW = /* GraphQL */ `
-  mutation CompleteReview($seenVersion: String) { completeReview(seenVersion: $seenVersion) { at received listening } }
+  mutation CompleteReview($seenVersion: String) { completeReview(seenVersion: $seenVersion) { at received listening telling link } }
 `;
 
 // ---- The attention pills and the reviewer settings ----

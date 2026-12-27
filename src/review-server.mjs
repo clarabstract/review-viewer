@@ -40,7 +40,7 @@ export { SourceError };
 import { globBases, globsMatch, deepGlob, filesStamp, lastModified } from './globs.mjs';
 import { addressOf, findTarget } from './review-address.mjs';
 import { CommandLineError, PRESENCE_MS, WAKE_ENV, WAKE_TIMEOUT_MS, createWaker } from './review-wake.mjs';
-import { SECRET_HEADER, WatchError, newSecret, readOldToken, removeServerFile, watchServer, writeServerFile } from './review-watch.mjs';
+import { SECRET_HEADER, WatchError, newSecret, readOldToken, readServerFile, removeServerFile, watchServer, writeServerFile } from './review-watch.mjs';
 import {
   ANSWERS, FileError, NO_REVIEWER, QUESTIONS, actOnProposal, addSeen, checkSeenMarks, readSeen, addReply, carryOutcome, carryProposedBy, casesState, checkDecision, checkProposal, newQuestion, normalizeAnswer,
   proposalView, questionLine, readAnswers, readQuestions, setAnswer, setOutcome, stampReviewed, staleAnswers, staleQuestions, updateAnswers, updateQuestions,
@@ -54,7 +54,9 @@ import { changesTags } from './review-doc.mjs';
 import { STYLE_FILES, buildOf, modulesHash, readClient } from './build-id.mjs';
 import { CLIENT_BUNDLE, clientBundleTag } from './client-tag.mjs';
 import { DEFAULT_MINUTES, MARK, RevisionError, currentReader, endRevision, heldInMemory, heldReader, revisionStatus, startRevision } from './review-revision.mjs';
-import { complete, completeLine, justHeard, readCompletion, receive, someoneWaits, waitForCompletion, withdraw } from './review-completion.mjs';
+import { attend, claimTelling, complete, completeLine, hear, justHeard, justTold, overdue, readCompletion, receive, someoneWaits, tellingFailed, waitForCompletion, whoAsked, withdraw } from './review-completion.mjs';
+import { NO_TELL_ENV, canTell, linkTo, plain, sessionOf, tellSession } from './tell-claude-code.mjs';
+import { arg } from './review-wake.mjs';
 import { lastVisit, recordVisit, versionOf } from './review-visits.mjs';
 import { NAME, ReviewerError, addReviewer, checkName, decidesAlone, listReviewers, logSummary, readProfile, readSettings, resolveReviewer, settingsFile, writeProfile, writeSettings } from './reviewer.mjs';
 import { esc, isObject } from './util.mjs';
@@ -223,7 +225,7 @@ const staleConflict = (message) => new CommandError('CONFLICT', message, { reloa
 // the folder by its path, /<name>/, which the shared server strips.
 // `pollMs` looks at the files that often instead of watching them: on Windows
 // a watched folder can't be renamed or moved, and a watch dies with its folder.
-export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, pollMs = null, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = SCRIPTS_DIR } = {}) {
+export async function startServer(dir, { adapter, host = null, port = 0, allowHosts = [], out = (l) => process.stdout.write(`${l}\n`), log = (l) => process.stderr.write(`${l}\n`), watchFiles = true, pollMs = null, wakeCommand = null, wakeEnv = {}, wakeTimeoutMs = WAKE_TIMEOUT_MS, name: givenName = null, bind = '127.0.0.1', presenceMs = PRESENCE_MS, serverFile = false, revisionPollMs = 1000, heartbeatMs = HEARTBEAT_MS, reviewersRoot = null, reviewer = null, reviewerEnv = process.env, clientDir = SCRIPTS_DIR, tell = null } = {}) {
   const { markdown, splitReplyMeta } = await import('./markdown.mjs'); // here, so that the other commands, which draw nothing, don't wait for its parser
   dir = path.resolve(dir);
   checkBind(bind);
@@ -605,7 +607,13 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   // files too, so they are looked at every so often (completionCheck).
   const completionNow = () => {
     const c = readCompletion(reviewDir);
-    return { at: null, reviewer: null, received: null, ...c, listening: waker.present() || someoneWaits(reviewDir) || justHeard(c) };
+    return {
+      at: null, reviewer: null, received: null, ...c,
+      // someone who is there but let it pass isn't listening to it
+      listening: !overdue(c) && (waker.present() || someoneWaits(reviewDir) || justHeard(c)),
+      telling: justTold(c),
+      link: linkTo(whoAsked(reviewDir)),
+    };
   };
   let completion = completionNow();
   const checkCompletion = () => {
@@ -614,6 +622,28 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
     if (now.received && !completion.received) log('The thread acknowledged that the review is complete');
     completion = now;
     pushState();
+  };
+  // Nobody is there to hear it, or whoever was let it pass: the session that
+  // asked for the review is sent a message, once, which starts it again.
+  const tellAsker = () => {
+    const { at, received, listening, told } = completion;
+    if (!tell || !at || received || listening || told || revision.status === 'holding') return;
+    const session = whoAsked(reviewDir);
+    if (!canTell(session)) return;
+    try {
+      if (!claimTelling(reviewDir, at)) return;
+    } catch {
+      return; // the file is in use: at the next look
+    }
+    log('Nobody was listening, so the session that asked for the review is sent a message');
+    const text = `The reviewer finished the review of ${name} and said so on the review page. Run this first, which acknowledges it, then apply their answers as your skill says:\nnode ${arg(adapter.cli)} received ${arg(dir)}\nIf it says "Already acknowledged", you have dealt with this review, so do nothing. If it exits 1, they changed something since, and there is nothing to do yet.`;
+    const sending = plain(name) && plain(dir) && plain(adapter.cli) ? tell(session, text) : Promise.resolve('the folder has characters in its name that can\u2019t go in a message');
+    sending.then((problem) => {
+      if (!problem) return;
+      log(`The session couldn't be told: ${problem}`);
+      tellingFailed(reviewDir, at, problem);
+    }).catch((e) => log(`The session couldn't be told: ${e.message}`)).finally(() => { if (!closedFlag) checkCompletion(); });
+    checkCompletion();
   };
   const withdrawCompletion = (why) => {
     if (!completion.at) return;
@@ -867,7 +897,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       questions: questions.map((q) => questionState(c, q)),
       stale: { answers: staleAnswers(targets, answers), questions: staleQuestions(targets, questions) },
       attention: attention.items ? attention : null,
-      completion: { at: completion.at, received: completion.received, listening: completion.listening },
+      completion: { at: completion.at, received: completion.received, listening: completion.listening, telling: completion.telling, link: completion.link },
       problems: [...new Set([...walkthrough.flatMap((w) => w.broken ?? []), ...unread]), answersProblem, questionsProblem, ratingsProblem && `Attention ratings: ${ratingsProblem}`].filter(Boolean),
     };
   }
@@ -1253,6 +1283,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
         for (const res of watchStreams) writeOrDrop(res, completeEvent(completion));
         log('The reviewer says the review is complete');
       }
+      tellAsker();
       pushState();
       return state().completion;
     },
@@ -1341,7 +1372,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
   const revisionCheck = setInterval(checkRevision, revisionPollMs);
   revisionCheck.unref();
   // the thread's `wait` and `received` write their files whenever they like
-  const completionCheck = setInterval(checkCompletion, revisionPollMs);
+  const completionCheck = setInterval(() => { checkCompletion(); tellAsker(); }, revisionPollMs);
   completionCheck.unref();
 
   // ---- Watching the files ----
@@ -2281,12 +2312,16 @@ export async function runCli(argv, { adapter, commands = {} }) {
         const stop = new AbortController();
         for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => stop.abort());
         const c = await waitForCompletion(reviewDir, { signal: stop.signal });
-        if (!c) return 1;
+        if (!c) {
+          if (!stop.signal.aborted) console.error('The session this was started from has gone, so nobody would hear it.');
+          return 1;
+        }
         console.log(completeLine(c));
         console.error('The reviewer says the review is complete. Run the received command to acknowledge it, then apply their answers.');
         return 0;
       }
       const c = receive(reviewDir);
+      attend(reviewDir); // it has the review now, so it is the one to tell of the next
       if (!c) {
         console.error('Nothing to acknowledge: the reviewer hasn\u2019t said the review is complete, or changed something since.');
         return 1;
@@ -2319,7 +2354,11 @@ export async function runCli(argv, { adapter, commands = {} }) {
       return 2;
     }
     try {
-      await watchServer(dir);
+      const reviewDir = path.join(path.resolve(dir), 'review');
+      const session = sessionOf();
+      readServerFile(dir); // no server: nobody is there for the review
+      attend(reviewDir, session);
+      await watchServer(dir, { session, onComplete: () => hear(reviewDir, session?.pid ?? null) });
       return 0;
     } catch (e) {
       console.error(e instanceof WatchError ? e.message : `Failed: ${e.message}`);
@@ -2360,7 +2399,7 @@ export async function runCli(argv, { adapter, commands = {} }) {
     console.error(e.message);
     return 2;
   }
-  const opts = { adapter, port, sharedPort, flagPort: flags.port === undefined ? null : port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, name: flags.name ?? null, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
+  const opts = { adapter, tell: realTell(), port, sharedPort, flagPort: flags.port === undefined ? null : port, allowHosts: flags['allow-host'], wakeCommand, wakeEnv: wakeEnvFrom(flags), wakeTimeoutMs: wakeTimeout * 1000, name: flags.name ?? null, serverFile: true, reviewersRoot: flags['reviewers-root'] ?? null, reviewer: flags.reviewer ?? null };
   const own = async () => {
     try {
       const s = await startServer(dir, opts);
@@ -2376,6 +2415,10 @@ export async function runCli(argv, { adapter, commands = {} }) {
 }
 
 // ---- The shared server (review-hub.mjs) --------------------------------------
+
+// Telling real sessions, except in a test suite.
+const realTell = () => (process.env[NO_TELL_ENV] ? null : tellSession);
+const startTelling = (dir, options) => startServer(dir, { ...options, tell: realTell() });
 
 export const OWN_SERVER_ENV = 'REVIEW_VIEWER_OWN_SERVER';
 export const PORT_ENV = 'REVIEW_VIEWER_PORT';
@@ -2411,7 +2454,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Resolves to null while serving, or an exit code.
 async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => process.stderr.write(`${l}\n`), preferPort = null, lease = { stopping: false, stop: null, watched: false } } = {}) {
   dir = path.resolve(dir);
-  const { adapter, port, sharedPort, flagPort, ...rest } = opts;
+  const { adapter, tell, port, sharedPort, flagPort, ...rest } = opts;
   const wantPort = sharedPort ?? DEFAULT_SHARED_PORT;
   let busy = 0;
   const options = { allowHosts: rest.allowHosts, wakeCommand: rest.wakeCommand, wakeTimeoutMs: rest.wakeTimeoutMs, name: rest.name, reviewersRoot: rest.reviewersRoot, reviewer: rest.reviewer };
@@ -2459,7 +2502,7 @@ async function serveShared(dir, opts, own, { file = hubFile(), log = (l) => proc
     }
     let h;
     try {
-      h = await startHub({ start: startServer, port: preferPort ?? wantPort, file, log });
+      h = await startHub({ start: startTelling, port: preferPort ?? wantPort, file, log });
     } catch (e) {
       if (e.code === 'EADDRINUSE' && ++busy > BUSY_TRIES) {
         console.error(`Port ${preferPort ?? wantPort} is in use by something other than a shared review server, so the shared review server can't start. Free it, or choose another port with --port, ${PORT_ENV}, or "port" in ${settingsFile()}.`);
@@ -2508,7 +2551,7 @@ async function serveHub(port, { file = hubFile(), log = (l) => process.stderr.wr
     }
     let h;
     try {
-      h = await startHub({ start: startServer, port, file, log });
+      h = await startHub({ start: startTelling, port, file, log });
     } catch (e) {
       if (e.code !== 'EADDRINUSE' && !(e instanceof HubTakenError)) throw e;
       // the port was free, so the file is left from a server that is gone, and its pid is some other program's now
