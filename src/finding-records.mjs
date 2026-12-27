@@ -52,6 +52,8 @@ const outcomeHolds = (entry, f) => entry['outcome-of'] === outcomeSum(f) || entr
 export const commentSum = (entry) => contentHash(entry.comment ?? null);
 // the sum of what a note says, or null when its page doesn't say what that is
 const noteSum = (n) => (n?.wording ? sumOf(n.wording) : null);
+// whether the reviewer's accept of a note is still of what the note says now
+export const acceptHolds = (entry, n) => entry?.verdict === 'accept' && (entry['verdict-of'] == null || entry['verdict-of'] === noteSum(n));
 const noteOf = (targets, entry) => (targets?.notes ?? []).find((n) => n.note === entry.note);
 const finishes = (status) => ['fixed', 'moot', 'logged'].includes(status);
 // the sum of what an outcome handed back to the reviewer, or null

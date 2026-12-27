@@ -87,7 +87,7 @@ export const ownsElement = (b) => b.dom != null || b.target != null;
 // and fields. Its id always comes first. `oldWording` is what records made
 // before v0.28.0 covered: its id, kind and text only.
 const fieldText = (v) => (Array.isArray(v) ? v.map(fieldText).join('\n') : typeof v === 'string' ? v : JSON.stringify(v ?? ''));
-const fieldsSaid = (item) => (item.fields ?? []).filter(Boolean).map((f) => `${f.label ?? ''}: ${fieldText(f.value)}`);
+export const fieldsSaid = (item) => (item.fields ?? []).filter(Boolean).map((f) => `${f.label ?? ''}: ${fieldText(f.value)}`);
 function findingWording(id, item) {
   const said = Array.isArray(item.wording) ? item.wording : [item.what ?? '', item.body ?? '', ...fieldsSaid(item)];
   return [id, ...said.map((s) => String(s ?? ''))];
