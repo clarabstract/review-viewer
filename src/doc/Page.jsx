@@ -393,10 +393,13 @@ function ItemControls({ item, view, copy }) {
   const inPreview = usePlace() === 'preview';
   if (!view?.known || inPreview) return null;
   const kind = item.target.slice(0, item.target.indexOf(':'));
+  // a note with nothing to decide has no box, unless an answer given before is there to read or take back
+  const answerable = item.accepts.includes('answer') || Boolean(kind === 'note' && view.answer?.answer);
+  if (kind === 'note' && !answerable && !item.accepts.includes('verdict')) return view.outcome ? <OutcomeBlock view={view} /> : null;
   const Box = kind === 'note' || !copy ? SAID[kind] ?? (item.accepts.includes('cases') ? ReqBox : null) : null;
   return (
     <>
-      {Box && <Box view={view} answerable={item.accepts.includes('answer')} />}
+      {Box && <Box view={view} answerable={answerable} />}
       {kind !== 'on' && view.outcome && <OutcomeBlock view={view} />}
     </>
   );

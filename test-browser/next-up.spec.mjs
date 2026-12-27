@@ -94,13 +94,15 @@ test('it stays through a reload; the arrow and Escape put the pill back as it wa
   await expect(turn(page)).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('a long name is cut short, and the pill stays narrow', async ({ page }) => {
+test('a long name is shown whole over several lines, and the pill stays narrow', async ({ page }) => {
   const long = { ...note('a', 'high'), title: 'Whether a reminder that bounced is sent again to the second address on file, and after how long' };
   const s = await serve({ ...THREE, sections: [{ ...THREE.sections[0], blocks: [{ block: 'items', items: [long] }] }] });
   await start(page, s);
   await turn(page).click();
   const text = go(page).locator('.pw-go-text');
-  expect(await text.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(text).toContainText(long.title);
+  expect(await text.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1)).toBe(false);
+  expect(await text.evaluate((el) => getComputedStyle(el).textOverflow)).not.toBe('ellipsis');
   await expect(go(page)).toHaveAttribute('title', long.title);
   expect((await box(page).boundingBox()).width).toBeLessThanOrEqual(340);
 });

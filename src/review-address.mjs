@@ -4,7 +4,7 @@
 // one an entry names.
 //
 // targets is { notes, items, walkthrough, findings?, resolve }:
-//   notes        [{ note, name, dom, accepts, what, info?, wording? }]
+//   notes        [{ note, name, dom, accepts, keeps?, what, info?, wording? }]
 //   items        [{ on, name, dom, accepts, what, label?, reviewed? }]
 //   walkthrough  [{ at, name, dom | sel, accepts, what, info? }]
 //   findings     [{ finding, name, dom, accepts, what, info? }]: a reviewer's

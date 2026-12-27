@@ -19,9 +19,9 @@ function hasBox({ target, box }, { index, selection, ratings }, items) {
   if (box !== 'rating' && !index.known(target, false)) return false; // its controls go before the page is updated
   switch (box) {
     case 'rating': return Boolean(ratings[target]);
-    case 'answer': return Boolean(accepts?.includes('answer'));
+    case 'answer': return Boolean(accepts?.includes('answer') || (/^note:/.test(target) && index.answer(target)?.answer));
     case 'missing': return Boolean(accepts?.includes('cases')) && selection.get(target).level === 'high';
-    case 'overrule': return Boolean(accepts) && !accepts.includes('answer') && !index.answer(target)?.comment;
+    case 'overrule': return Boolean(accepts?.includes('verdict')) && !index.answer(target)?.comment;
     default: return true;
   }
 }

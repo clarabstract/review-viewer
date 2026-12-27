@@ -34,7 +34,7 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     version build solution
     revision { status started reason newChecks }
     reviewer { ...ReviewerFields }
-    notes { note kind level on name dom }
+    notes { note kind level on name dom asks }
     items { on type dom level casesCount }
     walkthrough
     findings { finding name dom level listId ignored }

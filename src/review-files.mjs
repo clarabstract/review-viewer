@@ -358,7 +358,8 @@ export function normalizeAnswer(targets, raw) {
   if (!isObject(raw)) throw new FileError('an answer must be a mapping');
   const found = findTarget(targets, raw);
   if (found.error) throw new FileError(found.error);
-  const allowed = found.target.accepts;
+  // `keeps`: what it no longer asks for but may still have on file, which a save sends back with the rest
+  const allowed = [...found.target.accepts, ...(found.target.keeps ?? [])];
   // the planner's outcome is never taken from here: the server carries it over (see carryOutcome)
   const fieldsIn = Object.keys(raw).filter((k) => ![...ADDRESS_FIELDS, ...PLANNER_FIELDS, ...SERVER_FIELDS, ...DERIVED_FIELDS, ...ATTENTION_FIELDS].includes(k));
   for (const k of fieldsIn) {

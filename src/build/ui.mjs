@@ -10,6 +10,12 @@ import { useCallback, useContext as useContext2, useEffect, useRef, useState } f
 // src/doc/context.mjs
 import { createContext, useContext } from "react";
 
+// src/select-review.mjs
+var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
+var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
+var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
+
 // src/document-data.mjs
 var entryDom = (entry) => typeof entry === "string" ? entry : entry.ref;
 var isOwn = (entry) => typeof entry === "string";
@@ -936,14 +942,6 @@ function Acts({ view, how }) {
 
 // src/ui/ItemState.jsx
 import { useContext as useContext10 } from "react";
-
-// src/select-review.mjs
-var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
-var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
-var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
-
-// src/ui/ItemState.jsx
 import { Fragment as Fragment4, jsx as jsx8, jsxs as jsxs6 } from "react/jsx-runtime";
 var useSelection = () => useContext10(ReviewContext)?.selection ?? null;
 var useStateOf = (target) => {
@@ -2756,9 +2754,11 @@ function ItemControls({ item, view, copy }) {
   const inPreview = usePlace() === "preview";
   if (!view?.known || inPreview) return null;
   const kind = item.target.slice(0, item.target.indexOf(":"));
+  const answerable = item.accepts.includes("answer") || Boolean(kind === "note" && view.answer?.answer);
+  if (kind === "note" && !answerable && !item.accepts.includes("verdict")) return view.outcome ? /* @__PURE__ */ jsx26(OutcomeBlock, { view }) : null;
   const Box2 = kind === "note" || !copy ? SAID[kind] ?? (item.accepts.includes("cases") ? ReqBox : null) : null;
   return /* @__PURE__ */ jsxs19(Fragment16, { children: [
-    Box2 && /* @__PURE__ */ jsx26(Box2, { view, answerable: item.accepts.includes("answer") }),
+    Box2 && /* @__PURE__ */ jsx26(Box2, { view, answerable }),
     kind !== "on" && view.outcome && /* @__PURE__ */ jsx26(OutcomeBlock, { view })
   ] });
 }
@@ -3313,7 +3313,7 @@ var REVIEW_FIELDS = (
     version build solution
     revision { status started reason newChecks }
     reviewer { ...ReviewerFields }
-    notes { note kind level on name dom }
+    notes { note kind level on name dom asks }
     items { on type dom level casesCount }
     walkthrough
     findings { finding name dom level listId ignored }
@@ -3720,7 +3720,7 @@ var PROGRESS_CSS = [
   ".pw-box > button:hover { background: var(--accent-tint); }",
   ".pw-go { flex: 0 1 15rem; min-width: 0; padding: 0 6px 0 14px; text-align: left; }",
   ".pw button.pw-go { color: var(--accent); font-weight: 600; }",
-  ".pw-go-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  ".pw-go-text { display: block; overflow-wrap: anywhere; }",
   ".pw-turn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; padding: 0; }",
   ".pw button.pw-turn { color: var(--accent); }",
   ".pw-pill { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 40px; padding: 5px 14px 5px 6px; border-radius: 0 21px 21px 0; }",
@@ -3758,7 +3758,8 @@ var PROGRESS_CSS = [
   ".pw-high { font-weight: 700; color: var(--accent); }",
   ".pw-on { overflow-wrap: anywhere; }",
   ".pw-answering { font-style: italic; }",
-  ".pw-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }",
+  // whole, however long: a name cut short doesn't say what it names
+  ".pw-name { display: block; overflow-wrap: anywhere; margin-top: 2px; }",
   ".pw-empty { margin: 0; padding: 12px; color: var(--muted); }",
   ".pw-foot { padding: 8px 12px; border-top: 1px solid var(--rule); }",
   ".pw-filter { min-height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }",
@@ -4398,11 +4399,11 @@ function hasBox({ target, box }, { index, selection, ratings }, items) {
     case "rating":
       return Boolean(ratings[target]);
     case "answer":
-      return Boolean(accepts?.includes("answer"));
+      return Boolean(accepts?.includes("answer") || /^note:/.test(target) && index.answer(target)?.answer);
     case "missing":
       return Boolean(accepts?.includes("cases")) && selection.get(target).level === "high";
     case "overrule":
-      return Boolean(accepts) && !accepts.includes("answer") && !index.answer(target)?.comment;
+      return Boolean(accepts?.includes("verdict")) && !index.answer(target)?.comment;
     default:
       return true;
   }

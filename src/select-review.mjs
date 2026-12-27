@@ -6,7 +6,8 @@
 //   selectReview(document, review) -> selection
 //
 // `document`: what can be decided, in the shape of the GraphQL Review: notes
-// ({ note, level }), items ({ on, level, casesCount }), findings ({ finding,
+// ({ note, level, asks }: asks false when it takes neither a verdict nor an
+// answer, so there is nothing to decide), items ({ on, level, casesCount }), findings ({ finding,
 // level, listId }), walkthrough ({ at, name }) and cards ({ target, holds }: the
 // items that hold others, or have no address). `review`: answers, and
 // attention's ratings, whose level wins over the document's. In the browser
@@ -125,6 +126,9 @@ const distinct = (list, idFor) => {
   return list.filter((e) => !seen.has(idFor(e)) && seen.add(idFor(e)));
 };
 
+// Whether a note that accepts these fields has anything to decide.
+export const noteAsks = (accepts) => !accepts || accepts.includes('verdict') || accepts.includes('answer');
+
 // A list or a review that is missing or null is empty.
 export function selectReview(document, review) {
   const doc = document ?? {};
@@ -150,9 +154,10 @@ export function selectReview(document, review) {
     const id = `note:${n.note}`;
     const a = answers.get(id);
     const level = rated.get(id) ?? n.level ?? null;
+    const asks = n.asks ?? noteAsks(n.accepts);
     const reworded = Boolean(a && a.verdict === 'accept' && a.outdated?.includes('verdict')) && level !== 'low';
     const decided = Boolean(a && (a.answer || ((a.verdict || a.outcome) && !reworded)));
-    if (add(id, level, decided ? 'decided' : level === 'low' ? 'skip' : 'open', reworded && !decided ? { because: 'reworded' } : {}).state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
+    if (add(id, level, decided ? 'decided' : level === 'low' || !asks ? 'skip' : 'open', reworded && !decided ? { because: 'reworded' } : {}).state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
   }
   noteRows.sort((a, b) => rank(a.level) - rank(b.level)); // stable: in page order within a level
 

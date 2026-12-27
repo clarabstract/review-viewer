@@ -176,7 +176,7 @@ export function answerRules(nonce = null) {
     'comment: <optional, last; may run over several lines>',
     '[[/proposal {id}]]',
     '',
-    'For an unresolved note, give `answer: <text>` as the only field (after note: if needed) instead of verdict and comment; for anything else, a comment alone. Leave out lines you don\'t need. The text is recorded exactly as written, without Markdown. Say in the reply itself what you propose and why.',
+    'For an unresolved note, give `answer: <text>` as the only field (after note: if needed) instead of verdict and comment (one with `decided-in` is decided somewhere else and takes only a comment); for anything else, a comment alone. Leave out lines you don\'t need. The text is recorded exactly as written, without Markdown. Say in the reply itself what you propose and why.',
     '',
     ...findDecisionRules(),
   ];

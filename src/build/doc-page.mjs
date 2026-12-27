@@ -10,6 +10,12 @@ import { useCallback, useContext as useContext2, useEffect, useRef, useState } f
 // src/doc/context.mjs
 import { createContext, useContext } from "react";
 
+// src/select-review.mjs
+var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
+var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
+var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
+
 // src/document-data.mjs
 var entryDom = (entry) => typeof entry === "string" ? entry : entry.ref;
 var isOwn = (entry) => typeof entry === "string";
@@ -930,14 +936,6 @@ function Acts({ view, how }) {
 
 // src/ui/ItemState.jsx
 import { useContext as useContext10 } from "react";
-
-// src/select-review.mjs
-var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
-var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
-var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
-
-// src/ui/ItemState.jsx
 import { Fragment as Fragment4, jsx as jsx8, jsxs as jsxs6 } from "react/jsx-runtime";
 var useSelection = () => useContext10(ReviewContext)?.selection ?? null;
 var useStateOf = (target) => {
@@ -2705,9 +2703,11 @@ function ItemControls({ item, view, copy }) {
   const inPreview = usePlace() === "preview";
   if (!view?.known || inPreview) return null;
   const kind = item.target.slice(0, item.target.indexOf(":"));
+  const answerable = item.accepts.includes("answer") || Boolean(kind === "note" && view.answer?.answer);
+  if (kind === "note" && !answerable && !item.accepts.includes("verdict")) return view.outcome ? /* @__PURE__ */ jsx26(OutcomeBlock, { view }) : null;
   const Box2 = kind === "note" || !copy ? SAID[kind] ?? (item.accepts.includes("cases") ? ReqBox : null) : null;
   return /* @__PURE__ */ jsxs19(Fragment16, { children: [
-    Box2 && /* @__PURE__ */ jsx26(Box2, { view, answerable: item.accepts.includes("answer") }),
+    Box2 && /* @__PURE__ */ jsx26(Box2, { view, answerable }),
     kind !== "on" && view.outcome && /* @__PURE__ */ jsx26(OutcomeBlock, { view })
   ] });
 }

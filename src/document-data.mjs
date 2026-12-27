@@ -19,6 +19,8 @@
 // already, as tokens (`lines`, an item's `codeLines`: highlight.mjs), and a
 // map is laid out (`drawn`: diagramData in review-doc.mjs).
 
+import { noteAsks } from './select-review.mjs';
+
 const DOCUMENT_ID = 'review-document';
 const open = () => `<script type="application/json" id="${DOCUMENT_ID}">`; // a function, so the browser bundle leaves it out
 
@@ -100,7 +102,7 @@ export function partsOf(document) {
   for (const { target, accepts, level = null, cases, listId = null } of Object.values(document.items)) {
     if (!target) continue;
     const key = target.slice(target.indexOf(':') + 1);
-    if (target.startsWith('note:')) parts.notes.push({ note: key, level: level ?? 'normal' });
+    if (target.startsWith('note:')) parts.notes.push({ note: key, level: level ?? 'normal', asks: noteAsks(accepts) });
     else if (target.startsWith('finding:')) parts.findings.push({ finding: key, level: level ?? 'normal', listId });
     else parts.items.push({ on: key, level, casesCount: cases && accepts.includes('cases') ? casesCount(cases) : null });
   }

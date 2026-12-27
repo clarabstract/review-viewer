@@ -62,7 +62,7 @@ import { NAME, ReviewerError, addReviewer, checkName, decidesAlone, listReviewer
 import { esc, isObject } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { documentIn, linkOf, withDocument } from './document-data.mjs';
-import { UNRECORDED, selectReview } from './select-review.mjs';
+import { UNRECORDED, noteAsks, selectReview } from './select-review.mjs';
 import { comeBack, commentSum, findingJudge, findingSum, keptDismissals, markOutdated, replyStatus, salvagedDismissals, stamp } from './finding-records.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
@@ -884,7 +884,7 @@ export async function startServer(dir, { adapter, host = null, port = 0, allowHo
       version: versionNow(version, targets, attention.items),
       // the code: a page served by other code is out of date, whatever the plan says
       build: buildOf(modules, readClientNow()),
-      notes: targets.notes.map(({ note, kind, level, on, name, dom }) => ({ note, kind, level, on, name, dom })),
+      notes: targets.notes.map(({ note, kind, level, on, name, dom, accepts }) => ({ note, kind, level, on, name, dom, asks: noteAsks(accepts) })),
       items: targets.items.map(({ on, type, dom, level, casesCount }) => ({ on, type, dom, level, casesCount })),
       walkthrough: walkthrough.map(({ what, info, ...w }) => w),
       findings: targets.findings.map(({ finding, name, dom, level, listId }) => ({ finding, name, dom, level, listId, ignored: ignored[`finding:${finding}`] ?? null })),

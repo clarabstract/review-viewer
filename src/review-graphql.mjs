@@ -114,7 +114,8 @@ export const typeDefs = /* GraphQL */ `
   type SeenMark { id: ID!, value: String! }
   input SeenMarkInput { id: ID!, value: String! }
 
-  type Note { note: ID!, kind: String, level: String, on: String, name: String, dom: String }
+  "asks: false when there is nothing to decide: it takes comments, but no verdict or answer."
+  type Note { note: ID!, kind: String, level: String, on: String, name: String, dom: String, asks: Boolean }
   "level: high, normal or low, null when unrated. casesCount: how many cases it has to tick, null when it takes no tick."
   type Item { on: ID!, type: String, dom: String, level: String, casesCount: Int }
   "listId: the target whose approval agrees with it (the list it is in), null when it is in none."

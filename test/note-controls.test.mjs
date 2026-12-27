@@ -494,3 +494,16 @@ test('Retry on a missing case adds or removes it in the list as it is by then', 
   await p.waitFor(() => own.querySelectorAll('.rv-missing li').length === 1, 'the case never went');
   assert.deepEqual(posts(p).at(-1), { on: 'req', missing: ['a link'] });
 });
+
+test('a question decided somewhere else has no box, unless an answer given before is there to take back', async () => {
+  const doc = docOf(STATE);
+  for (const s of doc.sections) for (const b of s.blocks) for (const i of b.items ?? []) if (i.target?.note === 'Q') i.accepts = ['comment'];
+  const state = { ...STATE, notes: [STATE.notes[0], { ...STATE.notes[1], asks: false }] };
+  const p = await page({ doc, state });
+  assert.ok(p.q('[data-target="note:Q"]'));
+  assert.equal(wrap(p, 'note:Q'), null);
+  assert.ok(wrap(p, 'note:A'));
+  const had = await page({ doc, state: { ...state, answers: [{ note: 'Q', answer: 'Sam does' }] } });
+  assert.equal(wrap(had, 'note:Q').querySelector('textarea').value, 'Sam does');
+  assert.equal(wrap(had, 'note:Q').querySelector('[data-verdict]'), null);
+});
