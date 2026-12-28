@@ -17,17 +17,22 @@ const some = (from, keys) => Object.fromEntries(keys.filter((k) => from[k] || fr
 const AREA = ['x', 'y', 'w', 'h'];
 
 // layoutGrid's result as plain data, with only what is drawn.
-const plainLayout = ({ width, height, frames, boxes, routes }) => ({
-  width: round(width),
-  height: round(height),
-  frames: [...frames.values()].map((f) => some(f, ['id', 'title', 'members', ...AREA])),
-  boxes: [...boxes.values()].map((b) => ({ ...some(b, ['id', 'name', 'outside', ...AREA]), ...(b.nameLines?.length > 1 ? { names: b.nameLines } : {}), lines: b.lines })),
-  routes: routes.map((r) => ({
-    ...some(r, ['keys', 'from', 'to', 'both', 'd', 'label']),
-    points: r.points.map((p) => some(p, ['x', 'y'])),
-    ...(r.label ? { labelAt: { ...some(r.labelAt, ['x', 'y']), box: some(r.labelAt.box, AREA) } } : {}),
-  })),
-});
+// `edgeHref(key)`: where the arrow of one connection links to, if anywhere; one drawn for several links nowhere.
+const plainLayout = ({ width, height, frames, boxes, routes }, edgeHref = () => null) => {
+  const hrefOf = (r) => (r.keys.length === 1 ? edgeHref(r.keys[0]) : null);
+  return {
+    width: round(width),
+    height: round(height),
+    frames: [...frames.values()].map((f) => some(f, ['id', 'title', 'members', ...AREA])),
+    boxes: [...boxes.values()].map((b) => ({ ...some(b, ['id', 'name', 'outside', ...AREA]), ...(b.nameLines?.length > 1 ? { names: b.nameLines } : {}), lines: b.lines })),
+    routes: routes.map((r) => ({
+      ...some(r, ['keys', 'from', 'to', 'both', 'd', 'label']),
+      points: r.points.map((p) => some(p, ['x', 'y'])),
+      ...(hrefOf(r) ? { href: hrefOf(r) } : {}),
+      ...(r.label ? { labelAt: { ...some(r.labelAt, ['x', 'y']), box: some(r.labelAt.box, AREA) } } : {}),
+    })),
+  };
+};
 
 // A map as data, from layoutGrid's result:
 //
@@ -38,7 +43,7 @@ const plainLayout = ({ width, height, frames, boxes, routes }) => ({
 // `cells` has the boxes for items, not the plain ones. ctx: { id,
 // componentsByKey: Map of { action, kind, purpose }, highlight?: [key],
 // noteCount(key), noteHref?(key) (else #<id>-notes), peek?(key) (the element
-// id the box previews), level?(key), href?(key) (else #component-<key>), label?, states? }
+// id the box previews), level?(key), href?(key) (else #component-<key>), edgeHref?(connection key), label?, states? }
 export function mapDiagram(layout, ctx) {
   const cells = {};
   for (const { key, outside } of layout.boxes.values()) {
@@ -51,7 +56,7 @@ export function mapDiagram(layout, ctx) {
       ...(count ? { notes: { count, href: ctx.noteHref?.(key) ?? `#${ctx.id}-notes`, peek: `${ctx.id}-notes-${key}` } } : {}),
     };
   }
-  return { kind: 'map', label: ctx.label ?? 'Component map', ...(ctx.states ? { states: true } : {}), highlight: [...(ctx.highlight ?? [])], layout: plainLayout(layout), cells };
+  return { kind: 'map', label: ctx.label ?? 'Component map', ...(ctx.states ? { states: true } : {}), highlight: [...(ctx.highlight ?? [])], layout: plainLayout(layout, ctx.edgeHref), cells };
 }
 
 // ---- Decision chart ------------------------------------------------------

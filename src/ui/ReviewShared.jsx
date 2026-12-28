@@ -97,8 +97,9 @@ export function ReviewShared({ children }) {
     retry(id, { change, opts }) {
       const draft = opts.box && drafts.now(opts.box.draft);
       setFails((f) => without(f, id));
-      if (opts.box && !draft) return undefined; // typed back to what is saved: nothing is left to send
-      const box = draft && { ...opts.box, text: draft.text };
+      // typed back to what is saved, or cancelled: nothing is left to send. A box sent as it was filled in never had a draft
+      if (opts.box && !draft && !opts.box.asFilled) return undefined;
+      const box = draft ? { ...opts.box, text: draft.text } : opts.box;
       if (box) onItsWay(drafts, box.draft, box.text);
       return save(id, change, { ...opts, box });
     },

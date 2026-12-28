@@ -75,3 +75,59 @@ test('a corrected rating draws the map again, with no reload', async ({ page }) 
   expect(await drawn()).not.toBe(before);
   expect(await page.evaluate(() => window.samePage)).toBe(true);
 });
+
+// A graph's arrows are links: a mouse on one previews it, and picks out the arrow and its boxes from the rest.
+const GRAPH = {
+  kind: 'graph',
+  peek: true,
+  boxes: ['doc', 'normal-one'].map((id) => ({ id: `requirement:${id}`, shape: 'build' })),
+  conns: [{ key: 'there', ref: 'requirement:doc', from: 'requirement:doc', to: 'requirement:normal-one' }, { key: 'back', ref: 'requirement:normal-one', from: 'requirement:normal-one', to: 'requirement:doc' }],
+};
+const graphPage = async (page) => {
+  const s = await serve({ ...PLAN, sections: [{ key: 'map', title: 'Map', blocks: [{ block: 'diagram', diagram: GRAPH }] }, ...PLAN.sections] });
+  await page.goto(s.url);
+  await ready(page);
+};
+
+test('an arrow of a graph previews what it stands for, by mouse and by keyboard, and a click goes there', async ({ page }, info) => {
+  test.skip(phone(info), 'a tap there opens the viewer');
+  await graphPage(page);
+  const [one, other] = [0, 1].map((n) => page.locator('.diagram a.edge-link').nth(n));
+  const preview = page.locator('[data-preview]');
+  const to = await one.getAttribute('href');
+  // a little off the line, and still on the arrow
+  const at = await one.locator('.edge-line').evaluate((p) => {
+    const { x, y } = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM());
+    return { x: x + 4, y };
+  });
+  await page.mouse.move(at.x, at.y);
+  await expect(preview).toBeVisible();
+  await expect(one).toHaveClass(/\blit\b/);
+  await expect(other).toHaveClass(/\bunlit\b/);
+  await expect(page.locator('.diagram a.box.lit')).toHaveCount(2);
+  await page.mouse.move(2, 2);
+  await expect(preview).toBeHidden();
+  await expect(other).not.toHaveClass(/unlit/);
+  await page.keyboard.press('Tab');
+  for (let i = 0; i < 60 && !await one.evaluate((n) => n === document.activeElement); i++) await page.keyboard.press('Tab');
+  await expect(preview).toBeVisible();
+  await expect(one).toHaveClass(/\blit\b/);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(() => hash(page)).toBe(to);
+});
+
+test('on a narrow screen an arrow of a graph is followed from the viewer', async ({ page }, info) => {
+  test.skip(!phone(info), 'for a narrow screen');
+  await graphPage(page);
+  await page.locator('.diagram').first().tap();
+  const arrow = page.locator('.rv-viewer a.edge-link').first();
+  const to = await arrow.getAttribute('href');
+  const at = await arrow.locator('.edge-line').evaluate((p) => {
+    const { x, y } = p.getPointAtLength(p.getTotalLength() / 2).matrixTransform(p.getScreenCTM());
+    return { x, y };
+  });
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(page.locator('.rv-viewer')).toHaveCount(0);
+  expect(await hash(page)).toBe(to);
+});

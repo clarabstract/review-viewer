@@ -14,7 +14,7 @@ const CHAR_W = 7.8;
 export const NAME_LINE = 16; // the second line of a wrapped box name
 // The widest a map is drawn before names wrap: the page's main column at a
 // 1400px window, so the map shows at full size there and its smallest text is 11px.
-const TARGET_W = 1040;
+export const TARGET_W = 1040;
 const SUB_CHAR_W = 6.1;
 const FRAME_UP = 26;
 const FRAME_DOWN = 10;
@@ -68,7 +68,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // A polyline, rendered with small rounded corners. `points` is what the
 // tests (and the label placer) look at; `d` is the SVG path.
-function toPath(raw) {
+export function toPath(raw) {
   const pts = raw.filter((p, i) => i === 0 || Math.hypot(p.x - raw[i - 1].x, p.y - raw[i - 1].y) > 0.5);
   let d = `M${fmt(pts[0].x)} ${fmt(pts[0].y)}`;
   const points = [pts[0]];
@@ -131,7 +131,9 @@ export function nameLines(name, width) {
   return best ? best.lines : [s];
 }
 // The narrowest a box can be and still show its name, on two lines if need be.
-const nameWidth = (name) => Math.max(...nameLines(name, 0).map((l) => l.length)) * CHAR_W + NAME_PAD;
+const narrowest = (name) => nameWidth(nameLines(name, 0));
+// How wide a box is for a name on these lines.
+export const nameWidth = (lines) => Math.max(...lines.map((l) => l.length)) * CHAR_W + NAME_PAD;
 
 // Cells: null is an empty cell; objects are {id, span, outside?, name?} or
 // {empty: true}.
@@ -202,7 +204,7 @@ export function layoutGrid(rowsIn, connsIn, { groups: groupsIn = [], subtitles =
   if (!boxW) {
     const need = (width) => Math.max(130, ...rows.flat().filter((c) => !c.empty).map((c) => Math.ceil((width(display(c)) - (c.span - 1) * COL_GAP) / c.span)));
     const oneLine = need((s) => s.length * CHAR_W + NAME_PAD);
-    const twoLines = need(nameWidth);
+    const twoLines = need(narrowest);
     const room = Math.floor((TARGET_W - 2 * MARGIN - (cols - 1) * COL_GAP) / cols);
     W = Math.max(twoLines, Math.min(oneLine, room));
   }

@@ -77,7 +77,7 @@ test('a verdict: pressed shows it and the note counts as done; pressed again tak
   assert.equal(p.q('#note-a').hasAttribute('data-rv-done'), false);
 });
 
-test('an overrule needs a comment: with none yet, nothing is saved until one is written in the box that opens; with one it saves at once', async () => {
+test('an overrule needs a comment: with none yet, nothing is saved until one is written in the box that opens', async () => {
   const p = await page({ before: shown });
   const w = () => wrap(p, 'note:A');
   w().querySelector('[data-verdict="overrule"]').click();
@@ -102,11 +102,78 @@ test('an overrule needs a comment: with none yet, nothing is saved until one is 
   [...wrap(r, 'note:A').querySelectorAll('[data-rv-overrule] button')].find((b) => b.textContent === 'Cancel').click();
   await r.waitFor(() => !wrap(r, 'note:A').querySelector('[data-rv-overrule]'), 'Cancel never closed it');
   assert.deepEqual(posts(r), []);
-  const q = await page({ before: shown, state: { ...STATE, answers: [{ note: 'A', comment: 'Why not B.' }] } });
-  wrap(q, 'note:A').querySelector('[data-verdict="overrule"]').click();
-  await q.waitFor(() => wrap(q, 'note:A').querySelector('[data-rv-state]').textContent === 'Overruled', 'the overrule never showed');
-  assert.deepEqual(posts(q), [{ note: 'A', comment: 'Why not B.', verdict: 'overrule' }]);
-  assert.equal(wrap(q, 'note:A').querySelector('[data-rv-overrule]'), null);
+});
+
+test('Overrule always opens its box, with what was said before in it; once overruled, what was said shows, to edit or take back', async () => {
+  const p = await page({ before: shown, state: { ...STATE, answers: [{ note: 'A', comment: 'Why not B.' }] } });
+  const w = () => wrap(p, 'note:A');
+  const box = () => w().querySelector('[data-rv-overrule] textarea');
+  const press = (name) => [...w().querySelectorAll('button')].filter((b) => b.textContent === name).at(-1).click();
+  press('Overrule');
+  await p.waitFor(box, 'the overrule box never opened');
+  assert.equal(box().value, 'Why not B.');
+  assert.equal(box().ownerDocument.activeElement, box(), 'typing starts in it');
+  assert.deepEqual(posts(p), [], 'nothing saved yet');
+  press('Overrule');
+  await p.waitFor(() => w().querySelector('[data-rv-instead]'), 'what was said never showed');
+  assert.deepEqual(posts(p), [{ note: 'A', comment: 'Why not B.', verdict: 'overrule' }]);
+  assert.equal(w().querySelector('[data-rv-instead] blockquote').textContent, 'Why not B.');
+  assert.equal(box(), null);
+  // Edit and Overrule open the same box
+  for (const [name, text] of [['Edit', 'Pick B.'], ['Overrule', 'Pick C.']]) {
+    const was = w().querySelector('[data-rv-instead] blockquote').textContent;
+    press(name);
+    await p.waitFor(box, `${name} never opened the box`);
+    assert.equal(box().value, was);
+    assert.equal(w().querySelector('[data-rv-state]').textContent, 'Overruled', 'it stays overruled meanwhile');
+    p.type(box(), text);
+    press('Save');
+    await p.waitFor(() => w().querySelector('[data-rv-instead] blockquote')?.textContent === text, 'the edit never showed');
+    assert.deepEqual(posts(p).at(-1), { note: 'A', comment: text, verdict: 'overrule' });
+  }
+  press('Take back overrule');
+  await p.waitFor(() => w().querySelector('[data-rv-state]').textContent === 'Not decided', 'the overrule never went');
+  assert.deepEqual(posts(p).at(-1), { note: 'A', comment: 'Pick C.' });
+  assert.equal(w().querySelector('[data-rv-instead]'), null);
+});
+
+test('Cancel drops what was typed in the overrule box, and it opens again with what is saved', async () => {
+  const p = await page({ before: shown, state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule', comment: 'Pick B.' }] } });
+  const w = () => wrap(p, 'note:A');
+  const box = () => w().querySelector('[data-rv-overrule] textarea');
+  const press = (name) => [...w().querySelectorAll('button')].find((b) => b.textContent === name).click();
+  press('Edit');
+  await p.waitFor(box, 'the box never opened');
+  p.type(box(), 'Pick C, no');
+  await p.waitFor(() => keptDraft(p.w, 'note:A|overrule') === 'Pick C, no', 'the draft was never kept');
+  press('Cancel');
+  await p.waitFor(() => w().querySelector('[data-rv-instead]'), 'Cancel never closed it');
+  assert.equal(keptDraft(p.w, 'note:A|overrule'), null);
+  press('Edit');
+  await p.waitFor(box, 'the box never opened again');
+  assert.equal(box().value, 'Pick B.');
+  assert.deepEqual(posts(p), []);
+});
+
+test('an overrule typed and not saved is in its box after a reload, which does not take the focus', async () => {
+  const p = await page({
+    before: (w) => {
+      shown(w);
+      w.sessionStorage.setItem(`review-drafts:${w.location.pathname}`, JSON.stringify({ 'note:A|overrule': { text: 'Pick C', base: '', about: 'x' } }));
+    },
+  });
+  const box = () => wrap(p, 'note:A').querySelector('[data-rv-overrule] textarea');
+  await p.waitFor(box, 'the box never showed');
+  assert.equal(box().value, 'Pick C');
+  assert.notEqual(p.w.document.activeElement, box());
+});
+
+test('an overrule recorded with nothing said asks for it', async () => {
+  const p = await page({ state: { ...STATE, answers: [{ note: 'A', verdict: 'overrule' }] } });
+  const said = wrap(p, 'note:A').querySelector('[data-rv-instead]');
+  assert.match(said.textContent, /Nothing said yet/);
+  [...said.querySelectorAll('button')].find((b) => b.textContent === 'Say what').click();
+  await p.waitFor(() => wrap(p, 'note:A').querySelector('[data-rv-overrule] textarea'), 'the box never opened');
 });
 
 test('a choice reworded since it was accepted says so, with neither button pressed; Accept accepts it as it reads now', async () => {
@@ -403,6 +470,20 @@ test('Retry saves the answer as the box has it now, not as it was when the save 
   assert.equal(box.value, 'The data team');
   assert.equal(retryOf(p, 'note:Q'), undefined);
   assert.equal(keptDraft(p.w, 'note:Q|answer'), null, 'nothing is left unsaved');
+});
+
+test('Retry sends an overrule whose box was sent as it was filled in', async () => {
+  const p = await page({ state: { ...STATE, answers: [{ note: 'A', comment: 'Why not B.' }] } });
+  const w = () => wrap(p, 'note:A');
+  const press = (name) => [...w().querySelectorAll('button')].filter((b) => b.textContent === name).at(-1).click();
+  press('Overrule');
+  await p.waitFor(() => w().querySelector('[data-rv-overrule]'), 'the box never opened');
+  p.server.offline = true;
+  press('Overrule');
+  await failed(p, 'note:A');
+  retryOf(p, 'note:A').click();
+  await p.waitFor(() => w().querySelector('[data-rv-instead]'), 'the retry was never saved');
+  assert.deepEqual(posts(p), [{ note: 'A', comment: 'Why not B.', verdict: 'overrule' }]);
 });
 
 test('"Saved" is said only of what the server has: not of text typed or cleared while the save was on its way, nor after another save replaced it', async () => {

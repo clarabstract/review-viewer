@@ -13,7 +13,7 @@
 // saved keeps its text when the state comes back, in every place the target
 // is shown and over a reload (drafts.jsx).
 
-import { useActionState, useCallback, useContext, useEffect, useId, useState } from 'react';
+import { useActionState, useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { ActionsContext, DraftsContext, OffContext, ReviewContext } from '../doc/context.mjs';
 import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
@@ -21,7 +21,7 @@ import { isSendKey, keyHint } from '../live/keys.mjs';
 import { useLive } from '../live/live-context.mjs';
 import { UNRECORDED, reviewedNow } from '../select-review.mjs';
 import { Square, SquareCheckBig, SquareMinus } from 'lucide-react';
-import { CHOOSE_FIRST, NewerSaved, asKept, onItsWay, useDraft } from './drafts.jsx';
+import { CHOOSE_FIRST, NewerSaved, asKept, dropped, onItsWay, useDraft } from './drafts.jsx';
 
 // A tick counts only for the cases as they read when it was made; the server says when they have changed since (casesChanged).
 const changedText = (a) => (a.casesChanged === 'unrecorded'
@@ -75,15 +75,27 @@ function said({ box, saved, fresh, sending, result, landed, fail }) {
 // what is saved there, out of the entry, for a box that shows it; `fresh`: the
 // box starts empty all the same. `about`: what is typed there, in words,
 // before what it is on. `draft`: the key it is kept under (drafts.jsx).
-// `spot`: what a jump to the box calls it.
-function TextBox({ view, label, button, change, check = () => '', onSaved, savedIn = null, about, single = false, fresh = false, draft, className = '', answer = false, spot = null }) {
+// `spot`: what a jump to the box calls it. `opened`: a press just asked for
+// the box, so typing starts in it, after what it holds.
+function TextBox({ view, label, button, change, check = () => '', onSaved, savedIn = null, about, single = false, fresh = false, draft, className = '', answer = false, spot = null, opened = false }) {
   const off = useContext(OffContext);
   const { save } = useContext(ActionsContext);
   const drafts = useContext(DraftsContext);
   const id = `rv-${useId()}`;
   const saved = savedIn ? savedIn(view.answer ?? {}) ?? '' : null;
   const box = useDraft(draft, saved, { fresh, about: () => `${about} ${view.name}` });
-  const ref = useSpot([spot]);
+  const spotted = useSpot([spot]);
+  const el = useRef(null);
+  const ref = useMemo(() => (n) => {
+    el.current = n;
+    return spotted(n);
+  }, [spotted]);
+  const start = useEffectEvent(() => {
+    if (!opened) return;
+    el.current.focus({ preventScroll: true });
+    el.current.setSelectionRange(el.current.value.length, el.current.value.length);
+  });
+  useEffect(() => start(), []);
   // the same box elsewhere on the page follows what is typed in this one at the next pause, so a key lays out one box
   const [inUse, setInUse] = useState(false);
   const [caughtUp, setCaughtUp] = useState(box.text);
@@ -98,7 +110,7 @@ function TextBox({ view, label, button, change, check = () => '', onSaved, saved
     onSaved?.();
   };
   const [result, send, sending] = useActionState(async (_was, text) => {
-    const error = await save(view.target, null, { box: { draft, text, change, check, savedIn, onSaved: done } });
+    const error = await save(view.target, null, { box: { draft, text, change, check, savedIn, onSaved: done, asFilled: !drafts.now(draft) } });
     return { text, error };
   }, null);
   // what is in the box when it is called; the same function from key to key, since React writes a new one to the page
@@ -181,7 +193,17 @@ export function NoteBox({ view, answerable }) {
   const a = view.answer || {};
   const reworded = view.because === 'reworded'; // accepted, but not as it reads now
   const verdictNow = reworded ? null : a.verdict;
-  const [asking, setAsking] = useState(false); // Overrule pressed with no comment yet: its comment box shows
+  const [asking, setAsking] = useState(false); // Overrule or Edit pressed: the box for what to do instead shows
+  const drafts = useContext(DraftsContext);
+  const draft = `${id}|overrule`;
+  const typing = Boolean(drafts.useDraftOf(draft)); // and while something typed there isn't saved, after a reload too
+  const open = asking || typing;
+  const overrule = useRef(null);
+  // the box goes; focus, if it was in there, goes to the button that opens it again
+  const close = () => {
+    if (document.activeElement?.closest('[data-rv-overrule]')) overrule.current?.focus({ preventScroll: true });
+    setAsking(false);
+  };
   if (answerable) {
     return (
       <Wrap view={view} cls="rv-note">
@@ -191,37 +213,45 @@ export function NoteBox({ view, answerable }) {
   }
   const verdict = (v) => {
     const same = verdictNow === v;
-    // an overrule says what instead: with no comment yet, nothing is saved until one is written in the box that opens
-    if (v === 'overrule' && !same && !a.comment) { setAsking(true); return; }
     setAsking(false);
     if (v === 'accept' && !same) judge(id, v); // it is of the wording this page shows
-    else save(id, { verdict: same ? '' : v }); // pressing it again takes the verdict back
+    else save(id, { verdict: same ? '' : v }); // Accept pressed again takes it back; an overrule has a button for that
   };
   const skipped = view.state === 'skip';
+  const overruled = verdictNow === 'overrule';
   return (
     <Wrap view={view} cls="rv-note">
       {skipped ? <p className="rv-skip" data-rv-skip="">Rated Skip: goes ahead as chosen unless you overrule it</p> : null}
       <div className="rv-row" role="group" aria-label="Verdict">
         <Sender data-verdict="accept" aria-pressed={String(verdictNow === 'accept')} onClick={() => verdict('accept')}>Accept</Sender>
-        <Sender data-verdict="overrule" aria-pressed={String(verdictNow === 'overrule')} onClick={() => verdict('overrule')}>Overrule</Sender>
+        <Sender ref={overrule} data-verdict="overrule" aria-pressed={String(overruled)} aria-expanded={String(open)} onClick={() => setAsking(true)}>Overrule</Sender>
         <span className="rv-state" data-rv-state="" aria-live="polite">{reworded ? 'Changed since you accepted it: accept it again, or overrule it' : a.verdict === 'accept' ? 'Accepted' : a.verdict === 'overrule' ? 'Overruled' : 'Not decided'}</span>
       </div>
-      {/* there until it is saved: the verdict shows at once, and goes back if the save fails */}
-      {asking ? (
+      {/* an overrule says what to do instead. Pressing Overrule only ever opens the box, with what was said before in it:
+          the box is what saves. It is there until that is saved: the verdict shows at once, and goes back if the save fails */}
+      {open ? (
         <div className="rv-overrule" data-rv-overrule="">
           <TextBox
             view={view}
-            label="To overrule, say what to do instead"
-            button="Overrule"
-            fresh
+            label={overruled ? 'What to do instead' : 'To overrule, say what to do instead'}
+            button={overruled ? 'Save' : 'Overrule'}
             about="What to do instead of"
             savedIn={(x) => x.comment}
-            draft={`${id}|overrule`}
+            draft={draft}
             check={(text) => (text.trim() ? '' : 'Say what to do instead first: an overrule needs it.')}
             change={(text) => ({ verdict: 'overrule', comment: text.trim() })}
-            onSaved={() => setAsking(false)}
+            onSaved={close}
+            opened={asking}
           />
-          <button type="button" className="rv-btn rv-small" onClick={() => setAsking(false)}>Cancel</button>
+          <button type="button" className="rv-btn rv-small" onClick={() => { drafts.change(draft, dropped); close(); }}>Cancel</button>
+        </div>
+      ) : overruled ? (
+        <div className="rv-instead" data-rv-instead="">
+          {a.comment ? <blockquote>{a.comment}</blockquote> : <p>Nothing said yet about what to do instead.</p>}
+          <div className="rv-row">
+            <button type="button" className="rv-btn rv-small" onClick={() => setAsking(true)}>{a.comment ? 'Edit' : 'Say what'}</button>
+            <Sender className="rv-btn rv-small" onClick={() => verdict('overrule')}>Take back overrule</Sender>
+          </div>
         </div>
       ) : null}
     </Wrap>

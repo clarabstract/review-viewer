@@ -10,7 +10,7 @@
 //   onFollow  called when a link in it is followed
 
 import { EyeOff } from 'lucide-react';
-import { Fragment, useMemo } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { HEAD_ICON, HEAD_LINE, HEAD_W, LABEL_LINE, layoutFlow } from '../diagrams.mjs';
 import { NAME_LINE, fmt } from '../map-layout.mjs';
 import { useDocument, usePlaces } from './context.mjs';
@@ -67,6 +67,9 @@ function useBoxPreview({ peek, href, previews, onFollow }, tap) {
   return usePreview(dom ? { dom } : null, { tap, big: true, to: idIn(href), onClick: onFollow });
 }
 
+// Two sets of handlers as one: where both have a handler, each is called.
+const both = (a, b) => ({ ...a, ...Object.fromEntries(Object.entries(b).map(([k, f]) => [k, a?.[k] ? (e) => { a[k](e); f(e); } : f])) });
+
 // ---- Map -----------------------------------------------------------------
 
 function Shape({ box: { x, y, w, h }, shape }) {
@@ -119,12 +122,12 @@ function KindLine({ box, kind, shape }) {
   );
 }
 
-// A box for an item: a link to it.
-function ItemBox({ box, cell, dim, previews, onFollow }) {
+// A box for an item: a link to it. `lit`: an arrow at it is pointed at; `light`: the handlers that light its own arrows.
+function ItemBox({ box, cell, dim, lit, light, previews, onFollow }) {
   const { shape = '', kind, about, level = 'normal', href, peek } = cell;
   const preview = useBoxPreview({ peek, href, previews, onFollow });
   return (
-    <a href={href} className={cls('box', level !== 'normal' && `lvl-${level}`, dim && 'dim')} {...preview}>
+    <a href={href} className={cls('box', level !== 'normal' && `lvl-${level}`, dim && 'dim', lit && 'lit')} {...both(light, preview)}>
       <title>{about ? `${box.id}: ${about}` : box.id}</title>
       <Shape box={box} shape={shape} />
       <BoxText box={box} className="box-key" nameY={23} />
@@ -173,6 +176,20 @@ const Edge = ({ route: { points, d, both }, title, dim }) => (
   </g>
 );
 
+// An arrow that is a link to what it stands for, and previews it.
+// `on`: whether it is lit (true), or something else is (false); null when nothing is.
+function EdgeLink({ route: { points, d, both: twoWay, href }, name, on, light, previews, onFollow }) {
+  const preview = useBoxPreview({ peek: idIn(href), href, previews, onFollow });
+  return (
+    <a href={href} className={cls('edge edge-link', on === true && 'lit', on === false && 'unlit')} aria-label={name} {...both(light, preview)}>
+      <path className="edge-reach" d={d} fill="none" />
+      <path className="edge-line" d={d} fill="none" />
+      <ArrowHead tip={points.at(-1)} from={points.at(-2)} />
+      {twoWay && <ArrowHead tip={points[0]} from={points[1]} />}
+    </a>
+  );
+}
+
 const EdgeLabel = ({ text, at: { x, y, box }, dim }) => (
   <g className={cls('edge-label-group', dim && 'dim')}>
     <Rect x={box.x} y={box.y} w={box.w} h={box.h} rx={3} className="label-bg" />
@@ -192,6 +209,15 @@ export function ComponentMap({ layout, cells, highlight = [], states = false, la
   const titleOf = (id) => frameOf.get(id)?.title ?? boxOf.get(id)?.name ?? id;
   const edges = routes.map((route) => ({ route, dim: dimmed([...members(route.from), ...members(route.to)]) }));
   const links = { previews, onFollow };
+  // what is pointed at or has focus, on a map whose arrows are links: an arrow lights itself and its boxes, a box its arrows
+  const [pointed, setPointed] = useState(null);
+  const [focused, setFocused] = useState(null);
+  const at = pointed ?? focused;
+  const linked = routes.some((r) => r.href);
+  const light = (what) => (linked ? { onPointerEnter: () => setPointed(what), onPointerLeave: () => setPointed(null), onFocus: () => setFocused(what), onBlur: () => setFocused(null) } : null);
+  const lights = (r) => at.route === r || at.box === r.from || at.box === r.to;
+  const anyLit = at != null && routes.some(lights);
+  const onOf = (r) => (anyLit ? lights(r) : null);
   return (
     <Canvas className="map" label={label} width={layout.width} height={layout.height} size={size}>
       {frames.map((f) => (
@@ -199,13 +225,16 @@ export function ComponentMap({ layout, cells, highlight = [], states = false, la
           <Rect x={f.x} y={f.y} w={f.w} h={f.h} rx={8} />
         </g>
       ))}
-      {edges.map(({ route, dim }, i) => (
-        <Edge key={i} route={route} dim={dim} title={`${route.keys.join(', ')}: ${titleOf(route.from)} to ${titleOf(route.to)}`} />
-      ))}
+      {edges.map(({ route, dim }, i) => {
+        const name = `${route.keys.join(', ')}: ${titleOf(route.from)} to ${titleOf(route.to)}`;
+        return route.href
+          ? <EdgeLink key={i} route={route} name={name} on={onOf(route)} light={light({ route })} {...links} />
+          : <Edge key={i} route={route} dim={dim} title={name} />;
+      })}
       {boxes.map((box) => {
         const dim = dimmed([box.id]);
         const cell = cells[box.id];
-        return cell ? <ItemBox key={box.id} box={box} cell={cell} dim={dim} {...links} /> : <PlainBox key={box.id} box={box} states={states} dim={dim} />;
+        return cell ? <ItemBox key={box.id} box={box} cell={cell} dim={dim} lit={Boolean(at?.route && [at.route.from, at.route.to].includes(box.id))} light={light({ box: box.id })} {...links} /> : <PlainBox key={box.id} box={box} states={states} dim={dim} />;
       })}
       {/* over the boxes and arrows: titles, labels and marks */}
       {frames.map((f) => (

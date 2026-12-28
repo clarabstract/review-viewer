@@ -5,6 +5,7 @@
 // adapter of one.
 
 import { decisionDiagram, mapDiagram } from './diagrams.mjs';
+import { layoutGraph } from './graph-layout.mjs';
 import { layoutGrid } from './map-layout.mjs';
 import { rateDoc, withRatings } from './attention.mjs';
 import { codeParts } from './doc-comments.mjs';
@@ -157,12 +158,15 @@ const STATES_LEGEND = [['states', 'a state'], ['arrows', 'can change to'], ['bot
 // { id, shape, ref?, kind?, title?, level?, peek?, notes?: { count, href? } },
 // named by its id, linking to the item `ref` (else `id`) names, with that
 // item's level unless it has its own. conns are { key, from, to, label?,
-// both? } between cell ids; `layout` (map-layout.mjs's layoutGrid result)
-// replaces laying the cells out here. `highlight`: the ids in focus, the
+// both?, ref? } between cell ids; one with a `ref`, the id of an item on the
+// page, is a link to that item and previews it. `layout` (map-layout.mjs's
+// layoutGrid result) replaces laying the cells out here. `highlight`: the ids in focus, the
 // rest dimmed. `peek`: boxes preview their items (a cell's own `peek`, an
 // element id, wins). `legend`: labels for the
 // encodings, as { arrows, both, frames, build, modify, reuse, external,
 // outside, states, high, low, notes, dim, key? }; the key lists those used.
+// A `graph` is a map nobody has laid out: `boxes` is a plain list of the same
+// cells, and graph-layout.mjs decides where each goes.
 // A `flow` diagram: { kind: 'flow', steps: [{ from, to, label }], peek?,
 // label?, caption }, each end { ref } (an item) or { name, peek? }.
 // A `decision` chart: { kind: 'decision', questions: [{ id, ask, yes, no }],
@@ -190,11 +194,14 @@ export function diagramData(diagram, id = 'diagram', { links = new Map(), levelO
   }
   if (diagram.kind === 'decision') return decisionDiagram(diagram);
   const states = diagram.kind === 'states';
-  const cells = (diagram.layers ?? []).flat().filter((c) => c && !c.empty && c.id != null);
+  const cells = (diagram.kind === 'graph' ? diagram.boxes ?? [] : (diagram.layers ?? []).flat()).filter((c) => c && !c.empty && c.id != null);
   const boxes = new Map(cells.filter((c) => c.shape != null).map((c) => [c.id, c]));
   const layers = (diagram.layers ?? []).map((row) => row.map((c) => (!c ? { empty: true } : c.shape != null ? { id: c.id, span: c.span } : { ...c, outside: true })));
   const subtitles = diagram.subtitles instanceof Map ? diagram.subtitles : new Map(Object.entries(diagram.subtitles ?? {}));
-  const layout = diagram.layout ?? layoutGrid(layers, diagram.conns ?? [], { groups: diagram.groups ?? [], subtitles });
+  const layout = diagram.layout ?? (diagram.kind === 'graph'
+    ? layoutGraph(cells.map((c) => (c.shape != null ? { id: c.id } : { ...c, outside: true })), diagram.conns ?? [])
+    : layoutGrid(layers, diagram.conns ?? [], { groups: diagram.groups ?? [], subtitles }));
+  const linked = new Map((diagram.conns ?? []).filter((c) => links.has(c.ref)).map((c) => [c.key, `#${domOf(c.ref)}`]));
   const refOf = (k) => boxes.get(k)?.ref ?? k;
   const map = mapDiagram(layout, {
     id,
@@ -207,6 +214,7 @@ export function diagramData(diagram, id = 'diagram', { links = new Map(), levelO
     peek: (k) => peekOf(refOf(k), boxes.get(k)?.peek),
     level: (k) => boxes.get(k)?.level ?? levelOf(refOf(k)),
     href: (k) => `#${domOf(refOf(k))}`,
+    edgeHref: (k) => linked.get(k),
   });
   const labels = diagram.legend;
   if (labels) return { ...map, key: labels.key ?? 'Key', legend: LEGEND_ORDER.filter((k) => labels[k] != null).map((k) => [k, labels[k]]) };
@@ -593,6 +601,15 @@ svg .plain-name { font: 13px var(--sans); fill: currentColor; }
 svg .box-sub { font: 11.5px var(--sans); fill: var(--muted); }
 svg .edge path { stroke: currentColor; stroke-width: 1.4; }
 svg .head { fill: currentColor; }
+svg .edge-link { cursor: pointer; color: var(--muted); outline: none; }
+/* a wide, unseen line under the thin one, so an arrow is easy to point at */
+svg .edge-link .edge-reach { stroke: transparent; stroke-width: 13; pointer-events: stroke; }
+svg .edge-link.lit { color: var(--accent); }
+svg .edge-link.lit .edge-line { stroke-width: 2.8; }
+svg .edge-link.unlit { opacity: 0.25; }
+svg .edge-link:focus-visible { color: var(--accent); opacity: 1; }
+svg .edge-link:focus-visible .edge-line { stroke-width: 2.8; }
+svg .box.lit .shape { stroke: var(--accent); }
 svg .edge-label { font: 12px var(--sans); fill: currentColor; }
 svg .label-bg { fill: var(--surface); stroke: var(--rule); stroke-width: 0.8; }
 svg .frame rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.2; }
