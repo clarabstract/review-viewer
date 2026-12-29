@@ -74,7 +74,9 @@ test('a specialist\'s decision stands without the reviewer, until they correct i
   // one the specialist decided its part of goes by its level: only the rest is rated
   const part = { state: 'cant-decide', decision: 'only the owner may cancel' };
   assert.equal(with_({ page: 'low', specialistState: part }).state, 'skip');
-  assert.equal(with_({ page: 'normal', specialistState: part }).because, 'level');
+  assert.equal(with_({ page: 'normal', specialistState: part }).because, 'maybe');
+  assert.equal(with_({ page: 'high', specialistState: part }).because, 'level');
+  assert.equal(with_({ page: 'normal', specialistState: null, holds: 'x' }).because, 'doubt');
   assert.equal(with_({ page: 'low', specialistState: { ...part, decision: ' ' } }).because, 'undecided');
   assert.equal(with_({ page: 'low', specialistState: part, holds: 'x' }).because, 'doubt');
   assert.equal(with_({ page: 'low', specialistState: null, holds: 'x' }).state, 'open');
@@ -169,7 +171,7 @@ const does = async (dir, over = {}) => {
 test('findings: what goes ahead and what waits, for every way a finding can stand', async () => {
   const all = (d, waiting) => ({ look: d, maybe: d, skip: d, shut: d, waiting, problems: [] });
   assert.deepEqual(await does(folder({ levels: { look: 'skip', maybe: 'skip', skip: 'skip', shut: 'skip' } })), all('go', 0), 'all Skip');
-  assert.deepEqual(await does(folder()), { look: 'wait', maybe: 'wait', skip: 'go', shut: 'wait', waiting: 3, problems: [] }, 'mixed');
+  assert.deepEqual(await does(folder()), { look: 'wait', maybe: 'go', skip: 'go', shut: 'wait', waiting: 2, problems: [] }, 'mixed');
   assert.deepEqual(await does(folder({ levels: { skip: 'skip' } })), { look: 'wait', maybe: 'wait', skip: 'go', shut: 'wait', waiting: 3, problems: [] }, 'some unrated');
   assert.deepEqual(await does(folder({ levels: {} })), all('wait', 4), 'unrated');
   assert.deepEqual(await does(folder({ answers: [{ at: 'findings', verdict: 'accept' }, { finding: 'shut', verdict: 'overrule' }] })), { look: 'go', maybe: 'go', skip: 'go', shut: 'dismissed', waiting: 0, problems: [] }, 'approved');
@@ -180,18 +182,18 @@ test('findings: what goes ahead and what waits, for every way a finding can stan
   assert.equal((await does(folder({ answers: [{ finding: 'skip', outcome: 'I disagree.', status: 'not-fixed' }] }))).skip, 'wait', 'handed back');
   // a correction moves one either way, as on the page
   const corrected = await does(folder({ answers: [{ finding: 'skip', factors: { decided: 'no', impact: 'high' } }, { finding: 'look', factors: { decided: 'yes' } }] }));
-  assert.deepEqual([corrected.skip, corrected.look, corrected.waiting], ['wait', 'go', 3]);
+  assert.deepEqual([corrected.skip, corrected.look, corrected.waiting], ['wait', 'go', 2]);
 });
 
 test('findings: one routed to a specialist waits for it, and what it decided goes ahead before anything is rated again', async () => {
   const over = { shut: { specialist: 'security', route: 'specialist:security' }, skip: { specialist: 'security', route: 'specialist:security' } };
   const before = await does(folder({ over }));
-  assert.deepEqual([before.shut, before.skip, before.waiting], ['specialist', 'specialist', 2]);
+  assert.deepEqual([before.shut, before.skip, before.waiting], ['specialist', 'specialist', 1]);
   const decided = { 'finding:shut': { origin: 'specialist', specialist: 'security', decision: 'Upheld', why: 'w', date: '2026-12-15', of: sumOf('shut') } };
   const there = folder({ over, provenance: decided });
   const r = await findingsNow(there, { adapter, ...people(there) });
   assert.deepEqual(r.findings.find((f) => f.id === 'shut'), { id: 'shut', what: 'a code finding', does: 'go', why: 'decided by the security specialist: do what the decision on record says', of: sumOf('shut'), finished: false, logged: false, decision: null, ignored: null, unanswered: false, comment: null, commentSum: null, questions: [] });
-  assert.deepEqual([r.waiting, r.specialists], [2, 1]);
+  assert.deepEqual([r.waiting, r.specialists], [1, 1]);
   const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' }, of: sumOf('skip') } };
   assert.equal((await does(folder({ over, provenance: held }))).skip, 'wait');
 });

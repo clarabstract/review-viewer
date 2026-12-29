@@ -276,8 +276,8 @@ Says where each finding stands, from the page's own selection, for whoever works
 
 | Word | Means |
 | --- | --- |
-| `GO` | It may be worked on now: rated Skip, decided by a specialist (do what its decision on record says), or agreed by the reviewer |
-| `WAIT` | It waits for the reviewer: rated Look or Maybe, not rated, its specialist's decision needs their approval, an outcome handed it back (`not-fixed`, or no status), what they decided was about an earlier wording, it is rated Skip only because the rater says it was decided and no such decision is on record, or their dismissal has gone from `review/answers.yaml` |
+| `GO` | It may be worked on now: rated Skip or Maybe, decided by a specialist (do what its decision on record says), or agreed by the reviewer |
+| `WAIT` | It waits for the reviewer: rated Look, not rated, its specialist's decision needs their approval, an outcome handed it back (`not-fixed`, or no status), what they decided was about an earlier wording, it is rated Skip only because the rater says it was decided and no such decision is on record, or their dismissal has gone from `review/answers.yaml` |
 | `ANSWER` | The reviewer's comment or question has no answer yet, whatever its level, also on a finished finding. Answer a comment with `outcome --answers <sum>`, the sum its `COMMENT` line gives, and a question with `reply`, and do nothing else on it first. An outcome without `--status` leaves it as it stood; `--status not-fixed` hands it back to them. Without that sum, or when the comment was edited since, the outcome is saved, the comment still needs an answer, and the `outcome` command says so |
 | `SPECIALIST` | It waits for the specialist it is routed to |
 | `UNDO` | The reviewer dismissed it after it was fixed: take the fix back, then write an outcome without a status |

@@ -354,6 +354,8 @@ function findingView(id, ref, item, { rate, judge, entry, corrections, decision 
   // the part a specialist decided goes ahead without the reviewer too, so it takes one that decides alone
   if ((specialistNow?.state === 'decided' || decidedPart(specialistNow)) && !alone && !settled) specialistNow = { ...specialistNow, state: 'needs-approval' };
   let now;
+  // one rated Maybe goes ahead too, so a rule that makes do with a missing factor isn't enough
+  if (Object.entries(correctedFactors(item, corrections)).some(([k, v]) => !FACTOR_VALUES[k].includes(v))) return null;
   try {
     now = rate(correctedFactors(item, corrections), { specialist, specialistCantDecide: Boolean(specialist) && specialistNow?.state === 'cant-decide' });
   } catch {

@@ -1987,6 +1987,7 @@ const DOES = {
   approval: ['wait', () => 'the specialist\u2019s decision needs the reviewer\u2019s approval'],
   undecided: ['wait', () => 'the specialist couldn\u2019t decide'],
   doubt: ['wait', (t, r) => r.holds],
+  maybe: ['go', () => 'rated Maybe: the reviewer can still decide it on the page'],
   level: ['wait', (t, r) => `rated ${LEVEL_LABEL[r.level] ?? r.level}`],
 };
 

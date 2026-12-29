@@ -64,7 +64,7 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 // fix that didn't hold: what the server marked as outdated (`outdated`,
 // finding-records.mjs) doesn't count, nor what it hasn't looked at (no
 // `outdated` at all). When in doubt it waits: a finding goes
-// ahead without the reviewer only when it is rated Skip, or a specialist that
+// ahead without the reviewer only when it is rated Skip or Maybe, or a specialist that
 // decides alone decided it, and they said nothing on it that is still unanswered.
 //
 //   because: 'dismissed', 'fixed', 'moot', 'logged', 'agreed', 'list' (approved with it),
@@ -72,7 +72,8 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 //   in state answer 'comment' or 'question', and for an open one 'broken',
 //   'handed-back', 'before' (dismissed in an earlier wording), 'unrated',
 //   'approval' (of a specialist's decision), 'undecided' (a specialist
-//   couldn't, and decided no part of it), 'doubt' (rating.holds) or 'level'
+//   couldn't, and decided no part of it), 'doubt' (rating.holds), 'level' (rated
+//   Look) or 'maybe' (rated Maybe: it goes ahead, and the reviewer can still decide it)
 // Whether a specialist that handed something back decided its own part of it:
 // only the rest is the reviewer's, and that is what is rated, so it goes by its level.
 export const decidedPart = (ss) => Boolean(ss) && ss.state === 'cant-decide' && Boolean(String(ss.decision ?? '').trim());
@@ -103,7 +104,7 @@ function standing(a, rating, { list, finding, asked, broken }) {
   if (ss === 'needs-approval') return at('open', 'approval');
   if (ss === 'cant-decide' && !decidedPart(rating.specialistState)) return at('open', 'undecided');
   if (rating.holds) return at('open', 'doubt');
-  return rating.page === 'low' ? at('skip', 'skip') : at('open', 'level');
+  return rating.page === 'low' ? at('skip', 'skip') : at('open', rating.page === 'normal' ? 'maybe' : 'level');
 }
 const AHEAD = ['decided', 'skip'];
 
