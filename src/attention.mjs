@@ -261,7 +261,7 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
       ref,
       level,
       page: PAGE_LEVEL[level] ?? null,
-      outdated: raised !== undefined,
+      outdated: raised !== undefined && item.level === 'skip', // not one the reviewer's correction made a Skip
       route: now.route ?? item.route ?? 'reviewer',
       step: now.step ?? null,
       rated: { level: item.level, route: item.route },
