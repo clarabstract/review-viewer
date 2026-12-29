@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { folderReader } from './readers.mjs';
 import { updateFile } from './file-update.mjs';
-import { UNRECORDED } from './select-review.mjs';
+import { UNRECORDED, decidedPart } from './select-review.mjs';
 import { isObject, specialistKey, specialistName } from './util.mjs';
 
 export const RATINGS_FILE = 'review/attention.json';
@@ -165,7 +165,8 @@ export function provenanceProblem(dir, file = PROVENANCE_FILE) {
 // Where an item stands with its specialist, or null when it has none:
 //   waiting         it is routed to one, and no review by it is on record
 //   needs-approval  the specialist decided, and the reviewer hasn't approved it
-//   cant-decide     the specialist handed it back to the reviewer
+//   cant-decide     the specialist handed it back to the reviewer; with a
+//                   `decision`, only the part it didn't decide (decidedPart)
 //   decided/agreed  the specialist is done (decided: also its block on a told
 //                   entry, kept when the reviewer recorded their own decision)
 // `entry` is the item's provenance entry, which is written as soon as the
@@ -229,8 +230,12 @@ export const correctableOf = (rater) => rater?.log?.CORRECTABLE ?? DEFAULT_CORRE
 
 // What the page is sent for each rated target on it: the rating as the
 // reviewer's corrections leave it. { [targetId]: view }.
+// `drawn`: the level the page's document gives each target ({ [targetId]: high,
+// normal or low }). An adapter that knows a rating was made of other words than
+// the item has now draws a Skip higher, and then the Skip doesn't count here
+// either: the view has the document's level, and `outdated`.
 // `judge`: what a finding's records are judged by (finding-records.mjs); without it findings are like any other item.
-export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true, provenance = {}, judge = null } = {}) {
+export function attentionView(ratings, answers, { targetOf, rate = null, onPage = () => true, provenance = {}, judge = null, drawn = {} } = {}) {
   const byId = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.factors)).map((a) => [answerId(a), a.factors]));
   const decisions = new Map((answers ?? []).filter((a) => isObject(a) && isObject(a.decision)).map((a) => [answerId(a), a.decision]));
   const out = {};
@@ -248,10 +253,13 @@ export function attentionView(ratings, answers, { targetOf, rate = null, onPage 
     } catch {
       now = { level: item.level, route: item.route, step: item.step };
     }
+    const raised = PAGE_LEVEL[now.level] === 'low' ? Object.keys(PAGE_LEVEL).find((l) => l !== 'skip' && PAGE_LEVEL[l] === drawn[id]) : undefined;
+    const level = raised ?? now.level;
     out[id] = {
       ref,
-      level: now.level,
-      page: PAGE_LEVEL[now.level] ?? null,
+      level,
+      page: PAGE_LEVEL[level] ?? null,
+      outdated: raised !== undefined,
       route: now.route ?? item.route ?? 'reviewer',
       step: now.step ?? null,
       rated: { level: item.level, route: item.route },
@@ -284,7 +292,7 @@ export function decisionOn(id, entry, judge, routed = null, ratedDecided = false
   const blocks = sr.outcome === 'needs-approval' || sr.outcome === 'cant-decide';
   // a told entry's own `of` is what the reviewer decided on, so only a block that holds the finding may go by it
   const of = entry.origin === 'told' ? sr.of ?? (blocks ? entry.of : undefined) : entry.of ?? sr.of;
-  if (blocks && !routed && of != null && of === judge.sum(id)) return { by, counts: true, alone: false, why: null };
+  if (blocks && !routed && of != null && of === judge.sum(id)) return { by, counts: true, alone: Boolean(by) && judge.alone(by), why: null };
   const wrong = !by ? 'it doesn\u2019t name the specialist'
     : of == null ? 'it doesn\u2019t say which wording it is about (no `of`)'
       : of !== judge.sum(id) ? 'it is about an earlier wording (another `of`)'
@@ -341,7 +349,8 @@ function findingView(id, ref, item, { rate, judge, entry, corrections, decision 
   const settled = corrected && own?.earlier === false && entry?.origin === 'told';
   let specialistNow = specialistState({ specialist }, counts ? entry : null);
   if (specialistNow && counts) specialistNow.specialist = by;
-  if (specialistNow?.state === 'decided' && !alone && !settled) specialistNow = { ...specialistNow, state: 'needs-approval' };
+  // the part a specialist decided goes ahead without the reviewer too, so it takes one that decides alone
+  if ((specialistNow?.state === 'decided' || decidedPart(specialistNow)) && !alone && !settled) specialistNow = { ...specialistNow, state: 'needs-approval' };
   let now;
   try {
     now = rate(correctedFactors(item, corrections), { specialist, specialistCantDecide: Boolean(specialist) && specialistNow?.state === 'cant-decide' });
@@ -423,9 +432,10 @@ const answerId = (e) => (e.note != null ? `note:${e.note}` : e.finding != null ?
 //   - a told entry with the same quote is left as it is; one with another
 //     quote is refused, so the reviewer's earlier words aren't replaced. On a
 //     finding, one on another wording (`of`) is replaced: it is no decision on this one
-//   - a `specialist-review` block is kept, except a cant-decide one, which
-//     holds no decision and which the reviewer's decision settles. On a finding a
-//     needs-approval one is settled too: it becomes `decided`, as above
+//   - a `specialist-review` block is kept, except a cant-decide one without a
+//     decision, which the reviewer's decision settles. One with a decision (the
+//     specialist decided its part, the reviewer now the rest) becomes `decided`,
+//     as above, and so does a needs-approval one on a finding
 //   - `own`, `built-on` and `from-solution` are the writing agent's account
 //     of where the item came from; told replaces it (their on, added and
 //     requirements go), and any other field is kept
@@ -439,14 +449,15 @@ export function toldEntry(old, { quote, date, of = null }, ref = 'the item') {
   if (old === undefined || old === null) return { entry: told, changed: true };
   if (!isObject(old)) throw new AttentionError(`the provenance entry for ${ref} isn't a mapping, so it was left as it is`);
   const { origin, quote: _q, date: _d, 'specialist-review': block, ...rest } = old;
-  const sr = of != null && isObject(block) ? { ...block, ...(block.outcome === 'needs-approval' ? { outcome: 'decided' } : {}), ...(block.of == null && old.of != null ? { of: old.of } : {}) } : block;
+  const settled = isObject(block) && (decidedPart(specialistState({}, { 'specialist-review': block })) || (of != null && block.outcome === 'needs-approval'));
+  const sr = isObject(block) ? { ...block, ...(settled ? { outcome: 'decided' } : {}), ...(of != null && block.of == null && old.of != null ? { of: old.of } : {}) } : block;
   if (sr !== undefined && !isObject(sr)) throw new AttentionError(`the specialist-review block of ${ref} isn't a mapping, so it was left as it is`);
   if (origin === 'told') {
     if (of != null && old.of !== of) {
       delete rest.of;
       return { entry: { ...told, ...rest, ...(sr && sr.outcome !== 'cant-decide' ? { 'specialist-review': sr } : {}) }, changed: true };
     }
-    if (String(old.quote ?? '').trim() === quote.trim()) return of != null && block?.outcome === 'needs-approval' ? { entry: { ...old, 'specialist-review': sr }, changed: true } : { entry: old, changed: false };
+    if (String(old.quote ?? '').trim() === quote.trim()) return settled ? { entry: { ...old, 'specialist-review': sr }, changed: true } : { entry: old, changed: false };
     throw new AttentionError(`${ref} already records your decision ("${old.quote}"${old.date ? `, ${old.date}` : ''}). It was not replaced: change it in the provenance record itself`);
   }
   if (origin === 'specialist') {
@@ -588,5 +599,5 @@ export function rateDoc(doc, rated) {
       return item.blocks ? { ...out, blocks: rateBlocks(item.blocks) } : out;
     }),
   }));
-  return { ...doc, sections: (doc.sections ?? []).map((s) => ({ ...s, blocks: rateBlocks(s.blocks) })) };
+  return { ...doc, ...(doc.topBlocks ? { topBlocks: rateBlocks(doc.topBlocks) } : {}), sections: (doc.sections ?? []).map((s) => ({ ...s, blocks: rateBlocks(s.blocks) })) };
 }

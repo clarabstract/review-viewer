@@ -96,6 +96,30 @@ test('the popup says whether the specialist has reviewed, needs approval, or is 
   }
 });
 
+test('a mixed item: the popup asks only what is left, and gives the specialist\'s part as decided', async () => {
+  const specialistState = { state: 'cant-decide', specialist: 'security', decision: 'Only the owner may cancel', why: 'How late may people cancel?', date: '2026-12-09' };
+  for (const [level, rest] of [['review', 'The rest is yours to decide:'], ['skip', 'The rest is rated Skip, so it goes ahead as it is:']]) {
+    const p = await page({ canCorrect: false, correctable: [], items: { 'on:parts.runner': { ...ITEM, level, specialistState } } });
+    p.at('on:parts.runner').querySelector('.rv-att-pill').click();
+    await settle();
+    assert.equal(p.pop().querySelector('[data-specialist-state]').textContent, rest);
+    assert.equal(p.pop().querySelector('.rv-att-ask').textContent, 'How late may people cancel?');
+    assert.match(p.pop().textContent, /Already decided by the security specialist \(2026-12-09\), nothing to approve: Only the owner may cancel/);
+    assert.doesNotMatch(p.pop().textContent, /couldn’t decide|Their decision/);
+  }
+});
+
+test('a Skip out of date is not labelled Skip: the pill and the popup say so', async () => {
+  const p = await page({ canCorrect: false, correctable: [], items: { 'on:parts.runner': { ...ITEM, level: 'maybe', page: 'normal', rated: { level: 'skip', route: 'reviewer' }, outdated: true } } });
+  const pill = p.at('on:parts.runner').querySelector('.rv-att-pill');
+  assert.equal(pill.textContent, 'Maybe, rating out of date');
+  assert.equal(p.at('on:parts.runner').getAttribute('data-attention'), 'normal');
+  pill.click();
+  await settle();
+  assert.match(p.pop().querySelector('[data-rating-outdated]').textContent, /was Skip before its words changed/);
+  assert.doesNotMatch(p.pop().textContent, /before your corrections/);
+});
+
 test('a rating that changes draws the maps again: the box, its mark and the key', async () => {
   const diagram = { kind: 'map', layers: [[{ id: 'parts.runner', shape: 'build', level: 'normal' }]], conns: [], legend: { build: 'new', high: 'rated Look', low: 'rated Skip' } };
   const map = { key: 'map', title: 'Map', blocks: [{ block: 'diagram', diagram }] };

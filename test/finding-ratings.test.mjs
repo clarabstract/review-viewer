@@ -71,6 +71,12 @@ test('a specialist\'s decision stands without the reviewer, until they correct i
   assert.equal(with_({ page: 'low', specialistState: { state: 'needs-approval' } }).state, 'open');
   assert.equal(with_({ specialistState: { state: 'waiting' } }).state, 'specialist');
   assert.equal(with_({ page: 'low', specialistState: { state: 'cant-decide' } }).state, 'open');
+  // one the specialist decided its part of goes by its level: only the rest is rated
+  const part = { state: 'cant-decide', decision: 'only the owner may cancel' };
+  assert.equal(with_({ page: 'low', specialistState: part }).state, 'skip');
+  assert.equal(with_({ page: 'normal', specialistState: part }).because, 'level');
+  assert.equal(with_({ page: 'low', specialistState: { ...part, decision: ' ' } }).because, 'undecided');
+  assert.equal(with_({ page: 'low', specialistState: part, holds: 'x' }).because, 'doubt');
   assert.equal(with_({ page: 'low', specialistState: null, holds: 'x' }).state, 'open');
 });
 
@@ -188,6 +194,21 @@ test('findings: one routed to a specialist waits for it, and what it decided goe
   assert.deepEqual([r.waiting, r.specialists], [2, 1]);
   const held = { 'finding:skip': { origin: 'own', 'specialist-review': { specialist: 'security', outcome: 'needs-approval', decision: 'd' }, of: sumOf('skip') } };
   assert.equal((await does(folder({ over, provenance: held }))).skip, 'wait');
+});
+
+test('findings: one a specialist decided its part of goes by its level, if it decides alone; a true hand-back waits', async () => {
+  const run = async (specialist, block, id = 'skip', routed = specialist) => {
+    const over = { [id]: { specialist: routed, route: 'reviewer' } };
+    const dir = folder({ over, provenance: { [`finding:${id}`]: { origin: 'own', 'specialist-review': { specialist, outcome: 'cant-decide', why: 'w', ...block }, of: sumOf(id) } } });
+    const { does: d, why } = (await findingsNow(dir, { adapter, ...people(dir) })).findings.find((f) => f.id === id);
+    return [d, why];
+  };
+  const PART = 'rated Skip. the security specialist decided part of it: do that part as the decision on record says';
+  assert.deepEqual(await run('security', { decision: 'd' }), ['go', PART]);
+  assert.deepEqual(await run('security', { decision: 'd' }, 'skip', null), ['go', PART], 'its rating no longer names the specialist');
+  assert.deepEqual(await run('security', { decision: 'd' }, 'look'), ['wait', 'rated Look']);
+  assert.deepEqual(await run('security', {}), ['wait', 'the specialist couldn\u2019t decide']);
+  assert.match((await run('tests', { decision: 'd' })).join(), /^wait,.*approval/);
 });
 
 test('ratings made from other findings than those there now count for nothing, and it is said; line ends don\'t matter', async () => {

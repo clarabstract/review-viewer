@@ -12,6 +12,7 @@ import { createContext, useContext } from "react";
 
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
+var decidedPart = (ss) => Boolean(ss) && ss.state === "cant-decide" && Boolean(String(ss.decision ?? "").trim());
 var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
 var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
 var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
@@ -1009,6 +1010,8 @@ function viewOf(review, target) {
     rating: rating ? rating.level : null,
     holds: rating?.holds ?? null,
     // why a finding's level doesn't let it go ahead
+    ratedBefore: Boolean(rating?.outdated),
+    // rated Skip, and its words changed since
     page: rating ? rating.page : null,
     // the level the rating gives it on the page, over the document's
     comments: answer && answer.comment ? 1 : 0,
@@ -1060,10 +1063,11 @@ function PillButton({ target, mark, className, title, spot = null, children, ...
     }
   );
 }
-function LevelPill({ target, level }) {
-  return /* @__PURE__ */ jsxs7(PillButton, { target, spot: `pill:${target}`, className: "rv-att-pill", "data-level": level || "", title: `Attention: ${levelText(level)}. Click for why.`, children: [
+function LevelPill({ target, level, outdated = false }) {
+  const says = `${levelText(level)}${outdated ? ", rating out of date" : ""}`;
+  return /* @__PURE__ */ jsxs7(PillButton, { target, spot: `pill:${target}`, className: "rv-att-pill", "data-level": level || "", title: `Attention: ${says}. Click for why.`, children: [
     /* @__PURE__ */ jsx9(Icon, { name: level === "skip" ? "skip" : "review", size: 13 }),
-    /* @__PURE__ */ jsx9("span", { children: levelText(level) || "?" }),
+    /* @__PURE__ */ jsx9("span", { children: levelText(level) ? says : "?" }),
     /* @__PURE__ */ jsx9(Icon, { name: "info", size: 12, className: "rv-icon rv-att-info" })
   ] });
 }
@@ -2790,7 +2794,7 @@ function ItemHead({ item, view, copy = false, onShow = null, collapsible = false
         children: [
           view && /* @__PURE__ */ jsx26(Acts, { view, how: "flex" }),
           view?.asks && !inPreview && /* @__PURE__ */ jsx26(CardState, { state: view.state }),
-          view?.rated && /* @__PURE__ */ jsx26(LevelPill, { target: item.target, level: view.rating }),
+          view?.rated && /* @__PURE__ */ jsx26(LevelPill, { target: item.target, level: view.rating, outdated: view.ratedBefore }),
           /* @__PURE__ */ jsx26("h4", { children: copy ? /* @__PURE__ */ jsx26(ItemLink, { to: item.dom, icon: !(tags ?? []).some((t) => t.icon), preview: false, children: named }) : named }),
           /* @__PURE__ */ jsx26(Tags2, { tags }),
           item.levelMark && /* @__PURE__ */ jsx26(LevelMark, { mark: item.levelMark, view, about: item.about }),
@@ -3090,7 +3094,7 @@ function PartHead({ at, how }) {
 var PartActs = memo7(function PartActs2({ view, how }) {
   return /* @__PURE__ */ jsxs19(Fragment16, { children: [
     /* @__PURE__ */ jsx26(Acts, { view, how }),
-    view.rated && /* @__PURE__ */ jsx26(LevelPill, { target: view.target, level: view.rating })
+    view.rated && /* @__PURE__ */ jsx26(LevelPill, { target: view.target, level: view.rating, outdated: view.ratedBefore })
   ] });
 }, (a, b) => sameView(a.view, b.view));
 function Approve({ at, accepts }) {
@@ -3384,6 +3388,7 @@ var REVIEW_FIELDS = (
     decision { quote date how question }
     specialistState { state specialist decision why date }
     holds
+    outdated
   }
   fragment ReviewerFields on Reviewer { id name seen { id value } }
   fragment ReviewFields on Review {
@@ -3464,6 +3469,7 @@ var RATED_RATING = (
     decision { quote date how question }
     specialistState { state specialist decision why date }
     holds
+    outdated
   }
 `
 );
@@ -3768,6 +3774,7 @@ var ATTENTION_CSS = [
   ".rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }",
   ".rv-att-factors dt { font-weight: 600; }",
   ".rv-att-factors dd { margin: 0; }",
+  ".rv-att-ask { font-weight: 600; }",
   ".rv-att-why, .rv-att-was, .rv-att-note, .rv-att-status { opacity: 0.75; }",
   ".rv-att-quote { margin: 0.2rem 0 0; padding-left: 0.6rem; border-left: 2px solid GrayText; font-style: italic; }",
   ".rv-att-find { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid GrayText; }",
@@ -4158,6 +4165,15 @@ function specialistText(ss) {
     agreed: `${name} reviewed this${on} and agrees with your decision.`
   }[ss.state] || "";
 }
+function PartDecided({ ss, skipped }) {
+  const name = `${ss.specialist ? `${ss.specialist} ` : ""}specialist`;
+  const rest = skipped ? "The rest is rated Skip, so it goes ahead as it is" : "The rest is yours to decide";
+  return /* @__PURE__ */ jsxs23(Fragment20, { children: [
+    /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: `${rest}${ss.why ? ":" : "."}` }),
+    ss.why ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr rv-att-ask", children: /* @__PURE__ */ jsx32(Refs, { text: ss.why }) }) : null,
+    /* @__PURE__ */ jsx32("p", { className: "rv-att-sr rv-att-why", children: /* @__PURE__ */ jsx32(Refs, { text: `Already decided by the ${name}${ss.date ? ` (${ss.date})` : ""}, nothing to approve: ${ss.decision}` }) })
+  ] });
+}
 var withSpecialist = (id, v) => id.startsWith("finding:") && v.specialistState?.state === "waiting";
 var qTarget = (q) => q.note != null ? `note:${q.note}` : q.finding != null ? `finding:${q.finding}` : q.at != null ? `at:${q.at}` : `on:${q.on}`;
 function findQuestion(items, questions, id) {
@@ -4302,9 +4318,10 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       /* @__PURE__ */ jsx32("strong", { children: levelText(v.level) }),
       " ",
       /* @__PURE__ */ jsx32("span", { className: "rv-att-route", children: ss && ss.state === "needs-approval" ? "Needs your approval" : routeText(v.route) }),
-      v.rated && v.rated.level !== v.level ? /* @__PURE__ */ jsx32("span", { className: "rv-att-was", children: ` rated ${levelText(v.rated.level)} before your corrections` }) : null
+      v.rated && v.rated.level !== v.level && v.corrections ? /* @__PURE__ */ jsx32("span", { className: "rv-att-was", children: ` rated ${levelText(v.rated.level)} before your corrections` }) : null
     ] }),
-    ss ? /* @__PURE__ */ jsxs23(Fragment20, { children: [
+    v.outdated ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", "data-rating-outdated": "", children: "The rating is out of date: this was Skip before its words changed. It needs a look until it is rated again." }) : null,
+    decidedPart(ss) ? /* @__PURE__ */ jsx32(PartDecided, { ss, skipped: v.level === "skip" }) : ss ? /* @__PURE__ */ jsxs23(Fragment20, { children: [
       /* @__PURE__ */ jsxs23("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: [
         specialistText(ss),
         held ? ` You can decide it once they have, or dismiss it now.${unsaved ? " The decision you typed is kept until then." : ""}` : ""

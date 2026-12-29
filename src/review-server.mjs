@@ -63,7 +63,7 @@ import { NAME, ReviewerError, addReviewer, checkName, decidesAlone, listReviewer
 import { esc, isObject } from './util.mjs';
 import { folderReader } from './readers.mjs';
 import { documentIn, linkOf, withDocument } from './document-data.mjs';
-import { UNRECORDED, noteAsks, selectReview } from './select-review.mjs';
+import { UNRECORDED, decidedPart, noteAsks, selectReview } from './select-review.mjs';
 import { comeBack, commentSum, findingJudge, findingSum, keptDismissals, markOutdated, replyStatus, salvagedDismissals, stamp } from './finding-records.mjs';
 import { CommandError, STATUS_OF } from './command-error.mjs';
 import { FileLockError } from './file-update.mjs';
@@ -1869,7 +1869,8 @@ export function writeOutcome(dir, address, text, { adapter, status, answers = nu
       reply = Boolean(kept);
       return kept;
     };
-    const r = setOutcome(entries, address, text, { targets, status, reply: asReply });
+    // on a finding, a comment is answered only by an outcome that gives its sum
+    const r = setOutcome(entries, address, text, { targets, status, reply: asReply, answers: (e) => e.finding == null || !e.comment || answers === commentSum(e) });
     const next = targets ? stamp(targets, entries, r.entries, { reply, answers }) : r.entries;
     entry = next[r.entries.indexOf(r.entry)];
     unanswered = entry.finding != null && (targets ? replyStatus(targets, entry) !== null : Boolean(entry.comment) && entry['comment-of'] !== commentSum(entry));
@@ -1948,7 +1949,7 @@ function viewOf({ dir, att, rater, ratings, answers, targets, who, onPage }) {
   } catch {} // no profile: no specialist decides alone
   const judge = findingJudge(targets, answers, decidesAlone(profile), dismissalsIn(path.join(dir, 'review')));
   const provenance = targets.findings?.length ? findingDecisions(dir, att, judge) : readProvenance(dir, att.provenance);
-  const items = attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage, provenance, judge });
+  const items = attentionView(ratings, answers, { targetOf: att.targetOf, rate: rater?.rate, onPage, provenance, judge, drawn: targets.drawn });
   const ignored = {};
   for (const f of targets.findings ?? []) {
     const id = `finding:${f.finding}`;
@@ -1960,6 +1961,8 @@ function viewOf({ dir, att, rater, ratings, answers, targets, who, onPage }) {
 
 const DECIDED_GO = 'rated Skip on the reviewer\u2019s own decision: do what they decided (the REVIEWER DECIDED line), not what the finding suggests';
 const DECIDED_TOO = 'the reviewer also said what to do: do that (the REVIEWER DECIDED line), where it differs from what the finding suggests';
+
+const DECIDED_PART = (ss) => `the ${ss.specialist} specialist decided part of it: do that part as the decision on record says`;
 
 const COMMENT_WAITS = 'the reviewer\u2019s comment has no answer yet: answer it with an outcome';
 const QUESTION_WAITS = 'the reviewer\u2019s question has no answer yet: answer it with a reply';
@@ -2043,9 +2046,10 @@ export async function findingsNow(dir, { adapter, reviewersRoot = null, reviewer
     const decision = open ? decidedOn(a.decision, provenance[id], findingSum(f)) : null;
     // only what they decided on it as it reads now says what to do
     const said = decision?.earlier === false && (does === 'go' || does === 'answer') ? [t.because === 'skip' ? DECIDED_GO : DECIDED_TOO] : [];
+    const part = does === 'go' && decidedPart(items[id]?.specialistState) ? [DECIDED_PART(items[id].specialistState)] : [];
     const because = t.because === 'skip' && said.length ? said : [why(t, items[id], a), ...said];
     return {
-      id: f.finding, what: f.what, does, why: [...because, ...lost].join('. '), of: findingSum(f), finished, logged: t.state === 'logged', decision,
+      id: f.finding, what: f.what, does, why: [...because, ...part, ...lost].join('. '), of: findingSum(f), finished, logged: t.state === 'logged', decision,
       ignored: open ? ignored[id] ?? null : null, unanswered: t.unanswered,
       comment: a.comment ?? null, commentSum: a.comment ? commentSum(a) : null,
       questions: questions.filter((q) => q && q.finding === f.finding).map((q) => ({ id: q.id, text: q.text, answered: q.status === 'answered' })),

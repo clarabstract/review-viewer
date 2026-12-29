@@ -7,6 +7,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { docTargets, renderDoc } from '../src/review-doc.mjs';
+import { selectReview } from '../src/select-review.mjs';
 import { attentionView, loadRater, rateDoc, ratedTargets, readRatings } from '../src/attention.mjs';
 import { calibrate, reply, startServer } from '../src/review-server.mjs';
 import { RATINGS } from './fake-rater.mjs';
@@ -147,6 +149,39 @@ test('where an item stands with its specialist comes from the provenance record'
   assert.equal(state(null), null);
   ratings.items.Foo.factors.decided = { value: 'yes', origin: 'specialist' };
   assert.equal(state(null).state, 'decided');
+});
+
+test('a Skip the document draws higher is out of date: it has the document\'s level; a higher level stays', () => {
+  const rated = (level) => ({ items: { Foo: { level, route: 'reviewer', factors: {} } } });
+  const view = (level, drawn) => {
+    const v = attentionView(rated(level), [], { drawn: drawn ? { 'on:Foo': drawn } : {} })['on:Foo'];
+    return [v.level, v.page, v.outdated];
+  };
+  assert.deepEqual(view('skip', 'normal'), ['maybe', 'normal', true]);
+  assert.deepEqual(view('skip', 'high'), ['review', 'high', true]);
+  assert.deepEqual(view('skip', 'low'), ['skip', 'low', false]);
+  assert.deepEqual(view('skip', null), ['skip', 'low', false], 'a document that gives no level says nothing of the rating');
+  assert.deepEqual(view('review', 'normal'), ['review', 'high', false]);
+});
+
+test('a Skip out of date is open on the page and counted, until it is rated again', async () => {
+  const dir = folder();
+  const skip = { ...RATINGS.items.gone, level: 'skip' };
+  writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify({ ...RATINGS, items: { 'note:first': skip } }));
+  const doc = (level) => ({ title: 'T', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'n', kind: 'choice', title: 'N', level, target: { note: 'first' }, accepts: ['verdict'] }] }] }] });
+  // draws its levels itself, as an adapter that knows what each rating was made of does
+  const own = (level) => ({ ...adapter, attention: { ...adapter.attention, targetOf: (ref) => ref }, render: (_model, opts) => renderDoc(doc(level), opts), targets: () => docTargets(doc(level)) });
+  for (const [level, shown, state] of [['normal', { level: 'maybe', page: 'normal', outdated: true }, 'open'], ['low', { level: 'skip', page: 'low', outdated: false }, 'skip']]) {
+    const s = await startServer(dir, { adapter: own(level), out: () => {}, log: () => {}, watchFiles: false });
+    try {
+      const { review } = (await query(s, '{ review { notes { note level asks } attention { items { target level page outdated } } } }')).data;
+      assert.deepEqual(review.attention.items, [{ target: 'note:first', ...shown }]);
+      const sel = selectReview(review, review);
+      assert.deepEqual([sel.get('note:first').state, sel.left], [state, state === 'open' ? 1 : 0]);
+    } finally {
+      await s.close();
+    }
+  }
 });
 
 test('a provenance record changed while the page is open reaches it; a broken one is no review', async () => {
@@ -411,4 +446,20 @@ test('a correction that changes an item\'s level draws the page again with the n
   } finally {
     await s.close();
   }
+});
+
+test('the reviewer\'s decision keeps the part a specialist decided, as decided, and drops a true hand-back', async () => {
+  const { toldEntry } = await import('../src/attention.mjs');
+  const said = { quote: 'up to a day before', date: '2026-12-29' };
+  const block = (over) => ({ specialist: 'security', outcome: 'cant-decide', why: 'how late is a product choice', date: '2026-12-06', ...over });
+  const part = block({ decision: 'only the owner may cancel' });
+  const kept = { ...part, outcome: 'decided' };
+  assert.deepEqual(toldEntry({ origin: 'own', 'specialist-review': part }, said), { entry: { origin: 'told', ...said, 'specialist-review': kept }, changed: true });
+  assert.deepEqual(toldEntry({ origin: 'own', 'specialist-review': block() }, said).entry, { origin: 'told', ...said });
+  // the same words confirmed again settle it too
+  assert.deepEqual(toldEntry({ origin: 'told', ...said, 'specialist-review': part }, said).entry['specialist-review'], kept);
+  // on a finding the block keeps the wording it is about
+  const on = { ...said, of: 'NEW' };
+  assert.deepEqual(toldEntry({ origin: 'own', of: 'OLD', 'specialist-review': part }, on).entry, { origin: 'told', ...on, 'specialist-review': { ...kept, of: 'OLD' } });
+  assert.deepEqual(toldEntry({ origin: 'told', quote: 'x', of: 'OLD', 'specialist-review': part }, on).entry, { origin: 'told', ...on, 'specialist-review': { ...kept, of: 'OLD' } });
 });

@@ -236,6 +236,8 @@ export const typeDefs = /* GraphQL */ `
     specialistState: SpecialistState
     "Why a finding's level doesn't let it go ahead, or null."
     holds: String
+    "Whether it was rated Skip before its words changed: the level is then the document's."
+    outdated: Boolean
   }
   type RatedLevel { level: String, route: String }
   type SpecialistState { state: String!, specialist: String, decision: String, why: String, date: String }

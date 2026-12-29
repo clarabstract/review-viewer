@@ -116,7 +116,8 @@ export function partsOf(document) {
 }
 
 // An adapter's targets with what only the document says of them: each item's
-// level and cases, each finding's list, and the page's cards and lists.
+// level and cases, each finding's list, the page's cards and lists, and the
+// level it draws each address at (`drawn`), where it gives one.
 export function withDocument(targets, document) {
   const { items: ofItems, findings: ofFindings, cards, lists, summaryLive } = partsOf(document);
   const by = (list, key) => new Map(list.map((x) => [x[key], x]));
@@ -129,6 +130,7 @@ export function withDocument(targets, document) {
     cards,
     lists,
     summaryLive,
+    drawn: Object.fromEntries(Object.values(document.items).filter((i) => i.target && i.level != null).map((i) => [i.target, i.level])),
   };
 }
 

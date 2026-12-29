@@ -28,6 +28,7 @@ export const REVIEW_FIELDS = /* GraphQL */ `
     decision { quote date how question }
     specialistState { state specialist decision why date }
     holds
+    outdated
   }
   fragment ReviewerFields on Reviewer { id name seen { id value } }
   fragment ReviewFields on Review {
@@ -116,6 +117,7 @@ const RATED_RATING = /* GraphQL */ `
     decision { quote date how question }
     specialistState { state specialist decision why date }
     holds
+    outdated
   }
 `;
 const ASKED_QUESTION = /* GraphQL */ `

@@ -41,11 +41,13 @@ function PillButton({ target, mark, className, title, spot = null, children, ...
   );
 }
 
-export function LevelPill({ target, level }) {
+// `outdated`: it was rated Skip before its words changed, so the level is only where it is drawn until it is rated again.
+export function LevelPill({ target, level, outdated = false }) {
+  const says = `${levelText(level)}${outdated ? ', rating out of date' : ''}`;
   return (
-    <PillButton target={target} spot={`pill:${target}`} className="rv-att-pill" data-level={level || ''} title={`Attention: ${levelText(level)}. Click for why.`}>
+    <PillButton target={target} spot={`pill:${target}`} className="rv-att-pill" data-level={level || ''} title={`Attention: ${says}. Click for why.`}>
       <Icon name={level === 'skip' ? 'skip' : 'review'} size={13} />
-      <span>{levelText(level) || '?'}</span>
+      <span>{levelText(level) ? says : '?'}</span>
       <Icon name="info" size={12} className="rv-icon rv-att-info" />
     </PillButton>
   );

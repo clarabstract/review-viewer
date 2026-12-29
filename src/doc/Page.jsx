@@ -356,7 +356,7 @@ export function ItemHead({ item, view, copy = false, onShow = null, collapsible 
     >
       {view && <Acts view={view} how="flex" />}
       {view?.asks && !inPreview && <CardState state={view.state} />}
-      {view?.rated && <LevelPill target={item.target} level={view.rating} />}
+      {view?.rated && <LevelPill target={item.target} level={view.rating} outdated={view.ratedBefore} />}
       {/* it previews nothing: the card is already in view */}
       <h4>{copy ? <ItemLink to={item.dom} icon={!(tags ?? []).some((t) => t.icon)} preview={false}>{named}</ItemLink> : named}</h4>
       <Tags tags={tags} />
@@ -835,7 +835,7 @@ const PartActs = memo(function PartActs({ view, how }) {
   return (
     <>
       <Acts view={view} how={how} />
-      {view.rated && <LevelPill target={view.target} level={view.rating} />}
+      {view.rated && <LevelPill target={view.target} level={view.rating} outdated={view.ratedBefore} />}
     </>
   );
 }, (a, b) => sameView(a.view, b.view));

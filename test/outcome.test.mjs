@@ -117,7 +117,7 @@ test('round trip: the command writes, a running server pushes it, and a save fro
     assert.equal(saved.outcomeTree, undefined);
     // emptying the comment and verdict keeps the entry while it has an outcome
     assert.equal((await save({ target: 'note:first' })).errors, null);
-    assert.deepEqual(Object.keys(answersOf(dir).find((x) => x.note === 'first')), ['note', 'outcome', 'resolved']);
+    assert.deepEqual(Object.keys(answersOf(dir).find((x) => x.note === 'first')), ['note', 'outcome', 'resolved', 'words-of']);
   } finally {
     sub.close();
     await s.close();
@@ -131,4 +131,28 @@ test('a save from the page keeps every field on file it does not set itself', as
   assert.deepEqual(saved, { on: 'x', comment: 'new words', outcome: 'done', resolved: 't', factors: { impact: 'low' }, decision: { quote: 'q' }, 'applied-by': 'planner', extra: { a: 1 } });
   // what the page sets is the page's: a verdict it leaves out is gone
   assert.equal('verdict' in saved, false);
+});
+
+test('an outcome keeps the sum of the words it answers, and an edit since shows against it', async () => {
+  const { carryOutcome, contentHash, setOutcome, wordsSum } = await import('../src/review-files.mjs');
+  const given = (entry, opts) => setOutcome([entry], { on: entry.on }, 'Done.', opts).entry;
+  const typed = { quote: 'only the owner', date: '2026-12-29', how: 'typed' };
+  assert.equal(given({ on: 'x', comment: 'c', missing: ['m'], decision: typed })['words-of'], contentHash(['c', null, ['m'], 'only the owner']));
+  for (const words of [{ comment: 'c' }, { answer: 'a' }, { missing: ['m'] }, { decision: typed }]) {
+    const e = given({ on: 'x', ...words });
+    assert.match(e['words-of'], /^[\w-]{16}$/);
+    assert.equal(e['words-of'], wordsSum(e));
+  }
+  // nothing of theirs to answer: a verdict, or a quote found elsewhere
+  for (const e of [{ on: 'x', verdict: 'accept' }, { on: 'x', decision: { ...typed, how: 'found' } }, { on: 'x', cases: 'reviewed', 'words-of': 'old' }]) assert.equal('words-of' in given(e), false);
+  // a save from the page changes the words, not what the outcome answered
+  const old = given({ on: 'x', comment: 'c' });
+  const saved = carryOutcome([old], { on: 'x', comment: 'c, and more' });
+  assert.equal(saved['words-of'], old['words-of']);
+  assert.notEqual(saved['words-of'], wordsSum(saved));
+  assert.equal(given(saved)['words-of'], wordsSum(saved), 'the next outcome answers them');
+  // one that doesn't answer them leaves what the last one answered
+  assert.equal(given(saved, { answers: () => false })['words-of'], old['words-of']);
+  // an entry from before has none, and a save doesn't make one up
+  assert.equal('words-of' in carryOutcome([{ on: 'x', comment: 'c', outcome: 'o' }], { on: 'x', comment: 'd' }), false);
 });

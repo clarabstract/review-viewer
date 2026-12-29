@@ -72,7 +72,10 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 //   in state answer 'comment' or 'question', and for an open one 'broken',
 //   'handed-back', 'before' (dismissed in an earlier wording), 'unrated',
 //   'approval' (of a specialist's decision), 'undecided' (a specialist
-//   couldn't), 'doubt' (rating.holds) or 'level'
+//   couldn't, and decided no part of it), 'doubt' (rating.holds) or 'level'
+// Whether a specialist that handed something back decided its own part of it:
+// only the rest is the reviewer's, and that is what is rated, so it goes by its level.
+export const decidedPart = (ss) => Boolean(ss) && ss.state === 'cant-decide' && Boolean(String(ss.decision ?? '').trim());
 const canLog = (r) => Boolean(r) && r.page === 'low' && !r.holds && !r.specialist && !r.specialistState && !r.decision && (r.corrections?.impact ?? r.factors?.impact?.value) === 'low';
 function standing(a, rating, { list, finding, asked, broken }) {
   const stale = (e, what) => !Array.isArray(e.outdated) || e.outdated.includes(what);
@@ -98,7 +101,7 @@ function standing(a, rating, { list, finding, asked, broken }) {
   if (a.verdict === 'overrule') return at('open', 'before');
   if (!rating) return at('open', 'unrated');
   if (ss === 'needs-approval') return at('open', 'approval');
-  if (ss === 'cant-decide') return at('open', 'undecided');
+  if (ss === 'cant-decide' && !decidedPart(rating.specialistState)) return at('open', 'undecided');
   if (rating.holds) return at('open', 'doubt');
   return rating.page === 'low' ? at('skip', 'skip') : at('open', 'level');
 }

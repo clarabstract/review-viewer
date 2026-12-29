@@ -14,6 +14,7 @@ import { ACT_ON_PROPOSAL, FIND_DECISION, SAY_DECISION, SET_FACTOR } from '../cli
 import { here, scrollToPlace, shown } from '../client/place.mjs';
 import { ActionsContext, DraftsContext, OpenPillContext, ReviewContext, SpotsContext, TopmostContext } from '../doc/context.mjs';
 import { useLive } from '../live/live-context.mjs';
+import { decidedPart } from '../select-review.mjs';
 import { dropped, nowSaved, onItsWay, notSaved, useDraft } from './drafts.jsx';
 import { failText, needsReload } from './error-text.mjs';
 import { levelText } from './LevelPill.jsx';
@@ -46,6 +47,20 @@ function specialistText(ss) {
     decided: `${name} reviewed and decided this${on}. Nothing to approve.`,
     agreed: `${name} reviewed this${on} and agrees with your decision.`,
   }[ss.state] || '';
+}
+
+// One the specialist decided its own part of: only the rest is put to the
+// reviewer, as the question, and the specialist's part is said to be decided.
+function PartDecided({ ss, skipped }) {
+  const name = `${ss.specialist ? `${ss.specialist} ` : ''}specialist`;
+  const rest = skipped ? 'The rest is rated Skip, so it goes ahead as it is' : 'The rest is yours to decide';
+  return (
+    <>
+      <p className="rv-att-sr" data-specialist-state={ss.state}>{`${rest}${ss.why ? ':' : '.'}`}</p>
+      {ss.why ? <p className="rv-att-sr rv-att-ask"><Refs text={ss.why} /></p> : null}
+      <p className="rv-att-sr rv-att-why"><Refs text={`Already decided by the ${name}${ss.date ? ` (${ss.date})` : ''}, nothing to approve: ${ss.decision}`} /></p>
+    </>
+  );
 }
 
 // a finding they haven't looked at yet takes no decision (notWithSpecialist in review-server.mjs)
@@ -204,9 +219,10 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
         <strong>{levelText(v.level)}</strong>
         {' '}
         <span className="rv-att-route">{ss && ss.state === 'needs-approval' ? 'Needs your approval' : routeText(v.route)}</span>
-        {v.rated && v.rated.level !== v.level ? <span className="rv-att-was">{` rated ${levelText(v.rated.level)} before your corrections`}</span> : null}
+        {v.rated && v.rated.level !== v.level && v.corrections ? <span className="rv-att-was">{` rated ${levelText(v.rated.level)} before your corrections`}</span> : null}
       </p>
-      {ss ? (
+      {v.outdated ? <p className="rv-att-sr" data-rating-outdated="">The rating is out of date: this was Skip before its words changed. It needs a look until it is rated again.</p> : null}
+      {decidedPart(ss) ? <PartDecided ss={ss} skipped={v.level === 'skip'} /> : ss ? (
         <>
           <p className="rv-att-sr" data-specialist-state={ss.state}>{specialistText(ss)}{held ? ` You can decide it once they have, or dismiss it now.${unsaved ? ' The decision you typed is kept until then.' : ''}` : ''}</p>
           {ss.decision ? <p className="rv-att-sr"><Refs text={`Their decision: ${ss.decision}`} /></p> : null}

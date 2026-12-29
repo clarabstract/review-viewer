@@ -318,7 +318,7 @@ Recording a decision does three things:
    - a `specialist` entry becomes the told entry's `specialist-review` block, with `outcome: decided` and every field it had (decision, why, checked, conditions, date), so the popup still shows the specialist's decision
    - a `told` entry with the same quote is left as it is, and one with a different quote is refused with a message naming it, so the reviewer's earlier words aren't replaced. On a finding that reads otherwise since, the new decision replaces it, whatever its words
    - on a finding, the `of` the entry had goes into its `specialist-review` block, which it is about
-   - a `specialist-review` block is kept, except a `cant-decide` one, which holds no decision and which the reviewer's decision settles
+   - a `specialist-review` block is kept, except a `cant-decide` one without a `decision`, which the reviewer's decision settles. One with a `decision` (the specialist decided its own part, and the reviewer now the rest) is kept with `outcome: decided`
    - `own`, `built-on` and `from-solution` are replaced (their `on`, `added` and `requirements` go); any other field is kept
    - an origin the page doesn't know, or an entry that isn't a mapping, is refused and left as it is
 2. Corrects already decided to yes, as a `factors` answer, so the item re-rates to Skip and `calibrate` logs that the rater missed it.
@@ -335,6 +335,21 @@ answers:
       how: found          # or typed: the reviewer's words on the page
       question: q4        # the find-decision question, when found
 ```
+
+## An outcome's words
+
+An outcome answers what the reviewer wrote on the entry: a `comment`, an `answer`, `missing` cases, or a `decision` they typed. The `outcome` command stores the sum of those words as `words-of`:
+
+```yaml
+answers:
+  - on: requirements.bookings.no-overlap
+    comment: What about back-to-back bookings?
+    outcome: They are allowed; the statement says so now.
+    resolved: 2026-12-29T09:00:00.000Z
+    words-of: 4gitJDxBLrw3UyVv
+```
+
+A later save from the page keeps `words-of` as it is, so the words were changed after the outcome exactly when `words-of` differs from `wordsSum(entry)` (`review-files.mjs`; null when the entry has none of them left): the `contentHash` of `[comment, answer, missing, the typed decision's quote]`, each null when it isn't there. On a finding with a comment, only an outcome given the comment's sum (`--answers`) answers it; any other leaves `words-of` as it was. An outcome without `words-of` is from before v0.44.0, or didn't answer the words there, so nothing can be told from its absence alone.
 
 ## Ticks
 

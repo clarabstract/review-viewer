@@ -1003,6 +1003,8 @@ function viewOf(review, target) {
     rating: rating ? rating.level : null,
     holds: rating?.holds ?? null,
     // why a finding's level doesn't let it go ahead
+    ratedBefore: Boolean(rating?.outdated),
+    // rated Skip, and its words changed since
     page: rating ? rating.page : null,
     // the level the rating gives it on the page, over the document's
     comments: answer && answer.comment ? 1 : 0,
@@ -1054,10 +1056,11 @@ function PillButton({ target, mark, className, title, spot = null, children, ...
     }
   );
 }
-function LevelPill({ target, level }) {
-  return /* @__PURE__ */ jsxs7(PillButton, { target, spot: `pill:${target}`, className: "rv-att-pill", "data-level": level || "", title: `Attention: ${levelText(level)}. Click for why.`, children: [
+function LevelPill({ target, level, outdated = false }) {
+  const says = `${levelText(level)}${outdated ? ", rating out of date" : ""}`;
+  return /* @__PURE__ */ jsxs7(PillButton, { target, spot: `pill:${target}`, className: "rv-att-pill", "data-level": level || "", title: `Attention: ${says}. Click for why.`, children: [
     /* @__PURE__ */ jsx9(Icon, { name: level === "skip" ? "skip" : "review", size: 13 }),
-    /* @__PURE__ */ jsx9("span", { children: levelText(level) || "?" }),
+    /* @__PURE__ */ jsx9("span", { children: levelText(level) ? says : "?" }),
     /* @__PURE__ */ jsx9(Icon, { name: "info", size: 12, className: "rv-icon rv-att-info" })
   ] });
 }
@@ -2739,7 +2742,7 @@ function ItemHead({ item, view, copy = false, onShow = null, collapsible = false
         children: [
           view && /* @__PURE__ */ jsx26(Acts, { view, how: "flex" }),
           view?.asks && !inPreview && /* @__PURE__ */ jsx26(CardState, { state: view.state }),
-          view?.rated && /* @__PURE__ */ jsx26(LevelPill, { target: item.target, level: view.rating }),
+          view?.rated && /* @__PURE__ */ jsx26(LevelPill, { target: item.target, level: view.rating, outdated: view.ratedBefore }),
           /* @__PURE__ */ jsx26("h4", { children: copy ? /* @__PURE__ */ jsx26(ItemLink, { to: item.dom, icon: !(tags ?? []).some((t) => t.icon), preview: false, children: named }) : named }),
           /* @__PURE__ */ jsx26(Tags2, { tags }),
           item.levelMark && /* @__PURE__ */ jsx26(LevelMark, { mark: item.levelMark, view, about: item.about }),
@@ -3039,7 +3042,7 @@ function PartHead({ at, how }) {
 var PartActs = memo7(function PartActs2({ view, how }) {
   return /* @__PURE__ */ jsxs19(Fragment16, { children: [
     /* @__PURE__ */ jsx26(Acts, { view, how }),
-    view.rated && /* @__PURE__ */ jsx26(LevelPill, { target: view.target, level: view.rating })
+    view.rated && /* @__PURE__ */ jsx26(LevelPill, { target: view.target, level: view.rating, outdated: view.ratedBefore })
   ] });
 }, (a, b) => sameView(a.view, b.view));
 function Approve({ at, accepts }) {

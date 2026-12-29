@@ -114,6 +114,7 @@ export const ATTENTION_CSS = [
   '.rv-att-factors { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.8rem; }',
   '.rv-att-factors dt { font-weight: 600; }',
   '.rv-att-factors dd { margin: 0; }',
+  '.rv-att-ask { font-weight: 600; }',
   '.rv-att-why, .rv-att-was, .rv-att-note, .rv-att-status { opacity: 0.75; }',
   '.rv-att-quote { margin: 0.2rem 0 0; padding-left: 0.6rem; border-left: 2px solid GrayText; font-style: italic; }',
   '.rv-att-find { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid GrayText; }',

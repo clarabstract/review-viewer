@@ -337,9 +337,9 @@ export const OUTCOME_STATUSES = ['fixed', 'moot', 'logged', 'not-fixed'];
 export const ANSWERED = 'answered';
 // Written only by the server, when the reviewer records a proposed answer
 // (see recordProposal), or as what a record on a finding was made of (see
-// finding-records.mjs); a page that sends it back is not refused, and not
+// finding-records.mjs), or the words an outcome answers (wordsSum); a page that sends it back is not refused, and not
 // believed either.
-export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'verdict-at', 'outcome-of', 'factors-of', 'comment-of', 'back-of'];
+export const SERVER_FIELDS = ['proposed-by', 'reviewed-hash', 'verdict-of', 'verdict-at', 'outcome-of', 'factors-of', 'comment-of', 'back-of', 'words-of'];
 // Worked out by the server for the page (see casesState and markOutdated), never stored; a
 // page that sends an entry back with it is not refused.
 export const DERIVED_FIELDS = ['casesChanged', 'outdated'];
@@ -421,6 +421,7 @@ export function carryOutcome(entries, entry) {
   if (typeof old.outcome === 'string') out.outcome = old.outcome;
   if (typeof old.resolved === 'string') out.resolved = old.resolved;
   if (typeof old.status === 'string') out.status = old.status;
+  if (typeof old['words-of'] === 'string') out['words-of'] = old['words-of']; // of the outcome, not of what is saved now
   for (const k of ATTENTION_FIELDS) {
     if (isObject(old[k])) out[k] = old[k];
     else delete out[k];
@@ -545,6 +546,16 @@ export function casesState(targets, entry) {
   return entry['reviewed-hash'] === now ? null : 'changed';
 }
 
+// The sum of what the reviewer wrote on an entry: the comment, the answer, the
+// missing cases and a decision they typed, in that order, each null when it
+// isn't there. null when they wrote nothing. An outcome keeps it as `words-of`,
+// so whoever commits the answers can tell words changed since from the ones it
+// answers; an outcome without it is from before v0.44.0, or didn't answer them.
+export function wordsSum(entry) {
+  const words = [entry?.comment ?? null, entry?.answer ?? null, entry?.missing ?? null, entry?.decision?.how === 'typed' ? entry.decision.quote ?? null : null];
+  return words.every((w) => w === null) ? null : contentHash(words);
+}
+
 // Writes the planner's outcome on an entry, found by its address as stored
 // (so an entry whose item the planner has since removed can still get one),
 // else by the address resolved against the plan. With no entry yet, one is
@@ -554,7 +565,9 @@ export function casesState(targets, entry) {
 // what became of a finding; a new outcome without one drops an earlier one.
 // `reply(entry)`: for one without, the status it has as an answer to the
 // reviewer's comment, or null (replyStatus in finding-records.mjs).
-export function setOutcome(entries, address, text, { targets = null, now = new Date(), status, reply = null } = {}) {
+// `answers(entry)`: whether it answers what the reviewer wrote there. If not,
+// the entry keeps the `words-of` it had.
+export function setOutcome(entries, address, text, { targets = null, now = new Date(), status, reply = null, answers = () => true } = {}) {
   const named = ADDRESS_FIELDS.filter((f) => address[f] !== undefined && address[f] !== null);
   if (named.length !== 1) throw new FileError('name exactly one of --note, --on, --at and --finding');
   const outcome = cleanText(text, 'the outcome');
@@ -576,6 +589,11 @@ export function setOutcome(entries, address, text, { targets = null, now = new D
   const { status: _old, ...base } = i >= 0 ? entries[i] : key;
   const becomes = status || (reply?.(i >= 0 ? entries[i] : key) ?? null);
   const entry = { ...base, outcome, resolved: now.toISOString(), ...(becomes ? { status: becomes } : {}) };
+  if (answers(entry)) {
+    const sum = wordsSum(entry);
+    if (sum) entry['words-of'] = sum;
+    else delete entry['words-of'];
+  }
   if (i >= 0) next[i] = entry;
   else next.push(entry);
   return { entries: next, entry };

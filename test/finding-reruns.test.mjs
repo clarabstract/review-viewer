@@ -498,7 +498,8 @@ test('which specialists decide alone, from the profile\'s table', () => {
 
 const OPEN_FILE = 'review/findings-provenance.yaml';
 const recorded = (dir, file = OPEN_FILE) => parse(readFileSync(path.join(dir, file), 'utf8'));
-const block = (outcome, over = {}, of = sum(ONE, 'a')) => ({ 'finding:a': { origin: 'own', of, 'specialist-review': { specialist: 'test adequacy', outcome, decision: 'd', why: 'w', ...over } } });
+// a true hand-back holds no decision
+const block = (outcome, over = {}, of = sum(ONE, 'a')) => ({ 'finding:a': { origin: 'own', of, 'specialist-review': { specialist: 'test adequacy', outcome, ...(outcome === 'cant-decide' ? {} : { decision: 'd' }), why: 'w', ...over } } });
 
 test('a specialist\u2019s block holds a finding whoever its rating names, also one written on a decision of the reviewer\u2019s', async () => {
   for (const outcome of ['needs-approval', 'cant-decide']) {

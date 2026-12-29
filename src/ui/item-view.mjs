@@ -27,6 +27,7 @@ export function viewOf(review, target) {
     rated: Boolean(rating),
     rating: rating ? rating.level : null,
     holds: rating?.holds ?? null, // why a finding's level doesn't let it go ahead
+    ratedBefore: Boolean(rating?.outdated), // rated Skip, and its words changed since
     page: rating ? rating.page : null, // the level the rating gives it on the page, over the document's
     comments: answer && answer.comment ? 1 : 0,
     outcome: Boolean(answer && answer.outcomeTree),
