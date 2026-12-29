@@ -59,6 +59,8 @@ export function attentionConfig(adapter) {
     // the decisions on findings that are still open: git never gets this one, since a decision can describe a weakness that is still there
     findingDecisions: a.findingDecisions ?? FINDING_DECISIONS_FILE,
     targetOf: a.targetOf ?? ((ref) => `on:${ref}`),
+    // (model, ref) => whether the rating of that ref was made of other words than the item has now (docAdapter pages)
+    outdated: a.outdated ?? null,
     // asked once per process; a failure counts as no rater
     rater: () => (rater ??= Promise.resolve(a.rater ? a.rater() : null).catch(() => null)),
   };
@@ -576,7 +578,7 @@ export function withRatings(base, ratingsOf) {
       const r = base.load(dir, reader);
       if (r && isObject(r.model)) {
         const { ratings } = readAllRatings(dir, reader ?? folderReader(dir), cfg.files, null, cfg.targetOf); // a bad ratings file: the server says so; the page is drawn without
-        if (ratings) ratingsOf.set(r.model, { ratings, targetOf: cfg.targetOf });
+        if (ratings) ratingsOf.set(r.model, { ratings, targetOf: cfg.targetOf, outdated: cfg.outdated && ((ref) => cfg.outdated(r.model, ref)) });
       }
       return r;
     },
@@ -585,6 +587,7 @@ export function withRatings(base, ratingsOf) {
 
 // A ReviewDoc whose rated items take their level from the ratings
 // (review/maybe/skip drawn as high/normal/low); item.level stays the fallback.
+// A Skip that `rated.outdated(ref)` says was made of other words is drawn normal.
 export function rateDoc(doc, rated) {
   if (!rated) return doc;
   const byId = ratedTargets(rated.ratings, rated.targetOf);
@@ -594,7 +597,8 @@ export function rateDoc(doc, rated) {
     ...b,
     items: (b.items ?? []).map((item) => {
       const r = byId[idOf(item.target)];
-      const level = r && PAGE_LEVEL[r.item.level];
+      const says = r && PAGE_LEVEL[r.item.level];
+      const level = says === 'low' && rated.outdated?.(r.ref) ? 'normal' : says;
       const out = level ? { ...item, level } : item;
       return item.blocks ? { ...out, blocks: rateBlocks(item.blocks) } : out;
     }),

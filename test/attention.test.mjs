@@ -134,6 +134,13 @@ test('loadRater takes the first folder that has the scripts; rateDoc sets rated 
   assert.deepEqual(items.map((i) => i.level), ['high', 'low']);
 });
 
+test('rateDoc draws a Skip the adapter says is out of date as Maybe, and leaves a higher level', () => {
+  const doc = { sections: [{ blocks: [{ block: 'items', items: ['a', 'b', 'c'].map((on) => ({ id: on, target: { on } })) }] }] };
+  const ratings = { items: { a: { level: 'skip' }, b: { level: 'skip' }, c: { level: 'review' } } };
+  const items = rateDoc(doc, { ratings, targetOf: (ref) => `on:${ref}`, outdated: (ref) => ref !== 'b' }).sections[0].blocks[0].items;
+  assert.deepEqual(items.map((i) => i.level), ['normal', 'low', 'high']);
+});
+
 test('where an item stands with its specialist comes from the provenance record', () => {
   const ratings = { items: { Foo: { level: 'maybe', route: 'specialist:security', specialist: 'security', factors: { decided: { value: 'no', origin: 'own' } } } } };
   const state = (entry) => attentionView(ratings, [], { provenance: entry ? { Foo: entry } : {} })['on:Foo'].specialistState;

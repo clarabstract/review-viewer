@@ -109,7 +109,7 @@ export default { /* ... */ attention: { rater: () => loadRater([process.env.ATTE
 
 `readRatings(dir, reader?, file?, of?)` reads the file (null when there is none), and refuses one that wasn't made from `of` as it is now. A `docAdapter` page draws its rated items' `data-attention` from the ratings, with `item.level` as the fallback.
 
-A rating says nothing of an item whose words have changed since. The viewer can't tell, but an adapter that draws its own levels can: when its document draws an item higher than the Skip on file, that Skip is out of date. The item then has the document's level everywhere (the pill, the counts, what is left to decide), its pill says "rating out of date", and `Rating.outdated` is true. A level above Skip stays as it was rated.
+A rating says nothing of an item whose words have changed since. The viewer can't tell, but an adapter can. One made with `docAdapter` gives `attention.outdated(model, ref)`, whether the rating of that ref was made of other words, and such a Skip is drawn as Maybe. One that draws its own levels draws the item higher itself. When the document draws an item higher than the Skip on file, that Skip is out of date. The item then has the document's level everywhere (the pill, the counts, what is left to decide), its pill says "rating out of date", and `Rating.outdated` is true. A level above Skip stays as it was rated.
 
 ### The page's data: ReviewDoc
 
