@@ -12,7 +12,8 @@ import { createContext, useContext } from "react";
 
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
+var goesAhead = (state) => state === "skip" || state === "maybe";
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", maybe: "Rated Maybe", specialist: "With a specialist", answer: "Needs an answer" };
 var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
 var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
 
@@ -1231,6 +1232,7 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
     specialist: `Waits for ${by}, not for you`,
     decided: `Decided by ${by}: goes ahead unless you dismiss it`,
     skip: "Rated Skip: goes ahead unless you dismiss it",
+    maybe: "Rated Maybe: goes ahead unless you dismiss it",
     comment: "Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do",
     question: "Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do"
   }[because];
@@ -1370,10 +1372,14 @@ function NoteBox({ view, answerable }) {
     if (v === "accept" && !same) judge(id, v);
     else save(id, { verdict: same ? "" : v });
   };
-  const skipped = view.state === "skip";
+  const ahead = goesAhead(view.state);
   const overruled = verdictNow === "overrule";
   return /* @__PURE__ */ jsxs9(Wrap, { view, cls: "rv-note", children: [
-    skipped ? /* @__PURE__ */ jsx12("p", { className: "rv-skip", "data-rv-skip": "", children: "Rated Skip: goes ahead as chosen unless you overrule it" }) : null,
+    ahead ? /* @__PURE__ */ jsxs9("p", { className: "rv-skip", "data-rv-skip": "", children: [
+      STATE_LABEL[view.state],
+      ": ",
+      view.specialist === null ? "goes ahead as chosen unless you overrule it" : `waits for the ${view.specialist ? `${view.specialist} ` : ""}specialist, not for you`
+    ] }) : null,
     /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "Verdict", children: [
       /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(verdictNow === "accept"), onClick: () => verdict("accept"), children: "Accept" }),
       /* @__PURE__ */ jsx12(Sender, { ref: overrule, "data-verdict": "overrule", "aria-pressed": String(overruled), "aria-expanded": String(open), onClick: () => setAsking(true), children: "Overrule" }),
@@ -2810,7 +2816,7 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
       "data-about": item.about,
       "data-cases": item.cases ? String(casesCount(item.cases)) : void 0,
       "data-rv-finished": copy ? void 0 : finishedState(view),
-      "data-rv-done": view?.done ? view.asks && view.state !== "skip" ? "decided" : "" : void 0,
+      "data-rv-done": view?.done ? view.asks && !goesAhead(view.state) ? "decided" : "" : void 0,
       children
     }
   );

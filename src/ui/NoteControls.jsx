@@ -19,7 +19,7 @@ import { Fold } from '../doc/Fold.jsx';
 import { useSpot } from '../doc/spots.mjs';
 import { isSendKey, keyHint } from '../live/keys.mjs';
 import { useLive } from '../live/live-context.mjs';
-import { UNRECORDED, reviewedNow } from '../select-review.mjs';
+import { STATE_LABEL, UNRECORDED, goesAhead, reviewedNow } from '../select-review.mjs';
 import { Square, SquareCheckBig, SquareMinus } from 'lucide-react';
 import { CHOOSE_FIRST, NewerSaved, asKept, dropped, onItsWay, useDraft } from './drafts.jsx';
 
@@ -47,6 +47,7 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
     specialist: `Waits for ${by}, not for you`,
     decided: `Decided by ${by}: goes ahead unless you dismiss it`,
     skip: 'Rated Skip: goes ahead unless you dismiss it',
+    maybe: 'Rated Maybe: goes ahead unless you dismiss it',
     comment: 'Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do',
     question: 'Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do',
   }[because];
@@ -217,11 +218,11 @@ export function NoteBox({ view, answerable }) {
     if (v === 'accept' && !same) judge(id, v); // it is of the wording this page shows
     else save(id, { verdict: same ? '' : v }); // Accept pressed again takes it back; an overrule has a button for that
   };
-  const skipped = view.state === 'skip';
+  const ahead = goesAhead(view.state);
   const overruled = verdictNow === 'overrule';
   return (
     <Wrap view={view} cls="rv-note">
-      {skipped ? <p className="rv-skip" data-rv-skip="">Rated Skip: goes ahead as chosen unless you overrule it</p> : null}
+      {ahead ? <p className="rv-skip" data-rv-skip="">{STATE_LABEL[view.state]}: {view.specialist === null ? 'goes ahead as chosen unless you overrule it' : `waits for the ${view.specialist ? `${view.specialist} ` : ''}specialist, not for you`}</p> : null}
       <div className="rv-row" role="group" aria-label="Verdict">
         <Sender data-verdict="accept" aria-pressed={String(verdictNow === 'accept')} onClick={() => verdict('accept')}>Accept</Sender>
         <Sender ref={overrule} data-verdict="overrule" aria-pressed={String(overruled)} aria-expanded={String(open)} onClick={() => setAsking(true)}>Overrule</Sender>

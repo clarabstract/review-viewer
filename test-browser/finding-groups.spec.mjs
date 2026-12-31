@@ -74,19 +74,23 @@ test('a finding\'s pill opens why it is rated so; corrected up it waits, correct
     await page.keyboard.press('Escape');
     return text;
   };
-  expect(await row()).toContain('4');
+  expect(await row()).toContain('3');
   const code = group(page, 'About the code');
   await item(page, 'code-look').locator('.rv-att-pill').click();
   await page.locator('.rv-att-pop select').first().selectOption('partly');
   await page.locator('.rv-att-pop select').nth(1).selectOption('medium');
   await expect(item(page, 'code-look').locator('.rv-att-pill')).toHaveText(/Maybe/);
   await page.keyboard.press('Escape');
-  await expect(code.locator('[data-rv-state]')).toHaveText('Agreed when you approve the list');
+  await expect(code.locator('[data-rv-state]')).toHaveText('Rated Maybe: goes ahead unless you dismiss it');
   const plan = group(page, 'About the plan');
   await plan.locator('[data-fold="low"] > summary').click();
   await item(page, 'plan-skip').locator('.rv-att-pill').click();
   await page.locator('.rv-att-pop select').nth(2).selectOption('high');
+  await expect(item(page, 'plan-skip').locator('[data-rv-state]')).toHaveText('Rated Maybe: goes ahead unless you dismiss it');
   await expect(plan.locator('[data-fold="low"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await item(page, 'plan-skip').locator('.rv-att-pill').click();
+  await page.locator('.rv-att-pop select').nth(1).selectOption('high');
   await expect(item(page, 'plan-skip').locator('[data-rv-state]')).toHaveText('Agreed when you approve the list');
 });
 
@@ -94,11 +98,11 @@ test('Hide approved leaves out what goes ahead, and the heading of a group with 
   await open(page);
   expect(await contents(page)).toHaveLength(7);
   await toggle(page).click();
-  await expect(list(page).locator('.doc-hide-said')).toHaveText('3 hidden');
+  await expect(list(page).locator('.doc-hide-said')).toHaveText('4 hidden');
   await expect(group(page, 'About the plan')).toBeHidden();
   await expect(group(page, 'About the contract').locator('[data-fold="low"]')).toBeHidden();
-  expect(await shown(list(page))).toEqual(['look-one', 'unrated-one', 'maybe-one', 'code-look']);
-  expect(await contents(page)).toEqual(['look-one', 'unrated-one', 'maybe-one', 'code-look'].map((k) => `#finding-finding-${k}`));
+  expect(await shown(list(page))).toEqual(['look-one', 'unrated-one', 'code-look']);
+  expect(await contents(page)).toEqual(['look-one', 'unrated-one', 'code-look'].map((k) => `#finding-finding-${k}`));
   // the last of a group dismissed from the keyboard: its heading goes, and focus stays in the list
   const button = item(page, 'code-look').getByRole('button', { name: 'Dismiss' });
   await button.focus();

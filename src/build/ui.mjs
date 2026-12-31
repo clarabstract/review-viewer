@@ -13,7 +13,8 @@ import { createContext, useContext } from "react";
 // src/select-review.mjs
 var reviewedNow = (a) => Boolean(a && a.cases === "reviewed" && !a.casesChanged);
 var decidedPart = (ss) => Boolean(ss) && ss.state === "cant-decide" && Boolean(String(ss.decision ?? "").trim());
-var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", specialist: "With a specialist", answer: "Needs an answer" };
+var goesAhead = (state) => state === "skip" || state === "maybe";
+var STATE_LABEL = { open: "Open", decided: "Decided", fixed: "Fixed", moot: "Moot", logged: "Logged for later", skip: "Rated Skip", maybe: "Rated Maybe", specialist: "With a specialist", answer: "Needs an answer" };
 var UNRECORDED = "recorded before findings’ wording was kept, so it can’t be matched";
 var NOTHING = Object.freeze({ state: "decided", level: null, needsCases: false, listId: null, done: true });
 
@@ -1253,6 +1254,7 @@ function findingText(a, { because, listId, specialist, unanswered, ignored, hold
     specialist: `Waits for ${by}, not for you`,
     decided: `Decided by ${by}: goes ahead unless you dismiss it`,
     skip: "Rated Skip: goes ahead unless you dismiss it",
+    maybe: "Rated Maybe: goes ahead unless you dismiss it",
     comment: "Your comment has no answer yet. Nothing is done here until it has, and there’s nothing for you to do",
     question: "Your question has no answer yet. Nothing is done here until it has, and there’s nothing for you to do"
   }[because];
@@ -1392,10 +1394,14 @@ function NoteBox({ view, answerable }) {
     if (v === "accept" && !same) judge(id, v);
     else save(id, { verdict: same ? "" : v });
   };
-  const skipped = view.state === "skip";
+  const ahead = goesAhead(view.state);
   const overruled = verdictNow === "overrule";
   return /* @__PURE__ */ jsxs9(Wrap, { view, cls: "rv-note", children: [
-    skipped ? /* @__PURE__ */ jsx12("p", { className: "rv-skip", "data-rv-skip": "", children: "Rated Skip: goes ahead as chosen unless you overrule it" }) : null,
+    ahead ? /* @__PURE__ */ jsxs9("p", { className: "rv-skip", "data-rv-skip": "", children: [
+      STATE_LABEL[view.state],
+      ": ",
+      view.specialist === null ? "goes ahead as chosen unless you overrule it" : `waits for the ${view.specialist ? `${view.specialist} ` : ""}specialist, not for you`
+    ] }) : null,
     /* @__PURE__ */ jsxs9("div", { className: "rv-row", role: "group", "aria-label": "Verdict", children: [
       /* @__PURE__ */ jsx12(Sender, { "data-verdict": "accept", "aria-pressed": String(verdictNow === "accept"), onClick: () => verdict("accept"), children: "Accept" }),
       /* @__PURE__ */ jsx12(Sender, { ref: overrule, "data-verdict": "overrule", "aria-pressed": String(overruled), "aria-expanded": String(open), onClick: () => setAsking(true), children: "Overrule" }),
@@ -2862,7 +2868,7 @@ function ItemElement({ item, view, copy = false, inPreview = false, hidden = fal
       "data-about": item.about,
       "data-cases": item.cases ? String(casesCount(item.cases)) : void 0,
       "data-rv-finished": copy ? void 0 : finishedState(view),
-      "data-rv-done": view?.done ? view.asks && view.state !== "skip" ? "decided" : "" : void 0,
+      "data-rv-done": view?.done ? view.asks && !goesAhead(view.state) ? "decided" : "" : void 0,
       children
     }
   );
@@ -4320,7 +4326,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
       /* @__PURE__ */ jsx32("span", { className: "rv-att-route", children: ss && ss.state === "needs-approval" ? "Needs your approval" : routeText(v.route) }),
       v.rated && v.rated.level !== v.level && v.corrections ? /* @__PURE__ */ jsx32("span", { className: "rv-att-was", children: ` rated ${levelText(v.rated.level)} before your corrections` }) : null
     ] }),
-    v.outdated ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", "data-rating-outdated": "", children: "The rating is out of date: this was Skip before its words changed. It needs a look until it is rated again." }) : null,
+    v.outdated ? /* @__PURE__ */ jsx32("p", { className: "rv-att-sr", "data-rating-outdated": "", children: "The rating is out of date: this was Skip before its words changed. It doesn’t wait for you: it is rated again before anything is built on it." }) : null,
     decidedPart(ss) ? /* @__PURE__ */ jsx32(PartDecided, { ss, skipped: v.level === "skip" }) : ss ? /* @__PURE__ */ jsxs23(Fragment20, { children: [
       /* @__PURE__ */ jsxs23("p", { className: "rv-att-sr", "data-specialist-state": ss.state, children: [
         specialistText(ss),
@@ -4919,7 +4925,7 @@ function ProgressWidget() {
           /* @__PURE__ */ jsxs27("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-notes", "aria-labelledby": "pw-tab-notes", hidden: q, children: [
             /* @__PURE__ */ jsx36("p", { className: "pw-title", id: "pw-title", children: v.title }),
             /* @__PURE__ */ jsx36("ul", { className: "pw-list", "aria-labelledby": "pw-title", hidden: !v.rows.length, children: /* @__PURE__ */ jsx36(LeftRows, { left: v.rows, onPick: pick, rows, setFocused }) }),
-            /* @__PURE__ */ jsx36("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Every note has a verdict or an answer, and the cases of every requirement rated Look are checked." }),
+            /* @__PURE__ */ jsx36("p", { className: "pw-empty", hidden: !!v.rows.length, children: "Nothing waits for you. Notes rated Maybe or Skip go ahead without a verdict, and the cases of every requirement rated Look are checked." }),
             view && open && !v.rows.length ? /* @__PURE__ */ jsx36("div", { className: "pw-done", children: /* @__PURE__ */ jsx36(TellThread, { view: v, words, tell, onSent: () => closeBtn.current.focus({ preventScroll: true }) }) }) : null
           ] }),
           /* @__PURE__ */ jsxs27("div", { className: "pw-pane", role: "tabpanel", id: "pw-pane-qs", "aria-labelledby": "pw-tab-qs", hidden: !q, children: [

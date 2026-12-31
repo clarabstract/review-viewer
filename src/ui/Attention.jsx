@@ -221,7 +221,7 @@ function PopBody({ id, mark, att, items, questions, finding, putAside, act }) {
         <span className="rv-att-route">{ss && ss.state === 'needs-approval' ? 'Needs your approval' : routeText(v.route)}</span>
         {v.rated && v.rated.level !== v.level && v.corrections ? <span className="rv-att-was">{` rated ${levelText(v.rated.level)} before your corrections`}</span> : null}
       </p>
-      {v.outdated ? <p className="rv-att-sr" data-rating-outdated="">The rating is out of date: this was Skip before its words changed. It needs a look until it is rated again.</p> : null}
+      {v.outdated ? <p className="rv-att-sr" data-rating-outdated="">The rating is out of date: this was Skip before its words changed. It doesn’t wait for you: it is rated again before anything is built on it.</p> : null}
       {decidedPart(ss) ? <PartDecided ss={ss} skipped={v.level === 'skip'} /> : ss ? (
         <>
           <p className="rv-att-sr" data-specialist-state={ss.state}>{specialistText(ss)}{held ? ` You can decide it once they have, or dismiss it now.${unsaved ? ' The decision you typed is kept until then.' : ''}` : ''}</p>

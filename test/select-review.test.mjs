@@ -31,13 +31,15 @@ test('a note that takes neither a verdict nor an answer is never left to decide,
   assert.equal(stateOf({ notes: [{ note: 'n', accepts: ['answer', 'comment'] }] }, 'note:n'), 'open');
 });
 
-test('an accept on a note reworded since is open again while it is rated Look or Maybe, and stands when it is rated Skip', () => {
+test('an accept on a note reworded since is open again while it is rated Look or not rated, and stands when it is rated Maybe or Skip', () => {
   const at = (level, a) => { const t = select({ notes: [{ note: 'n', level }] }, [{ note: 'n', outdated: ['verdict'], ...a }]).get('note:n'); return [t.state, t.because]; };
   for (const level of ['high', 'normal']) assert.deepEqual(at(level, { verdict: 'accept' }), ['open', 'reworded']);
   assert.deepEqual(at('low', { verdict: 'accept' }), ['decided', undefined]);
   assert.deepEqual(at('high', { verdict: 'overrule' }), ['decided', undefined], 'an overrule asked for the change');
   assert.deepEqual(at('high', { verdict: 'accept', outcome: 'done as you said' }), ['open', 'reworded'], 'what was done went further than what was accepted');
   assert.deepEqual(at('high', { outcome: 'done', outdated: [] }), ['decided', undefined]);
+  const rated = (page) => { const t = select({ notes: [{ note: 'n' }] }, [{ note: 'n', outdated: ['verdict'], verdict: 'accept' }], { items: [{ target: 'note:n', page }] }).get('note:n'); return [t.state, t.because]; };
+  assert.deepEqual(['high', 'normal', 'low'].map(rated), [['open', 'reworded'], ['decided', undefined], ['decided', undefined]]);
 });
 
 test('a note rated Skip and undecided is neither open nor left, nor counted; decided, it counts as decided', () => {
@@ -48,6 +50,24 @@ test('a note rated Skip and undecided is neither open nor left, nor counted; dec
   const after = select(d, [{ note: 'a', verdict: 'overrule' }]);
   assert.deepEqual([after.get('note:a').state, after.left, after.total], ['decided', 1, 2]);
   assert.deepEqual(after.count(['note:a', 'note:b']), { open: 1, total: 2 });
+});
+
+test('only a note rated Look, or not rated, is left to decide; one rated Maybe goes ahead like Skip, unless a specialist left it to the reviewer', () => {
+  const d = { notes: ['look', 'maybe', 'skip', 'unrated'].map((note) => ({ note, level: 'normal' })), cards: [{ target: 'on:x', holds: ['note:maybe', 'note:skip'] }] };
+  const att = (over = {}) => ({ items: [{ target: 'note:look', page: 'high' }, { target: 'note:maybe', page: 'normal', ...over }, { target: 'note:skip', page: 'low' }] });
+  const s = select(d, [], att());
+  assert.deepEqual(d.notes.map((n) => s.get(`note:${n.note}`).state), ['open', 'maybe', 'skip', 'open']);
+  assert.deepEqual([rowsOf(s), s.total, s.count(d.notes.map((n) => `note:${n.note}`)), s.get('on:x').done], [['note:look', 'note:unrated'], 2, { open: 2, total: 2 }, true]);
+  assert.equal(select(d, [], att({ outdated: true })).get('note:maybe').state, 'maybe', 'a Skip made of other words is for the agent to have rated again');
+  assert.equal(stateOf(d, 'note:maybe', [{ note: 'maybe', verdict: 'overrule' }], att()), 'decided');
+  const with_ = (specialistState, more) => stateOf(d, 'note:maybe', [], att({ specialistState, ...more }));
+  assert.equal(with_({ state: 'needs-approval' }), 'open');
+  assert.equal(with_({ state: 'cant-decide' }), 'open');
+  assert.equal(with_({ state: 'cant-decide', decision: 'its part' }), 'maybe');
+  assert.equal(with_({ state: 'decided' }), 'maybe');
+  const waiting = select(d, [], att({ specialistState: { state: 'waiting', specialist: 'security' } }));
+  assert.deepEqual([waiting.get('note:maybe').state, waiting.get('note:maybe').specialist, waiting.get('note:skip').specialist], ['maybe', 'security', undefined], 'it says who it waits for');
+  assert.equal(with_(null, { holds: 'x' }), 'open');
 });
 
 test('a target counts once, however many rows of a list name it or times the document declares it', () => {

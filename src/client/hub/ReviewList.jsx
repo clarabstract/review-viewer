@@ -27,7 +27,7 @@ export function statusOf(card) {
   const s = card.status;
   if (!s) return null;
   if (!s.draft) return { text: s.text, draft: false, title: 'The agent has approved the files' };
-  if (card.left === 0) return { text: `${s.text}, with the agent`, draft: true, title: 'Everything is decided. The files stay drafts until the agent has acted on the answers and approved them.' };
+  if (card.left === 0) return { text: `${s.text}, with the agent`, draft: true, title: 'Nothing here waits for you. The files stay drafts until the agent has acted on the answers and approved them.' };
   return { text: s.text, draft: true, title: 'Drafts: there is still something to decide' };
 }
 

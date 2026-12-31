@@ -171,20 +171,20 @@ test('a Skip the document draws higher is out of date: it has the document\'s le
   assert.deepEqual(view('review', 'normal'), ['review', 'high', false]);
 });
 
-test('a Skip out of date is open on the page and counted, until it is rated again', async () => {
+test('a Skip out of date shows as Maybe, and doesn\'t wait for the reviewer', async () => {
   const dir = folder();
   const skip = { ...RATINGS.items.gone, level: 'skip' };
   writeFileSync(path.join(dir, 'review', 'attention.json'), JSON.stringify({ ...RATINGS, items: { 'note:first': skip } }));
   const doc = (level) => ({ title: 'T', sections: [{ key: 's', title: 'S', blocks: [{ block: 'items', items: [{ id: 'n', kind: 'choice', title: 'N', level, target: { note: 'first' }, accepts: ['verdict'] }] }] }] });
   // draws its levels itself, as an adapter that knows what each rating was made of does
   const own = (level) => ({ ...adapter, attention: { ...adapter.attention, targetOf: (ref) => ref }, render: (_model, opts) => renderDoc(doc(level), opts), targets: () => docTargets(doc(level)) });
-  for (const [level, shown, state] of [['normal', { level: 'maybe', page: 'normal', outdated: true }, 'open'], ['low', { level: 'skip', page: 'low', outdated: false }, 'skip']]) {
+  for (const [level, shown, state] of [['normal', { level: 'maybe', page: 'normal', outdated: true }, 'maybe'], ['low', { level: 'skip', page: 'low', outdated: false }, 'skip']]) {
     const s = await startServer(dir, { adapter: own(level), out: () => {}, log: () => {}, watchFiles: false });
     try {
       const { review } = (await query(s, '{ review { notes { note level asks } attention { items { target level page outdated } } } }')).data;
       assert.deepEqual(review.attention.items, [{ target: 'note:first', ...shown }]);
       const sel = selectReview(review, review);
-      assert.deepEqual([sel.get('note:first').state, sel.left], [state, state === 'open' ? 1 : 0]);
+      assert.deepEqual([sel.get('note:first').state, sel.left], [state, 0]);
     } finally {
       await s.close();
     }

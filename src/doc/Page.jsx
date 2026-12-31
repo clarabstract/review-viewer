@@ -12,6 +12,7 @@
 // What depends on the document alone (prose, fields, code, blocks) is memoized:
 // a fold, a verdict or a view draws what it changes, not the text around it.
 
+import { goesAhead } from '../select-review.mjs';
 import { EyeOff } from 'lucide-react';
 import { Fragment, memo, useContext, useMemo, useState } from 'react';
 import { casesCount, entryDom, isOwn, sectionName } from '../document-data.mjs';
@@ -447,7 +448,7 @@ export function ItemElement({ item, view, copy = false, inPreview = false, hidde
       data-about={item.about}
       data-cases={item.cases ? String(casesCount(item.cases)) : undefined}
       data-rv-finished={copy ? undefined : finishedState(view)}
-      data-rv-done={view?.done ? (view.asks && view.state !== 'skip' ? 'decided' : '') : undefined}
+      data-rv-done={view?.done ? (view.asks && !goesAhead(view.state) ? 'decided' : '') : undefined}
     >
       {children}
     </Tag>

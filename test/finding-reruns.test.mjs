@@ -81,13 +81,12 @@ async function both(dir, name) {
     const { review } = (await query(s, REVIEW)).data;
     const page = selectReview(review, review);
     const states = Object.fromEntries(review.findings.map((f) => [f.finding, page.get(`finding:${f.finding}`)]));
-    const says = { go: ['skip', 'decided'], wait: ['open'], specialist: ['specialist'], answer: ['answer', 'fixed', 'moot', 'logged'], done: ['fixed', 'moot', 'logged'], undo: ['decided'], dismissed: ['decided'] };
+    const says = { go: ['skip', 'maybe', 'decided'], wait: ['open'], specialist: ['specialist'], answer: ['answer', 'fixed', 'moot', 'logged'], done: ['fixed', 'moot', 'logged'], undo: ['decided'], dismissed: ['decided'] };
     for (const f of cmd.findings) {
-      // one rated Maybe is worked on, and stays on the page for them to decide
-      assert.ok(says[f.does].includes(states[f.id].state) || (f.does === 'go' && states[f.id].because === 'maybe'), `${name}: ${f.id}: the command says ${f.does}, the page ${states[f.id].state}`);
+      assert.ok(says[f.does].includes(states[f.id].state), `${name}: ${f.id}: the command says ${f.does}, the page ${states[f.id].state}`);
       assert.equal(['undo', 'dismissed'].includes(f.does), states[f.id].because === 'dismissed', `${name}: ${f.id}`);
     }
-    const open = Object.values(states).filter((t) => t.state === 'open' && t.because !== 'maybe').length;
+    const open = Object.values(states).filter((t) => t.state === 'open').length;
     assert.deepEqual([cmd.waiting, cmd.specialists], [open, Object.values(states).filter((t) => t.state === 'specialist').length], name);
     assert.equal(cmd.answers, Object.values(states).filter((t) => t.unanswered).length, `${name}: need an answer`);
     assert.deepEqual(cmd.findings.map((f) => f.ignored), cmd.findings.map((f) => (f.finished || f.does === 'dismissed' || f.does === 'undo' ? null : review.findings.find((x) => x.finding === f.id).ignored)), name);

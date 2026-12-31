@@ -23,9 +23,10 @@
 //             of findings, specialists (how many of them wait for one)
 //   get(id)   the same, with "nothing to decide" for an id it doesn't know
 //   count(ids) -> { open, total }, each target once, leaving out undecided notes
-//             and findings rated Skip, findings with a specialist or in need of an answer, and ids the page doesn't have
+//             and findings that go ahead (states skip and maybe), findings with a specialist or in need of an answer, and ids the page doesn't have
 //   rows      what is left to decide, in the order to take it: lists of
-//             findings, what is rated Look, then the other notes. Each is
+//             findings, what is rated Look, then the other notes (not rated, or left to them
+//             by a specialist). Each is
 //             { kind: 'list' | 'finding' | 'note' | 'cases', id, ... }
 //   left      how many rows
 //   first     how many of them are rated Look
@@ -43,9 +44,12 @@
 //   answer    a finding on which the reviewer wrote a comment or a question that has no
 //             answer yet: nothing else is done on it until then, and it isn't finished
 //             a note accepted before it was reworded is open again (because: 'reworded')
-//             while it is rated Look or Maybe: a rewording rated Skip isn't put to them again
+//             unless it is rated Maybe or Skip: such a rewording isn't put to them again
 //   skip      a note or a finding rated Skip that nobody has decided: it goes
-//             ahead as it is, so it isn't open (she can still decide it)
+//             ahead as it is, so it isn't open (the reviewer can still decide it)
+//   maybe     the same for one rated Maybe: only what is rated Look, or not rated, waits.
+//             A Skip made of other words shows as Maybe (`outdated`), so it doesn't wait
+//             either: rating it again is the agent's to do before anything is built on it
 // done: neither it nor anything it holds is open, so a page that shows only
 // what is open leaves it out.
 
@@ -68,15 +72,16 @@ export const reviewedNow = (a) => Boolean(a && a.cases === 'reviewed' && !a.case
 // decides alone decided it, and they said nothing on it that is still unanswered.
 //
 //   because: 'dismissed', 'fixed', 'moot', 'logged', 'agreed', 'list' (approved with it),
-//   'specialist' (waits for one), 'decided' (a specialist did), 'skip', for one
+//   'specialist' (waits for one), 'decided' (a specialist did), 'skip' or 'maybe' (its rating: it goes ahead), for one
 //   in state answer 'comment' or 'question', and for an open one 'broken',
 //   'handed-back', 'before' (dismissed in an earlier wording), 'unrated',
 //   'approval' (of a specialist's decision), 'undecided' (a specialist
-//   couldn't, and decided no part of it), 'doubt' (rating.holds), 'level' (rated
-//   Look) or 'maybe' (rated Maybe: it goes ahead, and the reviewer can still decide it)
+//   couldn't, and decided no part of it), 'doubt' (rating.holds), 'level' (rated Look)
 // Whether a specialist that handed something back decided its own part of it:
 // only the rest is the reviewer's, and that is what is rated, so it goes by its level.
 export const decidedPart = (ss) => Boolean(ss) && ss.state === 'cant-decide' && Boolean(String(ss.decision ?? '').trim());
+// Whether a rating leaves something to the reviewer whatever its level: a specialist's decision to approve, one it handed back whole, or doubt about the level.
+const asksAnyway = (r) => Boolean(r) && (Boolean(r.holds) || r.specialistState?.state === 'needs-approval' || (r.specialistState?.state === 'cant-decide' && !decidedPart(r.specialistState)));
 const canLog = (r) => Boolean(r) && r.page === 'low' && !r.holds && !r.specialist && !r.specialistState && !r.decision && (r.corrections?.impact ?? r.factors?.impact?.value) === 'low';
 function standing(a, rating, { list, finding, asked, broken }) {
   const stale = (e, what) => !Array.isArray(e.outdated) || e.outdated.includes(what);
@@ -104,11 +109,13 @@ function standing(a, rating, { list, finding, asked, broken }) {
   if (ss === 'needs-approval') return at('open', 'approval');
   if (ss === 'cant-decide' && !decidedPart(rating.specialistState)) return at('open', 'undecided');
   if (rating.holds) return at('open', 'doubt');
-  return rating.page === 'low' ? at('skip', 'skip') : at('open', rating.page === 'normal' ? 'maybe' : 'level');
+  return rating.page === 'low' ? at('skip', 'skip') : rating.page === 'normal' ? at('maybe', 'maybe') : at('open', 'level');
 }
-const AHEAD = ['decided', 'skip'];
+const AHEAD = ['decided', 'skip', 'maybe'];
+// the states of what goes ahead on its rating, with nobody having decided it
+export const goesAhead = (state) => state === 'skip' || state === 'maybe';
 
-export const STATE_LABEL = { open: 'Open', decided: 'Decided', fixed: 'Fixed', moot: 'Moot', logged: 'Logged for later', skip: 'Rated Skip', specialist: 'With a specialist', answer: 'Needs an answer' };
+export const STATE_LABEL = { open: 'Open', decided: 'Decided', fixed: 'Fixed', moot: 'Moot', logged: 'Logged for later', skip: 'Rated Skip', maybe: 'Rated Maybe', specialist: 'With a specialist', answer: 'Needs an answer' };
 
 // said of a record on a finding from before its sum was kept, which `outdated` names as unrecorded:<record>
 export const UNRECORDED = 'recorded before findings\u2019 wording was kept, so it can\u2019t be matched';
@@ -159,9 +166,14 @@ export function selectReview(document, review) {
     const a = answers.get(id);
     const level = rated.get(id) ?? n.level ?? null;
     const asks = n.asks ?? noteAsks(n.accepts);
-    const reworded = Boolean(a && a.verdict === 'accept' && a.outdated?.includes('verdict')) && level !== 'low';
+    // a rating says it needn't wait; a level only the document gives says so for Skip alone, since it draws what nobody has rated as normal
+    const ahead = level === 'low' ? 'skip' : level === 'normal' && rated.has(id) && !asksAnyway(ratings.get(id)) ? 'maybe' : null;
+    // one still with a specialist waits for them, not for the reviewer
+    const ss = ratings.get(id)?.specialistState;
+    const withWhom = ss?.state === 'waiting' ? ss.specialist ?? '' : null;
+    const reworded = Boolean(a && a.verdict === 'accept' && a.outdated?.includes('verdict')) && !ahead;
     const decided = Boolean(a && (a.answer || ((a.verdict || a.outcome) && !reworded)));
-    if (add(id, level, decided ? 'decided' : level === 'low' || !asks ? 'skip' : 'open', reworded && !decided ? { because: 'reworded' } : {}).state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
+    if (add(id, level, decided ? 'decided' : !asks ? 'skip' : ahead ?? 'open', { ...(reworded && !decided ? { because: 'reworded' } : {}), ...(!decided && ahead && withWhom !== null ? { specialist: withWhom } : {}) }).state === 'open') noteRows.push({ kind: 'note', id, note: n, level });
   }
   noteRows.sort((a, b) => rank(a.level) - rank(b.level)); // stable: in page order within a level
 
@@ -228,13 +240,13 @@ export function selectReview(document, review) {
     get,
     count(ids) {
       // each target once; one the page doesn't have is not counted
-      const asked = [...new Set(ids)].filter((id) => targets[id]).map(get).filter((t) => !['skip', 'specialist', 'answer'].includes(t.state));
+      const asked = [...new Set(ids)].filter((id) => targets[id]).map(get).filter((t) => !goesAhead(t.state) && !['specialist', 'answer'].includes(t.state));
       return { open: asked.filter((t) => t.state === 'open').length, total: asked.length };
     },
     rows,
     left: rows.length,
     first: high.length + caseRows.length,
-    total: noteIds.filter((id) => targets[id].state !== 'skip').length + items.filter((it) => targets[`on:${it.on}`].needsCases).length
+    total: noteIds.filter((id) => !goesAhead(targets[id].state)).length + items.filter((it) => targets[`on:${it.on}`].needsCases).length
       + walkthrough.filter((w) => lists.get(`at:${w.at}`)?.waits > 0 || broken.has(`at:${w.at}`)).length + waitingLoose,
   };
 }

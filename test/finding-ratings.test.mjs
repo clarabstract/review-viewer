@@ -38,7 +38,7 @@ test('some rated Skip: the list counts only those that wait; Look and Maybe wait
   assert.deepEqual(states(s), ['open', 'skip', 'open']);
   assert.deepEqual(s.rows.map((r) => [r.id, r.findings]), [['at:findings', 2]]);
   assert.deepEqual(s.count(['finding:a', 'finding:b', 'finding:c']), { open: 2, total: 2 });
-  assert.deepEqual(states(select([], rated({ a: 'normal', b: 'low', c: 'high' }))), ['open', 'skip', 'open']);
+  assert.deepEqual(states(select([], rated({ a: 'normal', b: 'low', c: 'high' }))), ['maybe', 'skip', 'open']);
 });
 
 test('unrated findings stand as they did: open until dismissed, finished or approved, whatever level the document gives them', () => {

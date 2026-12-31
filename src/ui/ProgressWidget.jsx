@@ -394,7 +394,7 @@ export function ProgressWidget() {
           <ul className="pw-list" aria-labelledby="pw-title" hidden={!v.rows.length}>
             <LeftRows left={v.rows} onPick={pick} rows={rows} setFocused={setFocused} />
           </ul>
-          <p className="pw-empty" hidden={!!v.rows.length}>Every note has a verdict or an answer, and the cases of every requirement rated Look are checked.</p>
+          <p className="pw-empty" hidden={!!v.rows.length}>Nothing waits for you. Notes rated Maybe or Skip go ahead without a verdict, and the cases of every requirement rated Look are checked.</p>
           {view && open && !v.rows.length ? <div className="pw-done"><TellThread view={v} words={words} tell={tell} onSent={() => closeBtn.current.focus({ preventScroll: true })} /></div> : null}
         </div>
         {/* the questions */}
